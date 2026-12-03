@@ -41,10 +41,16 @@ type Workflow struct {
 	ID          string
 	Description string
 	Repository  string
-	File        string
-	Ref         string
-	Inputs      map[string]WorkflowInput
+	// File is the workflow file name. When Selector is set it contains
+	// "{<Selector>}", replaced by that input's value, and the input selects
+	// the file instead of being passed to the workflow.
+	File     string
+	Selector string
+	Ref      string
+	Inputs   map[string]WorkflowInput
 }
+
+var workflowFileName = regexp.MustCompile(`^[A-Za-z0-9_.-]+\.ya?ml$`)
 
 // WorkflowInput constrains one workflow_dispatch input. Exactly one of Value,
 // Enum, Pattern or Schema is set.
@@ -183,9 +189,15 @@ func (h *WorkflowsHandler) handleDispatch(w http.ResponseWriter, r *http.Request
 		return
 	}
 
+	file, inputs, err := workflow.resolveFile(inputs)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "%s", err.Error())
+		return
+	}
+
 	resp, status, err := h.github.trigger(r.Context(), GitHubTriggerRequest{
 		Repository: workflow.Repository,
-		Workflow:   workflow.File,
+		Workflow:   file,
 		Ref:        workflow.Ref,
 		Inputs:     inputs,
 	})
@@ -223,7 +235,7 @@ func (h *WorkflowsHandler) handleRunStatus(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	if path.Base(strings.SplitN(run.Path, "@", 2)[0]) != workflow.File {
+	if !workflow.isRunFile(path.Base(strings.SplitN(run.Path, "@", 2)[0])) {
 		writeError(w, http.StatusNotFound, "run %d is not a run of workflow %q", req.RunID, workflow.ID)
 		return
 	}
@@ -278,6 +290,50 @@ func (w Workflow) summary() WorkflowSummary {
 	}
 
 	return summary
+}
+
+// resolveFile returns the workflow file to dispatch and the inputs to pass
+// to it. With a Selector, the selector input picks the file and is removed
+// from the inputs.
+func (w Workflow) resolveFile(inputs map[string]string) (string, map[string]string, error) {
+	if w.Selector == "" {
+		return w.File, inputs, nil
+	}
+
+	value, ok := inputs[w.Selector]
+	if !ok {
+		return "", nil, fmt.Errorf("input %q is required", w.Selector)
+	}
+
+	file := strings.Replace(w.File, "{"+w.Selector+"}", value, 1)
+	if !workflowFileName.MatchString(file) {
+		return "", nil, fmt.Errorf("input %q does not name a workflow file", w.Selector)
+	}
+
+	forwarded := make(map[string]string, len(inputs)-1)
+	for name, v := range inputs {
+		if name != w.Selector {
+			forwarded[name] = v
+		}
+	}
+
+	return file, forwarded, nil
+}
+
+// isRunFile reports whether file is one this workflow can dispatch.
+func (w Workflow) isRunFile(file string) bool {
+	if w.Selector == "" {
+		return file == w.File
+	}
+
+	prefix, suffix, _ := strings.Cut(w.File, "{"+w.Selector+"}")
+	if !strings.HasPrefix(file, prefix) || !strings.HasSuffix(file, suffix) || len(file) <= len(prefix)+len(suffix) {
+		return false
+	}
+
+	_, err := w.Inputs[w.Selector].validate(file[len(prefix) : len(file)-len(suffix)])
+
+	return err == nil
 }
 
 // validateInputs checks caller inputs against the workflow's declared inputs

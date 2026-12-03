@@ -596,6 +596,10 @@ func (s *service) handleStorageServeFile(w http.ResponseWriter, r *http.Request)
 	s.storageService.ServeFile(w, r, filePath)
 }
 
+// imageBuildWorkflow is the github.workflows id `panda build` dispatches
+// through. Proxies without it are served by the legacy /github route.
+const imageBuildWorkflow = "client-image-build"
+
 func (s *service) handleAPIBuildTrigger(w http.ResponseWriter, r *http.Request) {
 	if s.proxyService == nil {
 		writeAPIError(w, http.StatusServiceUnavailable, "proxy service is unavailable")
@@ -613,7 +617,6 @@ func (s *service) handleAPIBuildTrigger(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	// Build the proxy request: map client name to workflow filename.
 	workflow := fmt.Sprintf("build-push-%s.yml", req.Client)
 
 	inputs := make(map[string]string)
@@ -627,33 +630,30 @@ func (s *service) handleAPIBuildTrigger(w http.ResponseWriter, r *http.Request) 
 		inputs["docker_tag"] = req.DockerTag
 	}
 
-	proxyReq := map[string]any{
-		"repository": "ethpandaops/eth-client-docker-image-builder",
-		"workflow":   workflow,
-		"ref":        "master",
-		"inputs":     inputs,
+	dispatchInputs := map[string]string{"client": req.Client}
+	for name, value := range inputs {
+		dispatchInputs[name] = value
 	}
 
-	body, err := json.Marshal(proxyReq)
-	if err != nil {
-		writeAPIError(w, http.StatusInternalServerError, "failed to marshal proxy request")
-		return
+	data, status, err := s.proxyJSON(r, "/workflows/dispatch", map[string]any{
+		"workflow": imageBuildWorkflow,
+		"inputs":   dispatchInputs,
+	})
+	if err == nil && status == http.StatusNotFound {
+		data, status, err = s.proxyJSON(r, "/github/actions/trigger", map[string]any{
+			"repository": "ethpandaops/eth-client-docker-image-builder",
+			"workflow":   workflow,
+			"ref":        "master",
+			"inputs":     inputs,
+		})
 	}
 
-	data, status, _, err := s.proxyRequest(
-		r.Context(),
-		http.MethodPost,
-		"/github/actions/trigger",
-		bytes.NewReader(body),
-		http.Header{"Content-Type": []string{"application/json"}},
-	)
 	if err != nil {
 		writeAPIError(w, http.StatusBadGateway, fmt.Sprintf("proxy request failed: %v", err))
 		return
 	}
 
 	if status < 200 || status >= 300 {
-		// Forward the proxy error.
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(status)
 		_, _ = w.Write(data)
@@ -697,24 +697,17 @@ func (s *service) handleAPIBuildStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	proxyReq := map[string]any{
-		"repository": "ethpandaops/eth-client-docker-image-builder",
-		"run_id":     req.RunID,
+	data, status, err := s.proxyJSON(r, "/workflows/run-status", map[string]any{
+		"workflow": imageBuildWorkflow,
+		"run_id":   req.RunID,
+	})
+	if err == nil && status == http.StatusNotFound && !strings.Contains(string(data), "is not a run of workflow") {
+		data, status, err = s.proxyJSON(r, "/github/actions/run-status", map[string]any{
+			"repository": "ethpandaops/eth-client-docker-image-builder",
+			"run_id":     req.RunID,
+		})
 	}
 
-	body, err := json.Marshal(proxyReq)
-	if err != nil {
-		writeAPIError(w, http.StatusInternalServerError, "failed to marshal proxy request")
-		return
-	}
-
-	data, status, _, err := s.proxyRequest(
-		r.Context(),
-		http.MethodPost,
-		"/github/actions/run-status",
-		bytes.NewReader(body),
-		http.Header{"Content-Type": []string{"application/json"}},
-	)
 	if err != nil {
 		writeAPIError(w, http.StatusBadGateway, fmt.Sprintf("proxy request failed: %v", err))
 		return
@@ -735,6 +728,23 @@ func (s *service) handleAPIBuildStatus(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusOK, proxyResp)
+}
+
+func (s *service) proxyJSON(r *http.Request, path string, payload any) ([]byte, int, error) {
+	body, err := json.Marshal(payload)
+	if err != nil {
+		return nil, 0, err
+	}
+
+	data, status, _, err := s.proxyRequest(
+		r.Context(),
+		http.MethodPost,
+		path,
+		bytes.NewReader(body),
+		http.Header{"Content-Type": []string{"application/json"}},
+	)
+
+	return data, status, err
 }
 
 func (s *service) proxyRequest(

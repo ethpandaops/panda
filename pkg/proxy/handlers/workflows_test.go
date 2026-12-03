@@ -331,3 +331,56 @@ func TestWorkflowDispatchDoesNotGuessRunWhenGitHubReturnsNone(t *testing.T) {
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	assert.NotContains(t, rec.Body.String(), "run_id")
 }
+
+func TestWorkflowSelectorPicksTheFile(t *testing.T) {
+	t.Parallel()
+
+	fake := &fakeActions{runPath: ".github/workflows/build-push-geth.yml"}
+
+	srv := httptest.NewServer(fake.handler(t))
+	t.Cleanup(srv.Close)
+
+	log := logrus.New()
+	log.SetOutput(io.Discard)
+
+	h := NewWorkflowsHandler(log, GitHubConfig{Token: "t"}, []Workflow{{
+		ID:         "builds",
+		Repository: "example-org/builder",
+		File:       "build-push-{client}.yml",
+		Selector:   "client",
+		Ref:        "main",
+		Inputs: map[string]WorkflowInput{
+			"client": {Required: true, Pattern: regexp.MustCompile(`^(?:[a-z0-9][a-z0-9-]{0,62})$`)},
+			"ref":    {Pattern: regexp.MustCompile(`^(?:[A-Za-z0-9._/-]{1,255})$`)},
+		},
+	}}, nil, func(context.Context, string, string, bool) bool { return true })
+	h.github.apiBase = srv.URL
+
+	for body, want := range map[string]int{
+		`{"workflow":"builds","inputs":{"client":"geth","ref":"master"}}`: http.StatusOK,
+		`{"workflow":"builds","inputs":{"client":"../deploy"}}`:           http.StatusBadRequest,
+		`{"workflow":"builds","inputs":{"ref":"master"}}`:                 http.StatusBadRequest,
+	} {
+		rec := serveWorkflows(h, http.MethodPost, "/workflows/dispatch", body)
+		assert.Equal(t, want, rec.Code, body)
+	}
+
+	fake.mu.Lock()
+	require.Len(t, fake.dispatches, 1)
+	assert.Equal(t, "/repos/example-org/builder/actions/workflows/build-push-geth.yml/dispatches", fake.dispatchTo[0])
+	assert.Equal(t, map[string]any{"ref": "master"}, fake.dispatches[0]["inputs"], "the selector is not passed to the workflow")
+	fake.mu.Unlock()
+
+	for runPath, want := range map[string]int{
+		".github/workflows/build-push-geth.yml": http.StatusOK,
+		".github/workflows/deploy.yml":          http.StatusNotFound,
+		".github/workflows/build-push-.yml":     http.StatusNotFound,
+	} {
+		fake.mu.Lock()
+		fake.runPath = runPath
+		fake.mu.Unlock()
+
+		rec := serveWorkflows(h, http.MethodPost, "/workflows/run-status", `{"workflow":"builds","run_id":7}`)
+		assert.Equal(t, want, rec.Code, runPath)
+	}
+}

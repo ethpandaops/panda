@@ -175,7 +175,10 @@ issuers that set it share one identity namespace.
 `proxy-config.example.yaml`). Each entry pins the repository, workflow file
 and ref, and declares the inputs a caller may pass; anything undeclared is
 rejected before GitHub is called. No `allowed_orgs` applies: a workflow is
-unreachable until a policy permits `dispatch` on it. `read` allows checking
+unreachable until a policy permits `dispatch` on it. A `workflow` may name
+one declared `enum` or `pattern` input as `{input}` (for example
+`build-push-{client}.yml`): that input picks the file and is not passed to
+the workflow, and run status accepts only runs of files it could pick. `read` allows checking
 the status of any run of the workflow, not only the caller's. A value checked
 against a `schema` is dispatched as compact JSON (valid YAML) of what was
 validated, not the caller's original text.
