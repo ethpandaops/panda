@@ -94,8 +94,54 @@ every request default-deny against `allowed_orgs`:
 - `/datasources` (filtered to what the caller may use) and the embedding routes
   are open to every authenticated user
 
-With `auth.mode: none` (all-local mode) there is no user and `allowed_orgs` is
-not enforced.
+### Authorization policies
+
+Every decision is made by [Cedar](https://www.cedarpolicy.com/). Each
+`allowed_orgs` entry becomes a `permit` policy, and `authorization.policies`
+adds your own. A `forbid` overrides every `permit`, including those from
+`allowed_orgs`. Policies are validated against the schema below at startup, so
+an unknown entity type, action or attribute stops the proxy from starting.
+
+```cedar
+entity Group;
+entity User in [Group] { username: String };
+entity GitHubUser in [Group] { login: String };
+entity Datasource { kind: String, name: String, variant?: Long };
+entity Compute { name: String };
+entity Feature;
+
+action query appliesTo { principal: [User, GitHubUser], resource: [Datasource], context: {} };
+action use appliesTo { principal: [User, GitHubUser], resource: [Compute, Feature], context: {} };
+```
+
+- The principal is `GitHubUser::"<numeric GitHub id>"` when the token carries
+  a verified `github_id` claim (and `github_login`), and `User::"<subject>"`
+  otherwise. Either is `in` a `Group` for every entry of the token's groups.
+- Datasources are `Datasource::"<kind>/<name>"`; a datasource with `variants`
+  has one resource per variant, `Datasource::"<kind>/<name>#<index>"`, and the
+  first variant the caller is permitted wins. Compute backends are
+  `Compute::"<name>"`; `ethnode`, `faucet`, `github` and `uploads` are
+  `Feature::"<name>"`.
+- A policy's `@id` annotation names it in audit entries; ids starting with
+  `allowed_orgs:` are reserved.
+
+```yaml
+authorization:
+  policies: |
+    @id("core-everything")
+    permit (principal in Group::"example-org:Core", action, resource);
+
+    @id("members-only")
+    forbid (principal, action, resource)
+      unless { principal in Group::"example-access" };
+```
+
+With audit logging on, each entry records the decision as `authz_principal`,
+`authz_action`, `authz_resource`, `authz_allowed` and `authz_policies` (the
+policies that permitted the request, or the ones that forbade it).
+
+With `auth.mode: none` (all-local mode) there is no user and neither
+`allowed_orgs` nor `authorization.policies` is enforced.
 
 ## Notes
 

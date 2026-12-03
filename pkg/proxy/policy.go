@@ -1,0 +1,179 @@
+package proxy
+
+import (
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+
+	"github.com/cedar-policy/cedar-go"
+	cedarast "github.com/cedar-policy/cedar-go/ast"
+	"github.com/cedar-policy/cedar-go/types"
+	xast "github.com/cedar-policy/cedar-go/x/exp/ast"
+	"github.com/cedar-policy/cedar-go/x/exp/schema"
+	"github.com/cedar-policy/cedar-go/x/exp/schema/validate"
+)
+
+// PolicySchema is the Cedar schema that authorization policies are validated
+// against. Principals are a GitHubUser when the token carries a verified
+// github_id claim and a User (keyed by token subject) otherwise; both are
+// members of a Group per entry in the token's groups claim. Datasources and
+// compute backends with variants expose one resource per variant, with id
+// "<kind>/<name>#<index>".
+const PolicySchema = `
+entity Group;
+entity User in [Group] { username: String };
+entity GitHubUser in [Group] { login: String };
+entity Datasource { kind: String, name: String, variant?: Long };
+entity Compute { name: String };
+entity Feature;
+
+action query appliesTo { principal: [User, GitHubUser], resource: [Datasource], context: {} };
+action use appliesTo { principal: [User, GitHubUser], resource: [Compute, Feature], context: {} };
+`
+
+const (
+	entityGroup      types.EntityType = "Group"
+	entityUser       types.EntityType = "User"
+	entityGitHubUser types.EntityType = "GitHubUser"
+	entityDatasource types.EntityType = "Datasource"
+	entityCompute    types.EntityType = "Compute"
+	entityFeature    types.EntityType = "Feature"
+	entityAction     types.EntityType = "Action"
+
+	idAnnotation types.AnnotationKey = "id"
+
+	allowedOrgsPolicyPrefix = "allowed_orgs:"
+)
+
+var (
+	actionQuery = types.NewEntityUID(entityAction, "query")
+	actionUse   = types.NewEntityUID(entityAction, "use")
+)
+
+var policyValidator = func() *validate.Validator {
+	var s schema.Schema
+	if err := s.UnmarshalCedar([]byte(PolicySchema)); err != nil {
+		panic(fmt.Sprintf("parsing policy schema: %v", err))
+	}
+
+	resolved, err := s.Resolve()
+	if err != nil {
+		panic(fmt.Sprintf("resolving policy schema: %v", err))
+	}
+
+	return validate.New(resolved)
+}()
+
+// ParsePolicies parses Cedar policy text and validates it against
+// PolicySchema. A policy's ID is its @id annotation when present, otherwise
+// "policy<N>" by position.
+func ParsePolicies(text string) (*cedar.PolicySet, error) {
+	parsed, err := cedar.NewPolicySetFromBytes("authorization.policies", []byte(text))
+	if err != nil {
+		return nil, err
+	}
+
+	policies := cedar.NewPolicySet()
+
+	var errs []error
+
+	for positionalID, policy := range parsed.All() {
+		id := positionalID
+		if annotated, ok := policy.Annotations()[idAnnotation]; ok {
+			id = cedar.PolicyID(annotated)
+		}
+
+		if strings.HasPrefix(string(id), allowedOrgsPolicyPrefix) {
+			errs = append(errs, fmt.Errorf("policy id %q: the %q prefix is reserved for allowed_orgs", id, allowedOrgsPolicyPrefix))
+		}
+
+		if err := policyValidator.Policy(string(id), (*xast.Policy)(policy.AST())); err != nil {
+			errs = append(errs, fmt.Errorf("policy %s: %w", id, err))
+		}
+
+		if !policies.Add(id, policy) {
+			errs = append(errs, fmt.Errorf("duplicate policy id %q", id))
+		}
+	}
+
+	if err := errors.Join(errs...); err != nil {
+		return nil, err
+	}
+
+	return policies, nil
+}
+
+func principalEntity(user *AuthUser) types.Entity {
+	parents := make([]types.EntityUID, 0, len(user.Groups))
+	for _, group := range user.Groups {
+		parents = append(parents, types.NewEntityUID(entityGroup, types.String(group)))
+	}
+
+	if user.GitHubID > 0 {
+		return types.Entity{
+			UID:        types.NewEntityUID(entityGitHubUser, types.String(strconv.FormatInt(user.GitHubID, 10))),
+			Parents:    types.NewEntityUIDSet(parents...),
+			Attributes: types.NewRecord(types.RecordMap{"login": types.String(user.GitHubLogin)}),
+		}
+	}
+
+	return types.Entity{
+		UID:        types.NewEntityUID(entityUser, types.String(user.Subject)),
+		Parents:    types.NewEntityUIDSet(parents...),
+		Attributes: types.NewRecord(types.RecordMap{"username": types.String(user.Username)}),
+	}
+}
+
+func datasourceEntity(kind, name string, variant int) types.Entity {
+	id := kind + "/" + name
+	attrs := types.RecordMap{"kind": types.String(kind), "name": types.String(name)}
+
+	if variant >= 0 {
+		id += "#" + strconv.Itoa(variant)
+		attrs["variant"] = types.Long(variant)
+	}
+
+	return types.Entity{UID: types.NewEntityUID(entityDatasource, types.String(id)), Attributes: types.NewRecord(attrs)}
+}
+
+func computeEntity(name string) types.Entity {
+	return types.Entity{
+		UID:        types.NewEntityUID(entityCompute, types.String(name)),
+		Attributes: types.NewRecord(types.RecordMap{"name": types.String(name)}),
+	}
+}
+
+func featureEntity(name string) types.Entity {
+	return types.Entity{UID: types.NewEntityUID(entityFeature, types.String(name))}
+}
+
+func addAllowedOrgsPolicies(policies *cedar.PolicySet, action, resource types.EntityUID, allowedOrgs []string) {
+	for _, org := range allowedOrgs {
+		id := allowedOrgsPolicyPrefix + resource.String() + ":" + org
+
+		policy := cedarast.Permit().ActionEq(action).ResourceEq(resource)
+		if org != AllowAllAuthenticated {
+			policy = policy.PrincipalIn(types.NewEntityUID(entityGroup, types.String(org)))
+		}
+
+		policy = policy.Annotate(idAnnotation, types.String(id))
+
+		policies.Add(cedar.PolicyID(id), cedar.NewPolicyFromAST(policy))
+	}
+}
+
+type requestEntities struct {
+	static    types.EntityMap
+	principal types.Entity
+}
+
+func (e requestEntities) Get(uid types.EntityUID) (types.Entity, bool) {
+	if uid == e.principal.UID {
+		return e.principal, true
+	}
+
+	entity, ok := e.static[uid]
+
+	return entity, ok
+}

@@ -20,6 +20,14 @@
 #                          (e.g. "ethpandaops" or "ethpandaops:Core")
 # The proxy logs a warning at startup for each entry left unreachable. With
 # auth mode "none" there is no user, so allowed_orgs is not enforced.
+#
+# Each allowed_orgs entry becomes a Cedar permit policy. `authorization.policies`
+# adds Cedar policies of your own; see docs/deployments.md for the schema.
+# authorization:
+#   policies: |
+#     @id("members-only")
+#     forbid (principal, action, resource)
+#       unless { principal in Group::"example-access" };
 
 server:
   # Address to listen on

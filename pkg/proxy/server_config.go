@@ -27,6 +27,9 @@ type ServerConfig struct {
 	// Auth holds authentication configuration.
 	Auth AuthConfig `yaml:"auth"`
 
+	// Authorization holds Cedar policies evaluated alongside allowed_orgs.
+	Authorization AuthorizationConfig `yaml:"authorization,omitempty"`
+
 	// ClickHouse holds ClickHouse cluster configurations.
 	ClickHouse []ClickHouseClusterConfig `yaml:"clickhouse,omitempty"`
 
@@ -130,6 +133,13 @@ func normalizeKeyPrefix(p string) string {
 	}
 
 	return strings.TrimRight(p, "/") + "/"
+}
+
+// AuthorizationConfig holds the Cedar policies the proxy evaluates on every
+// request, together with the permits compiled from allowed_orgs. Policies are
+// validated against PolicySchema at startup.
+type AuthorizationConfig struct {
+	Policies string `yaml:"policies,omitempty"`
 }
 
 // GitHubAPIConfig holds GitHub API configuration for the proxy. Set either
@@ -725,6 +735,10 @@ func (c *ServerConfig) Validate() error {
 		if _, err := c.GitHub.App.ToHandlerConfig(); err != nil {
 			return err
 		}
+	}
+
+	if _, err := ParsePolicies(c.Authorization.Policies); err != nil {
+		return fmt.Errorf("authorization.policies: %w", err)
 	}
 
 	// Validate at least one datasource is configured.

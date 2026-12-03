@@ -7,6 +7,10 @@ type AuthUser struct {
 	Subject  string
 	Username string
 	Groups   []string
+	// GitHubID and GitHubLogin are set when the token carries the verified
+	// github_id and github_login claims.
+	GitHubID    int64
+	GitHubLogin string
 }
 
 type authUserContextKey string

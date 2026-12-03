@@ -64,6 +64,9 @@ func (a *Auditor) Middleware() func(http.Handler) http.Handler {
 				wrapped.bodyCapture = &cappedBuffer{limit: a.maxBodyBytes}
 			}
 
+			ctx, decision := withAuthzDecision(r.Context())
+			r = r.WithContext(ctx)
+
 			// Call next handler.
 			next.ServeHTTP(wrapped, r)
 
@@ -87,6 +90,11 @@ func (a *Auditor) Middleware() func(http.Handler) http.Handler {
 				if len(proxyUser.Groups) > 0 {
 					fields["groups"] = proxyUser.Groups
 				}
+
+				if proxyUser.GitHubID > 0 {
+					fields["github_id"] = proxyUser.GitHubID
+					fields["github_login"] = proxyUser.GitHubLogin
+				}
 			} else if authUser := simpleauth.GetAuthUser(r.Context()); authUser != nil {
 				fields["subject"] = authUser.Subject
 				fields["username"] = authUser.Username
@@ -94,6 +102,14 @@ func (a *Auditor) Middleware() func(http.Handler) http.Handler {
 				if len(authUser.Groups) > 0 {
 					fields["groups"] = authUser.Groups
 				}
+			}
+
+			if decision.Action != "" {
+				fields["authz_principal"] = decision.Principal
+				fields["authz_action"] = decision.Action
+				fields["authz_resource"] = decision.Resource
+				fields["authz_allowed"] = decision.Allowed
+				fields["authz_policies"] = decision.Policies
 			}
 
 			if ds := r.Header.Get(handlers.DatasourceHeader); ds != "" {

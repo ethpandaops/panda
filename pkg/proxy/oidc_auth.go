@@ -51,6 +51,8 @@ type oidcTokenClaims struct {
 	Name              string   `json:"name"`
 	Groups            []string `json:"groups"`
 	Orgs              []string `json:"orgs"`
+	GitHubID          int64    `json:"github_id"`
+	GitHubLogin       string   `json:"github_login"`
 }
 
 var _ Authenticator = (*oidcAuthenticator)(nil)
@@ -207,9 +209,11 @@ func (a *oidcAuthenticator) Middleware() func(http.Handler) http.Handler {
 			username := firstNonEmpty(claims.PreferredUsername, claims.Email, claims.Name, subject)
 
 			ctx := withAuthUser(r.Context(), &AuthUser{
-				Subject:  subject,
-				Username: username,
-				Groups:   groups,
+				Subject:     subject,
+				Username:    username,
+				Groups:      groups,
+				GitHubID:    claims.GitHubID,
+				GitHubLogin: claims.GitHubLogin,
 			})
 
 			next.ServeHTTP(w, r.WithContext(ctx))
