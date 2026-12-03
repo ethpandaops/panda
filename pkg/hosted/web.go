@@ -1,0 +1,708 @@
+package hosted
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"io/fs"
+	"net/http"
+	"net/url"
+	"path"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/zitadel/oidc/v3/pkg/op"
+
+	"github.com/ethpandaops/panda/pkg/proxy"
+)
+
+const (
+	sessionCookie   = "panda_session"
+	loginCookie     = "panda_login"
+	sessionLifetime = 12 * time.Hour
+	csrfHeader      = "X-Panda-CSRF"
+)
+
+type permissionInfo struct {
+	ID                string `json:"id"`
+	Label             string `json:"label"`
+	Description       string `json:"description"`
+	Default           bool   `json:"default"`
+	Available         bool   `json:"available"`
+	UnavailableReason string `json:"unavailable_reason,omitempty"`
+}
+
+var permissionScopes = map[string]string{"read": proxy.ScopeRead, "trigger": proxy.ScopeTrigger}
+
+func permissionsFromScopes(scopes []string) []string {
+	out := []string{}
+
+	for _, id := range []string{"read", "trigger"} {
+		if slices.Contains(scopes, permissionScopes[id]) {
+			out = append(out, id)
+		}
+	}
+
+	return out
+}
+
+type agentInfo struct {
+	ClientID string `json:"client_id"`
+	Name     string `json:"name"`
+	Product  string `json:"product"`
+	Kind     string `json:"kind"`
+	Host     string `json:"host,omitempty"`
+	Verified bool   `json:"verified"`
+}
+
+func agentFromClient(c clientRecord, name string) agentInfo {
+	a := agentInfo{ClientID: c.ID, Name: firstNonEmpty(name, c.Name), Kind: c.Kind}
+	if c.Kind == clientKindMetadata {
+		a.Host = c.Host
+		a.Verified = true
+	}
+
+	a.Product = a.Name
+
+	return a
+}
+
+type webUser struct {
+	user
+	Admin bool
+}
+
+type webUserKey struct{}
+
+func (s *Service) webAPI(r chi.Router) {
+	r.Get("/info", s.handleInfo)
+
+	r.Group(func(r chi.Router) {
+		r.Use(s.requireSession)
+		r.Get("/session", s.handleSession)
+		r.Get("/connections", s.handleListConnections)
+		r.Patch("/connections/{id}", s.handleUpdateConnection)
+		r.Delete("/connections/{id}", s.handleRevokeConnection)
+		r.Delete("/connections", s.handleRevokeAll)
+		r.Get("/consent/{id}", s.handleGetConsent)
+		r.Post("/consent/{id}", s.handleDecideConsent)
+		r.Get("/device/{code}", s.handleGetDevice)
+		r.Post("/device/{code}", s.handleDecideDevice)
+		r.Get("/admin/usage", s.handleAdminUsage)
+	})
+}
+
+func (s *Service) handleInfo(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]string{
+		"mcp_url":        s.MCPURL(),
+		"connect_md_url": s.cfg.BaseURL + "/connect.md",
+		"base_url":       s.cfg.BaseURL,
+	})
+}
+
+func (s *Service) requireSession(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet && r.Header.Get(csrfHeader) == "" {
+			writeJSON(w, http.StatusForbidden, map[string]string{"error": "csrf", "message": "missing " + csrfHeader + " header"})
+			return
+		}
+
+		cookie, err := r.Cookie(sessionCookie)
+		if err != nil {
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthenticated", "message": "sign in first"})
+			return
+		}
+
+		principal, err := s.store.sessionPrincipal(r.Context(), sessionHash(cookie.Value))
+		if err != nil {
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthenticated", "message": "sign in first"})
+			return
+		}
+
+		u, err := s.store.getUser(r.Context(), principal)
+		if err != nil || u.UpstreamRevoked {
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthenticated", "message": "sign in again"})
+			return
+		}
+
+		ctx := context.WithValue(r.Context(), webUserKey{}, &webUser{user: u, Admin: s.isAdmin(u)})
+
+		next.ServeHTTP(w, r.WithContext(ctx))
+	})
+}
+
+func (s *Service) isAdmin(u user) bool {
+	if slices.Contains(s.cfg.Admins.Principals, u.Principal) {
+		return true
+	}
+
+	for _, g := range u.Groups {
+		if slices.Contains(s.cfg.Admins.Groups, g) {
+			return true
+		}
+	}
+
+	return false
+}
+
+func currentUser(r *http.Request) *webUser {
+	u, _ := r.Context().Value(webUserKey{}).(*webUser)
+
+	return u
+}
+
+func (s *Service) handleSession(w http.ResponseWriter, r *http.Request) {
+	u := currentUser(r)
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"principal":  u.Principal,
+		"username":   u.Username,
+		"name":       u.Name,
+		"avatar_url": u.AvatarURL,
+		"is_admin":   u.Admin,
+	})
+}
+
+type connectionView struct {
+	ID          string     `json:"id"`
+	Agent       agentInfo  `json:"agent"`
+	Permissions []string   `json:"permissions"`
+	CreatedAt   time.Time  `json:"created_at"`
+	LastUsedAt  *time.Time `json:"last_used_at"`
+	ExpiresAt   time.Time  `json:"expires_at"`
+	Calls7d     int64      `json:"calls_7d"`
+}
+
+func (s *Service) connectionView(g grantRecord) connectionView {
+	agent := agentFromClient(g.Client, g.AgentName)
+	agent.Product = g.Product
+
+	return connectionView{
+		ID:          g.ID,
+		Agent:       agent,
+		Permissions: permissionsFromScopes(g.Scopes),
+		CreatedAt:   g.CreatedAt,
+		LastUsedAt:  g.LastUsedAt,
+		ExpiresAt:   g.lastActivity().Add(s.cfg.IdleExpiry),
+		Calls7d:     g.Calls7d,
+	}
+}
+
+func (s *Service) handleListConnections(w http.ResponseWriter, r *http.Request) {
+	grants, err := s.store.listGrants(r.Context(), currentUser(r).Principal)
+	if err != nil {
+		s.serverError(w, err)
+		return
+	}
+
+	views := []connectionView{}
+
+	for _, g := range grants {
+		if g.active(time.Now(), s.cfg.IdleExpiry) {
+			views = append(views, s.connectionView(g))
+		}
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{"connections": views})
+}
+
+func scopesFromPermissions(ids []string) ([]string, bool) {
+	var scopes []string
+
+	for _, id := range ids {
+		scope, ok := permissionScopes[id]
+		if !ok {
+			return nil, false
+		}
+
+		if !slices.Contains(scopes, scope) {
+			scopes = append(scopes, scope)
+		}
+	}
+
+	return scopes, true
+}
+
+func (s *Service) handleUpdateConnection(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Permissions []string `json:"permissions"`
+	}
+
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "bad_request", "message": "invalid body"})
+		return
+	}
+
+	scopes, ok := scopesFromPermissions(body.Permissions)
+	if !ok || len(scopes) == 0 {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "bad_request", "message": "Choose at least one permission. To remove every permission, revoke the agent."})
+		return
+	}
+
+	u := currentUser(r)
+	id := chi.URLParam(r, "id")
+
+	_, perms := s.accessFor(r.Context(), u.Principal)
+	for _, p := range perms {
+		if !p.Available && slices.Contains(body.Permissions, p.ID) {
+			writeJSON(w, http.StatusForbidden, map[string]string{"error": "forbidden", "message": p.UnavailableReason})
+			return
+		}
+	}
+
+	if err := s.store.updateGrantScopes(r.Context(), u.Principal, id, scopes); err != nil {
+		s.notFoundOr(w, err)
+		return
+	}
+
+	grant, err := s.store.getGrant(r.Context(), id)
+	if err != nil {
+		s.serverError(w, err)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, s.connectionView(grant))
+}
+
+func (s *Service) handleRevokeConnection(w http.ResponseWriter, r *http.Request) {
+	if err := s.store.revokeGrant(r.Context(), currentUser(r).Principal, chi.URLParam(r, "id"), "revoked_by_user"); err != nil {
+		s.notFoundOr(w, err)
+		return
+	}
+
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Service) handleRevokeAll(w http.ResponseWriter, r *http.Request) {
+	if err := s.store.revokeAllGrants(r.Context(), currentUser(r).Principal, "revoked_by_user"); err != nil {
+		s.serverError(w, err)
+		return
+	}
+
+	w.WriteHeader(http.StatusNoContent)
+}
+
+type consentView struct {
+	ID          string           `json:"id"`
+	Flow        string           `json:"flow"`
+	Agent       agentInfo        `json:"agent"`
+	ExpiresAt   time.Time        `json:"expires_at"`
+	Permissions []permissionInfo `json:"permissions"`
+	Access      accessSummary    `json:"access"`
+}
+
+func (s *Service) handleGetConsent(w http.ResponseWriter, r *http.Request) {
+	req, err := s.store.getAuthRequest(r.Context(), chi.URLParam(r, "id"))
+	if err != nil || req.Approved {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "not_found", "message": "this request has expired or was already answered"})
+		return
+	}
+
+	client, err := s.store.getClient(r.Context(), req.ClientID)
+	if err != nil {
+		s.serverError(w, err)
+		return
+	}
+
+	access, perms := s.accessFor(r.Context(), currentUser(r).Principal)
+
+	writeJSON(w, http.StatusOK, consentView{
+		ID: req.ID, Flow: "authorization_code", Agent: agentFromClient(client, ""),
+		ExpiresAt: req.ExpiresAt, Permissions: perms, Access: access,
+	})
+}
+
+type decision struct {
+	Decision    string   `json:"decision"`
+	Permissions []string `json:"permissions"`
+}
+
+func (s *Service) readDecision(w http.ResponseWriter, r *http.Request, perms []permissionInfo) (bool, []string, bool) {
+	var d decision
+	if err := json.NewDecoder(r.Body).Decode(&d); err != nil || (d.Decision != "allow" && d.Decision != "deny") {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "bad_request", "message": "decision must be allow or deny"})
+		return false, nil, false
+	}
+
+	if d.Decision == "deny" {
+		return false, nil, true
+	}
+
+	var granted []string
+
+	for _, p := range perms {
+		if p.Available && slices.Contains(d.Permissions, p.ID) {
+			granted = append(granted, permissionScopes[p.ID])
+		}
+	}
+
+	if len(granted) == 0 {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "bad_request", "message": "allow at least one permission"})
+		return false, nil, false
+	}
+
+	return true, granted, true
+}
+
+func (s *Service) handleDecideConsent(w http.ResponseWriter, r *http.Request) {
+	u := currentUser(r)
+
+	req, err := s.store.getAuthRequest(r.Context(), chi.URLParam(r, "id"))
+	if err != nil || req.Approved {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "not_found", "message": "this request has expired or was already answered"})
+		return
+	}
+
+	client, err := s.store.getClient(r.Context(), req.ClientID)
+	if err != nil {
+		s.serverError(w, err)
+		return
+	}
+
+	_, perms := s.accessFor(r.Context(), u.Principal)
+
+	allow, scopes, ok := s.readDecision(w, r, perms)
+	if !ok {
+		return
+	}
+
+	if !allow {
+		_ = s.store.deleteAuthRequest(r.Context(), req.ID)
+
+		redirect, _ := url.Parse(req.RedirectURI)
+		q := redirect.Query()
+		q.Set("error", "access_denied")
+		q.Set("error_description", "the person declined")
+		q.Set("iss", s.cfg.BaseURL)
+
+		if req.State != "" {
+			q.Set("state", req.State)
+		}
+
+		redirect.RawQuery = q.Encode()
+		writeJSON(w, http.StatusOK, map[string]string{"redirect_url": redirect.String()})
+
+		return
+	}
+
+	agent := agentFromClient(client, "")
+	grant := grantRecord{
+		ID: "grt_" + randomToken(12), Principal: u.Principal, ClientID: client.ID,
+		AgentName: agent.Name, Product: agent.Product, Scopes: scopes,
+	}
+
+	if err := s.store.createGrant(r.Context(), grant); err != nil {
+		s.serverError(w, err)
+		return
+	}
+
+	req.Approved = true
+	req.Principal = u.Principal
+	req.GrantID = grant.ID
+	req.AuthTime = time.Now()
+	req.Scopes = append(req.Scopes, scopes...)
+
+	if err := s.store.putAuthRequest(r.Context(), req); err != nil {
+		s.serverError(w, err)
+		return
+	}
+
+	ctx := op.ContextWithIssuer(r.Context(), s.cfg.BaseURL)
+	writeJSON(w, http.StatusOK, map[string]string{"redirect_url": op.AuthCallbackURL(s.provider)(ctx, req.ID)})
+}
+
+func normalizeUserCode(code string) string {
+	code = strings.ToUpper(strings.TrimSpace(code))
+	code = strings.ReplaceAll(code, " ", "")
+
+	if len(code) == 8 && !strings.Contains(code, "-") {
+		code = code[:4] + "-" + code[4:]
+	}
+
+	return code
+}
+
+func (s *Service) pendingDevice(ctx context.Context, code string) (deviceRecord, clientRecord, error) {
+	d, err := s.store.deviceByUserCode(ctx, normalizeUserCode(code))
+	if err != nil || d.Decided || time.Now().After(d.ExpiresAt) {
+		return d, clientRecord{}, errNotFound
+	}
+
+	c, err := s.store.getClient(ctx, d.ClientID)
+
+	return d, c, err
+}
+
+func (s *Service) handleGetDevice(w http.ResponseWriter, r *http.Request) {
+	d, client, err := s.pendingDevice(r.Context(), chi.URLParam(r, "code"))
+	if err != nil {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "not_found", "message": "this code is wrong, expired, or was already used"})
+		return
+	}
+
+	access, perms := s.accessFor(r.Context(), currentUser(r).Principal)
+
+	writeJSON(w, http.StatusOK, consentView{
+		ID: d.UserCode, Flow: "device", Agent: deviceAgent(client, d),
+		ExpiresAt: d.ExpiresAt, Permissions: perms, Access: access,
+	})
+}
+
+func deviceAgent(c clientRecord, d deviceRecord) agentInfo {
+	a := agentFromClient(c, d.AgentName)
+	if c.Kind == clientKindDevice && d.AgentName == "" {
+		a.Name = "Unnamed agent"
+		a.Product = a.Name
+	}
+
+	return a
+}
+
+func (s *Service) handleDecideDevice(w http.ResponseWriter, r *http.Request) {
+	u := currentUser(r)
+
+	d, client, err := s.pendingDevice(r.Context(), chi.URLParam(r, "code"))
+	if err != nil {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "not_found", "message": "this code is wrong, expired, or was already used"})
+		return
+	}
+
+	_, perms := s.accessFor(r.Context(), u.Principal)
+
+	allow, scopes, ok := s.readDecision(w, r, perms)
+	if !ok {
+		return
+	}
+
+	grantID := ""
+
+	if allow {
+		agent := deviceAgent(client, d)
+		grant := grantRecord{
+			ID: "grt_" + randomToken(12), Principal: u.Principal, ClientID: client.ID,
+			AgentName: agent.Name, Product: agent.Product, Scopes: scopes,
+		}
+
+		if err := s.store.createGrant(r.Context(), grant); err != nil {
+			s.serverError(w, err)
+			return
+		}
+
+		grantID = grant.ID
+	}
+
+	if err := s.store.decideDevice(r.Context(), d.UserCode, u.Principal, grantID, !allow); err != nil {
+		s.notFoundOr(w, err)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]bool{"agent_waiting": s.agentWaiting(d.DeviceCode)})
+}
+
+func (s *Service) handleAdminUsage(w http.ResponseWriter, r *http.Request) {
+	if !currentUser(r).Admin {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "forbidden", "message": "admins only"})
+		return
+	}
+
+	totals, err := s.store.usageTotals(r.Context())
+	if err != nil {
+		s.serverError(w, err)
+		return
+	}
+
+	products, err := s.store.usageByProduct(r.Context())
+	if err != nil {
+		s.serverError(w, err)
+		return
+	}
+
+	daily, err := s.store.dailyUsage(r.Context(), 30)
+	if err != nil {
+		s.serverError(w, err)
+		return
+	}
+
+	if products == nil {
+		products = []productUsage{}
+	}
+
+	if daily == nil {
+		daily = []dailyUsage{}
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"generated_at": time.Now().UTC(),
+		"totals":       totals,
+		"products":     products,
+		"daily":        daily,
+	})
+}
+
+func (s *Service) serverError(w http.ResponseWriter, err error) {
+	s.log.WithError(err).Error("Hosted request failed")
+	writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "internal", "message": "something went wrong"})
+}
+
+func (s *Service) notFoundOr(w http.ResponseWriter, err error) {
+	if errors.Is(err, errNotFound) {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "not_found", "message": "not found"})
+		return
+	}
+
+	s.serverError(w, err)
+}
+
+type loginState struct {
+	State    string `json:"s"`
+	Verifier string `json:"v"`
+	Nonce    string `json:"n"`
+	ReturnTo string `json:"r"`
+}
+
+func safeReturnTo(raw string) string {
+	if !strings.HasPrefix(raw, "/") || strings.HasPrefix(raw, "//") || strings.HasPrefix(raw, "/\\") {
+		return "/"
+	}
+
+	return raw
+}
+
+func (s *Service) secureCookies() bool {
+	return strings.HasPrefix(s.cfg.BaseURL, "https://")
+}
+
+func (s *Service) handleLogin(w http.ResponseWriter, r *http.Request) {
+	st := loginState{
+		State:    randomToken(16),
+		Verifier: randomToken(32),
+		Nonce:    randomToken(16),
+		ReturnTo: safeReturnTo(r.URL.Query().Get("return_to")),
+	}
+
+	data, _ := json.Marshal(st)
+
+	http.SetCookie(w, &http.Cookie{
+		Name: loginCookie, Value: base64.RawURLEncoding.EncodeToString(s.sealer.seal(data)),
+		Path: "/auth", MaxAge: 600, HttpOnly: true, Secure: s.secureCookies(), SameSite: http.SameSiteLaxMode,
+	})
+
+	http.Redirect(w, r, s.upstream.authCodeURL(st.State, st.Verifier, st.Nonce), http.StatusFound)
+}
+
+func (s *Service) handleLoginCallback(w http.ResponseWriter, r *http.Request) {
+	cookie, err := r.Cookie(loginCookie)
+	if err != nil {
+		http.Redirect(w, r, "/auth/login", http.StatusFound)
+		return
+	}
+
+	http.SetCookie(w, &http.Cookie{Name: loginCookie, Path: "/auth", MaxAge: -1})
+
+	sealed, err := base64.RawURLEncoding.DecodeString(cookie.Value)
+	if err != nil {
+		http.Error(w, "invalid sign-in state", http.StatusBadRequest)
+		return
+	}
+
+	data, err := s.sealer.open(sealed)
+	if err != nil {
+		http.Error(w, "invalid sign-in state", http.StatusBadRequest)
+		return
+	}
+
+	var st loginState
+	if err := json.Unmarshal(data, &st); err != nil || r.URL.Query().Get("state") != st.State {
+		http.Error(w, "sign-in state does not match; start again", http.StatusBadRequest)
+		return
+	}
+
+	if e := r.URL.Query().Get("error"); e != "" {
+		http.Redirect(w, r, "/?signin_error=denied", http.StatusFound)
+		return
+	}
+
+	id, err := s.upstream.exchange(r.Context(), r.URL.Query().Get("code"), st.Verifier, st.Nonce)
+	if err != nil {
+		s.log.WithError(err).Warn("Sign-in failed")
+		http.Redirect(w, r, "/?signin_error=failed", http.StatusFound)
+
+		return
+	}
+
+	session := randomToken(32)
+	if err := s.store.createSession(r.Context(), sessionHash(session), id.Principal, time.Now().Add(sessionLifetime)); err != nil {
+		s.serverError(w, err)
+		return
+	}
+
+	http.SetCookie(w, &http.Cookie{
+		Name: sessionCookie, Value: session, Path: "/", MaxAge: int(sessionLifetime.Seconds()),
+		HttpOnly: true, Secure: s.secureCookies(), SameSite: http.SameSiteLaxMode,
+	})
+
+	http.Redirect(w, r, st.ReturnTo, http.StatusFound)
+}
+
+func (s *Service) handleLogout(w http.ResponseWriter, r *http.Request) {
+	if r.Header.Get(csrfHeader) == "" {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "csrf", "message": "missing " + csrfHeader + " header"})
+		return
+	}
+
+	if cookie, err := r.Cookie(sessionCookie); err == nil {
+		_ = s.store.deleteSession(r.Context(), sessionHash(cookie.Value))
+	}
+
+	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Path: "/", MaxAge: -1})
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Service) mountWebApp(r chi.Router) {
+	if s.web == nil {
+		r.Get("/", func(w http.ResponseWriter, _ *http.Request) {
+			http.Error(w, "the web app is not built into this binary", http.StatusNotFound)
+		})
+
+		return
+	}
+
+	files := http.FileServer(http.FS(s.web))
+
+	index := func(w http.ResponseWriter, _ *http.Request) {
+		data, err := fs.ReadFile(s.web, "index.html")
+		if err != nil {
+			http.Error(w, "web app missing", http.StatusInternalServerError)
+			return
+		}
+
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-cache")
+		_, _ = w.Write(data)
+	}
+
+	r.Get("/assets/*", func(w http.ResponseWriter, req *http.Request) {
+		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		files.ServeHTTP(w, req)
+	})
+
+	r.NotFound(func(w http.ResponseWriter, req *http.Request) {
+		if req.Method != http.MethodGet {
+			http.NotFound(w, req)
+			return
+		}
+
+		name := strings.TrimPrefix(path.Clean(req.URL.Path), "/")
+		if name != "" && !strings.HasSuffix(name, "/") {
+			if info, err := fs.Stat(s.web, name); err == nil && !info.IsDir() {
+				files.ServeHTTP(w, req)
+				return
+			}
+		}
+
+		index(w, req)
+	})
+}

@@ -2,6 +2,8 @@
 package config
 
 import (
+	"github.com/ethpandaops/panda/pkg/hosted"
+
 	"bytes"
 	"fmt"
 	"os"
@@ -40,6 +42,9 @@ type Config struct {
 	Storage        StorageConfig        `yaml:"storage"`
 	Observability  ObservabilityConfig  `yaml:"observability"`
 	ConsensusSpecs ConsensusSpecsConfig `yaml:"consensus_specs,omitempty"`
+	// Hosted runs the server as hosted panda for personal agents. See
+	// docs/deployments.md.
+	Hosted *hosted.Config `yaml:"hosted,omitempty"`
 
 	path string `yaml:"-"`
 }

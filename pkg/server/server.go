@@ -19,6 +19,7 @@ import (
 	"github.com/ethpandaops/panda/pkg/cartographoor"
 	"github.com/ethpandaops/panda/pkg/config"
 	"github.com/ethpandaops/panda/pkg/consensusspecs"
+	"github.com/ethpandaops/panda/pkg/hosted"
 	"github.com/ethpandaops/panda/pkg/module"
 	"github.com/ethpandaops/panda/pkg/observability"
 	"github.com/ethpandaops/panda/pkg/proxy"
@@ -67,6 +68,8 @@ type service struct {
 
 	blockArchiveCacheOnce         sync.Once
 	blockArchiveNetworksCacheInst *blockArchiveNetworksCache
+
+	hosted *hosted.Service
 }
 
 // NewService creates a new MCP server service.
@@ -306,29 +309,13 @@ func (s *service) runHTTP(ctx context.Context) error {
 
 	s.log.WithField("address", addr).Info("Running MCP server with HTTP transport (SSE + streamable-http)")
 
-	// Create SSE server.
-	sseOpts := []mcpserver.SSEOption{
-		mcpserver.WithKeepAlive(true),
+	var handler http.Handler
+
+	if s.hosted != nil {
+		handler = s.buildHostedHandler()
+	} else {
+		handler = s.buildLocalHandler()
 	}
-
-	if s.cfg.BaseURL != "" {
-		sseOpts = append(sseOpts, mcpserver.WithBaseURL(s.cfg.BaseURL))
-	}
-
-	s.sseServer = mcpserver.NewSSEServer(s.mcpServer, sseOpts...)
-
-	// Create streamable-http server.
-	s.streamableHTTPServer = mcpserver.NewStreamableHTTPServer(s.mcpServer)
-
-	// Mount both transports on the same handler.
-	handler := s.buildHTTPHandler(map[string]http.Handler{
-		"/sse":       s.sseServer,
-		"/sse/*":     s.sseServer,
-		"/message":   s.sseServer,
-		"/message/*": s.sseServer,
-		"/mcp":       s.streamableHTTPServer,
-		"/mcp/*":     s.streamableHTTPServer,
-	})
 
 	s.httpServer = &http.Server{
 		Addr:              addr,
@@ -361,6 +348,31 @@ func (s *service) runHTTP(ctx context.Context) error {
 
 		return nil
 	}
+}
+
+func (s *service) buildLocalHandler() http.Handler {
+	sseOpts := []mcpserver.SSEOption{
+		mcpserver.WithKeepAlive(true),
+	}
+
+	if s.cfg.BaseURL != "" {
+		sseOpts = append(sseOpts, mcpserver.WithBaseURL(s.cfg.BaseURL))
+	}
+
+	s.sseServer = mcpserver.NewSSEServer(s.mcpServer, sseOpts...)
+
+	// Create streamable-http server.
+	s.streamableHTTPServer = mcpserver.NewStreamableHTTPServer(s.mcpServer)
+
+	// Mount both transports on the same handler.
+	return s.buildHTTPHandler(map[string]http.Handler{
+		"/sse":       s.sseServer,
+		"/sse/*":     s.sseServer,
+		"/message":   s.sseServer,
+		"/message/*": s.sseServer,
+		"/mcp":       s.streamableHTTPServer,
+		"/mcp/*":     s.streamableHTTPServer,
+	})
 }
 
 // buildHTTPHandler creates an HTTP handler with health, API, and MCP routes.

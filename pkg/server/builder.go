@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"strings"
 
 	"github.com/sirupsen/logrus"
@@ -13,6 +14,7 @@ import (
 	"github.com/ethpandaops/panda/pkg/config"
 	"github.com/ethpandaops/panda/pkg/consensusspecs"
 	"github.com/ethpandaops/panda/pkg/eips"
+	"github.com/ethpandaops/panda/pkg/hosted"
 	"github.com/ethpandaops/panda/pkg/module"
 	"github.com/ethpandaops/panda/pkg/resource"
 	"github.com/ethpandaops/panda/pkg/searchruntime"
@@ -20,6 +22,7 @@ import (
 	"github.com/ethpandaops/panda/pkg/serverapi"
 	"github.com/ethpandaops/panda/pkg/tool"
 	"github.com/ethpandaops/panda/runbooks"
+	"github.com/ethpandaops/panda/web"
 )
 
 // Dependencies contains all the services required to run the MCP server.
@@ -147,8 +150,32 @@ func (b *Builder) Build(ctx context.Context) (Service, error) {
 	proxyAuthMeta := buildProxyAuthMetadata(b.cfg)
 	credentials := newCredentialController(b.log, proxyAuthMeta)
 
-	// Create and return the server service.
-	return NewService(
+	var hostedSvc *hosted.Service
+
+	if b.cfg.Hosted != nil {
+		dist, err := fs.Sub(web.Dist, "dist")
+		if err != nil {
+			_ = cleanup(ctx)
+
+			return nil, err
+		}
+
+		hostedSvc, err = hosted.New(ctx, *b.cfg.Hosted, hosted.Options{Log: b.log, ProxyURL: b.cfg.Proxy.URL, Web: dist})
+		if err != nil {
+			_ = cleanup(ctx)
+
+			return nil, fmt.Errorf("starting hosted mode: %w", err)
+		}
+
+		stopDeps := cleanup
+		cleanup = func(stopCtx context.Context) error {
+			hostedSvc.Close()
+
+			return stopDeps(stopCtx)
+		}
+	}
+
+	svc := NewService(
 		b.log,
 		b.cfg.Server,
 		toolReg,
@@ -162,7 +189,11 @@ func (b *Builder) Build(ctx context.Context) (Service, error) {
 		proxyAuthMeta,
 		credentials,
 		cleanup,
-	), nil
+	)
+
+	svc.(*service).hosted = hostedSvc
+
+	return svc, nil
 }
 
 // buildToolRegistry creates and populates the tool registry.

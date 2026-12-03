@@ -13,6 +13,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/ethpandaops/panda/pkg/attribution"
+	"github.com/ethpandaops/panda/pkg/hosted"
 	"github.com/ethpandaops/panda/pkg/module"
 	"github.com/ethpandaops/panda/pkg/proxy"
 	"github.com/ethpandaops/panda/pkg/serverapi"
@@ -542,12 +543,22 @@ func (s *service) proxyRequestWithService(
 			}
 		}
 		req.Header.Del("Authorization")
+		req.Header.Del(proxy.DelegationHeader)
 
 		if v := attribution.FromContext(ctx); v != "" {
 			req.Header.Set(attribution.Header, v)
 		}
 
-		if token := proxySvc.RegisterToken(); token != "" && token != proxy.NoAuthToken {
+		if s.hosted != nil {
+			delegated, err := hosted.ProxyHeaders(ctx)
+			if err != nil {
+				return nil, http.StatusUnauthorized, nil, err
+			}
+
+			for key, values := range delegated {
+				req.Header[key] = values
+			}
+		} else if token := proxySvc.RegisterToken(); token != "" && token != proxy.NoAuthToken {
 			req.Header.Set("Authorization", "Bearer "+token)
 		}
 
@@ -572,7 +583,7 @@ func (s *service) proxyRequestWithService(
 
 	// One invalidate-and-retry on auth rejection covers a token revoked
 	// server-side before the local refresh buffer kicks in.
-	if status == http.StatusUnauthorized || status == http.StatusForbidden {
+	if s.hosted == nil && (status == http.StatusUnauthorized || status == http.StatusForbidden) {
 		proxySvc.Invalidate()
 
 		return send()
