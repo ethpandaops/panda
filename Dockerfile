@@ -7,7 +7,22 @@
 #   docker run -p 2480:2480 panda:latest
 
 # =============================================================================
-# Stage 1: Go builder
+# Stage 1: Web app
+# =============================================================================
+FROM node:24-bookworm-slim AS web
+
+RUN corepack enable
+
+WORKDIR /web
+
+COPY web/package.json web/pnpm-lock.yaml web/pnpm-workspace.yaml ./
+RUN pnpm install --frozen-lockfile
+
+COPY web/ ./
+RUN pnpm build
+
+# =============================================================================
+# Stage 2: Go builder
 # =============================================================================
 FROM golang:1.26.11-bookworm@sha256:dc40a13b61304647ed7e5d581d246b86413dfc29d63c6d018310feb93cd98fc0 AS builder
 
@@ -28,6 +43,8 @@ COPY modules/ modules/
 COPY internal/ internal/
 COPY runbooks/ runbooks/
 COPY datasets/ datasets/
+COPY web/embed.go web/
+COPY --from=web /web/dist/ web/dist/
 
 # Build with version info
 ARG VERSION=dev
@@ -48,7 +65,7 @@ RUN CGO_ENABLED=0 GOOS=linux go build \
     -o panda-proxy ./cmd/proxy
 
 # =============================================================================
-# Stage 2: Runtime
+# Stage 3: Runtime
 # =============================================================================
 FROM debian:bookworm-slim@sha256:3783cc01769c7b2b1b83a5c5ad96c815348e28ed7da68e2e3687004faa906251
 
