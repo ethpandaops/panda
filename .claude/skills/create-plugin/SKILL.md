@@ -21,9 +21,10 @@ modules/{name}/
 ├── config.go
 ├── module.go
 ├── examples.go
-├── examples.yaml
-└── python/{name}.py
+└── examples.yaml
 ```
+
+Add `pkg/cli/{name}.go` for the module's `panda {name} ...` commands.
 
 Add these when needed:
 - `resources.go` for custom MCP resources
@@ -47,50 +48,47 @@ Add these when needed:
    Wire the module's handler into dispatch.
 4. `pkg/proxy/server_config.go`
    Add proxy server config translation only if the module needs proxy-held credentials or typed proxy config.
-5. `sandbox/ethpandaops/ethpandaops/__init__.py`
-   Add the lazy import if the module exposes a Python module.
-6. `sandbox/Dockerfile`
-   Copy `modules/{name}/python/{name}.py` into the installed `ethpandaops` package.
+5. `pkg/cli/{name}.go`
+   Add the `panda {name}` command group (`GroupID: groupDirect`) with one subcommand per operation, registered in `init()`.
 
 ## Architecture Rules
 
-- Do **not** add a new MCP tool. MCP stays limited to platform primitives.
+- Do **not** add a new MCP tool. MCP stays limited to search and resources; data access goes through the `panda` CLI.
 - Module semantics live in Go.
-- Python wrappers stay thin and go through `sandbox/ethpandaops/ethpandaops/_runtime.py`.
+- A module exposes behavior through server operations, CLI commands, examples, and resources — nothing else.
 - Default remote execution path is `POST /api/v1/operations/{module.operation}`.
 - Server operation handlers own validation, defaults, routing, and error mapping.
 - Upstream-backed bulk data must stay passthrough when possible.
   Do not materialize large tables into row-object JSON in the server.
 - Small synthetic/object operations can still return the JSON envelope.
-- Credentials never go into the sandbox. Only metadata and server runtime tokens do.
+- Credentials stay in the proxy. The server and CLI only see metadata and server runtime tokens.
 
 ## Module Contract
 
 Implement `module.Module` from `pkg/module/module.go` and only the optional capability interfaces you need:
 - base lifecycle: `Name`, `Init`, `ApplyDefaults`, `Validate`, `Start`, `Stop`
-- optional capabilities: `SandboxEnvProvider`, `DatasourceInfoProvider`, `ExamplesProvider`, `PythonAPIDocsProvider`, `ResourceProvider`
-
-## Python Rules
-
-- Keep Python ergonomic, not semantic.
-- `clickhouse.query(...)` style wrappers should call `_runtime` helpers and parse only at the edge.
-- If the operation returns bulk tables, prefer streaming formats like TSV instead of normalized JSON rows.
-- If the operation already returns useful upstream JSON, return that JSON rather than reshaping it in Python.
+- optional capabilities: `DatasourceInfoProvider`, `ExamplesProvider`, `ResourceProvider`, plus the wiring hooks in the same file (`ProxyAware`, `ProxyDiscoverable`, `CartographoorAware`, `DefaultEnabled`, ...)
 
 ## CLI Rules
 
-- Module-specific CLI commands should be thin adapters over server operations.
+- Module-specific CLI commands are thin adapters over server operations (`runServerOperation` / `runServerOperationRaw`).
 - Do not duplicate validation/default logic already implemented in the server operation handler.
 - Pretty-printing belongs in CLI; semantic behavior does not.
+- Every command honors the global `--json` / `-o json` output so agents can pipe it into `jq`.
+- If the operation returns bulk tables, prefer streaming formats like TSV instead of normalized JSON rows.
+- If the operation already returns useful upstream JSON, print that JSON rather than reshaping it.
+- Put runnable examples in the command's `Long` help.
+
+## Examples And Resources
+
+- `examples.yaml` holds worked examples a reader runs with the module's `panda` CLI commands; they feed `panda search examples`.
+- Add `resources.go` when the module has reference data (datasource details, schemas, network lists) worth reading through MCP resources or `panda read`.
 
 ## Checklist
 
 - [ ] New module implements `module.Module`
-- [ ] Examples and Python API docs are added
+- [ ] Examples (and resources, if any) are added
 - [ ] Server operation handler is wired into `pkg/server/operations_dispatch.go`
 - [ ] No new MCP tool was added
-- [ ] Python module is thin and copied via `sandbox/Dockerfile`
-- [ ] CLI, if added, calls operations instead of bespoke transport logic
+- [ ] `panda {name}` commands call operations instead of bespoke transport logic and support `--json`
 - [ ] `go test ./...` passes
-- [ ] `python3 -m py_compile ...` passes for touched Python files
-- [ ] `make docker-sandbox` builds if sandbox files changed

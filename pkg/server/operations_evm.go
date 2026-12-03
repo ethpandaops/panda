@@ -24,8 +24,8 @@ const faucetClaimTimeout = 12 * time.Minute
 // transaction, which can precede inclusion — so the operation waits for the
 // receipt itself before returning.
 //
-// Each receipt poll batch is deliberately short. Mining already burns most of the caller's
-// budget (sandbox.timeout defaults to 60s). Jobs continue polling within
+// Each receipt poll batch is deliberately short so a waiting caller gets an
+// answer within a typical request timeout. Jobs continue polling within
 // their own lifetime; synchronous compatibility can return an unconfirmed hash.
 const (
 	faucetReceiptTimeout      = 30 * time.Second

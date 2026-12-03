@@ -350,7 +350,7 @@ func (s *server) registerRoutes() {
 	// Auth metadata endpoint (no auth required) — lets clients discover auth settings.
 	s.mux.HandleFunc("/auth/metadata", s.handleAuthMetadata)
 
-	// Datasources info endpoint (for discovery by MCP server and Python modules).
+	// Datasources info endpoint (for discovery by the panda server).
 	// Build middleware chain.
 	chain := s.buildMiddlewareChain()
 

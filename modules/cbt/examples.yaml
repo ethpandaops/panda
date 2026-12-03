@@ -5,39 +5,18 @@ cbt_model_discovery:
     - name: List all models
       description: List all CBT data models for a network
       query: |
-        from ethpandaops import cbt
-
-        # List networks with CBT
-        networks = cbt.list_networks()
-        print(f"Networks with CBT: {[n['name'] for n in networks]}")
-
-        # List all models for a network
-        network = networks[0]["name"]
-        models = cbt.list_models(network)
-        print(f"\nModels for {network}:")
-        for m in models:
-            print(f"  - {m.get('id', 'unknown')}: {m.get('type', 'unknown')}")
+        panda cbt networks
+        panda cbt models mainnet
 
     - name: Find the model behind a table
       description: Search models by name to find the transformation that builds a table
       query: |
-        from ethpandaops import cbt
-
-        network = "mainnet"
-        matches = cbt.list_models(network, search="fct_block")
-        for m in matches:
-            print(f"  - {m['id']} ({m['type']})")
+        panda cbt models mainnet --search fct_block
 
     - name: Get external model details
       description: Get details of a raw source table by ID (database.table)
       query: |
-        from ethpandaops import cbt
-
-        network = "mainnet"
-        model = cbt.get_external_model(network, "default.beacon_api_eth_v1_events_block")
-        print(f"Model: {model.get('id')}")
-        print(f"Interval type: {model.get('interval', {}).get('type')}")
-        print(f"Lag: {model.get('lag')}")
+        panda cbt external mainnet default.beacon_api_eth_v1_events_block | jq '{id, interval_type: .interval.type, lag}'
 
 cbt_table_bounds:
   name: Table Bounds and Coverage
@@ -53,26 +32,13 @@ cbt_table_bounds:
         slot-type models are unix seconds; multiple ranges mean there are
         gaps.
       query: |
-        from datetime import datetime, timezone
-
-        from ethpandaops import cbt
-
-        network = "mainnet"
-        coverage = cbt.get_transformation_coverage(network, f"{network}.fct_block")
-        for r in coverage.get("ranges", []):
-            start = datetime.fromtimestamp(r["position"], tz=timezone.utc)
-            end = datetime.fromtimestamp(r["position"] + r["interval"], tz=timezone.utc)
-            print(f"  {start} -> {end}")
+        panda cbt coverage mainnet mainnet.fct_block
 
     - name: Check raw data bounds
       description: Get the min/max available positions for every external source table
       query: |
-        from ethpandaops import cbt
-
-        network = "mainnet"
-        bounds = cbt.get_external_bounds(network)
-        for b in bounds:
-            print(f"  - {b['id']}: {b.get('min')}..{b.get('max')}")
+        panda cbt bounds mainnet
+        panda cbt bounds mainnet default.canonical_beacon_block
 
     - name: Debug why data is missing at a position
       description: >-
@@ -80,15 +46,8 @@ cbt_table_bounds:
         model's coverage window, each dependency's bounds and gaps, and the
         blocking reasons
       query: |
-        from ethpandaops import cbt
-
-        network = "mainnet"
-        position = 1749600000  # unix seconds for slot-type models
-        debug = cbt.debug_coverage(network, f"{network}.fct_block", position)
-        print(f"Can process: {debug.get('can_process')}")
-        print(f"Validation: {debug.get('validation')}")
-        for dep in debug.get("dependencies", []):
-            print(f"  dep {dep.get('id')}: {dep.get('coverage_status')} bounds={dep.get('bounds')}")
+        panda cbt coverage mainnet mainnet.fct_block --at 1749600000 \
+          | jq '{can_process, validation, dependencies: [.dependencies[]? | {id, coverage_status, bounds}]}'
 
 cbt_transformation_status:
   name: Transformation Status
@@ -97,30 +56,16 @@ cbt_transformation_status:
     - name: List transformations
       description: List all data transformations and their types
       query: |
-        from ethpandaops import cbt
-
-        network = "mainnet"
-        transformations = cbt.list_transformations(network)
-        print(f"Transformations for {network}:")
-        for t in transformations:
-            print(f"  - {t.get('id', 'unknown')}: type={t.get('type', 'unknown')}")
+        panda cbt transformations mainnet
+        panda cbt transformations mainnet --type incremental
 
     - name: Inspect a transformation
       description: >-
         Fetch details for a transformation when you need its metadata,
         schedule, or definition while debugging CBT pipeline behavior.
       query: |
-        from ethpandaops import cbt
-
-        network = "mainnet"
-        model_id = f"{network}.fct_block"  # replace with the target transformation ID
-        t = cbt.get_transformation(network, model_id)
-        print(f"ID: {t.get('id')}")
-        print(f"Type: {t.get('type')}")
-        print(f"Content type: {t.get('content_type')}")
-        print(f"Schedules: {t.get('schedules')}")
-        print("\nDefinition:")
-        print(t.get("content", ""))
+        panda cbt transformation mainnet mainnet.fct_block | jq '{id, type, content_type, schedules}'
+        panda cbt transformation mainnet mainnet.fct_block | jq -r '.content'
 
 cbt_scheduled_runs:
   name: Scheduled Runs
@@ -129,25 +74,14 @@ cbt_scheduled_runs:
     - name: Check scheduled runs
       description: View last-run times for scheduled transformations
       query: |
-        from ethpandaops import cbt
-
-        network = "mainnet"
-        runs = cbt.get_scheduled_runs(network)
-        print(f"Scheduled runs for {network}:")
-        for r in runs:
-            print(f"  - {r.get('id', 'unknown')}: last_run={r.get('last_run')}")
+        panda cbt runs mainnet
 
     - name: Get interval types
       description: >-
         Get the interval type definitions that map positions to human units
         (e.g. slot positions are unix seconds)
       query: |
-        from ethpandaops import cbt
-
-        network = "mainnet"
-        intervals = cbt.get_interval_types(network)
-        print(f"Interval types for {network}:")
-        print(intervals)
+        panda cbt intervals mainnet
 
 cbt_deep_links:
   name: Deep Links
@@ -156,8 +90,4 @@ cbt_deep_links:
     - name: Generate model links
       description: Create deep links to the CBT web UI for models
       query: |
-        from ethpandaops import cbt
-
-        network = "mainnet"
-        link = cbt.link_model(network, f"{network}.fct_block")
-        print(f"View in CBT: {link}")
+        panda cbt link mainnet mainnet.fct_block

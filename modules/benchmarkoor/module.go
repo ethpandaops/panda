@@ -7,7 +7,6 @@ package benchmarkoor
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"maps"
 	"sync"
@@ -20,10 +19,8 @@ import (
 var (
 	_ module.Module                 = (*Module)(nil)
 	_ module.ProxyDiscoverable      = (*Module)(nil)
-	_ module.SandboxEnvProvider     = (*Module)(nil)
 	_ module.DatasourceInfoProvider = (*Module)(nil)
 	_ module.ExamplesProvider       = (*Module)(nil)
-	_ module.PythonAPIDocsProvider  = (*Module)(nil)
 )
 
 // Module implements the module.Module interface for benchmarkoor.
@@ -93,38 +90,6 @@ func (m *Module) Validate() error {
 	return nil
 }
 
-// SandboxEnv returns environment variables for the sandbox.
-func (m *Module) SandboxEnv() (map[string]string, error) {
-	m.dsMu.RLock()
-	defer m.dsMu.RUnlock()
-
-	if len(m.datasources) == 0 {
-		return nil, nil
-	}
-
-	type datasourceInfo struct {
-		Name        string `json:"name"`
-		Description string `json:"description"`
-	}
-
-	infos := make([]datasourceInfo, 0, len(m.datasources))
-	for _, ds := range m.datasources {
-		infos = append(infos, datasourceInfo{
-			Name:        ds.Name,
-			Description: ds.Description,
-		})
-	}
-
-	infosJSON, err := json.Marshal(infos)
-	if err != nil {
-		return nil, fmt.Errorf("marshaling benchmarkoor datasource info: %w", err)
-	}
-
-	return map[string]string{
-		"ETHPANDAOPS_BENCHMARKOOR_DATASOURCES": string(infosJSON),
-	}, nil
-}
-
 // DatasourceInfo returns datasource metadata for datasources:// resources.
 func (m *Module) DatasourceInfo() []types.DatasourceInfo {
 	m.dsMu.RLock()
@@ -142,29 +107,6 @@ func (m *Module) Examples() map[string]types.ExampleCategory {
 	maps.Copy(result, queryExamples)
 
 	return result
-}
-
-// PythonAPIDocs returns the benchmarkoor module documentation.
-func (m *Module) PythonAPIDocs() map[string]types.ModuleDoc {
-	return map[string]types.ModuleDoc{
-		"benchmarkoor": {
-			Description: "Query benchmarkoor for execution-client benchmark results: runs, suites, per-test gas throughput (MGas/s), and per-block EL timing",
-			Functions: map[string]types.FunctionDoc{
-				"list_datasources": {Signature: "list_datasources() -> list[dict]", Description: "List available benchmarkoor datasources"},
-				"list_runs":        {Signature: "list_runs(datasource=None, client=None, status=None, suite_hash=None, filters=None, order=None, select=None, limit=100, offset=0) -> list[dict]", Description: "Query indexed benchmark runs (PostgREST-style filters, e.g. {'tests_failed': 'gt.0'})"},
-				"get_run":          {Signature: "get_run(run_id, datasource=None) -> dict", Description: "Get one indexed run by run_id, including per-step stats (steps_json)"},
-				"list_suites":      {Signature: "list_suites(datasource=None, filters=None, order=None, limit=100, offset=0) -> list[dict]", Description: "List indexed test suites (suite_hash, name, tests_total)"},
-				"get_suite_stats":  {Signature: "get_suite_stats(suite_hash, datasource=None, max_runs_per_client=None) -> dict", Description: "Per-test duration/gas history for a suite, keyed by test name, across recent runs per client"},
-				"query_test_stats": {Signature: "query_test_stats(datasource=None, run_id=None, client=None, test_name=None, suite_hash=None, filters=None, order=None, select=None, limit=100, offset=0) -> list[dict]", Description: "Query per-test stats rows (gas, time, MGas/s, CPU/memory/disk resource deltas)"},
-				"query_block_logs": {Signature: "query_block_logs(datasource=None, run_id=None, client=None, test_name=None, filters=None, order=None, select=None, limit=100, offset=0) -> list[dict]", Description: "Query per-block EL timing rows (execution/state-read/hash/commit ms, throughput, state and cache counters)"},
-				"list_live_runs":   {Signature: "list_live_runs(datasource=None) -> list[dict]", Description: "List currently-running benchmark runs with live progress"},
-				"get_index":        {Signature: "get_index(datasource=None) -> dict", Description: "Full run index (all runs with instance metadata and step summaries)"},
-				"get_file":         {Signature: "get_file(path, datasource=None) -> dict | list | bytes", Description: "Fetch a stored result file (e.g. '<discovery_path>/runs/<run_id>/result.json'); JSON is parsed, other content returns bytes, S3-backed instances return {'url': presigned}"},
-				"link_run":         {Signature: "link_run(run_id, datasource=None) -> str", Description: "Deep link to a run in the benchmarkoor web UI"},
-				"link_suite":       {Signature: "link_suite(suite_hash, datasource=None) -> str", Description: "Deep link to a suite in the benchmarkoor web UI"},
-			},
-		},
-	}
 }
 
 // Start performs async initialization.

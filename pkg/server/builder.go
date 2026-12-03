@@ -5,26 +5,19 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"time"
 
 	"github.com/sirupsen/logrus"
-
-	"github.com/spf13/afero"
 
 	"github.com/ethpandaops/panda/pkg/app"
 	"github.com/ethpandaops/panda/pkg/cartographoor"
 	"github.com/ethpandaops/panda/pkg/config"
 	"github.com/ethpandaops/panda/pkg/consensusspecs"
 	"github.com/ethpandaops/panda/pkg/eips"
-	"github.com/ethpandaops/panda/pkg/execsvc"
 	"github.com/ethpandaops/panda/pkg/module"
 	"github.com/ethpandaops/panda/pkg/resource"
-	"github.com/ethpandaops/panda/pkg/sandbox"
 	"github.com/ethpandaops/panda/pkg/searchruntime"
 	"github.com/ethpandaops/panda/pkg/searchsvc"
 	"github.com/ethpandaops/panda/pkg/serverapi"
-	"github.com/ethpandaops/panda/pkg/storage"
-	"github.com/ethpandaops/panda/pkg/tokenstore"
 	"github.com/ethpandaops/panda/pkg/tool"
 	"github.com/ethpandaops/panda/runbooks"
 )
@@ -35,7 +28,6 @@ type Dependencies struct {
 	Config           *config.Config
 	ToolRegistry     tool.Registry
 	ResourceRegistry resource.Registry
-	Sandbox          sandbox.Service
 	ProxyAuth        *serverapi.ProxyAuthMetadataResponse
 }
 
@@ -57,7 +49,7 @@ func NewBuilder(log logrus.FieldLogger, cfg *config.Config) *Builder {
 func (b *Builder) Build(ctx context.Context) (Service, error) {
 	b.log.Info("Building MCP server dependencies")
 
-	// Build shared application components (modules, sandbox, proxy, search indices).
+	// Build shared application components (modules, proxy, search indices).
 	application := app.New(b.log, b.cfg)
 	if err := application.Build(ctx); err != nil {
 		return nil, err
@@ -101,28 +93,13 @@ func (b *Builder) Build(ctx context.Context) (Service, error) {
 		searchRuntime.SpecsRegistry,
 	)
 
-	runtimeTokens := tokenstore.New(2 * time.Hour)
-
-	execSvc := execsvc.New(
-		b.log,
-		application.Sandbox,
-		b.cfg,
-		application.ModuleRegistry,
-		runtimeTokens,
-	)
-
 	// Create tool registry and register tools (MCP-server-specific).
-	toolReg := b.buildToolRegistry(
-		application.Sandbox,
-		execSvc,
-		searchSvc,
-	)
+	toolReg := b.buildToolRegistry(searchSvc)
 
 	// Create resource registry and register resources (MCP-server-specific).
 	resourceReg := b.buildResourceRegistry(
 		application.Cartographoor,
 		application.ModuleRegistry,
-		toolReg,
 		searchRuntime.RunbookRegistry,
 		searchRuntime.EIPRegistry,
 		searchRuntime.SpecsRegistry,
@@ -164,19 +141,6 @@ func (b *Builder) Build(ctx context.Context) (Service, error) {
 		return errors.Join(errs...)
 	}
 
-	// Resolve server base URL for storage URL construction.
-	serverBaseURL := strings.TrimSpace(b.cfg.Server.BaseURL)
-	if serverBaseURL == "" {
-		serverBaseURL = fmt.Sprintf("http://localhost:%d", b.cfg.Server.Port)
-	}
-
-	// Create local file storage service.
-	storageSvc := storage.New(
-		afero.NewOsFs(),
-		b.cfg.Storage.BaseDir,
-		serverBaseURL,
-	)
-
 	// Resolve proxy auth metadata once so the server's credential controller
 	// uses the exact same issuer/client/resource — and therefore the exact same
 	// on-disk credential file — as the proxy client's token source.
@@ -190,36 +154,21 @@ func (b *Builder) Build(ctx context.Context) (Service, error) {
 		toolReg,
 		resourceReg,
 		searchSvc,
-		execSvc,
 		application.ProxyClient,
-		storageSvc,
 		application.ModuleRegistry,
 		application.Cartographoor,
 		searchRuntime.SpecsRegistry,
 		searchRuntime.RunbookRegistry,
 		proxyAuthMeta,
 		credentials,
-		runtimeTokens,
-		b.cfg.Sandbox.RuntimeSocketPath(),
 		cleanup,
 	), nil
 }
 
 // buildToolRegistry creates and populates the tool registry.
-func (b *Builder) buildToolRegistry(
-	sandboxSvc sandbox.Service,
-	execSvc *execsvc.Service,
-	searchSvc *searchsvc.Service,
-) tool.Registry {
+func (b *Builder) buildToolRegistry(searchSvc *searchsvc.Service) tool.Registry {
 	reg := tool.NewRegistry(b.log)
 
-	// Register execute_python tool.
-	reg.Register(tool.NewExecutePythonTool(b.log, sandboxSvc, b.cfg, execSvc))
-
-	// Register manage_session tool.
-	reg.Register(tool.NewManageSessionTool(b.log, execSvc))
-
-	// Register unified search tool (search runtime is required at startup).
 	reg.Register(tool.NewSearchTool(b.log, searchSvc))
 
 	b.log.WithField("tool_count", len(reg.List())).Info("Tool registry built")
@@ -261,7 +210,6 @@ func buildProxyAuthMetadata(cfg *config.Config) *serverapi.ProxyAuthMetadataResp
 func (b *Builder) buildResourceRegistry(
 	cartographoorClient cartographoor.CartographoorClient,
 	moduleReg *module.Registry,
-	toolReg tool.Registry,
 	runbookReg *runbooks.Registry,
 	eipReg *eips.Registry,
 	specsReg *consensusspecs.Registry,
@@ -274,11 +222,8 @@ func (b *Builder) buildResourceRegistry(
 	// Register networks resources.
 	resource.RegisterNetworksResources(b.log, reg, cartographoorClient)
 
-	// Register Python library API resources (from module registry).
-	resource.RegisterAPIResources(b.log, reg, moduleReg)
-
 	// Register getting-started resource.
-	resource.RegisterGettingStartedResources(b.log, reg, toolReg)
+	resource.RegisterGettingStartedResources(b.log, reg)
 
 	// Register module-specific resources (e.g., clickhouse://tables/{cluster}).
 	for _, ext := range moduleReg.Initialized() {

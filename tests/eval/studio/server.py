@@ -234,10 +234,6 @@ def _as_dict(obj: Any) -> dict[str, Any]:
     return obj if isinstance(obj, dict) else {}
 
 
-def _norm_tool(name: str | None) -> str:
-    return OpenCodeAgent._norm_tool(name)  # noqa: SLF001
-
-
 def _stringify(v: Any) -> str:
     if v is None:
         return ""
@@ -278,7 +274,7 @@ def parse_live_messages(items: list[Any]) -> tuple[list[dict[str, Any]], str]:
                 status = st.get("status") or "pending"
                 tool_calls.append(
                     {
-                        "name": _norm_tool(p.get("tool")),
+                        "name": p.get("tool") or "",
                         "input": _stringify(st.get("input")),
                         "output": _stringify(st.get("output")),
                         "status": "error" if status == "error" else status,
@@ -521,8 +517,8 @@ async def submit_question(body: dict[str, Any]) -> dict[str, Any]:
     models = [m for m in (body.get("models") or DEFAULT_MODELS) if m]
     n_runs = max(1, min(int(body.get("runs") or 5), 10))
     route = body.get("route") or "cli"
-    if route not in ("cli", "mcp"):
-        raise HTTPException(400, "route must be cli or mcp")
+    if route != "cli":
+        raise HTTPException(400, "route must be cli")
 
     qid = "q_" + uuid.uuid4().hex[:10]
     q: dict[str, Any] = {
@@ -669,7 +665,7 @@ def draft_rubric(q: dict[str, Any]) -> str:
 
 
 _DRAFT_PROMPT = """\
-You are writing an eval test case for `panda`, an Ethereum analytics CLI/MCP harness. \
+You are writing an eval test case for `panda`, an Ethereum analytics CLI. \
 A human asked AI agents the question below and reviewed their answers; you draft the \
 case from the approved evidence.
 

@@ -64,7 +64,7 @@ class Subject(Protocol):
 def _stringify_args(tool_call: object) -> str:
     inp = getattr(tool_call, "input", None)
     if isinstance(inp, dict):
-        return str(inp.get("command") or inp.get("code") or inp)
+        return str(inp.get("command") or inp)
     return str(inp)
 
 

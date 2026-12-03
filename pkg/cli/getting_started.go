@@ -10,8 +10,8 @@ var gettingStartedCmd = &cobra.Command{
 	GroupID: groupDiscovery,
 	Use:     "getting-started",
 	Short:   "Show the getting started guide",
-	Long: `Display the getting started guide: workflow, data discovery pointers, and
-session rules. Per-dataset syntax rules live in 'panda datasets <name>'.
+	Long: `Display the getting started guide: workflow and data discovery pointers.
+Per-dataset syntax rules live in 'panda datasets <name>'.
 
 Examples:
   panda getting-started

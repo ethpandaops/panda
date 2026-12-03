@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 
 	"github.com/spf13/cobra"
@@ -40,6 +41,10 @@ func runServe(_ *cobra.Command, _ []string) error {
 	cfg, err := config.LoadWithUserOverrides(cfgFile)
 	if err != nil {
 		return fmt.Errorf("loading config: %w", err)
+	}
+
+	if ignored := cfg.IgnoredKeys(); len(ignored) > 0 {
+		log.WithField("keys", strings.Join(ignored, ", ")).Warn("Ignoring config keys that panda-server does not use; remove them from your config")
 	}
 
 	// Apply CLI overrides.

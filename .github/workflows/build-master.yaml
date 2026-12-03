@@ -35,6 +35,5 @@ jobs:
       server-tags: server-master-${{ needs.meta.outputs.short-sha }},server-master-latest
       cli-tags: master-${{ needs.meta.outputs.short-sha }},master-latest
       proxy-tags: proxy-master-${{ needs.meta.outputs.short-sha }},proxy-master-latest
-      sandbox-tags: sandbox-master-${{ needs.meta.outputs.short-sha }},sandbox-master-latest
     secrets:
       IMAGE_MIRROR_URL: ${{ secrets.IMAGE_MIRROR_URL }}

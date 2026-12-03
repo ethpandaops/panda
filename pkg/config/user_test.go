@@ -236,10 +236,9 @@ server:
   port: 2480
   base_url: "http://localhost:2480"
 
-sandbox:
-  image: "test-image:latest"
-  timeout: 60
-  memory_limit: "2g"
+consensus_specs:
+  repository: "ethereum/consensus-specs"
+  ref: "v1.5.0"
 
 proxy:
   url: "http://localhost:18081"
@@ -250,26 +249,26 @@ proxy:
 	t.Run("no user config returns base", func(t *testing.T) {
 		cfg, err := LoadWithUserOverrides(basePath)
 		require.NoError(t, err)
-		assert.Equal(t, 60, cfg.Sandbox.Timeout)
-		assert.Equal(t, "2g", cfg.Sandbox.MemoryLimit)
+		assert.Equal(t, 2480, cfg.Server.Port)
+		assert.Equal(t, "v1.5.0", cfg.ConsensusSpecs.Ref)
 	})
 
 	t.Run("user config overrides specific fields", func(t *testing.T) {
 		userConfig := `
-sandbox:
-  timeout: 300
-  sessions:
-    max_sessions: 50
-    ttl: 2h
+server:
+  port: 3000
+consensus_specs:
+  ref: "v1.6.0"
 `
 		userPath := filepath.Join(dir, "config.user.yaml")
 		require.NoError(t, os.WriteFile(userPath, []byte(userConfig), 0o644))
 
 		cfg, err := LoadWithUserOverrides(basePath)
 		require.NoError(t, err)
-		assert.Equal(t, 300, cfg.Sandbox.Timeout)
-		assert.Equal(t, "2g", cfg.Sandbox.MemoryLimit) // not overridden
-		assert.Equal(t, 50, cfg.Sandbox.Sessions.MaxSessions)
+		assert.Equal(t, 3000, cfg.Server.Port)
+		assert.Equal(t, "http://localhost:2480", cfg.Server.BaseURL) // not overridden
+		assert.Equal(t, "v1.6.0", cfg.ConsensusSpecs.Ref)
+		assert.Equal(t, "ethereum/consensus-specs", cfg.ConsensusSpecs.Repository) // not overridden
 
 		// Clean up for other subtests.
 		require.NoError(t, os.Remove(userPath))
@@ -281,7 +280,7 @@ sandbox:
 
 		cfg, err := LoadWithUserOverrides(basePath)
 		require.NoError(t, err)
-		assert.Equal(t, 60, cfg.Sandbox.Timeout)
+		assert.Equal(t, 2480, cfg.Server.Port)
 
 		require.NoError(t, os.Remove(userPath))
 	})
@@ -294,8 +293,6 @@ func TestLoadWithUserOverridesRejectsMergedSingularAndPluralProxyConfig(t *testi
 	baseConfig := `
 server:
   base_url: "http://localhost:2480"
-sandbox:
-  image: "test-image:latest"
 proxy:
   url: "http://localhost:18081"
 `
@@ -322,8 +319,6 @@ func TestValidateMergedConfigRejectsMergedSingularAndPluralProxyConfig(t *testin
 	baseConfig := `
 server:
   base_url: "http://localhost:2480"
-sandbox:
-  image: "test-image:latest"
 proxy:
   url: "http://localhost:18081"
 `

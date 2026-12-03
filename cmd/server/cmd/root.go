@@ -5,8 +5,6 @@ import (
 
 	"github.com/sirupsen/logrus"
 	"github.com/spf13/cobra"
-
-	"github.com/ethpandaops/panda/pkg/sandbox"
 )
 
 var (
@@ -20,7 +18,7 @@ var rootCmd = &cobra.Command{
 	Short: "panda server for Ethereum network analytics",
 	Long: `A panda server that provides AI assistants with Ethereum network analytics
 capabilities including ClickHouse blockchain data, Prometheus metrics, Loki logs,
-and sandboxed Python execution.`,
+and Ethereum node APIs.`,
 	PersistentPreRunE: func(_ *cobra.Command, _ []string) error {
 		level, err := logrus.ParseLevel(logLevel)
 		if err != nil {
@@ -37,10 +35,6 @@ and sandboxed Python execution.`,
 }
 
 func Execute() {
-	// Consumes the direct backend's re-exec trampoline invocation (never returns);
-	// a normal server invocation is a no-op and falls through to cobra.
-	sandbox.RunDirectSandboxInitIfRequested()
-
 	if err := rootCmd.Execute(); err != nil {
 		os.Exit(1)
 	}

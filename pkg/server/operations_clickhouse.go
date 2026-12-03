@@ -40,8 +40,8 @@ func (s *service) handleClickHouseListDatasources(w http.ResponseWriter) {
 			extra["database"] = database
 		}
 
-		// Dataset bindings ride along so sandbox code can resolve dataset
-		// placement (e.g. the {db} convention) without leaving Python.
+		// Dataset bindings ride along so callers can resolve dataset
+		// placement (e.g. the {db} convention).
 		if len(info.Contents) > 0 {
 			datasets := make([]map[string]any, 0, len(info.Contents))
 			for _, b := range info.Contents {

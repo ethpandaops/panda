@@ -1,14 +1,16 @@
 # 🐼 Panda
 
-Your gateway to the [ethpandaops](https://github.com/ethpandaops) ecosystem. It's a CLI, an MCP server, and a sandboxed Python runtime that talks to ClickHouse, Prometheus, Loki, and Ethereum nodes so you don't have to wrangle credentials or know each API individually.
+Your gateway to the [ethpandaops](https://github.com/ethpandaops) ecosystem. It's a CLI and an MCP server that talk to ClickHouse, Prometheus, Loki, and Ethereum nodes so you don't have to wrangle credentials or know each API individually.
 
 Read more: https://ethpandaops.io/posts/panda/
 
 ## Architecture
 
-![Request flow: a sandbox and server on your machine send a request to a credential-holding proxy, which queries ClickHouse, Prometheus, Loki, and an Eth node and returns rows. The sandbox holds no credentials.](docs/img/architecture.png)
+```text
+panda CLI / MCP client -> panda-server (your machine) -> proxy (holds credentials) -> ClickHouse, Prometheus, Loki, Ethereum nodes
+```
 
-Code runs on your machine. Credentials stay in the proxy. Sandbox containers never receive datasource credentials.
+The `panda` CLI and the server run on your machine. Credentials stay in the proxy.
 
 ## Getting Started
 
@@ -41,7 +43,7 @@ panda datasources
 ```
 
 `panda init` walks you through:
-1. Checking Docker and pulling the server + sandbox images
+1. Checking Docker and pulling the server image
 2. Writing config files to `~/.config/panda/`
 3. Opening a browser for GitHub OAuth login against the hosted proxy
 4. Starting the server container
@@ -93,10 +95,12 @@ See [proxy-config.example.yaml](proxy-config.example.yaml) for the full set of c
 
 ```bash
 panda datasources                          # List available datasources
-panda execute --code 'print("hello")'      # Run Python in the sandbox
+panda schema                               # Show ClickHouse table schemas
 ```
 
 ## Client Setup
+
+Agents query data with the `panda` CLI, so give them a shell with `panda` on the PATH. The MCP endpoint offers `search` and read-only resources (guides, schemas, datasets); it cannot run queries.
 
 **Claude Code** — add to `~/.claude.json`:
 
@@ -174,7 +178,6 @@ panda server update     # Pull latest images and restart
 ```bash
 cp config.example.yaml config.yaml
 cp proxy-config.example.yaml proxy-config.yaml
-make docker-sandbox
 docker compose up -d
 ```
 
@@ -184,7 +187,6 @@ make build-proxy        # Build standalone proxy binary
 make test               # Run tests with race detector
 make lint               # Run golangci-lint
 make docker             # Build server Docker image
-make docker-sandbox     # Build sandbox image
 ```
 
 See [docs/architecture.md](docs/architecture.md) for the full boundary definition and [docs/deployments.md](docs/deployments.md) for deployment modes.

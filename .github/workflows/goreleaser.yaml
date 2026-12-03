@@ -19,7 +19,6 @@ jobs:
     outputs:
       image: ${{ steps.attest.outputs.image }}
       digests: ${{ steps.attest.outputs.digests }}
-      sandbox-digests: ${{ steps.attest-sandbox.outputs.digests }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -68,29 +67,6 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ github.token }}
 
-      - name: Build and push sandbox image
-        id: sandbox
-        run: |
-          TAG=${GITHUB_REF#refs/tags/}
-          # Strip the leading "v" so sandbox tags match goreleaser's
-          # {{ .Version }} convention used for the server and proxy images
-          # (e.g. sandbox-0.31.0, not sandbox-v0.31.0).
-          VERSION=${TAG#v}
-          SHORT_SHA=${GITHUB_SHA::7}
-          LATEST_TAG=${{ steps.meta.outputs.latest_tag }}
-
-          docker buildx build \
-            --platform linux/amd64,linux/arm64 \
-            --file sandbox/Dockerfile \
-            --tag "ghcr.io/ethpandaops/panda:sandbox-${VERSION}" \
-            --tag "ghcr.io/ethpandaops/panda:sandbox-${VERSION}-${SHORT_SHA}" \
-            --tag "ghcr.io/ethpandaops/panda:sandbox-${LATEST_TAG}" \
-            --metadata-file "$RUNNER_TEMP/sandbox-metadata.json" \
-            --push .
-
-          echo "tags=sandbox-${VERSION} sandbox-${VERSION}-${SHORT_SHA} sandbox-${LATEST_TAG}" >> "$GITHUB_OUTPUT"
-          echo "digest=$(jq -r '."containerimage.digest"' "$RUNNER_TEMP/sandbox-metadata.json")" >> "$GITHUB_OUTPUT"
-
       - name: Run GoReleaser
         uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
@@ -125,8 +101,7 @@ jobs:
           for ref in \
             "ghcr.io/ethpandaops/panda:${VERSION}" \
             "ghcr.io/ethpandaops/panda:server-${VERSION}" \
-            "ghcr.io/ethpandaops/panda:proxy-${VERSION}" \
-            "ghcr.io/ethpandaops/panda:sandbox-${VERSION}"; do
+            "ghcr.io/ethpandaops/panda:proxy-${VERSION}"; do
             echo "Signing ${ref}"
             cosign sign --recursive "${ref}"
           done
@@ -136,14 +111,6 @@ jobs:
         uses: ethpandaops/actions/mirror-image@738aeadbcdc54f1c9af659d35f8ef29dd5c0fae6
         with:
           goreleaser-artifacts: dist/artifacts.json
-          mirror: "false"
-
-      - name: Attest sandbox image
-        id: attest-sandbox
-        uses: ethpandaops/actions/mirror-image@738aeadbcdc54f1c9af659d35f8ef29dd5c0fae6
-        with:
-          tags: ${{ steps.sandbox.outputs.tags }}
-          digest: ${{ steps.sandbox.outputs.digest }}
           mirror: "false"
 
   # Separate job, so "Re-run failed jobs" retries only the mirror and never
@@ -160,6 +127,6 @@ jobs:
         uses: ethpandaops/actions/mirror-image@738aeadbcdc54f1c9af659d35f8ef29dd5c0fae6
         with:
           image: ${{ needs.release.outputs.image }}
-          tags: ${{ needs.release.outputs.digests }} ${{ needs.release.outputs.sandbox-digests }}
+          tags: ${{ needs.release.outputs.digests }}
           attest: "false"
           mirror-url: ${{ secrets.IMAGE_MIRROR_URL }}

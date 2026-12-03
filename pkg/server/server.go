@@ -19,16 +19,12 @@ import (
 	"github.com/ethpandaops/panda/pkg/cartographoor"
 	"github.com/ethpandaops/panda/pkg/config"
 	"github.com/ethpandaops/panda/pkg/consensusspecs"
-	"github.com/ethpandaops/panda/pkg/execsvc"
 	"github.com/ethpandaops/panda/pkg/module"
 	"github.com/ethpandaops/panda/pkg/observability"
 	"github.com/ethpandaops/panda/pkg/proxy"
 	"github.com/ethpandaops/panda/pkg/resource"
 	"github.com/ethpandaops/panda/pkg/searchsvc"
 	"github.com/ethpandaops/panda/pkg/serverapi"
-	"github.com/ethpandaops/panda/pkg/storage"
-	"github.com/ethpandaops/panda/pkg/surface"
-	"github.com/ethpandaops/panda/pkg/tokenstore"
 	"github.com/ethpandaops/panda/pkg/tool"
 	"github.com/ethpandaops/panda/runbooks"
 )
@@ -48,9 +44,7 @@ type service struct {
 	toolRegistry         tool.Registry
 	resourceRegistry     resource.Registry
 	searchService        *searchsvc.Service
-	execService          *execsvc.Service
 	proxyService         proxy.Service
-	storageService       storage.Service
 	uploads              *uploadStore
 	moduleRegistry       *module.Registry
 	cartographoorClient  cartographoor.CartographoorClient
@@ -58,15 +52,12 @@ type service struct {
 	runbookRegistry      *runbooks.Registry
 	proxyAuthMetadata    *serverapi.ProxyAuthMetadataResponse
 	credentials          *credentialController
-	runtimeTokens        *tokenstore.Store
 	cleanup              func(context.Context) error
 	httpClient           *http.Client
 	mcpServer            *mcpserver.MCPServer
 	sseServer            *mcpserver.SSEServer
 	streamableHTTPServer *mcpserver.StreamableHTTPServer
 	httpServer           *http.Server
-	runtimeSocketPath    string
-	runtimeSocketServer  *http.Server
 	mu                   sync.Mutex
 	done                 chan struct{}
 	running              bool
@@ -85,29 +76,22 @@ func NewService(
 	toolRegistry tool.Registry,
 	resourceRegistry resource.Registry,
 	searchSvc *searchsvc.Service,
-	execSvc *execsvc.Service,
 	proxySvc proxy.Service,
-	storageSvc storage.Service,
 	moduleReg *module.Registry,
 	cartographoorClient cartographoor.CartographoorClient,
 	specsReg *consensusspecs.Registry,
 	runbookReg *runbooks.Registry,
 	proxyAuthMetadata *serverapi.ProxyAuthMetadataResponse,
 	credentials *credentialController,
-	runtimeTokens *tokenstore.Store,
-	runtimeSocketPath string,
 	cleanup func(context.Context) error,
 ) Service {
 	return &service{
 		log:                 log.WithField("component", "server"),
 		cfg:                 cfg,
-		runtimeSocketPath:   runtimeSocketPath,
 		toolRegistry:        toolRegistry,
 		resourceRegistry:    resourceRegistry,
 		searchService:       searchSvc,
-		execService:         execSvc,
 		proxyService:        proxySvc,
-		storageService:      storageSvc,
 		uploads:             newUploadStore(),
 		moduleRegistry:      moduleReg,
 		cartographoorClient: cartographoorClient,
@@ -115,7 +99,6 @@ func NewService(
 		runbookRegistry:     runbookReg,
 		proxyAuthMetadata:   proxyAuthMetadata,
 		credentials:         credentials,
-		runtimeTokens:       runtimeTokens,
 		cleanup:             cleanup,
 		httpClient:          &http.Client{Transport: &version.Transport{}, Timeout: 0},
 		done:                make(chan struct{}),
@@ -203,10 +186,6 @@ func (s *service) Stop() error {
 		}
 	}
 
-	if s.runtimeTokens != nil {
-		s.runtimeTokens.Stop()
-	}
-
 	s.log.Info("MCP server stopped")
 
 	return nil
@@ -272,7 +251,7 @@ func (s *service) wrapToolHandler(toolName string, handler tool.Handler) mcpserv
 // createResourceHandler creates a resource handler for a static resource.
 func (s *service) createResourceHandler(uri string) mcpserver.ResourceHandlerFunc {
 	return func(ctx context.Context, req mcp.ReadResourceRequest) ([]mcp.ResourceContents, error) {
-		content, mimeType, err := s.resourceRegistry.Read(ctx, uri, surface.MCP)
+		content, mimeType, err := s.resourceRegistry.Read(ctx, uri)
 		if err != nil {
 			return nil, s.resourceReadError(uri, err)
 		}
@@ -290,7 +269,7 @@ func (s *service) createResourceHandler(uri string) mcpserver.ResourceHandlerFun
 // createResourceTemplateHandler creates a handler for template resources.
 func (s *service) createResourceTemplateHandler() mcpserver.ResourceTemplateHandlerFunc {
 	return func(ctx context.Context, req mcp.ReadResourceRequest) ([]mcp.ResourceContents, error) {
-		content, mimeType, err := s.resourceRegistry.Read(ctx, req.Params.URI, surface.MCP)
+		content, mimeType, err := s.resourceRegistry.Read(ctx, req.Params.URI)
 		if err != nil {
 			return nil, s.resourceReadError(req.Params.URI, err)
 		}
@@ -363,16 +342,6 @@ func (s *service) runHTTP(ctx context.Context) error {
 	go func() {
 		errCh <- s.httpServer.ListenAndServe()
 	}()
-
-	// The direct backend's sandbox has no network route, so serve the same handler
-	// over a unix socket (fail-closed: a broken socket aborts startup).
-	if s.runtimeSocketPath != "" {
-		if err := s.serveRuntimeSocket(handler); err != nil {
-			return fmt.Errorf("serving runtime socket: %w", err)
-		}
-
-		defer s.stopRuntimeSocket()
-	}
 
 	observability.ActiveConnections.Inc()
 	defer observability.ActiveConnections.Dec()

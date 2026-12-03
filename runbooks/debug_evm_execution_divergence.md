@@ -1,6 +1,6 @@
 ---
 name: Debug EVM Execution Divergence
-description: Judge whether Ethereum execution clients disagree on EVM execution — run the same bytecode or transaction against every client with evm.trace / evm.trace_tx (debug_traceCall structLogs), align the traces, locate the first diverging opcode or gas cost, and classify the divergence as a client bug, spec ambiguity, or fork-activation difference. Use for new-opcode trials (EIP-8024 DUPN/SWAPN/EXCHANGE), gas cost mismatches, evm-fuzz triage, and any "clients return different results for the same input".
+description: Judge whether Ethereum execution clients disagree on EVM execution — run the same bytecode or transaction against every client with debug_traceCall / debug_traceTransaction via panda ethnode exec-rpc (structLogs), align the traces, locate the first diverging opcode or gas cost, and classify the divergence as a client bug, spec ambiguity, or fork-activation difference. Use for new-opcode trials (EIP-8024 DUPN/SWAPN/EXCHANGE), gas cost mismatches, evm-fuzz triage, and any "clients return different results for the same input".
 tags: [evm, execution, divergence, opcodes, tracing, gas]
 triggers:
   - same bytecode different gas or result across clients
@@ -12,17 +12,16 @@ prerequisites: [ethnode]
 ---
 
 Owns the JUDGMENT of cross-client EVM divergence: tracing one input on every client,
-finding the first diverging step, and classifying it. The `evm` library owns the
-mechanics (`assemble`, `disassemble`, `call`, `trace`, `trace_tx` — read the evm docs
-surface for exact call patterns; if the docs and examples index miss, import
-`ethpandaops.evm` in the sandbox and inspect the signatures); escalation to
-spec text belongs to `runbooks://ethereum_spec_source_drilldown`, and a confirmed
-divergence enters the issue pipeline as an issue record
+finding the first diverging step, and classifying it. The mechanics are plain
+execution JSON-RPC through `panda ethnode exec-rpc` (`debug_traceCall` for bytecode,
+`debug_traceTransaction` for a mined transaction); escalation to spec text belongs
+to `runbooks://ethereum_spec_source_drilldown`, and a confirmed divergence enters
+the issue pipeline as an issue record
 (`runbooks://devnet_issue_contract`, category `execution-mismatch`).
 
 ## Inputs
 Required: a network with ≥2 EL client types, and the input under test — raw bytecode,
-assembly to build with `evm.assemble`, or a transaction hash to replay.
+assembly to hex-encode yourself, or a transaction hash to replay.
 Preferred: the client/instance list and the suspected opcode or gas area.
 
 ## Output
@@ -32,7 +31,7 @@ carrying the exact trace call that re-derives it (`runbooks://evidence_disciplin
 
 ## Procedure
 
-Python is a shape to adapt — substitute network, instances, and input.
+Commands are a shape to adapt — substitute network, instances, and input.
 
 1. **Resolve the client set.** One instance per EL client family, identified by role +
    client + image (`runbooks://debug_ethereum_network` owns target resolution).
@@ -40,11 +39,15 @@ Python is a shape to adapt — substitute network, instances, and input.
    own — no local EVM simulation drift.
 2. **Trace the same input on every client:**
 
-   ```python
-   from ethpandaops import evm
-   code = evm.assemble(["PUSH1", 1, "PUSH1", 2, "ADD", "STOP"])
-   traces = {i: evm.trace("<network>", i, code) for i in instances}   # structLogs per client
-   # for an on-chain tx: evm.trace_tx("<network>", i, tx_hash)
+   ```bash
+   CODE=0x600160020100   # PUSH1 1, PUSH1 2, ADD, STOP — no "to", so it runs as init code
+   OPTS='{"enableMemory":true,"enableStack":true,"disableStorage":false}'
+   for i in <instance> <instance>; do
+     panda ethnode exec-rpc <network> "$i" debug_traceCall \
+       "[{\"data\":\"$CODE\",\"gas\":\"0x100000\",\"value\":\"0x0\"},\"latest\",$OPTS]" \
+       --json | jq '.result.structLogs' > "trace-$i.json"
+   done
+   # for an on-chain tx: debug_traceTransaction "[\"<tx_hash>\",$OPTS]"
    ```
 
 3. **Align step-by-step and find the FIRST divergence.** Compare `(op, pc, gasCost,

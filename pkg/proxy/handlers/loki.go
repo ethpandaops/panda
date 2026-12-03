@@ -50,7 +50,7 @@ func (h *LokiHandler) createDatasource(cfg LokiConfig) *datasourceProxy {
 		pr.SetURL(targetURL)
 		pr.SetXForwarded()
 
-		// Remove the sandbox's Authorization header (Bearer token) before adding our own.
+		// Remove the caller's Authorization header (Bearer token) before adding our own.
 		pr.Out.Header.Del("Authorization")
 
 		// Add basic auth if configured.

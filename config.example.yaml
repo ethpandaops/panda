@@ -6,35 +6,7 @@ server:
   host: "0.0.0.0"
   port: 2480
   base_url: "http://localhost:2480"  # ep clients should point at this URL
-  sandbox_url: "http://ethpandaops-panda-server:2480"  # URL sandbox containers use to call the local server
   # uploads: false  # opt out of `panda upload` (upload/publish API + /u/ preview pages)
-
-# Sandbox configuration
-sandbox:
-  # Backend: docker (local dev) | gvisor (production) | none (no container
-  # runtime; execute_python disabled, sandbox.image not required)
-  backend: docker
-  image: "ethpandaops-panda-sandbox:latest"
-  timeout: 60  # seconds
-  memory_limit: "2g"
-  cpu_limit: 1.0
-  # Network for sandbox containers. The server auto-creates this network if
-  # it doesn't exist.
-  network: "ethpandaops-panda-internal"
-  # host_shared_path: "/tmp/mcp-sandbox"  # Docker-in-Docker: host-visible path for bind mounts
-
-  # Sessions configuration (optional)
-  # When enabled, sandbox containers persist between calls (enabled by default)
-  # sessions:
-  #   enabled: true
-  #   ttl: 30m          # idle timeout (default: 30m)
-  #   max_duration: 4h  # absolute max session lifetime (default: 4h)
-  #   max_sessions: 50  # max concurrent sessions (default: 50)
-
-# Local file storage for sandbox outputs (charts, CSVs, etc.).
-# Files persist on disk and are served by the server's HTTP API.
-# storage:
-#   base_dir: "~/.panda/data/storage"  # Default location
 
 # Proxies the server connects to over HTTP. Each holds upstream credentials and
 # advertises datasources; queries are routed to the proxy that advertised the

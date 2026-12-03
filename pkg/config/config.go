@@ -3,7 +3,6 @@ package config
 
 import (
 	"bytes"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -30,8 +29,9 @@ const (
 
 // Config is the main configuration structure.
 type Config struct {
-	Server  ServerConfig  `yaml:"server"`
-	Sandbox SandboxConfig `yaml:"sandbox"`
+	Server ServerConfig `yaml:"server"`
+	// Sandbox is ignored; kept so existing configs still parse.
+	Sandbox yaml.Node `yaml:"sandbox,omitempty"`
 	// Proxy is the legacy single-proxy form, promoted to Proxies[0] for
 	// back-compat. Prefer Proxies (see config.example.yaml).
 	Proxy          ProxyConfig          `yaml:"proxy"`
@@ -57,22 +57,23 @@ type ConsensusSpecsConfig struct {
 
 // StorageConfig holds configuration for local file storage.
 type StorageConfig struct {
-	// BaseDir is the directory where uploaded files are stored.
-	// Defaults to ~/.panda/data/storage.
+	// BaseDir is ignored; kept so existing configs still parse.
 	BaseDir string `yaml:"base_dir,omitempty"`
 
 	// CacheDir is the directory for the local embedding vector cache.
-	// Defaults to a "cache" sibling of BaseDir.
+	// Defaults to ~/.panda/data/cache.
 	CacheDir string `yaml:"cache_dir,omitempty"`
 }
 
 // ServerConfig holds server-specific configuration.
 type ServerConfig struct {
-	Host       string `yaml:"host"`
-	Port       int    `yaml:"port"`
-	BaseURL    string `yaml:"base_url"`
+	Host    string `yaml:"host"`
+	Port    int    `yaml:"port"`
+	BaseURL string `yaml:"base_url"`
+	URL     string `yaml:"url,omitempty"`
+
+	// SandboxURL is ignored; kept so existing configs still parse.
 	SandboxURL string `yaml:"sandbox_url,omitempty"`
-	URL        string `yaml:"url,omitempty"`
 
 	// Uploads gates the `panda upload` surface (the upload/publish API and the
 	// /u/ preview pages). Unset means enabled; set it to false to opt out.
@@ -88,80 +89,6 @@ type ServerConfig struct {
 // when server.uploads is unset).
 func (c ServerConfig) UploadsEnabled() bool {
 	return c.Uploads == nil || *c.Uploads
-}
-
-// SandboxConfig holds sandbox execution configuration.
-type SandboxConfig struct {
-	Backend        string  `yaml:"backend"`
-	Image          string  `yaml:"image"`
-	Timeout        int     `yaml:"timeout"`
-	MemoryLimit    string  `yaml:"memory_limit"`
-	CPULimit       float64 `yaml:"cpu_limit"`
-	Network        string  `yaml:"network"`
-	HostSharedPath string  `yaml:"host_shared_path,omitempty"`
-
-	// PythonPath pins the Python interpreter the direct backend invokes for
-	// untrusted sandbox code. Empty falls back to python3/python on PATH. Point
-	// this at the baked sandbox venv (e.g. /usr/local/bin/python3) so code runs
-	// against a known, dependency-complete environment rather than ambient PATH.
-	PythonPath string `yaml:"python_path,omitempty"`
-
-	// ExecUID/ExecGID are the unprivileged uid/gid the direct backend drops to for
-	// untrusted Python. Both MUST be non-zero and differ from the server uid, or
-	// the backend fails closed at startup.
-	ExecUID int `yaml:"exec_uid,omitempty"`
-	ExecGID int `yaml:"exec_gid,omitempty"`
-
-	// RuntimeSocket is the unix socket the server serves its runtime API on for the
-	// direct backend (whose netns has no route to TCP). Default: see RuntimeSocketPath.
-	RuntimeSocket string `yaml:"runtime_socket,omitempty"`
-
-	// WorkspaceDir is the parent dir for direct-backend workspaces, kept off shared
-	// /tmp and locked to the server + exec uid. Default: see WorkspaceRoot.
-	WorkspaceDir string `yaml:"workspace_dir,omitempty"`
-
-	// Instance identifies this server's sandbox containers with a custom label.
-	// Used to distinguish containers from different server instances (e.g., probe runner vs production).
-	// When set, containers are labeled with "io.ethpandaops-panda.instance=<value>".
-	Instance string `yaml:"instance,omitempty"`
-
-	// Session configuration for persistent execution environments.
-	Sessions SessionConfig `yaml:"sessions"`
-
-	// Logging configuration for sandbox executions.
-	Logging SandboxLoggingConfig `yaml:"logging"`
-}
-
-// SandboxLoggingConfig holds logging configuration for sandbox executions.
-type SandboxLoggingConfig struct {
-	// LogCode logs the full Python code submitted to execute_python.
-	// Disabled by default as code may contain sensitive data.
-	LogCode bool `yaml:"log_code"`
-
-	// LogOutput logs stdout and stderr from execution.
-	// Disabled by default as output may be large or contain sensitive data.
-	LogOutput bool `yaml:"log_output"`
-}
-
-// SessionConfig holds configuration for persistent sandbox sessions.
-type SessionConfig struct {
-	// Enabled controls whether session support is available. Defaults to true.
-	Enabled *bool `yaml:"enabled,omitempty"`
-	// TTL is the duration after which an idle session is destroyed (since last use).
-	TTL time.Duration `yaml:"ttl"`
-	// MaxDuration is the maximum lifetime of a session regardless of activity.
-	MaxDuration time.Duration `yaml:"max_duration"`
-	// MaxSessions is the maximum number of concurrent sessions allowed.
-	MaxSessions int `yaml:"max_sessions"`
-}
-
-// IsEnabled returns whether sessions are enabled (defaults to true).
-func (c *SessionConfig) IsEnabled() bool {
-	if c.Enabled == nil {
-		return true // Default to enabled
-	}
-
-	return *c.Enabled
 }
 
 // ObservabilityConfig holds observability configuration.
@@ -391,6 +318,26 @@ func (c *Config) Path() string {
 	return c.path
 }
 
+// IgnoredKeys lists the keys this config sets that the server accepts and
+// ignores.
+func (c *Config) IgnoredKeys() []string {
+	var keys []string
+
+	if !c.Sandbox.IsZero() {
+		keys = append(keys, "sandbox")
+	}
+
+	if c.Server.SandboxURL != "" {
+		keys = append(keys, "server.sandbox_url")
+	}
+
+	if c.Storage.BaseDir != "" {
+		keys = append(keys, "storage.base_dir")
+	}
+
+	return keys
+}
+
 // envVarWithDefaultPattern matches ${VAR_NAME:-default} patterns.
 var envVarWithDefaultPattern = regexp.MustCompile(`\$\{([^}:]+)(?::-([^}]*))?\}`)
 
@@ -437,35 +384,6 @@ func applyDefaults(cfg *Config) {
 		cfg.Server.Port = defaultServerPort
 	}
 
-	if cfg.Sandbox.Backend == "" {
-		cfg.Sandbox.Backend = "docker"
-	}
-
-	if cfg.Sandbox.Timeout == 0 {
-		cfg.Sandbox.Timeout = 60
-	}
-
-	if cfg.Sandbox.MemoryLimit == "" {
-		cfg.Sandbox.MemoryLimit = "2g"
-	}
-
-	if cfg.Sandbox.CPULimit == 0 {
-		cfg.Sandbox.CPULimit = 1.0
-	}
-
-	// Session defaults.
-	if cfg.Sandbox.Sessions.TTL == 0 {
-		cfg.Sandbox.Sessions.TTL = 30 * time.Minute
-	}
-
-	if cfg.Sandbox.Sessions.MaxDuration == 0 {
-		cfg.Sandbox.Sessions.MaxDuration = 4 * time.Hour
-	}
-
-	if cfg.Sandbox.Sessions.MaxSessions == 0 {
-		cfg.Sandbox.Sessions.MaxSessions = 50
-	}
-
 	if cfg.Observability.MetricsPort == 0 {
 		cfg.Observability.MetricsPort = 2490
 	}
@@ -478,13 +396,8 @@ func applyDefaults(cfg *Config) {
 		cfg.ConsensusSpecs.Repository = "ethereum/consensus-specs"
 	}
 
-	// Storage defaults.
-	if cfg.Storage.BaseDir == "" {
-		cfg.Storage.BaseDir = pandaDataDir("storage")
-	}
-
 	if cfg.Storage.CacheDir == "" {
-		cfg.Storage.CacheDir = filepath.Join(filepath.Dir(cfg.Storage.BaseDir), "cache")
+		cfg.Storage.CacheDir = pandaDataDir("cache")
 	}
 }
 
@@ -598,70 +511,8 @@ func pandaDataDir(subdir string) string {
 	return filepath.Join(home, ".panda", "data", subdir)
 }
 
-// MaxSandboxTimeout is the maximum allowed sandbox timeout in seconds (~3 months).
-const MaxSandboxTimeout = 7_776_000
-
-// SandboxBackendNone disables the sandbox: the server runs without a container
-// runtime and execute_python is unavailable. Kept in sync with
-// sandbox.BackendNone, which config cannot reference without an import cycle.
-const SandboxBackendNone = "none"
-
-// SandboxBackendDirect runs Python as a confined subprocess of the server. Kept
-// in sync with sandbox.BackendDirect (config can't import it — cycle).
-const SandboxBackendDirect = "direct"
-
-// Default filenames used when the direct backend is active and the respective
-// sandbox.runtime_socket / sandbox.workspace_dir are unset.
-const (
-	defaultRuntimeSocketName = "panda-sandbox-runtime.sock"
-	defaultWorkspaceDirName  = "panda-sandbox-workspaces"
-)
-
-// WorkspaceRoot returns the direct backend's workspace parent dir, defaulting to
-// <TMPDIR>/panda-sandbox-workspaces.
-func (c SandboxConfig) WorkspaceRoot() string {
-	if p := strings.TrimSpace(c.WorkspaceDir); p != "" {
-		return p
-	}
-
-	return filepath.Join(os.TempDir(), defaultWorkspaceDirName)
-}
-
-// RuntimeSocketPath returns the runtime-API unix socket, or "" for any backend
-// but direct. Defaults to <TMPDIR>/panda-sandbox-runtime.sock.
-func (c SandboxConfig) RuntimeSocketPath() string {
-	if c.Backend != SandboxBackendDirect {
-		return ""
-	}
-
-	if p := strings.TrimSpace(c.RuntimeSocket); p != "" {
-		return p
-	}
-
-	return filepath.Join(os.TempDir(), defaultRuntimeSocketName)
-}
-
 // Validate validates the configuration.
 func (c *Config) Validate() error {
-	// Only docker and gvisor pull a sandbox image: "none" has no container
-	// runtime, and "direct" runs code as a subprocess of the server.
-	if c.Sandbox.Backend != SandboxBackendNone && c.Sandbox.Backend != SandboxBackendDirect && c.Sandbox.Image == "" {
-		return errors.New("sandbox.image is required for docker/gvisor backends")
-	}
-
-	// The direct backend only isolates when it drops to a dedicated unprivileged
-	// uid/gid, so require both (fail closed — see pkg/sandbox/direct_harden_linux.go).
-	if c.Sandbox.Backend == SandboxBackendDirect {
-		if c.Sandbox.ExecUID <= 0 || c.Sandbox.ExecGID <= 0 {
-			return errors.New("sandbox.exec_uid and sandbox.exec_gid are required (non-zero) for the direct backend")
-		}
-	}
-
-	// Validate sandbox timeout is within bounds.
-	if c.Sandbox.Timeout > MaxSandboxTimeout {
-		return fmt.Errorf("sandbox.timeout cannot exceed %d seconds", MaxSandboxTimeout)
-	}
-
 	seenProxyNames := make(map[string]struct{}, len(c.Proxies))
 	for i, proxy := range c.Proxies {
 		if strings.TrimSpace(proxy.Name) == "" {

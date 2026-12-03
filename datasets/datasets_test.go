@@ -6,7 +6,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ethpandaops/panda/pkg/surface"
 	"github.com/ethpandaops/panda/pkg/types"
 )
 
@@ -93,7 +92,7 @@ func TestInitFromDiscoveryScopesToDeclaredDatasets(t *testing.T) {
 		t.Error("scoped to otel-logs but xatu-cbt category block_timing present")
 	}
 
-	list, err := m.handleDatasetsList(context.Background(), "datasets://list", surface.MCP)
+	list, err := m.handleDatasetsList(context.Background(), "datasets://list")
 	if err != nil {
 		t.Fatalf("handleDatasetsList() error = %v", err)
 	}
@@ -188,7 +187,7 @@ func TestDatasetDetailResource(t *testing.T) {
 		t.Fatalf("InitFromDiscovery() error = %v", err)
 	}
 
-	out, err := m.handleDatasetDetail(context.Background(), "datasets://otel-logs", surface.MCP)
+	out, err := m.handleDatasetDetail(context.Background(), "datasets://otel-logs")
 	if err != nil {
 		t.Fatalf("handleDatasetDetail() error = %v", err)
 	}
@@ -199,22 +198,22 @@ func TestDatasetDetailResource(t *testing.T) {
 		"database=external",
 		"hosted logs",
 		"{db}.otel_logs",
-		`search(type="examples", dataset="otel-logs"`,
+		`panda search examples --dataset otel-logs "<topic>"`,
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("dataset guide missing %q", want)
 		}
 	}
 
-	if _, err := m.handleDatasetDetail(context.Background(), "datasets://nope", surface.MCP); err == nil {
+	if _, err := m.handleDatasetDetail(context.Background(), "datasets://nope"); err == nil {
 		t.Error("expected error for unknown dataset")
 	}
 }
 
-func TestDatasetDetailResourceCLIContext(t *testing.T) {
+func TestDatasetDetailResourceWithoutPlacement(t *testing.T) {
 	m := newLoaded(t)
 
-	out, err := m.handleDatasetDetail(context.Background(), "datasets://otel-logs", surface.CLI)
+	out, err := m.handleDatasetDetail(context.Background(), "datasets://otel-logs")
 	if err != nil {
 		t.Fatalf("handleDatasetDetail() error = %v", err)
 	}
@@ -225,10 +224,6 @@ func TestDatasetDetailResourceCLIContext(t *testing.T) {
 
 	if !strings.Contains(out, `panda resources datasources://clickhouse`) {
 		t.Errorf("CLI dataset guide missing resource command, got:\n%s", out)
-	}
-
-	if strings.Contains(out, `search(type="examples"`) {
-		t.Errorf("CLI dataset guide should not use MCP tool-call syntax, got:\n%s", out)
 	}
 
 	if !strings.Contains(out, "compatibility mode") || !strings.Contains(out, "Target") {
@@ -243,7 +238,7 @@ func TestDatasetDetailResourceCLIContext(t *testing.T) {
 func TestDatasetsListResource(t *testing.T) {
 	m := newLoaded(t)
 
-	out, err := m.handleDatasetsList(context.Background(), "datasets://list", surface.MCP)
+	out, err := m.handleDatasetsList(context.Background(), "datasets://list")
 	if err != nil {
 		t.Fatalf("handleDatasetsList() error = %v", err)
 	}

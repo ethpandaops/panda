@@ -5,120 +5,58 @@ forky_fork_choice_snapshots:
     - name: List recent frames
       description: List the most recent fork-choice frames for a network
       query: |
-        from ethpandaops import forky
-
-        # List available networks with Forky instances
-        networks = forky.list_networks()
-        print(f"Available networks: {[n['name'] for n in networks]}")
-
-        network = "mainnet"
-        now = forky.get_now(network)
-        print(f"Current slot: {now['slot']}, epoch: {now['epoch']}")
-
-        # Frames captured during the current epoch
-        result = forky.list_frames(network, epoch=now["epoch"], limit=20)
-        print(f"Frames this epoch: {result['total']}")
-        for frame in result["frames"][:10]:
-            print(
-                f"  {frame['id']} node={frame['node']} slot={frame['wall_clock_slot']} "
-                f"client={frame['consensus_client']} source={frame['event_source']}"
-            )
+        panda forky networks
+        panda forky now mainnet
+        epoch=$(panda forky now mainnet --json | jq '.data.epoch')
+        panda forky frames mainnet --epoch "$epoch" --limit 20
 
     - name: Inspect a fork-choice frame
       description: Fetch a full fork-choice dump and inspect its head and checkpoints
       query: |
-        from ethpandaops import forky
-
-        network = "mainnet"
-        now = forky.get_now(network)
-        result = forky.list_frames(network, slot=now["slot"] - 2, limit=1)
-        if not result["frames"]:
-            raise RuntimeError("No frames captured for that slot yet")
-
-        frame_id = result["frames"][0]["id"]
-        frame = forky.get_frame(network, frame_id)
-
-        meta = frame["metadata"]
-        data = frame["data"]
-        print(f"Frame {meta['id']} from {meta['node']} at slot {meta['wall_clock_slot']}")
-        print(f"Justified: {data['justified_checkpoint']}")
-        print(f"Finalized: {data['finalized_checkpoint']}")
-
-        nodes = data["fork_choice_nodes"]
-        print(f"Fork choice nodes: {len(nodes)}")
-
-        # Head = highest-slot node with the greatest weight
-        head = max(nodes, key=lambda n: (int(n["slot"]), int(n["weight"])))
-        print(f"Head: slot {head['slot']} root {head['block_root']} weight {head['weight']}")
-        print(f"View in Forky: {forky.link_frame(network, frame_id)}")
+        slot=$(panda forky now mainnet --json | jq '.data.slot - 2')
+        frame_id=$(panda forky frames mainnet --slot "$slot" --limit 1 --json | jq -r '.data.frames[0].id')
+        panda forky frame mainnet "$frame_id" | jq '.data.frame | {
+          id: .metadata.id,
+          node: .metadata.node,
+          slot: .metadata.wall_clock_slot,
+          justified: .data.justified_checkpoint,
+          finalized: .data.finalized_checkpoint,
+          fork_choice_nodes: (.data.fork_choice_nodes | length),
+          head: (.data.fork_choice_nodes | max_by([(.slot | tonumber), (.weight | tonumber)]) | {slot, block_root, weight})
+        }'
 
     - name: Detect forks in a slot
       description: Check whether multiple block roots compete for the same slot
       query: |
-        from ethpandaops import forky
-        from collections import defaultdict
-
-        network = "mainnet"
-        now = forky.get_now(network)
-        result = forky.list_frames(network, slot=now["slot"] - 2, limit=1)
-        if not result["frames"]:
-            raise RuntimeError("No frames captured for that slot yet")
-
-        frame = forky.get_frame(network, result["frames"][0]["id"])
-
-        roots_by_slot = defaultdict(set)
-        for node in frame["data"]["fork_choice_nodes"]:
-            roots_by_slot[int(node["slot"])].add(node["block_root"])
-
-        forked = {slot: roots for slot, roots in roots_by_slot.items() if len(roots) > 1}
-        if not forked:
-            print("No competing block roots in this frame (healthy)")
-        else:
-            print("WARNING: competing block roots detected:")
-            for slot, roots in sorted(forked.items()):
-                print(f"  slot {slot}: {len(roots)} roots")
+        slot=$(panda forky now mainnet --json | jq '.data.slot - 2')
+        frame_id=$(panda forky frames mainnet --slot "$slot" --limit 1 --json | jq -r '.data.frames[0].id')
+        panda forky frame mainnet "$frame_id" | jq '
+          .data.frame.data.fork_choice_nodes
+          | group_by(.slot | tonumber)
+          | map({slot: .[0].slot, roots: (map(.block_root) | unique)})
+          | map(select(.roots | length > 1))'
 
 forky_node_views:
   name: Node Views
   description: Compare fork choice across nodes and consensus clients
   examples:
     - name: List nodes with frames
-      description: Discover which sentry nodes have fork-choice data for a slot
+      description: Discover which sentry nodes have fork-choice data for the current epoch
       query: |
-        from ethpandaops import forky
-
-        network = "mainnet"
-        now = forky.get_now(network)
-
-        result = forky.list_nodes(network, epoch=now["epoch"])
-        print(f"Nodes with frames this epoch ({result['total']} total):")
-        for node in result["nodes"]:
-            print(f"  {node}")
+        epoch=$(panda forky now mainnet --json | jq '.data.epoch')
+        panda forky nodes mainnet --epoch "$epoch"
 
     - name: Compare head across clients
       description: Check whether different consensus clients agree on the head block
       query: |
-        from ethpandaops import forky
-
-        network = "mainnet"
-        now = forky.get_now(network)
-        slot = now["slot"] - 2
-
-        heads = {}
-        for client in ["lighthouse", "prysm", "teku", "nimbus", "lodestar", "grandine"]:
-            result = forky.list_frames(network, slot=slot, consensus_client=client, limit=1)
-            if not result["frames"]:
-                continue
-            frame = forky.get_frame(network, result["frames"][0]["id"])
-            nodes = frame["data"]["fork_choice_nodes"]
-            head = max(nodes, key=lambda n: (int(n["slot"]), int(n["weight"])))
-            heads[client] = head["block_root"]
-
-        print(f"Head per client at slot {slot}:")
-        for client, root in heads.items():
-            print(f"  {client}: {root}")
-        if len(set(heads.values())) > 1:
-            print("WARNING: clients disagree on head!")
+        slot=$(panda forky now mainnet --json | jq '.data.slot - 2')
+        for client in lighthouse prysm teku nimbus lodestar grandine; do
+          frame_id=$(panda forky frames mainnet --slot "$slot" --client "$client" --limit 1 --json | jq -r '.data.frames[0].id // empty')
+          [ -z "$frame_id" ] && continue
+          head=$(panda forky frame mainnet "$frame_id" \
+            | jq -r '.data.frame.data.fork_choice_nodes | max_by([(.slot | tonumber), (.weight | tonumber)]) | .block_root')
+          echo "$client: $head"
+        done
 
 forky_reorg_analysis:
   name: Reorg Analysis
@@ -127,31 +65,10 @@ forky_reorg_analysis:
     - name: Find reorg event frames
       description: List frames captured because of a reorg event
       query: |
-        from ethpandaops import forky
-
-        network = "mainnet"
-
-        # Frames captured from xatu reorg events in the recent past
-        result = forky.list_frames(
-            network,
-            event_source="xatu_reorg_event",
-            limit=20,
-        )
-        print(f"Reorg-event frames: {result['total']}")
-        for frame in result["frames"]:
-            print(
-                f"  {frame['fetched_at']} slot={frame['wall_clock_slot']} "
-                f"node={frame['node']} labels={frame['labels']}"
-            )
-            print(f"    {forky.link_frame(network, frame['id'])}")
+        panda forky frames mainnet --event-source xatu_reorg_event --limit 20 --json \
+          | jq -c '.data.total, (.data.frames[] | {id, fetched_at, wall_clock_slot, node, labels})'
 
     - name: Browse frame labels
       description: Discover what labels exist on captured frames
       query: |
-        from ethpandaops import forky
-
-        network = "mainnet"
-        result = forky.list_labels(network, limit=200)
-        print(f"Labels ({result['total']} total):")
-        for label in result["labels"]:
-            print(f"  {label}")
+        panda forky labels mainnet --limit 200

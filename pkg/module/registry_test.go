@@ -20,15 +20,6 @@ func (e *baseTestExtension) Validate() error               { return nil }
 func (e *baseTestExtension) Start(_ context.Context) error { return nil }
 func (e *baseTestExtension) Stop(_ context.Context) error  { return nil }
 
-type sandboxEnvTestExtension struct {
-	baseTestExtension
-	env map[string]string
-}
-
-func (e *sandboxEnvTestExtension) SandboxEnv() (map[string]string, error) {
-	return e.env, nil
-}
-
 type examplesTestExtension struct {
 	baseTestExtension
 	examples map[string]types.ExampleCategory
@@ -36,15 +27,6 @@ type examplesTestExtension struct {
 
 func (e *examplesTestExtension) Examples() map[string]types.ExampleCategory {
 	return e.examples
-}
-
-type docsTestExtension struct {
-	baseTestExtension
-	docs map[string]types.ModuleDoc
-}
-
-func (e *docsTestExtension) PythonAPIDocs() map[string]types.ModuleDoc {
-	return e.docs
 }
 
 type datasourceTestExtension struct {
@@ -132,20 +114,10 @@ func TestRegistryCapabilityAggregation(t *testing.T) {
 	reg := NewRegistry(logrus.New())
 
 	reg.Add(&baseTestExtension{name: "base"})
-	reg.Add(&sandboxEnvTestExtension{
-		baseTestExtension: baseTestExtension{name: "sandbox"},
-		env:               map[string]string{"A": "1"},
-	})
 	reg.Add(&examplesTestExtension{
 		baseTestExtension: baseTestExtension{name: "examples"},
 		examples: map[string]types.ExampleCategory{
 			"queries": {Name: "Queries"},
-		},
-	})
-	reg.Add(&docsTestExtension{
-		baseTestExtension: baseTestExtension{name: "docs"},
-		docs: map[string]types.ModuleDoc{
-			"demo": {Description: "demo docs"},
 		},
 	})
 	reg.Add(&datasourceTestExtension{
@@ -159,22 +131,9 @@ func TestRegistryCapabilityAggregation(t *testing.T) {
 		}
 	}
 
-	env, err := reg.SandboxEnv()
-	if err != nil {
-		t.Fatalf("SandboxEnv() error = %v", err)
-	}
-	if env["A"] != "1" || len(env) != 1 {
-		t.Fatalf("SandboxEnv() = %#v, want only sandbox capability values", env)
-	}
-
 	examples := reg.Examples()
 	if _, ok := examples["queries"]; !ok || len(examples) != 1 {
 		t.Fatalf("Examples() = %#v, want single capability contribution", examples)
-	}
-
-	docs := reg.PythonAPIDocs()
-	if docs["demo"].Description != "demo docs" || len(docs) != 1 {
-		t.Fatalf("PythonAPIDocs() = %#v, want single capability contribution", docs)
 	}
 
 	infos := reg.DatasourceInfo()

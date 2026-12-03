@@ -3,16 +3,8 @@ package serverapi
 import (
 	"time"
 
-	"github.com/ethpandaops/panda/pkg/sandbox"
 	"github.com/ethpandaops/panda/pkg/types"
 )
-
-// APIDocResponse is the response for the python://ethpandaops resource.
-type APIDocResponse struct {
-	Library     string                     `json:"library"`
-	Description string                     `json:"description"`
-	Modules     map[string]types.ModuleDoc `json:"modules"`
-}
 
 type DatasourcesResponse struct {
 	Datasources []types.DatasourceInfo `json:"datasources"`
@@ -119,28 +111,6 @@ type ReadResourceError struct {
 	Candidates []ResourceCandidate `json:"candidates,omitempty"`
 }
 
-type RuntimeStorageUploadResponse struct {
-	Key  string `json:"key"`
-	URL  string `json:"url"`
-	Path string `json:"path,omitempty"`
-}
-
-type RuntimeStorageFile struct {
-	Key          string `json:"key"`
-	Size         int64  `json:"size"`
-	LastModified string `json:"last_modified,omitempty"`
-	URL          string `json:"url,omitempty"`
-}
-
-type RuntimeStorageListResponse struct {
-	Files []RuntimeStorageFile `json:"files"`
-}
-
-type RuntimeStorageURLResponse struct {
-	Key string `json:"key"`
-	URL string `json:"url"`
-}
-
 type SearchExampleResult struct {
 	CategoryKey     string  `json:"category_key"`
 	CategoryName    string  `json:"category_name"`
@@ -236,44 +206,6 @@ type SearchSpecsResponse struct {
 	Specs          []*SearchSpecResult     `json:"specs"`
 	Constants      []*SearchConstantResult `json:"constants,omitempty"`
 	AvailableForks []string                `json:"available_forks"`
-}
-
-type ExecuteRequest struct {
-	Code      string `json:"code"`
-	Timeout   int    `json:"timeout,omitempty"`
-	SessionID string `json:"session_id,omitempty"`
-}
-
-type ExecuteResponse struct {
-	Stdout              string                `json:"stdout,omitempty"`
-	Stderr              string                `json:"stderr,omitempty"`
-	ExitCode            int                   `json:"exit_code"`
-	ExecutionID         string                `json:"execution_id"`
-	OutputFiles         []string              `json:"output_files,omitempty"`
-	Metrics             map[string]any        `json:"metrics,omitempty"`
-	DurationSeconds     float64               `json:"duration_seconds"`
-	SessionID           string                `json:"session_id,omitempty"`
-	SessionFiles        []sandbox.SessionFile `json:"session_files,omitempty"`
-	SessionTTLRemaining string                `json:"session_ttl_remaining,omitempty"`
-}
-
-type SessionResponse struct {
-	SessionID      string                `json:"session_id"`
-	CreatedAt      time.Time             `json:"created_at"`
-	LastUsed       time.Time             `json:"last_used"`
-	TTLRemaining   string                `json:"ttl_remaining"`
-	WorkspaceFiles []sandbox.SessionFile `json:"workspace_files,omitempty"`
-}
-
-type ListSessionsResponse struct {
-	Sessions    []SessionResponse `json:"sessions"`
-	Total       int               `json:"total"`
-	MaxSessions int               `json:"max_sessions"`
-}
-
-type CreateSessionResponse struct {
-	SessionID    string `json:"session_id"`
-	TTLRemaining string `json:"ttl_remaining,omitempty"`
 }
 
 // BuildTriggerRequest is the request for POST /api/v1/build/trigger.

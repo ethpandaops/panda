@@ -36,7 +36,6 @@ jobs:
       server-tags: server-pr-${{ github.event.pull_request.number }}-${{ needs.meta.outputs.short-sha }},server-pr-${{ github.event.pull_request.number }}
       cli-tags: pr-${{ github.event.pull_request.number }}-${{ needs.meta.outputs.short-sha }},pr-${{ github.event.pull_request.number }}
       proxy-tags: proxy-pr-${{ github.event.pull_request.number }}-${{ needs.meta.outputs.short-sha }},proxy-pr-${{ github.event.pull_request.number }}
-      sandbox-tags: sandbox-pr-${{ github.event.pull_request.number }}-${{ needs.meta.outputs.short-sha }},sandbox-pr-${{ github.event.pull_request.number }}
     secrets:
       IMAGE_MIRROR_URL: ${{ secrets.IMAGE_MIRROR_URL }}
 
@@ -65,7 +64,6 @@ jobs:
               `| Server | \`ethpandaops/panda:server-pr-${pr}-${sha}\` |`,
               `| CLI | \`ethpandaops/panda:pr-${pr}-${sha}\` |`,
               `| Proxy | \`ethpandaops/panda:proxy-pr-${pr}-${sha}\` |`,
-              `| Sandbox | \`ethpandaops/panda:sandbox-pr-${pr}-${sha}\` |`,
             ].join('\n');
 
             const comments = await github.rest.issues.listComments({

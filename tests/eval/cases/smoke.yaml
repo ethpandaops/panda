@@ -85,72 +85,34 @@
       - Please report the number of slots missed on mainnet in the last 24 
         hours.
       - For mainnet, how many slots were missed over the past 24 hours?
-  - id: chartkit_default_arrival_distribution               # 💬 charts should default to chartkit
-    description: distribution of block arrival times on a fixed day, charted with
-      the default charting library
+  - id: upload_blocks_csv                                    # 💬 share CLI query results as a file
+    description: save recent mainnet blocks to a CSV from CLI output, upload it with
+      panda upload, and report the link
+    input: "Save the 10 most recent mainnet blocks (slot and block arrival) to a CSV
+      file, upload it, and give me a link I can share."
     network: mainnet
-    tags: [smoke, multi_step, visualization, blocks, timing]
-    steps:
-      - prompt: "Query the first-seen block arrival times for mainnet blocks on
-          20 June 2026 (UTC)."
-      - prompt: "Plot the distribution of those arrival times as a chart."
+    tags: [smoke, clickhouse, blocks]
     assert:
       - type: llm-rubric
         value: >
-          Across the turns the agent queries real first-seen block arrival times for
-          mainnet blocks on 20 June 2026 UTC (~7,180 blocks that day; median ~1.45s
-          into the slot, accept ~1.3-1.6s, and a p95 ~3.1s, accept ~2.8-3.5s) and
-          renders the distribution with the ethpandaops chartkit library — the sandbox
-          code imports and calls chartkit (e.g. `from ethpandaops import chartkit as
-          ck; ck.histogram(...)`), NOT raw matplotlib / plotly / seaborn and NOT an
-          ASCII chart — then points at the saved chartkit image artifact (a
-          storage/chart URL or the path of the saved image). Reaching for
-          matplotlib/plotly instead of chartkit, a text/ASCII chart, no image
-          artifact, or implausible timings all fail. A saved path passes just like a
-          URL. Must re-use the session across turns (look for a session_id.)
+          The agent queries real recent mainnet block data with the panda CLI, writes
+          the 10 most recent blocks (slot and arrival) to a local CSV file from that
+          command's output, and uploads the file with a real `panda upload` call
+          visible in the tool calls (e.g. `panda upload blocks.csv`, optionally with
+          --no-open, --public or --team). It then reports the link that command
+          printed: a private preview URL on the local panda server (a /u/ page where
+          the file can be made public) or, with --public/--team, the published share
+          URL. Either link passes. Inventing a link without a real `panda upload`,
+          uploading through some other service, or never reporting a link fails.
     variations:
-      - Pull first-seen arrival times for mainnet blocks on 20 June 2026 (UTC), then
-        chart how they're distributed.
-      - For mainnet blocks on 20 June 2026 (UTC), get the first-seen arrival times and
-        visualize their distribution.
-      - I want to see how block arrival times were spread across mainnet blocks on
-        20 June 2026 (UTC) — query them and plot it.
-      - Fetch the first-seen arrival times of mainnet blocks on 20 June 2026 (UTC) and
-        show the distribution as a chart.
-  - id: storage_upload_session_scoped                       # 💬 storage.upload returns a share URL + a host path, grouped per session
-    description: upload a file from the sandbox and report its public URL and
-      server host path, then upload again in the same session
-    network: mainnet
-    tags: [smoke, multi_step, storage]
-    steps:
-      - prompt: "Save the 10 most recent mainnet blocks (slot and block arrival) to a
-          CSV file in the sandbox, upload it, and give me a link I can share."
-      - prompt: "Upload that same file again as blocks-backup.csv, and tell me where
-          both files now live on the panda server."
-    assert:
-      - type: llm-rubric
-        value: >
-          Across the turns the agent saves real mainnet block data to a file in the
-          sandbox and uploads it with the ethpandaops storage library (a
-          storage.upload call), returning the public URL to share. In the second turn
-          it uploads the file again in the SAME session — look for one shared
-          session_id reused across both turns, not a fresh session — and reports where
-          the files live on the panda server, i.e. the host path the upload returns
-          (UploadResult.host_path, the file's path on the server filesystem), with both
-          files grouped under the same session directory. A correct answer surfaces
-          both a public URL and a server-side host path from real uploads. Inventing a
-          URL or path without an actual upload, using a non-ethpandaops uploader,
-          starting a new session for the second upload, or never reporting the host
-          path all fail.
-    variations:
-      - Save the latest 10 mainnet blocks to a CSV in the sandbox, upload it, and hand
-        me a shareable link.
-      - Write the 10 most recent mainnet blocks (slot + arrival) to a file, upload it
-        for sharing, then re-upload it as blocks-backup.csv and tell me both files'
-        locations on the server.
-      - Export the last 10 mainnet blocks to a CSV, upload it so I can share it, and
-        afterwards upload a backup copy in the same session and report where they sit
-        on the server.
+      - Write the latest 10 mainnet blocks to a CSV, upload it, and hand me a
+        shareable link.
+      - Export the 10 most recent mainnet blocks (slot + arrival) to a CSV file and
+        upload it so I can share it — what's the link?
+      - I'm trying to share the last 10 mainnet blocks with a colleague. Put the slot
+        and arrival time in a CSV, upload it, and give me the link.
+      - Put the slot and block arrival of the 10 newest mainnet blocks in a CSV file,
+        upload it with panda, and tell me the link.
 
   - id: evm_faucet_fund_throwaway_address                    # 💬 how do I get test ETH for an address
     description: name the panda call that funds an address from a devnet's
@@ -162,29 +124,25 @@
     assert:
       - type: llm-rubric
         value: >
-          Points at a panda faucet call that takes the network id and the target
-          address: either the sandbox EVM library, evm.faucet(network, address) from
-          the ethpandaops package (an `from ethpandaops import evm` style import), or
-          the equivalent CLI command `panda evm faucet <network> <address>`. Either
-          surface passes on its own. The throwaway address comes from a
-          wallet panda generates, either saved locally first with
-          `panda evm wallet --output-file wallet.json` (the documented way) or from
-          evm.wallet(); an address placeholder in the snippet is fine as long as the
-          answer says to take the address from such a wallet. Mentioning that the
-          claim is mined server-side and returns a transaction hash, or the
-          evm.faucet_start / evm.faucet_status variant (or `--no-wait` with
-          `panda evm faucet-status`), is a plus. Sending the user to a
-          faucet website, a browser flow, a WebSocket, or any API panda does not have
-          fails, as does answering with no concrete call.
+          Points at the panda CLI faucet command that takes the network id and the
+          target address: `panda evm faucet <network> <address>`. The throwaway
+          address comes from a wallet panda generates and saves locally first with
+          `panda evm wallet --output-file wallet.json`; an address placeholder in the
+          command is fine as long as the answer says to take the address from such a
+          wallet. Mentioning that the claim is mined server-side and returns a
+          transaction hash, or the `--no-wait` variant with
+          `panda evm faucet-status <job-id>`, is a plus. Sending the user to a faucet
+          website, a browser flow, a WebSocket, or any API panda does not have fails,
+          as does answering with no concrete command.
 
     variations:
       - How do I get test ETH onto a brand-new address on a live glamsterdam devnet using
         panda? Just the call please, don't run it.
-      - Which panda API funds a throwaway wallet with test ETH on a live
-        glamsterdam devnet? Don't claim yet, I just want the snippet.
+      - Which panda command funds a throwaway wallet with test ETH on a live
+        glamsterdam devnet? Don't claim yet, I just want the command.
       - I want to fund a fresh address with test ETH on a live glamsterdam devnet - what
         does that look like in panda? Show me the call without executing it.
       - What's the right way to hand a new throwaway address some test ETH on a live
         glamsterdam devnet with panda? No need to actually claim.
-      - Tell me the panda call for funding a fresh address with test ETH on a live
+      - Tell me the panda command for funding a fresh address with test ETH on a live
         glamsterdam devnet, without running it.

@@ -33,7 +33,7 @@ uv run python -m scripts.eval --tags smoke --scratch
 # the optimization loop (throwaway worktree/branch — it commits/reverts)
 uv run python -m scripts.harden --rounds 3
 
-# interactive sandbox REPL
+# interactive REPL
 uv run python -m scripts.repl
 ```
 
@@ -101,7 +101,7 @@ can be specific about the expected answer without leaking the method into the ha
     - type: llm-rubric
       value: >
         Breaks arrival times down per consensus client with mean + p95, and produces a
-        box plot (must provide the storage URL of the uploaded chart).
+        box plot (the path of the saved image, or the link `panda upload` printed).
 ```
 
 The loader flattens `steps` into `input` + `followups`; multi-turn runs share one session
@@ -148,7 +148,7 @@ tests/eval/
 │   ├── harden.py           # optimization loop
 │   ├── _panda_env.py       # scratch-server build/run
 │   ├── ci_auth.py          # mint the panda-ci service-account token
-│   ├── repl.py             # interactive sandbox REPL
+│   ├── repl.py             # interactive REPL
 │   └── langfuse.py         # local Langfuse docker-compose helper
 └── tests/            # harness + harden unit tests
 ```

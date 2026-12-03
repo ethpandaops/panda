@@ -2,7 +2,6 @@ package prometheus
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"maps"
 	"sync"
@@ -15,10 +14,8 @@ import (
 var (
 	_ module.Module                 = (*Module)(nil)
 	_ module.ProxyDiscoverable      = (*Module)(nil)
-	_ module.SandboxEnvProvider     = (*Module)(nil)
 	_ module.DatasourceInfoProvider = (*Module)(nil)
 	_ module.ExamplesProvider       = (*Module)(nil)
-	_ module.PythonAPIDocsProvider  = (*Module)(nil)
 )
 
 // Module implements the module.Module interface for Prometheus.
@@ -88,38 +85,6 @@ func (m *Module) Validate() error {
 	return nil
 }
 
-// SandboxEnv returns environment variables for the sandbox.
-func (m *Module) SandboxEnv() (map[string]string, error) {
-	m.dsMu.RLock()
-	defer m.dsMu.RUnlock()
-
-	if len(m.datasources) == 0 {
-		return nil, nil
-	}
-
-	type datasourceInfo struct {
-		Name        string `json:"name"`
-		Description string `json:"description"`
-	}
-
-	infos := make([]datasourceInfo, 0, len(m.datasources))
-	for _, ds := range m.datasources {
-		infos = append(infos, datasourceInfo{
-			Name:        ds.Name,
-			Description: ds.Description,
-		})
-	}
-
-	infosJSON, err := json.Marshal(infos)
-	if err != nil {
-		return nil, fmt.Errorf("marshaling Prometheus datasource info: %w", err)
-	}
-
-	return map[string]string{
-		"ETHPANDAOPS_PROMETHEUS_DATASOURCES": string(infosJSON),
-	}, nil
-}
-
 // DatasourceInfo returns datasource metadata for datasources:// resources.
 func (m *Module) DatasourceInfo() []types.DatasourceInfo {
 	m.dsMu.RLock()
@@ -137,67 +102,6 @@ func (m *Module) Examples() map[string]types.ExampleCategory {
 	maps.Copy(result, queryExamples)
 
 	return result
-}
-
-// PythonAPIDocs returns the Prometheus module documentation.
-func (m *Module) PythonAPIDocs() map[string]types.ModuleDoc {
-	return map[string]types.ModuleDoc{
-		"prometheus": {
-			Description: "Query Prometheus metrics",
-			Functions: map[string]types.FunctionDoc{
-				"list_datasources": {
-					Signature:   "prometheus.list_datasources() -> list[dict]",
-					Description: "List available Prometheus datasources. Prefer datasources://prometheus resource.",
-					Returns:     "List of dicts with 'name', 'description', 'url', 'type', 'extra' keys",
-				},
-				"query": {
-					Signature:   "prometheus.query(instance_name: str, promql: str, time: str = None) -> dict",
-					Description: "Execute instant PromQL query. Datasource names, metric names, and labels are deployment-specific; call list_datasources and use get_label_values(instance_name, \"__name__\", contains=\"...\", limit=50) for concise metric discovery.",
-					Parameters: map[string]string{
-						"instance_name": "Datasource name from datasources://prometheus",
-						"promql":        "PromQL query string",
-						"time":          "Optional: RFC3339, unix timestamp, or 'now-1h' format",
-					},
-					Returns: "Dict with 'resultType' and 'result' keys",
-				},
-				"query_range": {
-					Signature:   "prometheus.query_range(instance_name: str, promql: str, step: str, start: str = None, end: str = None) -> dict",
-					Description: "Execute range PromQL query",
-					Parameters: map[string]string{
-						"instance_name": "Datasource name",
-						"promql":        "PromQL query string",
-						"step":          "Resolution step (e.g., '1m', '5m')",
-						"start":         "Start time (default: now-1h)",
-						"end":           "End time (default: now)",
-					},
-					Returns: "Dict with time series data",
-				},
-				"get_labels": {
-					Signature:   "prometheus.get_labels(instance_name: str, start: str = None, end: str = None) -> list[str]",
-					Description: "Get all label names",
-					Parameters: map[string]string{
-						"instance_name": "Datasource name",
-						"start":         "Optional start time",
-						"end":           "Optional end time",
-					},
-					Returns: "List of label names",
-				},
-				"get_label_values": {
-					Signature:   "prometheus.get_label_values(instance_name: str, label: str, start: str = None, end: str = None, contains: str = None, limit: int = None) -> list[str]",
-					Description: "Get values for a label. Use label=\"__name__\" with contains and limit to discover metric names before writing PromQL against an unfamiliar datasource without dumping every metric.",
-					Parameters: map[string]string{
-						"instance_name": "Datasource name",
-						"label":         "Label name",
-						"start":         "Optional start time",
-						"end":           "Optional end time",
-						"contains":      "Optional case-insensitive substring filter applied locally",
-						"limit":         "Optional maximum number of values returned after filtering",
-					},
-					Returns: "List of label values",
-				},
-			},
-		},
-	}
 }
 
 // Start performs async initialization.

@@ -15,9 +15,8 @@ clean tree.
 
 It builds panda from the candidate source and runs it as a LOCAL scratch server (default
 :2481), derived from your ~/.config/panda/config.yaml (hosted proxy + datasources work as
-is; sandbox callbacks go via host.docker.internal). Embeddings cache under ~/.panda/harden
-so restarts are ~7s and offline. Go edits rebuild+restart the server; sandbox-API edits
-rebuild the image and are picked up live. Your real stack on :2480 is untouched.
+is). Embeddings cache under ~/.panda/harden so restarts are ~7s and offline. Go edits
+rebuild+restart the server. Your real stack on :2480 is untouched.
 """
 
 from __future__ import annotations

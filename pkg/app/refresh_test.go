@@ -157,9 +157,8 @@ func TestRefreshModulesFromDiscoverySerializesConcurrentCallbacks(t *testing.T) 
 
 // TestRefreshModulesClearsStateWhenAllDatasourcesDisappear verifies that an
 // already-running module whose datasources have all disappeared gets its list
-// cleared and OnDiscoveryReloaded still fires — so panda datasources, sandbox
-// env, and schema discovery don't keep reporting clusters that no longer
-// exist.
+// cleared and OnDiscoveryReloaded still fires — so panda datasources and schema
+// discovery don't keep reporting clusters that no longer exist.
 func TestRefreshModulesClearsStateWhenAllDatasourcesDisappear(t *testing.T) {
 	t.Parallel()
 

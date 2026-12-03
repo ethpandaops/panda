@@ -37,6 +37,10 @@ _PROVIDER = str(Path(__file__).resolve().parents[1] / "promptfoo" / "provider.py
 # can change the ruler between (or worse, mid-) experiments.
 _PROMPTFOO = "promptfoo@0.121.15"
 
+# promptfoo's HTTP providers (the judge) wait REQUEST_TIMEOUT_MS per attempt, 300 s by
+# default; a rubric verdict that has not arrived in 3 minutes is a stalled request.
+_JUDGE_REQUEST_TIMEOUT_MS = "180000"
+
 _DEFAULT_ASSERT = {
     "type": "llm-rubric",
     "value": "The response should be a plausible, complete answer to the user's question, "
@@ -148,7 +152,7 @@ async def measure(
     kills runs the subject would have finished (or cleanly timed out) itself."""
     if worker_timeout_ms is None:
         # The worker hosts up to TWO subject attempts (provider.py retries once on a
-        # crash) plus teardown; sizing it for one attempt killed the worker mid-retry
+        # crash); sizing it for one attempt killed the worker mid-retry
         # whenever the first attempt timed out — the retry mechanism was structurally
         # dead for the exact failure class it exists for.
         worker_timeout_ms = (2 * subject_timeout + 180) * 1000
@@ -189,6 +193,7 @@ async def measure(
         # lines in CI mode — in a local pipe (no TTY, no CI) it goes silent for the
         # whole eval. NO_COLOR/FORCE_COLOR keep the stream ANSI-free for our logger.
         env = {**os.environ, "NO_COLOR": "1", "FORCE_COLOR": "0", "CI": "true"}
+        env.setdefault("REQUEST_TIMEOUT_MS", _JUDGE_REQUEST_TIMEOUT_MS)
         proc = subprocess.Popen(
             cmd, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
             text=True, bufsize=1,

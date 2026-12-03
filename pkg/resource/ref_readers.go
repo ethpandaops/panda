@@ -11,7 +11,6 @@ import (
 
 	"github.com/ethpandaops/panda/pkg/consensusspecs"
 	"github.com/ethpandaops/panda/pkg/eips"
-	"github.com/ethpandaops/panda/pkg/surface"
 	"github.com/ethpandaops/panda/runbooks"
 )
 
@@ -40,7 +39,7 @@ func RegisterRefResources(
 				mcp.WithTemplateMIMEType("text/markdown"),
 			),
 			Pattern: runbookPattern,
-			Handler: func(_ context.Context, uri string, _ surface.Dialect) (string, error) {
+			Handler: func(_ context.Context, uri string) (string, error) {
 				matches := runbookPattern.FindStringSubmatch(uri)
 				if len(matches) < 2 {
 					return "", fmt.Errorf("invalid runbook ref: %s", uri)
@@ -68,7 +67,7 @@ func RegisterRefResources(
 				mcp.WithTemplateMIMEType("text/markdown"),
 			),
 			Pattern: eipPattern,
-			Handler: func(_ context.Context, uri string, _ surface.Dialect) (string, error) {
+			Handler: func(_ context.Context, uri string) (string, error) {
 				matches := eipPattern.FindStringSubmatch(uri)
 				if len(matches) < 2 {
 					return "", fmt.Errorf("invalid eip ref: %s", uri)
@@ -102,7 +101,7 @@ func RegisterRefResources(
 				mcp.WithTemplateMIMEType("text/markdown"),
 			),
 			Pattern: specPattern,
-			Handler: func(_ context.Context, uri string, _ surface.Dialect) (string, error) {
+			Handler: func(_ context.Context, uri string) (string, error) {
 				matches := specPattern.FindStringSubmatch(uri)
 				if len(matches) < 3 {
 					return "", fmt.Errorf("invalid spec ref: %s", uri)

@@ -76,7 +76,7 @@ func (h *ClickHouseHandler) createCluster(cfg ClickHouseConfig) *clickhouseClust
 		pr.SetURL(targetURL)
 		pr.SetXForwarded()
 
-		// Remove the sandbox's Authorization header (Bearer token) before adding our own.
+		// Remove the caller's Authorization header (Bearer token) before adding our own.
 		pr.Out.Header.Del("Authorization")
 
 		// Add basic auth for ClickHouse.

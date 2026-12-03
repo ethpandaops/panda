@@ -1,15 +1,13 @@
 """opencode agent backend for ethpandaops-panda evaluation.
 
 Drives the model under test through an ``opencode serve`` instance using the
-opencode Python SDK, against panda's MCP tools. opencode runs the agentic
-tool-calling loop; this backend spawns/owns the server, sends each question as
-a session prompt, and maps the resulting transcript into the harness's
-``ExecutionResult`` so grading, cost tracking, and traces stay backend-agnostic.
+opencode Python SDK. opencode runs the agentic tool-calling loop; this backend
+spawns/owns the server, sends each question as a session prompt, and maps the
+resulting transcript into the harness's ``ExecutionResult`` so grading, cost
+tracking, and traces stay backend-agnostic.
 
-Two routes are supported via ``settings.opencode_route``:
-- ``mcp``: opencode is given panda's MCP server (execute_python/search/...).
-- ``cli``: opencode is given no MCP, just its shell tool plus the built ``panda``
-  binary on PATH; the prompt is prefixed to steer it through the CLI.
+The only route is ``cli``: opencode gets its shell tool plus the built ``panda``
+binary on PATH, and the prompt is prefixed to steer it through the CLI.
 """
 
 from __future__ import annotations
@@ -31,43 +29,17 @@ from agent.wrapper import ExecutionResult, ToolCallRecord
 if TYPE_CHECKING:
     from config.settings import EvalSettings
 
-# panda's MCP server advertises exactly these tool names; opencode surfaces them
-# prefixed with the MCP server's config key (e.g. panda_execute_python). Strip any
-# such key prefix back to the bare tool name so cases/metrics match on
-# execute_python / search / manage_session regardless of the opencode server key.
-_PANDA_TOOLS = ("execute_python", "manage_session", "search")
-
 # A stable per-run session id so every trace from this eval run groups into one
 # Langfuse session. In CI that's the GitHub run id; locally a per-process uuid.
 _LANGFUSE_SESSION_ID = os.environ.get("GITHUB_RUN_ID") or uuid.uuid4().hex
 
-# Caller-attribution env var the panda CLI forwards as the X-Panda-On-Behalf-Of
-# header (pkg/attribution/attribution.go: const EnvVar). The server scopes sandbox
-# sessions to this value (authOwnerID falls back to it when unauthenticated), so a
-# per-worker identity lets the eval tear down exactly this worker's sessions.
-_ATTRIBUTION_ENVVAR = "PANDA_ON_BEHALF_OF"
-
-# A unique owner id for THIS worker process. Each promptfoo worker runs its tests
-# serially against its own opencode serve, so "this worker's sessions" == "the
-# just-finished test's sessions". Set into the environment at import so the host
-# serve inherits it; the docker serve is passed it explicitly (see _docker_serve).
-# An externally-provided attribution (a real chat-agent test) is honored if set.
-os.environ.setdefault(_ATTRIBUTION_ENVVAR, f"eval-worker-{uuid.uuid4().hex[:12]}")
-EVAL_WORKER_OWNER_ID = os.environ[_ATTRIBUTION_ENVVAR]
-
 # The model gets panda's conventions from the getting-started surface, not this prompt — so
 # point it there first (mirrors how a real panda agent is onboarded) instead of letting it
 # start cold and guess. Kept general: it names no datasets, tables, or libraries.
-SYSTEM_PROMPT_MCP = (
-    "You are an ethpandaops agent with panda's MCP tools. Before answering, read the "
-    "getting-started resource to learn the workflow, conventions, and the ethpandaops "
-    "Python library; don't guess command, table, or column names — discover them."
-)
-
 SYSTEM_PROMPT_CLI = (
     "You are an ethpandaops agent with the panda CLI. Before answering, run "
-    "`panda getting-started` to learn the workflow, conventions, and the ethpandaops "
-    "Python library; don't guess command, table, or column names — discover them."
+    "`panda getting-started` to learn the workflow and conventions; don't guess "
+    "command, table, or column names — discover them."
 )
 
 
@@ -173,7 +145,9 @@ class OpenCodeAgent:
 
     def __init__(self, settings: EvalSettings) -> None:
         self.settings = settings
-        self.route = getattr(settings, "opencode_route", "mcp")
+        self.route = getattr(settings, "opencode_route", "cli")
+        if self.route != "cli":
+            raise ValueError(f"unsupported opencode route {self.route!r}; only 'cli' exists")
 
         # settings.model is "<provider>/<model>", e.g. opencode-go/deepseek-v4-flash
         model = settings.model
@@ -252,11 +226,6 @@ class OpenCodeAgent:
                     },
                     "models": {self.model_id: {"name": self.model_id}},
                 }
-            }
-        if self.route == "mcp":
-            mcp_url = self.settings.mcp_url.rstrip("/") + "/mcp"
-            cfg["mcp"] = {
-                "panda": {"type": "remote", "url": mcp_url, "enabled": True},
             }
         return cfg
 
@@ -399,9 +368,6 @@ class OpenCodeAgent:
             "-p", f"127.0.0.1:{port}:{port}",
             "--add-host=host.docker.internal:host-gateway",
             "-e", "OPENCODE_GO_API_KEY",  # pass through (value stays out of the arg list)
-            # Caller attribution so the panda CLI inside carries X-Panda-On-Behalf-Of;
-            # the value is in os.environ (set at import), passed through by name.
-            "-e", _ATTRIBUTION_ENVVAR,
             "-v", f"{panda_dir}:/opt/pandabin:ro",
             "-v", f"{workdir / 'opencode.json'}:/work/opencode.json:ro",
             "-v", f"{workdir / 'auth.json'}:/root/.local/share/opencode/auth.json",
@@ -471,15 +437,6 @@ class OpenCodeAgent:
         self._client = None
 
     @staticmethod
-    def _norm_tool(name: str | None) -> str:
-        if not name:
-            return ""
-        for tool in _PANDA_TOOLS:
-            if name == tool or name.endswith("_" + tool):
-                return tool
-        return name
-
-    @staticmethod
     def _as_dict(obj: Any) -> dict[str, Any]:
         if hasattr(obj, "model_dump"):
             return obj.model_dump(warnings=False)
@@ -496,12 +453,7 @@ class OpenCodeAgent:
 
 
     def _prompt(self, prompt: str) -> str:
-        if self.route == "cli":
-            return f"Using the panda CLI, {prompt}"
-        return prompt
-
-    def _system_prompt(self) -> str:
-        return SYSTEM_PROMPT_CLI if self.route == "cli" else SYSTEM_PROMPT_MCP
+        return f"Using the panda CLI, {prompt}"
 
     async def execute(
         self,
@@ -541,7 +493,7 @@ class OpenCodeAgent:
                         provider_id=self.provider_id,
                         model_id=self.model_id,
                         parts=[{"type": "text", "text": self._prompt(prompt)}],
-                        system=self._system_prompt(),
+                        system=SYSTEM_PROMPT_CLI,
                     ),
                     timeout=self.settings.opencode_timeout,
                 )
@@ -583,7 +535,7 @@ class OpenCodeAgent:
                     if ty == "tool":
                         st = p.get("state") or {}
                         rec = ToolCallRecord(
-                            name=self._norm_tool(p.get("tool")),
+                            name=p.get("tool") or "",
                             input=st.get("input") or {},
                         )
                         rec.result = st.get("output")

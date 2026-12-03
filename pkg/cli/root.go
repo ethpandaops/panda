@@ -3,7 +3,6 @@ package cli
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"os"
 	"os/signal"
@@ -42,7 +41,7 @@ tables, columns, or query syntax:
   3. Search procedures when the task is multi-step: panda search runbooks "<topic>"
   4. Search protocol constants/specs: panda search consensus-specs "<topic>"
   5. Read dataset rules when a search result names one: panda datasets <name>
-  6. Execute with the narrowest command that fits, or use panda execute
+  6. Run the narrowest command that fits
 
 Most topic words are search terms, not subcommands. Full guide:
 
@@ -109,11 +108,6 @@ func Execute() {
 	err := executeWithSignals()
 	if err == nil {
 		return
-	}
-
-	var exitErr *exitCodeError
-	if errors.As(err, &exitErr) {
-		os.Exit(exitErr.code)
 	}
 
 	os.Exit(1)
