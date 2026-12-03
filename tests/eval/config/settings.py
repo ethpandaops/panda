@@ -54,6 +54,9 @@ EF_KEY_ENVAR = "EF_INFERENCE_API_KEY"
 EF_JUDGE_REASONING_EFFORT = "high"
 # promptfoo caps non-OpenAI models at 1024 output tokens, which reasoning exhausts before the verdict.
 EF_JUDGE_MAX_TOKENS = 16384
+# promptfoo retries a judge request that times out 4 times by default, so one stalled
+# request costs five full REQUEST_TIMEOUT_MS windows; one retry is enough.
+JUDGE_MAX_RETRIES = 1
 
 
 def litellm_base_url() -> str:
@@ -92,6 +95,7 @@ def grader_for(model: str) -> dict:
                 "apiBaseUrl": EF_INFERENCE_BASE_URL,
                 "apiKeyEnvar": EF_KEY_ENVAR,
                 "max_tokens": EF_JUDGE_MAX_TOKENS,
+                "maxRetries": JUDGE_MAX_RETRIES,
                 # promptfoo only sends its own reasoning_effort for OpenAI reasoning models.
                 "passthrough": {"reasoning_effort": EF_JUDGE_REASONING_EFFORT},
             },
@@ -107,7 +111,11 @@ def grader_for(model: str) -> dict:
         return {
             "id": f"openai:chat:{spec}",
             "label": f"judge:litellm/{spec}",
-            "config": {"apiBaseUrl": base, "apiKeyEnvar": LITELLM_KEY_ENVAR},
+            "config": {
+                "apiBaseUrl": base,
+                "apiKeyEnvar": LITELLM_KEY_ENVAR,
+                "maxRetries": JUDGE_MAX_RETRIES,
+            },
         }
     if model.startswith("codex/"):
         spec = model[len("codex/") :]
@@ -124,6 +132,7 @@ def grader_for(model: str) -> dict:
         "config": {
             "apiBaseUrl": OPENCODE_ZEN_BASE_URL,
             "apiKeyEnvar": _opencode_key_envar(),
+            "maxRetries": JUDGE_MAX_RETRIES,
             "headers": {
                 "x-opencode-session": OPENCODE_JUDGE_SESSION,
                 "User-Agent": "panda-eval/1.0",

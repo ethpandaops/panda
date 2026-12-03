@@ -13,6 +13,8 @@ def test_ef_prefix_uses_ef_inference_with_reasoning_on():
     assert g["config"]["passthrough"] == {"reasoning_effort": "high"}
     # reasoning must not eat promptfoo's 1024-token default before the verdict is written
     assert g["config"]["max_tokens"] >= 8192
+    # a stalled judge request must not burn promptfoo's default five attempts
+    assert g["config"]["maxRetries"] == 1
 
 
 def test_default_judge_rides_ef_inference():
