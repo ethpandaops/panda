@@ -171,6 +171,7 @@ CLI commands and groups include:
 - `upgrade`
 - `upload`
 - `version`
+- `workflow` (dispatch allowlisted GitHub Actions workflows)
 
 The proxy is a separate binary, built with `make build-proxy`.
 

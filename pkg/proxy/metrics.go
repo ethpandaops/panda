@@ -280,6 +280,8 @@ func extractDatasourceType(path string) string {
 		return "compute"
 	case "github":
 		return "github"
+	case "workflows":
+		return "workflows"
 	case "uploads":
 		return "uploads"
 	case "faucet":

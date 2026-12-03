@@ -1,0 +1,394 @@
+package handlers
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"path"
+	"regexp"
+	"slices"
+	"sort"
+	"strings"
+
+	"github.com/google/jsonschema-go/jsonschema"
+	"github.com/sirupsen/logrus"
+	"gopkg.in/yaml.v3"
+)
+
+// Workflow actions passed to a WorkflowAuthorizer.
+const (
+	WorkflowActionDispatch = "dispatch"
+	WorkflowActionRead     = "read"
+)
+
+// defaultWorkflowInputMaxLength caps an input value when the input sets no
+// max_length.
+const defaultWorkflowInputMaxLength = 4096
+
+// WorkflowAuthorizer reports whether the caller in ctx may perform action on
+// the workflow with the given ID. When audit is true the decision is recorded
+// as the request's authorization outcome.
+type WorkflowAuthorizer func(ctx context.Context, action, workflowID string, audit bool) bool
+
+// Workflow is one dispatchable workflow: a fixed repository, workflow file
+// and ref, and the only inputs a caller may pass.
+type Workflow struct {
+	ID          string
+	Description string
+	Repository  string
+	File        string
+	Ref         string
+	Inputs      map[string]WorkflowInput
+}
+
+// WorkflowInput constrains one workflow_dispatch input. Exactly one of Value,
+// Enum, Pattern or Schema is set.
+type WorkflowInput struct {
+	Description string
+	Required    bool
+	MaxLength   int
+	// Value is sent on every dispatch; a caller may omit it or pass the same.
+	Value *string
+	Enum  []string
+	// Pattern must match the whole value.
+	Pattern *regexp.Regexp
+	// Schema validates the value after parsing it as Format ("json" or "yaml").
+	Schema *jsonschema.Resolved
+	Format string
+}
+
+// WorkflowSummary describes a workflow to callers that may dispatch it.
+type WorkflowSummary struct {
+	ID          string                 `json:"id"`
+	Description string                 `json:"description,omitempty"`
+	Repository  string                 `json:"repository"`
+	Workflow    string                 `json:"workflow"`
+	Ref         string                 `json:"ref"`
+	Inputs      []WorkflowInputSummary `json:"inputs,omitempty"`
+}
+
+// WorkflowInputSummary describes one input a caller may pass.
+type WorkflowInputSummary struct {
+	Name        string   `json:"name"`
+	Description string   `json:"description,omitempty"`
+	Required    bool     `json:"required,omitempty"`
+	Value       *string  `json:"value,omitempty"`
+	Enum        []string `json:"enum,omitempty"`
+	Pattern     string   `json:"pattern,omitempty"`
+	Format      string   `json:"format,omitempty"`
+	MaxLength   int      `json:"max_length"`
+}
+
+// WorkflowDispatchRequest is the body of POST /workflows/dispatch.
+type WorkflowDispatchRequest struct {
+	Workflow string            `json:"workflow"`
+	Inputs   map[string]string `json:"inputs,omitempty"`
+}
+
+// WorkflowRunStatusRequest is the body of POST /workflows/run-status.
+type WorkflowRunStatusRequest struct {
+	Workflow string `json:"workflow"`
+	RunID    int64  `json:"run_id"`
+}
+
+// WorkflowsHandler serves /workflows: listing, dispatching and checking runs
+// of the configured workflows, each authorized per workflow.
+type WorkflowsHandler struct {
+	log       logrus.FieldLogger
+	workflows []Workflow
+	byID      map[string]Workflow
+	github    *GitHubHandler
+	authorize WorkflowAuthorizer
+}
+
+// NewWorkflowsHandler creates a handler for workflows. The GitHub credentials
+// in cfg are limited to the workflows' repositories.
+func NewWorkflowsHandler(
+	log logrus.FieldLogger,
+	cfg GitHubConfig,
+	workflows []Workflow,
+	globalLimiter GlobalTriggerRateLimiter,
+	authorize WorkflowAuthorizer,
+) *WorkflowsHandler {
+	log = log.WithField("handler", "workflows")
+
+	repositories := make([]string, 0, len(workflows))
+	byID := make(map[string]Workflow, len(workflows))
+
+	for _, workflow := range workflows {
+		repositories = append(repositories, workflow.Repository)
+		byID[workflow.ID] = workflow
+	}
+
+	return &WorkflowsHandler{
+		log:       log,
+		workflows: workflows,
+		byID:      byID,
+		github:    newGitHubHandler(log, cfg, repositories, globalLimiter),
+		authorize: authorize,
+	}
+}
+
+// ServeHTTP routes /workflows requests.
+func (h *WorkflowsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	switch route := strings.TrimPrefix(r.URL.Path, "/workflows"); {
+	case (route == "" || route == "/") && r.Method == http.MethodGet:
+		h.handleList(w, r)
+	case route == "/dispatch" && r.Method == http.MethodPost:
+		h.handleDispatch(w, r)
+	case route == "/run-status" && r.Method == http.MethodPost:
+		h.handleRunStatus(w, r)
+	default:
+		writeError(w, http.StatusNotFound, "unknown workflows endpoint: %s %s", r.Method, route)
+	}
+}
+
+func (h *WorkflowsHandler) handleList(w http.ResponseWriter, r *http.Request) {
+	summaries := make([]WorkflowSummary, 0, len(h.workflows))
+
+	for _, workflow := range h.workflows {
+		if h.authorize(r.Context(), WorkflowActionDispatch, workflow.ID, false) {
+			summaries = append(summaries, workflow.summary())
+		}
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	_ = json.NewEncoder(w).Encode(map[string]any{"workflows": summaries})
+}
+
+func (h *WorkflowsHandler) handleDispatch(w http.ResponseWriter, r *http.Request) {
+	var req WorkflowDispatchRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request body: %v", err)
+		return
+	}
+
+	workflow, ok := h.permitted(r.Context(), WorkflowActionDispatch, req.Workflow)
+	if !ok {
+		writeError(w, http.StatusForbidden, "workflow %q is not available to you", req.Workflow)
+		return
+	}
+
+	inputs, err := workflow.validateInputs(req.Inputs)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "%s", err.Error())
+		return
+	}
+
+	resp, status, err := h.github.trigger(r.Context(), GitHubTriggerRequest{
+		Repository: workflow.Repository,
+		Workflow:   workflow.File,
+		Ref:        workflow.Ref,
+		Inputs:     inputs,
+	})
+	if err != nil {
+		writeError(w, status, "%s", err.Error())
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	_ = json.NewEncoder(w).Encode(resp)
+}
+
+func (h *WorkflowsHandler) handleRunStatus(w http.ResponseWriter, r *http.Request) {
+	var req WorkflowRunStatusRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request body: %v", err)
+		return
+	}
+
+	if req.RunID <= 0 {
+		writeError(w, http.StatusBadRequest, "run_id is required")
+		return
+	}
+
+	workflow, ok := h.permitted(r.Context(), WorkflowActionRead, req.Workflow)
+	if !ok {
+		writeError(w, http.StatusForbidden, "workflow %q is not available to you", req.Workflow)
+		return
+	}
+
+	run, err := h.github.getRun(r.Context(), workflow.Repository, req.RunID)
+	if err != nil {
+		writeError(w, http.StatusBadGateway, "failed to get run status: %v", err)
+		return
+	}
+
+	if path.Base(strings.SplitN(run.Path, "@", 2)[0]) != workflow.File {
+		writeError(w, http.StatusNotFound, "run %d is not a run of workflow %q", req.RunID, workflow.ID)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	_ = json.NewEncoder(w).Encode(GitHubRunStatusResponse{
+		RunID:      run.ID,
+		Status:     run.Status,
+		Conclusion: run.Conclusion,
+		HTMLURL:    run.HTMLURL,
+	})
+}
+
+// permitted returns the workflow when it exists and the caller may perform
+// action on it. Unknown and forbidden workflows are indistinguishable.
+func (h *WorkflowsHandler) permitted(ctx context.Context, action, id string) (Workflow, bool) {
+	workflow, ok := h.byID[id]
+	if !ok || !h.authorize(ctx, action, id, true) {
+		return Workflow{}, false
+	}
+
+	return workflow, true
+}
+
+func (w Workflow) summary() WorkflowSummary {
+	summary := WorkflowSummary{
+		ID:          w.ID,
+		Description: w.Description,
+		Repository:  w.Repository,
+		Workflow:    w.File,
+		Ref:         w.Ref,
+	}
+
+	for _, name := range sortedInputNames(w.Inputs) {
+		input := w.Inputs[name]
+		inputSummary := WorkflowInputSummary{
+			Name:        name,
+			Description: input.Description,
+			Required:    input.Required,
+			Value:       input.Value,
+			Enum:        input.Enum,
+			Format:      input.Format,
+			MaxLength:   input.maxLength(),
+		}
+
+		if input.Pattern != nil {
+			inputSummary.Pattern = input.Pattern.String()
+		}
+
+		summary.Inputs = append(summary.Inputs, inputSummary)
+	}
+
+	return summary
+}
+
+// validateInputs checks caller inputs against the workflow's declared inputs
+// and returns the inputs to dispatch, with fixed values filled in.
+func (w Workflow) validateInputs(in map[string]string) (map[string]string, error) {
+	for name := range in {
+		if _, ok := w.Inputs[name]; !ok {
+			return nil, fmt.Errorf("input %q is not allowed for workflow %q", name, w.ID)
+		}
+	}
+
+	out := make(map[string]string, len(w.Inputs))
+
+	for _, name := range sortedInputNames(w.Inputs) {
+		input := w.Inputs[name]
+		value, present := in[name]
+
+		if input.Value != nil {
+			if present && value != *input.Value {
+				return nil, fmt.Errorf("input %q is fixed to %q", name, *input.Value)
+			}
+
+			out[name] = *input.Value
+
+			continue
+		}
+
+		if !present {
+			if input.Required {
+				return nil, fmt.Errorf("input %q is required", name)
+			}
+
+			continue
+		}
+
+		if err := input.validate(value); err != nil {
+			return nil, fmt.Errorf("input %q: %w", name, err)
+		}
+
+		out[name] = value
+	}
+
+	return out, nil
+}
+
+func (i WorkflowInput) maxLength() int {
+	if i.MaxLength > 0 {
+		return i.MaxLength
+	}
+
+	return defaultWorkflowInputMaxLength
+}
+
+func (i WorkflowInput) validate(value string) error {
+	if len(value) > i.maxLength() {
+		return fmt.Errorf("longer than %d bytes", i.maxLength())
+	}
+
+	switch {
+	case len(i.Enum) > 0:
+		if !slices.Contains(i.Enum, value) {
+			return fmt.Errorf("must be one of %s", strings.Join(i.Enum, ", "))
+		}
+	case i.Pattern != nil:
+		if !i.Pattern.MatchString(value) {
+			return fmt.Errorf("must match %s", i.Pattern.String())
+		}
+	case i.Schema != nil:
+		instance, err := parseStructuredInput(i.Format, value)
+		if err != nil {
+			return err
+		}
+
+		if err := i.Schema.Validate(instance); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// parseStructuredInput parses a JSON or YAML value into the JSON data model
+// the schema validator expects.
+func parseStructuredInput(format, value string) (any, error) {
+	var parsed any
+
+	switch format {
+	case "yaml":
+		if err := yaml.Unmarshal([]byte(value), &parsed); err != nil {
+			return nil, fmt.Errorf("invalid YAML: %w", err)
+		}
+
+		normalized, err := json.Marshal(parsed)
+		if err != nil {
+			return nil, fmt.Errorf("invalid YAML: %w", err)
+		}
+
+		parsed = nil
+		if err := json.Unmarshal(normalized, &parsed); err != nil {
+			return nil, fmt.Errorf("invalid YAML: %w", err)
+		}
+	default:
+		if err := json.Unmarshal([]byte(value), &parsed); err != nil {
+			return nil, fmt.Errorf("invalid JSON: %w", err)
+		}
+	}
+
+	return parsed, nil
+}
+
+func sortedInputNames(inputs map[string]WorkflowInput) []string {
+	names := make([]string, 0, len(inputs))
+	for name := range inputs {
+		names = append(names, name)
+	}
+
+	sort.Strings(names)
+
+	return names
+}

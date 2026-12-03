@@ -1,0 +1,232 @@
+package handlers
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"regexp"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/google/jsonschema-go/jsonschema"
+	"github.com/sirupsen/logrus"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+type fakeActions struct {
+	mu         sync.Mutex
+	dispatches []map[string]any
+	dispatchTo []string
+	runPath    string
+}
+
+func (f *fakeActions) handler(t *testing.T) http.Handler {
+	t.Helper()
+
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+
+		switch {
+		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/dispatches"):
+			var body map[string]any
+			assert.NoError(t, json.NewDecoder(r.Body).Decode(&body))
+
+			f.dispatches = append(f.dispatches, body)
+			f.dispatchTo = append(f.dispatchTo, r.URL.Path)
+			w.WriteHeader(http.StatusNoContent)
+		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/runs"):
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"workflow_runs": []map[string]any{{
+					"id":         7,
+					"status":     "queued",
+					"html_url":   "https://github.com/run/7",
+					"created_at": time.Now().UTC().Add(time.Minute).Format(time.RFC3339),
+				}},
+			})
+		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/actions/runs/7"):
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"id": 7, "status": "completed", "conclusion": "success",
+				"html_url": "https://github.com/run/7", "path": f.runPath,
+			})
+		default:
+			http.NotFound(w, r)
+		}
+	})
+}
+
+func mustSchema(t *testing.T, raw string) *jsonschema.Resolved {
+	t.Helper()
+
+	var schema jsonschema.Schema
+	require.NoError(t, json.Unmarshal([]byte(raw), &schema))
+
+	resolved, err := schema.Resolve(nil)
+	require.NoError(t, err)
+
+	return resolved
+}
+
+func testWorkflows(t *testing.T) []Workflow {
+	t.Helper()
+
+	pinned := "org/tool@main"
+
+	return []Workflow{
+		{
+			ID:         "integration",
+			Repository: "example-org/tests",
+			File:       "integration.yaml",
+			Ref:        "main",
+			Inputs: map[string]WorkflowInput{
+				"tool_version": {Value: &pinned},
+				"mode":         {Enum: []string{"fast", "full"}},
+				"fixtures_tag": {Pattern: regexp.MustCompile(`^(?:v[0-9]+\.[0-9]+)$`)},
+				"clients":      {Required: true, Format: "json", Schema: mustSchema(t, `{"type":"array","items":{"enum":["alpha","beta"]}}`)},
+				"client_config": {Format: "yaml", Schema: mustSchema(t, `{
+					"type":"array",
+					"items":{"type":"object","required":["client"],"additionalProperties":false,
+						"properties":{"client":{"type":"string"},"nametag":{"type":"string"},
+							"build_args":{"type":"object","additionalProperties":false,
+								"properties":{"baseimage":{"type":"string"},"tag":{"type":"string"}}}}}}`)},
+			},
+		},
+		{ID: "restricted", Repository: "example-org/tests", File: "restricted.yaml", Ref: "main"},
+	}
+}
+
+func newTestWorkflowsHandler(t *testing.T, fake *fakeActions, allowed map[string]bool) *WorkflowsHandler {
+	t.Helper()
+
+	srv := httptest.NewServer(fake.handler(t))
+	t.Cleanup(srv.Close)
+
+	log := logrus.New()
+	log.SetOutput(io.Discard)
+
+	h := NewWorkflowsHandler(log, GitHubConfig{Token: "t"}, testWorkflows(t), nil,
+		func(_ context.Context, action, id string, _ bool) bool { return allowed[action+":"+id] })
+	h.github.apiBase = srv.URL
+
+	return h
+}
+
+func serveWorkflows(h *WorkflowsHandler, method, path, body string) *httptest.ResponseRecorder {
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(method, path, strings.NewReader(body)))
+
+	return rec
+}
+
+func TestWorkflowDispatchValidatesInputs(t *testing.T) {
+	t.Parallel()
+
+	const clientConfig = "- client: alpha\n  nametag: v1.2.3\n  build_args:\n    baseimage: registry.example/alpha\n    tag: v1.2.3\n"
+
+	for _, tt := range []struct {
+		name       string
+		inputs     map[string]string
+		wantStatus int
+		wantError  string
+		wantSent   map[string]any
+	}{
+		{
+			name:       "valid inputs, fixed value filled in",
+			inputs:     map[string]string{"clients": `["alpha"]`, "mode": "fast", "fixtures_tag": "v1.2", "client_config": clientConfig},
+			wantStatus: http.StatusOK,
+			wantSent:   map[string]any{"clients": `["alpha"]`, "mode": "fast", "fixtures_tag": "v1.2", "client_config": clientConfig, "tool_version": "org/tool@main"},
+		},
+		{name: "undeclared input", inputs: map[string]string{"clients": `["alpha"]`, "extra_flags": "--x"}, wantStatus: http.StatusBadRequest, wantError: "extra_flags"},
+		{name: "fixed value overridden", inputs: map[string]string{"clients": `["alpha"]`, "tool_version": "attacker/tool@main"}, wantStatus: http.StatusBadRequest, wantError: "fixed"},
+		{name: "required input missing", inputs: map[string]string{"mode": "fast"}, wantStatus: http.StatusBadRequest, wantError: "required"},
+		{name: "value outside enum", inputs: map[string]string{"clients": `["alpha"]`, "mode": "slow"}, wantStatus: http.StatusBadRequest, wantError: "one of"},
+		{name: "pattern must match whole value", inputs: map[string]string{"clients": `["alpha"]`, "fixtures_tag": "v1.2; rm -rf /"}, wantStatus: http.StatusBadRequest, wantError: "must match"},
+		{name: "json schema rejects unknown client", inputs: map[string]string{"clients": `["alpha","gamma"]`}, wantStatus: http.StatusBadRequest, wantError: "clients"},
+		{name: "yaml schema rejects extra build arg", inputs: map[string]string{"clients": `["alpha"]`, "client_config": "- client: alpha\n  build_args:\n    dockerfile: evil\n"}, wantStatus: http.StatusBadRequest, wantError: "client_config"},
+		{name: "invalid yaml", inputs: map[string]string{"clients": `["alpha"]`, "client_config": "- client: [unclosed"}, wantStatus: http.StatusBadRequest, wantError: "invalid YAML"},
+		{name: "too long", inputs: map[string]string{"clients": `["alpha"]`, "mode": strings.Repeat("a", 5000)}, wantStatus: http.StatusBadRequest, wantError: "longer than"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			fake := &fakeActions{}
+			h := newTestWorkflowsHandler(t, fake, map[string]bool{"dispatch:integration": true})
+
+			body, err := json.Marshal(WorkflowDispatchRequest{Workflow: "integration", Inputs: tt.inputs})
+			require.NoError(t, err)
+
+			rec := serveWorkflows(h, http.MethodPost, "/workflows/dispatch", string(body))
+			require.Equal(t, tt.wantStatus, rec.Code, rec.Body.String())
+
+			fake.mu.Lock()
+			defer fake.mu.Unlock()
+
+			if tt.wantStatus != http.StatusOK {
+				assert.Contains(t, rec.Body.String(), tt.wantError)
+				assert.Empty(t, fake.dispatches, "an invalid dispatch must not reach GitHub")
+
+				return
+			}
+
+			require.Len(t, fake.dispatches, 1)
+			assert.Equal(t, "/repos/example-org/tests/actions/workflows/integration.yaml/dispatches", fake.dispatchTo[0])
+			assert.Equal(t, "main", fake.dispatches[0]["ref"])
+			assert.Equal(t, tt.wantSent, fake.dispatches[0]["inputs"])
+			assert.Contains(t, rec.Body.String(), `"run_id":7`)
+		})
+	}
+}
+
+func TestWorkflowsAreAuthorizedPerWorkflow(t *testing.T) {
+	t.Parallel()
+
+	fake := &fakeActions{runPath: ".github/workflows/integration.yaml"}
+	h := newTestWorkflowsHandler(t, fake, map[string]bool{"dispatch:integration": true})
+
+	for _, id := range []string{"restricted", "does-not-exist"} {
+		rec := serveWorkflows(h, http.MethodPost, "/workflows/dispatch", `{"workflow":"`+id+`"}`)
+		assert.Equal(t, http.StatusForbidden, rec.Code, id)
+	}
+
+	rec := serveWorkflows(h, http.MethodGet, "/workflows", "")
+	require.Equal(t, http.StatusOK, rec.Code)
+
+	var list struct {
+		Workflows []WorkflowSummary `json:"workflows"`
+	}
+	require.NoError(t, json.NewDecoder(rec.Body).Decode(&list))
+	require.Len(t, list.Workflows, 1)
+	assert.Equal(t, "integration", list.Workflows[0].ID)
+
+	// Dispatch does not imply read.
+	rec = serveWorkflows(h, http.MethodPost, "/workflows/run-status", `{"workflow":"integration","run_id":7}`)
+	assert.Equal(t, http.StatusForbidden, rec.Code)
+
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	assert.Empty(t, fake.dispatches)
+}
+
+func TestWorkflowRunStatusChecksRunBelongsToWorkflow(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		runPath    string
+		wantStatus int
+	}{
+		{runPath: ".github/workflows/integration.yaml", wantStatus: http.StatusOK},
+		{runPath: ".github/workflows/integration.yaml@refs/heads/main", wantStatus: http.StatusOK},
+		{runPath: ".github/workflows/other.yaml", wantStatus: http.StatusNotFound},
+	} {
+		fake := &fakeActions{runPath: tt.runPath}
+		h := newTestWorkflowsHandler(t, fake, map[string]bool{"read:integration": true})
+
+		rec := serveWorkflows(h, http.MethodPost, "/workflows/run-status", `{"workflow":"integration","run_id":7}`)
+		assert.Equal(t, tt.wantStatus, rec.Code, tt.runPath)
+	}
+}

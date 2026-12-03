@@ -84,6 +84,7 @@ type server struct {
 	embeddingService    *EmbeddingService
 	embeddingServiceV2  *EmbeddingService
 	githubHandler       *handlers.GitHubHandler
+	workflowsHandler    *handlers.WorkflowsHandler
 
 	autodiscoverHTTPClient   *http.Client
 	autodiscoverPortResolver publishedPortResolver
@@ -304,6 +305,15 @@ func newServer(log logrus.FieldLogger, cfg ServerConfig, hostURL, port string) (
 		})
 
 		s.githubHandler = handlers.NewGitHubHandler(log, githubCfg, s.githubTriggerLimiter)
+
+		workflows, err := cfg.GitHub.ToWorkflows()
+		if err != nil {
+			return nil, err
+		}
+
+		if len(workflows) > 0 {
+			s.workflowsHandler = handlers.NewWorkflowsHandler(log, githubCfg, workflows, s.githubTriggerLimiter, s.authorizer.AuthorizeWorkflow)
+		}
 	}
 
 	if s.url == "" {
@@ -397,6 +407,10 @@ func (s *server) registerRoutes() {
 
 	if s.computeHandler != nil {
 		s.handleSubtreeRoute("/compute", s.metricsMiddleware(chain(s.computeHandler)))
+	}
+
+	if s.workflowsHandler != nil {
+		s.handleSubtreeRoute("/workflows", s.metricsMiddleware(chain(s.workflowsHandler)))
 	}
 
 	if s.githubHandler != nil {

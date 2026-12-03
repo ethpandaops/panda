@@ -19,7 +19,7 @@ import (
 // github_id claim and a User (keyed by token subject) otherwise; both are
 // members of a Group per entry in the token's groups claim. Datasources and
 // compute backends with variants expose one resource per variant, with id
-// "<kind>/<name>#<index>".
+// "<kind>/<name>#<index>". Workflows are keyed by their github.workflows id.
 const PolicySchema = `
 entity Group;
 entity User in [Group] { username: String };
@@ -27,9 +27,12 @@ entity GitHubUser in [Group] { login: String };
 entity Datasource { kind: String, name: String, variant?: Long };
 entity Compute { name: String };
 entity Feature;
+entity Workflow { repository: String, workflow: String };
 
 action query appliesTo { principal: [User, GitHubUser], resource: [Datasource], context: {} };
 action use appliesTo { principal: [User, GitHubUser], resource: [Compute, Feature], context: {} };
+action dispatch appliesTo { principal: [User, GitHubUser], resource: [Workflow], context: {} };
+action read appliesTo { principal: [User, GitHubUser], resource: [Workflow], context: {} };
 `
 
 const (
@@ -39,6 +42,7 @@ const (
 	entityDatasource types.EntityType = "Datasource"
 	entityCompute    types.EntityType = "Compute"
 	entityFeature    types.EntityType = "Feature"
+	entityWorkflow   types.EntityType = "Workflow"
 	entityAction     types.EntityType = "Action"
 
 	idAnnotation types.AnnotationKey = "id"
@@ -141,6 +145,16 @@ func computeEntity(name string) types.Entity {
 	return types.Entity{
 		UID:        types.NewEntityUID(entityCompute, types.String(name)),
 		Attributes: types.NewRecord(types.RecordMap{"name": types.String(name)}),
+	}
+}
+
+func workflowEntity(id, repository, file string) types.Entity {
+	return types.Entity{
+		UID: types.NewEntityUID(entityWorkflow, types.String(id)),
+		Attributes: types.NewRecord(types.RecordMap{
+			"repository": types.String(repository),
+			"workflow":   types.String(file),
+		}),
 	}
 }
 

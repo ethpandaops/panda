@@ -109,9 +109,12 @@ entity GitHubUser in [Group] { login: String };
 entity Datasource { kind: String, name: String, variant?: Long };
 entity Compute { name: String };
 entity Feature;
+entity Workflow { repository: String, workflow: String };
 
 action query appliesTo { principal: [User, GitHubUser], resource: [Datasource], context: {} };
 action use appliesTo { principal: [User, GitHubUser], resource: [Compute, Feature], context: {} };
+action dispatch appliesTo { principal: [User, GitHubUser], resource: [Workflow], context: {} };
+action read appliesTo { principal: [User, GitHubUser], resource: [Workflow], context: {} };
 ```
 
 - The principal is `GitHubUser::"<numeric GitHub id>"` when the token carries
@@ -121,7 +124,7 @@ action use appliesTo { principal: [User, GitHubUser], resource: [Compute, Featur
   has one resource per variant, `Datasource::"<kind>/<name>#<index>"`, and the
   first variant the caller is permitted wins. Compute backends are
   `Compute::"<name>"`; `ethnode`, `faucet`, `github` and `uploads` are
-  `Feature::"<name>"`.
+  `Feature::"<name>"`; each `github.workflows` entry is `Workflow::"<id>"`.
 - A policy's `@id` annotation names it in audit entries; ids starting with
   `allowed_orgs:` are reserved.
 
@@ -139,6 +142,26 @@ authorization:
 With audit logging on, each entry records the decision as `authz_principal`,
 `authz_action`, `authz_resource`, `authz_allowed` and `authz_policies` (the
 policies that permitted the request, or the ones that forbade it).
+
+### Workflow dispatch
+
+`github.workflows` lists the only workflows `panda workflow` can dispatch (see
+`proxy-config.example.yaml`). Each entry pins the repository, workflow file
+and ref, and declares the inputs a caller may pass; anything undeclared is
+rejected before GitHub is called. No `allowed_orgs` applies: a workflow is
+unreachable until a policy permits `dispatch` (and `read`, for run status) on
+it.
+
+```yaml
+authorization:
+  policies: |
+    @id("integration-tests")
+    permit (
+      principal == GitHubUser::"1234567",
+      action in [Action::"dispatch", Action::"read"],
+      resource == Workflow::"integration-tests"
+    );
+```
 
 With `auth.mode: none` (all-local mode) there is no user and neither
 `allowed_orgs` nor `authorization.policies` is enforced.

@@ -275,6 +275,40 @@ loki:
 #   #   # private_key_file: /etc/panda-proxy/github-app.pem
 #   allowed_orgs:             # who may trigger builds/workflows
 #     - ethpandaops
+#   # Workflows served on /workflows (`panda workflow`). Nothing else can be
+#   # dispatched there: each entry pins the repository, workflow file and ref,
+#   # and callers may pass only the inputs listed, each with exactly one of
+#   # value (fixed), enum, pattern (whole value) or schema (JSON Schema, with
+#   # format json or yaml). Unlisted inputs keep the workflow's default.
+#   # Repositories must belong to the App installation's owner. Who may
+#   # dispatch or read each workflow is set in authorization.policies, e.g.
+#   #   permit (principal in Group::"example-org:Core",
+#   #           action in [Action::"dispatch", Action::"read"],
+#   #           resource == Workflow::"integration-tests");
+#   workflows:
+#     - id: integration-tests
+#       description: Run the integration suite against chosen client images
+#       repository: example-org/tests
+#       workflow: integration.yaml
+#       ref: main
+#       inputs:
+#         tool_version: { value: "example-org/tool@main" }
+#         mode: { enum: ["fast", "full"] }
+#         client_config:
+#           format: yaml
+#           max_length: 8192
+#           schema:
+#             type: array
+#             items:
+#               type: object
+#               required: [client]
+#               additionalProperties: false
+#               properties:
+#                 client: { type: string }
+#                 build_args:
+#                   type: object
+#                   additionalProperties: false
+#                   properties: { baseimage: { type: string }, tag: { type: string } }
 
 # Uploads (optional — the publish target for `panda upload`). Private previews
 # stay in the local server; this bucket holds only files the user chose to make

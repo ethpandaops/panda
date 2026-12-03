@@ -135,6 +135,13 @@ func NewAuthorizer(log logrus.FieldLogger, cfg ServerConfig) (*Authorizer, error
 		a.addFeatureRule("uploads", cfg.Uploads.AllowedOrgs)
 	}
 
+	if cfg.GitHub != nil {
+		for _, workflow := range cfg.GitHub.Workflows {
+			entity := workflowEntity(workflow.ID, workflow.Repository, workflow.Workflow)
+			a.entities[entity.UID] = entity
+		}
+	}
+
 	// The faucet route is also served on the ethnode credential when the faucet
 	// block is omitted; it still needs faucet.allowed_orgs to be reachable.
 	if cfg.ToFaucetHandlerConfig() != nil {
@@ -296,9 +303,10 @@ func (a *Authorizer) routeName(ctx context.Context, dsType, dsName string) (stri
 	decision, _ := ctx.Value(authzDecisionKey{}).(*AuthzDecision)
 
 	switch dsType {
-	case "datasources", "embed":
+	case "datasources", "embed", "workflows":
 		// No datasource data: the listing is filtered in its handler and
 		// embeddings are infrastructure. Open to any authenticated user.
+		// The workflows handler authorizes each workflow itself.
 		return "", true
 	case "ethnode", "github", "uploads", "faucet":
 		// Type-level rules (no per-name granularity).
@@ -382,6 +390,31 @@ func (a *Authorizer) authorize(principal types.Entity, rule datasourceVariantRul
 	}
 
 	return result == cedar.Allow
+}
+
+// AuthorizeWorkflow reports whether the caller in ctx may perform action
+// (dispatch or read) on the workflow with the given id. With audit set, the
+// decision is recorded in the request's audit entry.
+func (a *Authorizer) AuthorizeWorkflow(ctx context.Context, action, id string, audit bool) bool {
+	principal, hasUser := requestPrincipal(ctx)
+	if !hasUser {
+		return !a.authRequired
+	}
+
+	resource := types.NewEntityUID(entityWorkflow, types.String(id))
+	if _, ok := a.entities[resource]; !ok {
+		return false
+	}
+
+	var decision *AuthzDecision
+	if audit {
+		decision, _ = ctx.Value(authzDecisionKey{}).(*AuthzDecision)
+	}
+
+	return a.authorize(*principal, datasourceVariantRule{
+		action:   types.NewEntityUID(entityAction, types.String(action)),
+		resource: resource,
+	}, decision)
 }
 
 // requestPrincipal builds the Cedar principal for the authenticated user in

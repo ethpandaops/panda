@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"os"
 	"regexp"
@@ -10,6 +11,7 @@ import (
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
+	"github.com/google/jsonschema-go/jsonschema"
 	"gopkg.in/yaml.v3"
 
 	"github.com/ethpandaops/panda/pkg/auth"
@@ -155,6 +157,175 @@ type GitHubAPIConfig struct {
 	// workflow triggers). Empty denies every authenticated user; "*" allows
 	// all of them.
 	AllowedOrgs []string `yaml:"allowed_orgs,omitempty"`
+
+	// Workflows are the only workflows /workflows can dispatch. Who may
+	// dispatch or read each one is decided by authorization.policies on
+	// Workflow::"<id>".
+	Workflows []GitHubWorkflowConfig `yaml:"workflows,omitempty"`
+}
+
+// GitHubWorkflowConfig is one dispatchable workflow.
+type GitHubWorkflowConfig struct {
+	ID          string                               `yaml:"id"`
+	Description string                               `yaml:"description,omitempty"`
+	Repository  string                               `yaml:"repository"`
+	Workflow    string                               `yaml:"workflow"`
+	Ref         string                               `yaml:"ref"`
+	Inputs      map[string]GitHubWorkflowInputConfig `yaml:"inputs,omitempty"`
+}
+
+// GitHubWorkflowInputConfig constrains one workflow_dispatch input. Set
+// exactly one of Value, Enum, Pattern or Schema. Inputs that are not listed
+// cannot be passed and keep the workflow's default.
+type GitHubWorkflowInputConfig struct {
+	Description string `yaml:"description,omitempty"`
+	Required    bool   `yaml:"required,omitempty"`
+	// MaxLength caps the value in bytes (default 4096).
+	MaxLength int `yaml:"max_length,omitempty"`
+	// Value is always sent; callers may omit it or pass the same value.
+	Value *string `yaml:"value,omitempty"`
+	// Enum lists the allowed values.
+	Enum []string `yaml:"enum,omitempty"`
+	// Pattern is a regular expression the whole value must match.
+	Pattern string `yaml:"pattern,omitempty"`
+	// Schema is a JSON Schema the value must satisfy once parsed as Format.
+	Schema map[string]any `yaml:"schema,omitempty"`
+	// Format is "json" (default) or "yaml", and only applies with Schema.
+	Format string `yaml:"format,omitempty"`
+}
+
+var (
+	workflowIDPattern         = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
+	workflowRepositoryPattern = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
+	workflowFilePattern       = regexp.MustCompile(`^[A-Za-z0-9_.-]+\.ya?ml$`)
+)
+
+// ToWorkflows validates the workflows and converts them for the handler.
+func (c *GitHubAPIConfig) ToWorkflows() ([]handlers.Workflow, error) {
+	if c == nil {
+		return nil, nil
+	}
+
+	workflows := make([]handlers.Workflow, 0, len(c.Workflows))
+	seen := make(map[string]struct{}, len(c.Workflows))
+	owner := ""
+
+	for _, cfg := range c.Workflows {
+		if !workflowIDPattern.MatchString(cfg.ID) {
+			return nil, fmt.Errorf("github.workflows: id %q must match %s", cfg.ID, workflowIDPattern)
+		}
+
+		if _, dup := seen[cfg.ID]; dup {
+			return nil, fmt.Errorf("github.workflows: duplicate id %q", cfg.ID)
+		}
+
+		seen[cfg.ID] = struct{}{}
+
+		if !workflowRepositoryPattern.MatchString(cfg.Repository) {
+			return nil, fmt.Errorf("github.workflows[%s]: repository must be owner/name", cfg.ID)
+		}
+
+		repoOwner := strings.SplitN(cfg.Repository, "/", 2)[0]
+		if owner != "" && !strings.EqualFold(owner, repoOwner) && c.App.IsSet() {
+			return nil, fmt.Errorf("github.workflows[%s]: every repository must belong to the App installation's owner %q", cfg.ID, owner)
+		}
+
+		owner = repoOwner
+
+		if !workflowFilePattern.MatchString(cfg.Workflow) {
+			return nil, fmt.Errorf("github.workflows[%s]: workflow must be a file name under .github/workflows", cfg.ID)
+		}
+
+		if strings.TrimSpace(cfg.Ref) == "" {
+			return nil, fmt.Errorf("github.workflows[%s]: ref is required", cfg.ID)
+		}
+
+		inputs := make(map[string]handlers.WorkflowInput, len(cfg.Inputs))
+
+		for name, inputCfg := range cfg.Inputs {
+			input, err := inputCfg.toWorkflowInput()
+			if err != nil {
+				return nil, fmt.Errorf("github.workflows[%s].inputs.%s: %w", cfg.ID, name, err)
+			}
+
+			inputs[name] = input
+		}
+
+		workflows = append(workflows, handlers.Workflow{
+			ID:          cfg.ID,
+			Description: cfg.Description,
+			Repository:  cfg.Repository,
+			File:        cfg.Workflow,
+			Ref:         cfg.Ref,
+			Inputs:      inputs,
+		})
+	}
+
+	return workflows, nil
+}
+
+func (c GitHubWorkflowInputConfig) toWorkflowInput() (handlers.WorkflowInput, error) {
+	input := handlers.WorkflowInput{
+		Description: c.Description,
+		Required:    c.Required,
+		MaxLength:   c.MaxLength,
+		Value:       c.Value,
+		Enum:        c.Enum,
+		Format:      c.Format,
+	}
+
+	constraints := 0
+	for _, set := range []bool{c.Value != nil, len(c.Enum) > 0, c.Pattern != "", c.Schema != nil} {
+		if set {
+			constraints++
+		}
+	}
+
+	if constraints != 1 {
+		return input, fmt.Errorf("set exactly one of value, enum, pattern or schema")
+	}
+
+	if c.MaxLength < 0 {
+		return input, fmt.Errorf("max_length must not be negative")
+	}
+
+	if c.Format != "" && c.Schema == nil {
+		return input, fmt.Errorf("format only applies with schema")
+	}
+
+	if c.Format != "" && c.Format != "json" && c.Format != "yaml" {
+		return input, fmt.Errorf("format must be json or yaml")
+	}
+
+	if c.Pattern != "" {
+		pattern, err := regexp.Compile(`^(?:` + c.Pattern + `)$`)
+		if err != nil {
+			return input, fmt.Errorf("pattern: %w", err)
+		}
+
+		input.Pattern = pattern
+	}
+
+	if c.Schema != nil {
+		raw, err := json.Marshal(c.Schema)
+		if err != nil {
+			return input, fmt.Errorf("schema: %w", err)
+		}
+
+		var schema jsonschema.Schema
+		if err := json.Unmarshal(raw, &schema); err != nil {
+			return input, fmt.Errorf("schema: %w", err)
+		}
+
+		resolved, err := schema.Resolve(nil)
+		if err != nil {
+			return input, fmt.Errorf("schema: %w", err)
+		}
+
+		input.Schema = resolved
+	}
+
+	return input, nil
 }
 
 // GitHubAppAuthConfig holds GitHub App credentials. The App needs the
@@ -735,6 +906,10 @@ func (c *ServerConfig) Validate() error {
 		if _, err := c.GitHub.App.ToHandlerConfig(); err != nil {
 			return err
 		}
+	}
+
+	if _, err := c.GitHub.ToWorkflows(); err != nil {
+		return err
 	}
 
 	if _, err := ParsePolicies(c.Authorization.Policies); err != nil {

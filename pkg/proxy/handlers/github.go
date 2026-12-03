@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -89,6 +90,7 @@ type gitHubWorkflowRun struct {
 	Conclusion string `json:"conclusion"`
 	HTMLURL    string `json:"html_url"`
 	CreatedAt  string `json:"created_at"`
+	Path       string `json:"path"`
 }
 
 // GitHubHandler handles GitHub API requests.
@@ -99,6 +101,7 @@ type GitHubHandler struct {
 	appTokens     *githubAppTokenSource
 	httpClient    *http.Client
 	globalLimiter GlobalTriggerRateLimiter
+	repositories  map[string]struct{}
 
 	mu          sync.Mutex
 	lastTrigger map[string]time.Time // workflow -> last trigger time
@@ -107,13 +110,29 @@ type GitHubHandler struct {
 // NewGitHubHandler creates a new GitHub handler. globalLimiter enforces the
 // cross-workflow trigger budget; it may be nil to disable that budget.
 func NewGitHubHandler(log logrus.FieldLogger, cfg GitHubConfig, globalLimiter GlobalTriggerRateLimiter) *GitHubHandler {
+	return newGitHubHandler(log.WithField("handler", "github"), cfg, []string{defaultAllowedRepository}, globalLimiter)
+}
+
+// newGitHubHandler builds a handler that dispatches only to repositories, all
+// of which must belong to the App installation's owner.
+func newGitHubHandler(log logrus.FieldLogger, cfg GitHubConfig, repositories []string, globalLimiter GlobalTriggerRateLimiter) *GitHubHandler {
 	h := &GitHubHandler{
-		log:           log.WithField("handler", "github"),
+		log:           log,
 		apiBase:       githubAPIBase,
 		token:         cfg.Token,
 		httpClient:    &http.Client{},
 		globalLimiter: globalLimiter,
+		repositories:  make(map[string]struct{}, len(repositories)),
 		lastTrigger:   make(map[string]time.Time),
+	}
+
+	names := make([]string, 0, len(repositories))
+	for _, repository := range repositories {
+		if _, seen := h.repositories[repository]; !seen {
+			names = append(names, path.Base(repository))
+		}
+
+		h.repositories[repository] = struct{}{}
 	}
 
 	switch {
@@ -124,13 +143,19 @@ func NewGitHubHandler(log logrus.FieldLogger, cfg GitHubConfig, globalLimiter Gl
 			h.log,
 			*cfg.App,
 			githubAPIBase,
-			[]string{path.Base(defaultAllowedRepository)},
+			names,
 			map[string]string{"actions": "write"},
 			h.httpClient,
 		)
 	}
 
 	return h
+}
+
+func (h *GitHubHandler) repositoryAllowed(repository string) bool {
+	_, ok := h.repositories[repository]
+
+	return ok
 }
 
 // authorize sets the Authorization header on a GitHub API request, using the
@@ -219,11 +244,25 @@ func (h *GitHubHandler) handleTriggerWorkflow(w http.ResponseWriter, r *http.Req
 		req.Ref = "master"
 	}
 
-	if req.Repository != defaultAllowedRepository {
+	if !h.repositoryAllowed(req.Repository) {
 		writeError(w, http.StatusForbidden, "repository %q is not allowed", req.Repository)
 		return
 	}
 
+	triggerResp, status, err := h.trigger(r.Context(), req)
+	if err != nil {
+		writeError(w, status, "%s", err.Error())
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	_ = json.NewEncoder(w).Encode(triggerResp)
+}
+
+// trigger dispatches req, enforcing the per-workflow cooldown and the global
+// trigger budget. On failure it returns the HTTP status to report.
+func (h *GitHubHandler) trigger(ctx context.Context, req GitHubTriggerRequest) (GitHubTriggerResponse, int, error) {
 	// Per-workflow cooldown.
 	if reason := h.checkWorkflowCooldown(req.Workflow); reason != "" {
 		h.log.WithFields(logrus.Fields{
@@ -231,18 +270,14 @@ func (h *GitHubHandler) handleTriggerWorkflow(w http.ResponseWriter, r *http.Req
 			"reason":   reason,
 		}).Warn("Build trigger rate limited")
 
-		writeError(w, http.StatusTooManyRequests, "%s", reason)
-
-		return
+		return GitHubTriggerResponse{}, http.StatusTooManyRequests, errors.New(reason)
 	}
 
 	// Cross-workflow trigger budget.
 	if h.globalLimiter != nil && !h.globalLimiter.Allow(globalTriggerKey) {
 		h.log.WithField("workflow", req.Workflow).Warn("Build trigger rate limited: global trigger budget exhausted")
 
-		writeError(w, http.StatusTooManyRequests, "global trigger limit reached, try again later")
-
-		return
+		return GitHubTriggerResponse{}, http.StatusTooManyRequests, errors.New("global trigger limit reached, try again later")
 	}
 
 	// Record time before dispatch so we can find the run.
@@ -256,32 +291,28 @@ func (h *GitHubHandler) handleTriggerWorkflow(w http.ResponseWriter, r *http.Req
 
 	jsonBody, err := json.Marshal(body)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to marshal request: %v", err)
-		return
+		return GitHubTriggerResponse{}, http.StatusInternalServerError, fmt.Errorf("failed to marshal request: %w", err)
 	}
 
 	dispatchURL := fmt.Sprintf("%s/repos/%s/actions/workflows/%s/dispatches", h.apiBase, req.Repository, req.Workflow)
 
-	ghReq, err := http.NewRequestWithContext(r.Context(), http.MethodPost, dispatchURL, bytes.NewReader(jsonBody))
+	ghReq, err := http.NewRequestWithContext(ctx, http.MethodPost, dispatchURL, bytes.NewReader(jsonBody))
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to create request: %v", err)
-		return
+		return GitHubTriggerResponse{}, http.StatusInternalServerError, fmt.Errorf("failed to create request: %w", err)
 	}
 
 	ghReq.Header.Set("Accept", "application/vnd.github.v3+json")
 	ghReq.Header.Set("Content-Type", "application/json")
 
-	if err := h.authorize(r.Context(), ghReq); err != nil {
+	if err := h.authorize(ctx, ghReq); err != nil {
 		h.log.WithError(err).Error("GitHub authentication failed")
-		writeError(w, http.StatusBadGateway, "github authentication failed: %v", err)
 
-		return
+		return GitHubTriggerResponse{}, http.StatusBadGateway, fmt.Errorf("github authentication failed: %w", err)
 	}
 
 	resp, err := h.httpClient.Do(ghReq)
 	if err != nil {
-		writeError(w, http.StatusBadGateway, "github request failed: %v", err)
-		return
+		return GitHubTriggerResponse{}, http.StatusBadGateway, fmt.Errorf("github request failed: %w", err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 
@@ -295,36 +326,31 @@ func (h *GitHubHandler) handleTriggerWorkflow(w http.ResponseWriter, r *http.Req
 			"response":   string(respBody),
 		}).Error("GitHub workflow dispatch failed")
 
-		writeError(w, http.StatusBadGateway, "github returned status %d: %s", resp.StatusCode, string(respBody))
-
-		return
+		return GitHubTriggerResponse{}, http.StatusBadGateway, fmt.Errorf("github returned status %d: %s", resp.StatusCode, string(respBody))
 	}
 
 	// Record successful trigger for rate limiting.
 	h.recordTrigger(req.Workflow)
+
+	triggerResp := GitHubTriggerResponse{
+		WorkflowURL: fmt.Sprintf("https://github.com/%s/actions/workflows/%s", req.Repository, req.Workflow),
+	}
+
+	// Try to find the workflow run that was just triggered.
+	if run := h.findTriggeredRun(ctx, req.Repository, req.Workflow, dispatchTime); run != nil {
+		triggerResp.RunID = run.ID
+		triggerResp.RunURL = run.HTMLURL
+	}
 
 	h.log.WithFields(logrus.Fields{
 		"repository": req.Repository,
 		"workflow":   req.Workflow,
 		"ref":        req.Ref,
 		"inputs":     req.Inputs,
+		"run_url":    triggerResp.RunURL,
 	}).Info("Triggered GitHub workflow")
 
-	workflowURL := fmt.Sprintf("https://github.com/%s/actions/workflows/%s", req.Repository, req.Workflow)
-
-	triggerResp := GitHubTriggerResponse{
-		WorkflowURL: workflowURL,
-	}
-
-	// Try to find the workflow run that was just triggered.
-	if run := h.findTriggeredRun(r.Context(), req.Repository, req.Workflow, dispatchTime); run != nil {
-		triggerResp.RunID = run.ID
-		triggerResp.RunURL = run.HTMLURL
-	}
-
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusOK)
-	_ = json.NewEncoder(w).Encode(triggerResp)
+	return triggerResp, http.StatusOK, nil
 }
 
 func (h *GitHubHandler) handleRunStatus(w http.ResponseWriter, r *http.Request) {
@@ -339,7 +365,7 @@ func (h *GitHubHandler) handleRunStatus(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	if req.Repository != defaultAllowedRepository {
+	if !h.repositoryAllowed(req.Repository) {
 		writeError(w, http.StatusForbidden, "repository %q is not allowed", req.Repository)
 		return
 	}
