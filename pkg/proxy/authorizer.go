@@ -399,7 +399,8 @@ func (a *Authorizer) authorize(principal types.Entity, rule datasourceVariantRul
 // requestPrincipal builds the Cedar principal for the authenticated user in
 // the request context. Works across both auth modes:
 //   - OIDC mode: proxy.AuthUser
-//   - OAuth mode: auth.AuthUser, whose orgs are its groups
+//   - OAuth mode: auth.AuthUser, whose orgs are its groups and whose
+//     principal is User::"github:<GitHub user id>"
 //   - None mode: returns false (no restriction)
 func requestPrincipal(ctx context.Context) (*types.Entity, bool) {
 	if user := GetAuthUser(ctx); user != nil {
@@ -410,11 +411,11 @@ func requestPrincipal(ctx context.Context) (*types.Entity, bool) {
 
 	if user := auth.GetAuthUser(ctx); user != nil {
 		principal := principalEntity(&AuthUser{
-			Subject:     user.Subject,
-			Username:    user.Username,
-			Groups:      user.Orgs,
-			GitHubID:    user.GitHubID,
-			GitHubLogin: user.GitHubLogin,
+			Subject:       user.Subject,
+			Username:      user.Username,
+			Groups:        user.Orgs,
+			PrincipalType: PrincipalTypeUser,
+			PrincipalID:   "github:" + strconv.FormatInt(user.GitHubID, 10),
 		})
 
 		return &principal, true

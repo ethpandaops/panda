@@ -3,7 +3,6 @@ package proxy
 import (
 	"errors"
 	"fmt"
-	"strconv"
 	"strings"
 
 	"github.com/cedar-policy/cedar-go"
@@ -15,27 +14,29 @@ import (
 )
 
 // PolicySchema is the Cedar schema that authorization policies are validated
-// against. Principals are a GitHubUser when the token carries a verified
-// github_id claim and a User (keyed by token subject) otherwise; both are
-// members of a Group per entry in the token's groups claim. Datasources and
-// compute backends with variants expose one resource per variant, with id
-// "<kind>/<name>#<variant name, or index when unnamed>".
+// against. The principal is the identity the token's issuer asserted: a User
+// or ServiceAccount keyed by its principal_id, or, when the issuer asserts
+// none, a User keyed by "<issuer>#<subject>". Either is a member of a Group
+// per entry in the token's groups claim. Datasources and compute backends
+// with variants expose one resource per variant, with id
+// "<kind>/<name>#<variant name, or index when unnamed>". Workflows are keyed
+// by their github.workflows id.
 const PolicySchema = `
 entity Group;
 entity User in [Group] { username: String };
-entity GitHubUser in [Group] { login: String };
+entity ServiceAccount in [Group] { username: String };
 entity Datasource { kind: String, name: String, variant?: String };
 entity Compute { name: String };
 entity Feature;
 
-action query appliesTo { principal: [User, GitHubUser], resource: [Datasource], context: {} };
-action use appliesTo { principal: [User, GitHubUser], resource: [Compute, Feature], context: {} };
+action query appliesTo { principal: [User, ServiceAccount], resource: [Datasource], context: {} };
+action use appliesTo { principal: [User, ServiceAccount], resource: [Compute, Feature], context: {} };
 `
 
 const (
 	entityGroup      types.EntityType = "Group"
 	entityUser       types.EntityType = "User"
-	entityGitHubUser types.EntityType = "GitHubUser"
+	entityService    types.EntityType = "ServiceAccount"
 	entityDatasource types.EntityType = "Datasource"
 	entityCompute    types.EntityType = "Compute"
 	entityFeature    types.EntityType = "Feature"
@@ -110,16 +111,17 @@ func principalEntity(user *AuthUser) types.Entity {
 		parents = append(parents, types.NewEntityUID(entityGroup, types.String(group)))
 	}
 
-	if user.GitHubID > 0 {
-		return types.Entity{
-			UID:        types.NewEntityUID(entityGitHubUser, types.String(strconv.FormatInt(user.GitHubID, 10))),
-			Parents:    types.NewEntityUIDSet(parents...),
-			Attributes: types.NewRecord(types.RecordMap{"login": types.String(user.GitHubLogin)}),
-		}
+	entityType, id := entityUser, user.Issuer+"#"+user.Subject
+
+	switch user.PrincipalType {
+	case PrincipalTypeUser:
+		id = user.PrincipalID
+	case PrincipalTypeService:
+		entityType, id = entityService, user.PrincipalID
 	}
 
 	return types.Entity{
-		UID:        types.NewEntityUID(entityUser, types.String(user.Subject)),
+		UID:        types.NewEntityUID(entityType, types.String(id)),
 		Parents:    types.NewEntityUIDSet(parents...),
 		Attributes: types.NewRecord(types.RecordMap{"username": types.String(user.Username)}),
 	}

@@ -105,18 +105,22 @@ an unknown entity type, action or attribute stops the proxy from starting.
 ```cedar
 entity Group;
 entity User in [Group] { username: String };
-entity GitHubUser in [Group] { login: String };
+entity ServiceAccount in [Group] { username: String };
 entity Datasource { kind: String, name: String, variant?: String };
 entity Compute { name: String };
 entity Feature;
 
-action query appliesTo { principal: [User, GitHubUser], resource: [Datasource], context: {} };
-action use appliesTo { principal: [User, GitHubUser], resource: [Compute, Feature], context: {} };
+action query appliesTo { principal: [User, ServiceAccount], resource: [Datasource], context: {} };
+action use appliesTo { principal: [User, ServiceAccount], resource: [Compute, Feature], context: {} };
 ```
 
-- The principal is `GitHubUser::"<numeric GitHub id>"` when the token carries
-  a verified `github_id` claim (and `github_login`), and `User::"<subject>"`
-  otherwise. Either is `in` a `Group` for every entry of the token's groups.
+- The principal is the identity the token's issuer asserts. An issuer with
+  `principal_claims` set (see below) asserts it in the `principal_type`
+  (`user` or `service`) and `principal_id` claims, giving
+  `User::"<principal_id>"` or `ServiceAccount::"<principal_id>"`. Otherwise
+  the principal is `User::"<issuer>#<subject>"`. In auth mode `oauth` the
+  proxy is the issuer and asserts `User::"github:<GitHub user id>"`. Either
+  principal is `in` a `Group` for every entry of the token's `groups`.
 - Datasources are `Datasource::"<kind>/<name>"`; a datasource with `variants`
   has one resource per variant, `Datasource::"<kind>/<name>#<variant name>"`,
   and the first variant the caller is permitted wins. Name every variant a
@@ -142,6 +146,25 @@ authorization:
 With audit logging on, each entry records the decision as `authz_principal`,
 `authz_action`, `authz_resource`, `authz_allowed` and `authz_policies` (the
 policies that permitted the request, or the ones that forbade it).
+
+### Issuer-asserted identities
+
+Policies that name a person or service account need an identity that cannot
+be renamed or reassigned. Have the issuer assert one, and trust it per issuer:
+
+```yaml
+auth:
+  issuers:
+    - issuer_url: "https://idp.example.com"
+      client_id: "panda-proxy"
+      principal_claims: required   # or optional, while clients migrate
+```
+
+With `required`, a token without a valid `principal_type` and `principal_id`
+is rejected. With `optional`, such a token falls back to its subject, so
+existing sessions keep working until their tokens carry the claims. Only set
+it for issuers whose `principal_id` values are stable and not user-editable;
+issuers that set it share one identity namespace.
 
 With `auth.mode: none` (all-local mode) there is no user and neither
 `allowed_orgs` nor `authorization.policies` is enforced.

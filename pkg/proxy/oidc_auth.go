@@ -20,7 +20,25 @@ import (
 type OIDCIssuerConfig struct {
 	IssuerURL string `yaml:"issuer_url"`
 	ClientID  string `yaml:"client_id"`
+	// PrincipalClaims sets whether this issuer asserts identities with the
+	// principal_type ("user" or "service") and principal_id claims, which
+	// become the authorization principal. "" ignores them, so the principal
+	// is the issuer-qualified subject. "optional" uses them when present and
+	// falls back to the subject. "required" rejects tokens without them.
+	PrincipalClaims string `yaml:"principal_claims,omitempty"`
 }
+
+// Values of OIDCIssuerConfig.PrincipalClaims.
+const (
+	PrincipalClaimsOptional = "optional"
+	PrincipalClaimsRequired = "required"
+)
+
+// Values of the principal_type claim.
+const (
+	PrincipalTypeUser    = "user"
+	PrincipalTypeService = "service"
+)
 
 // OIDCAuthenticatorConfig configures the external OIDC authenticator. A token is
 // accepted if it verifies against ANY configured issuer, which lets the proxy
@@ -31,8 +49,14 @@ type OIDCAuthenticatorConfig struct {
 }
 
 type oidcIssuer struct {
-	issuerURL string
-	clientID  string
+	issuerURL       string
+	clientID        string
+	principalClaims string
+}
+
+type oidcVerifier struct {
+	verifier        *oidc.IDTokenVerifier
+	principalClaims string
 }
 
 type oidcAuthenticator struct {
@@ -41,7 +65,7 @@ type oidcAuthenticator struct {
 	httpClient *http.Client
 
 	mu        sync.RWMutex
-	verifiers map[string][]*oidc.IDTokenVerifier
+	verifiers map[string][]oidcVerifier
 }
 
 type oidcTokenClaims struct {
@@ -51,8 +75,8 @@ type oidcTokenClaims struct {
 	Name              string   `json:"name"`
 	Groups            []string `json:"groups"`
 	Orgs              []string `json:"orgs"`
-	GitHubID          int64    `json:"github_id"`
-	GitHubLogin       string   `json:"github_login"`
+	PrincipalType     string   `json:"principal_type"`
+	PrincipalID       string   `json:"principal_id"`
 }
 
 var _ Authenticator = (*oidcAuthenticator)(nil)
@@ -76,7 +100,13 @@ func NewOIDCAuthenticator(log logrus.FieldLogger, cfg OIDCAuthenticatorConfig) (
 		if clientID == "" {
 			return nil, fmt.Errorf("client ID is required for issuer %q", issuerURL)
 		}
-		issuers = append(issuers, oidcIssuer{issuerURL: issuerURL, clientID: clientID})
+		switch candidate.PrincipalClaims {
+		case "", PrincipalClaimsOptional, PrincipalClaimsRequired:
+		default:
+			return nil, fmt.Errorf("principal_claims for issuer %q must be empty, %q or %q",
+				issuerURL, PrincipalClaimsOptional, PrincipalClaimsRequired)
+		}
+		issuers = append(issuers, oidcIssuer{issuerURL: issuerURL, clientID: clientID, principalClaims: candidate.PrincipalClaims})
 	}
 
 	return &oidcAuthenticator{
@@ -98,7 +128,7 @@ func (a *oidcAuthenticator) Start(ctx context.Context) error {
 	// Entries may share an issuer URL with different client IDs. Discover each
 	// issuer once so its verifiers share one cached JWKS.
 	providers := make(map[string]*oidc.Provider, len(a.issuers))
-	verifiers := make(map[string][]*oidc.IDTokenVerifier, len(a.issuers))
+	verifiers := make(map[string][]oidcVerifier, len(a.issuers))
 	for _, issuer := range a.issuers {
 		provider, ok := providers[issuer.issuerURL]
 		if !ok {
@@ -112,8 +142,10 @@ func (a *oidcAuthenticator) Start(ctx context.Context) error {
 			providers[issuer.issuerURL] = provider
 		}
 
-		verifiers[issuer.issuerURL] = append(verifiers[issuer.issuerURL],
-			provider.Verifier(&oidc.Config{ClientID: issuer.clientID}))
+		verifiers[issuer.issuerURL] = append(verifiers[issuer.issuerURL], oidcVerifier{
+			verifier:        provider.Verifier(&oidc.Config{ClientID: issuer.clientID}),
+			principalClaims: issuer.principalClaims,
+		})
 	}
 
 	a.mu.Lock()
@@ -174,8 +206,10 @@ func (a *oidcAuthenticator) Middleware() func(http.Handler) http.Handler {
 			verifyCtx := oidc.ClientContext(r.Context(), a.httpClient)
 			var token *oidc.IDToken
 			var verifyErr error
-			for _, verifier := range issuerVerifiers {
-				if token, verifyErr = verifier.Verify(verifyCtx, rawToken); verifyErr == nil {
+			var principalClaims string
+			for _, candidate := range issuerVerifiers {
+				if token, verifyErr = candidate.verifier.Verify(verifyCtx, rawToken); verifyErr == nil {
+					principalClaims = candidate.principalClaims
 					break
 				}
 			}
@@ -208,13 +242,26 @@ func (a *oidcAuthenticator) Middleware() func(http.Handler) http.Handler {
 
 			username := firstNonEmpty(claims.PreferredUsername, claims.Email, claims.Name, subject)
 
-			ctx := withAuthUser(r.Context(), &AuthUser{
-				Subject:     subject,
-				Username:    username,
-				Groups:      groups,
-				GitHubID:    claims.GitHubID,
-				GitHubLogin: claims.GitHubLogin,
-			})
+			user := &AuthUser{
+				Issuer:   token.Issuer,
+				Subject:  subject,
+				Username: username,
+				Groups:   groups,
+			}
+
+			if principalClaims != "" {
+				switch {
+				case claims.PrincipalType == "" && claims.PrincipalID == "" && principalClaims == PrincipalClaimsOptional:
+				case (claims.PrincipalType == PrincipalTypeUser || claims.PrincipalType == PrincipalTypeService) && claims.PrincipalID != "":
+					user.PrincipalType = claims.PrincipalType
+					user.PrincipalID = claims.PrincipalID
+				default:
+					writeBearerError(w, http.StatusUnauthorized, "token has no valid principal_type and principal_id")
+					return
+				}
+			}
+
+			ctx := withAuthUser(r.Context(), user)
 
 			next.ServeHTTP(w, r.WithContext(ctx))
 		})

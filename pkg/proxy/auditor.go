@@ -90,11 +90,6 @@ func (a *Auditor) Middleware() func(http.Handler) http.Handler {
 				if len(proxyUser.Groups) > 0 {
 					fields["groups"] = proxyUser.Groups
 				}
-
-				if proxyUser.GitHubID > 0 {
-					fields["github_id"] = proxyUser.GitHubID
-					fields["github_login"] = proxyUser.GitHubLogin
-				}
 			} else if authUser := simpleauth.GetAuthUser(r.Context()); authUser != nil {
 				fields["subject"] = authUser.Subject
 				fields["username"] = authUser.Username
