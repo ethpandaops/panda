@@ -177,12 +177,40 @@ func (h *GitHubHandler) authorize(ctx context.Context, req *http.Request) error 
 	return nil
 }
 
-// checkWorkflowCooldown returns an error message if the same workflow was
-// triggered within workflowCooldown.
-func (h *GitHubHandler) checkWorkflowCooldown(workflow string) string {
+// reserveWorkflowCooldown atomically checks the cooldown and, when it has
+// passed, starts a new one. release undoes the reservation after a failed
+// dispatch.
+func (h *GitHubHandler) reserveWorkflowCooldown(workflow string) (release func(), reason string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 
+	if reason := h.cooldownReason(workflow); reason != "" {
+		return nil, reason
+	}
+
+	previous, hadPrevious := h.lastTrigger[workflow]
+	reserved := time.Now()
+	h.lastTrigger[workflow] = reserved
+
+	return func() {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+
+		if !h.lastTrigger[workflow].Equal(reserved) {
+			return
+		}
+
+		if hadPrevious {
+			h.lastTrigger[workflow] = previous
+		} else {
+			delete(h.lastTrigger, workflow)
+		}
+	}, ""
+}
+
+// cooldownReason returns why workflow is still cooling down, or "" when it
+// may be triggered. The caller holds h.mu.
+func (h *GitHubHandler) cooldownReason(workflow string) string {
 	now := time.Now()
 
 	last, ok := h.lastTrigger[workflow]
@@ -264,7 +292,8 @@ func (h *GitHubHandler) handleTriggerWorkflow(w http.ResponseWriter, r *http.Req
 // trigger budget. On failure it returns the HTTP status to report.
 func (h *GitHubHandler) trigger(ctx context.Context, req GitHubTriggerRequest) (GitHubTriggerResponse, int, error) {
 	// Per-workflow cooldown.
-	if reason := h.checkWorkflowCooldown(req.Workflow); reason != "" {
+	release, reason := h.reserveWorkflowCooldown(req.Workflow)
+	if reason != "" {
 		h.log.WithFields(logrus.Fields{
 			"workflow": req.Workflow,
 			"reason":   reason,
@@ -272,6 +301,13 @@ func (h *GitHubHandler) trigger(ctx context.Context, req GitHubTriggerRequest) (
 
 		return GitHubTriggerResponse{}, http.StatusTooManyRequests, errors.New(reason)
 	}
+
+	dispatched := false
+	defer func() {
+		if !dispatched {
+			release()
+		}
+	}()
 
 	// Cross-workflow trigger budget.
 	if h.globalLimiter != nil && !h.globalLimiter.Allow(globalTriggerKey) {
@@ -329,8 +365,7 @@ func (h *GitHubHandler) trigger(ctx context.Context, req GitHubTriggerRequest) (
 		return GitHubTriggerResponse{}, http.StatusBadGateway, fmt.Errorf("github returned status %d: %s", resp.StatusCode, string(respBody))
 	}
 
-	// Record successful trigger for rate limiting.
-	h.recordTrigger(req.Workflow)
+	dispatched = true
 
 	triggerResp := GitHubTriggerResponse{
 		WorkflowURL: fmt.Sprintf("https://github.com/%s/actions/workflows/%s", req.Repository, req.Workflow),

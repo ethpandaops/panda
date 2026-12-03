@@ -1123,7 +1123,7 @@ func TestNamedVariantsKeepPolicyMeaningWhenReordered(t *testing.T) {
 
 func workflowTestConfig(policies string) ServerConfig {
 	cfg := ServerConfig{
-		Auth: AuthConfig{Mode: AuthModeNone},
+		Auth: AuthConfig{Mode: AuthModeOIDC, Issuers: []OIDCIssuerConfig{{IssuerURL: "https://issuer.example", ClientID: "panda-proxy"}}},
 		ClickHouse: []ClickHouseClusterConfig{
 			{BaseDatasourceConfig: BaseDatasourceConfig{Name: "ch", AllowedOrgs: []string{AllowAllAuthenticated}}, Host: "example.com", Port: 8123, Username: "u", Password: "p"},
 		},
@@ -1174,14 +1174,15 @@ func TestWorkflowDispatchAuthorization(t *testing.T) {
 		rec := httptest.NewRecorder()
 		req := requestAsUser(http.MethodPost, "/workflows/dispatch", tt.principalID, nil)
 		req.Body = io.NopCloser(strings.NewReader(body))
-		srv.mux.ServeHTTP(rec, req)
+		srv.authorizer.Middleware()(srv.workflowsHandler).ServeHTTP(rec, req)
 		assert.Equal(t, tt.want, rec.Code, "%s: %s", tt.principalID, rec.Body.String())
 	}
 
-	authed := workflowTestConfig("")
-	authed.Auth.Mode = AuthModeOIDC
-	a := newTestAuthorizer(t, logrus.New(), authed)
-	assert.False(t, a.AuthorizeWorkflow(context.Background(), "dispatch", "integration", false), "no user with auth required")
+	assert.False(t, srv.authorizer.AuthorizeWorkflow(context.Background(), "dispatch", "integration", false), "no user with auth required")
+
+	anonymous := workflowTestConfig("")
+	anonymous.Auth = AuthConfig{Mode: AuthModeNone}
+	require.ErrorContains(t, anonymous.Validate(), "requires authentication")
 }
 
 func TestWorkflowConfigValidation(t *testing.T) {

@@ -15,7 +15,12 @@ func (s *service) handleAPIWorkflowList(w http.ResponseWriter, r *http.Request) 
 	s.forwardWorkflowRequest(w, r, http.MethodGet, "/workflows", nil)
 }
 
+// maxWorkflowRequestBytes matches the proxy's cap on workflow requests.
+const maxWorkflowRequestBytes = 256 << 10
+
 func (s *service) handleAPIWorkflowDispatch(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, maxWorkflowRequestBytes)
+
 	var req serverapi.WorkflowDispatchRequest
 	if err := decodeJSON(r, &req); err != nil {
 		writeAPIError(w, http.StatusBadRequest, err.Error())
@@ -26,6 +31,8 @@ func (s *service) handleAPIWorkflowDispatch(w http.ResponseWriter, r *http.Reque
 }
 
 func (s *service) handleAPIWorkflowRunStatus(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, maxWorkflowRequestBytes)
+
 	var req serverapi.WorkflowRunStatusRequest
 	if err := decodeJSON(r, &req); err != nil {
 		writeAPIError(w, http.StatusBadRequest, err.Error())

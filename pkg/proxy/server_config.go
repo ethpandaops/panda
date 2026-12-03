@@ -924,6 +924,10 @@ func (c *ServerConfig) Validate() error {
 		return err
 	}
 
+	if c.GitHub != nil && len(c.GitHub.Workflows) > 0 && (c.Auth.Mode == AuthModeNone || c.Auth.Mode == "") {
+		return fmt.Errorf("github.workflows requires authentication: with auth mode none anyone who can reach the proxy could dispatch them")
+	}
+
 	if _, err := ParsePolicies(c.Authorization.Policies); err != nil {
 		return fmt.Errorf("authorization.policies: %w", err)
 	}

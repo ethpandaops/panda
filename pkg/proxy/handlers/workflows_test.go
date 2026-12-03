@@ -243,3 +243,57 @@ func TestWorkflowRunStatusChecksRunBelongsToWorkflow(t *testing.T) {
 		assert.Equal(t, tt.wantStatus, rec.Code, tt.runPath)
 	}
 }
+
+func TestWorkflowCooldownAdmitsOneConcurrentDispatch(t *testing.T) {
+	t.Parallel()
+
+	fake := &fakeActions{}
+	h := newTestWorkflowsHandler(t, fake, map[string]bool{"dispatch:restricted": true})
+
+	const callers = 8
+
+	codes := make(chan int, callers)
+
+	var wg sync.WaitGroup
+	for range callers {
+		wg.Add(1)
+
+		go func() {
+			defer wg.Done()
+			codes <- serveWorkflows(h, http.MethodPost, "/workflows/dispatch", `{"workflow":"restricted"}`).Code
+		}()
+	}
+
+	wg.Wait()
+	close(codes)
+
+	counts := map[int]int{}
+	for code := range codes {
+		counts[code]++
+	}
+
+	assert.Equal(t, map[int]int{http.StatusOK: 1, http.StatusTooManyRequests: callers - 1}, counts)
+}
+
+func TestWorkflowFailedDispatchReleasesCooldown(t *testing.T) {
+	t.Parallel()
+
+	h := newTestWorkflowsHandler(t, &fakeActions{}, map[string]bool{"dispatch:restricted": true})
+	h.github.httpClient = &http.Client{Transport: errRoundTripper{}}
+
+	for range 2 {
+		rec := serveWorkflows(h, http.MethodPost, "/workflows/dispatch", `{"workflow":"restricted"}`)
+		assert.Equal(t, http.StatusBadGateway, rec.Code, "a failed dispatch must not start the cooldown")
+	}
+}
+
+func TestWorkflowRequestBodyIsCapped(t *testing.T) {
+	t.Parallel()
+
+	fake := &fakeActions{}
+	h := newTestWorkflowsHandler(t, fake, map[string]bool{"dispatch:integration": true})
+
+	body := `{"workflow":"integration","inputs":{"mode":"` + strings.Repeat("a", maxWorkflowRequestBytes) + `"}}`
+	rec := serveWorkflows(h, http.MethodPost, "/workflows/dispatch", body)
+	assert.Equal(t, http.StatusBadRequest, rec.Code)
+}

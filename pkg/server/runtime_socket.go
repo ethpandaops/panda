@@ -7,7 +7,9 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"path"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
@@ -37,7 +39,7 @@ func (s *service) serveRuntimeSocket(handler http.Handler) error {
 	}
 
 	s.runtimeSocketServer = &http.Server{
-		Handler:           handler,
+		Handler:           runtimeRoutesOnly(handler),
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       120 * time.Second,
 	}
@@ -51,6 +53,20 @@ func (s *service) serveRuntimeSocket(handler http.Handler) error {
 	}()
 
 	return nil
+}
+
+// runtimeRoutesOnly limits the socket to the token-gated runtime API: the
+// product routes act as the server owner, so sandbox code must not reach them.
+func runtimeRoutesOnly(handler http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != path.Clean(r.URL.Path) || !strings.HasPrefix(r.URL.Path, "/api/v1/runtime/") {
+			http.NotFound(w, r)
+
+			return
+		}
+
+		handler.ServeHTTP(w, r)
+	})
 }
 
 // stopRuntimeSocket shuts the runtime socket server down and removes the socket

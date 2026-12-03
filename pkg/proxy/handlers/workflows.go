@@ -22,9 +22,13 @@ const (
 	WorkflowActionRead     = "read"
 )
 
-// defaultWorkflowInputMaxLength caps an input value when the input sets no
-// max_length.
-const defaultWorkflowInputMaxLength = 4096
+const (
+	// defaultWorkflowInputMaxLength caps an input value when the input sets no
+	// max_length.
+	defaultWorkflowInputMaxLength = 4096
+
+	maxWorkflowRequestBytes = 256 << 10
+)
 
 // WorkflowAuthorizer reports whether the caller in ctx may perform action on
 // the workflow with the given ID. When audit is true the decision is recorded
@@ -132,6 +136,8 @@ func NewWorkflowsHandler(
 
 // ServeHTTP routes /workflows requests.
 func (h *WorkflowsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, maxWorkflowRequestBytes)
+
 	switch route := strings.TrimPrefix(r.URL.Path, "/workflows"); {
 	case (route == "" || route == "/") && r.Method == http.MethodGet:
 		h.handleList(w, r)
