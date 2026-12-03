@@ -151,3 +151,20 @@ func TestAuditorLogsOnBehalfOf(t *testing.T) {
 	_, ok := entry.Data["on_behalf_of"]
 	assert.False(t, ok, "on_behalf_of must be omitted when header is absent")
 }
+
+func TestAuditorOmitsWorkflowRequestBodies(t *testing.T) {
+	log, hook := test.NewNullLogger()
+	auditor := NewAuditor(log, AuditConfig{Enabled: true})
+
+	handler := auditor.Middleware()(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.ReadAll(r.Body)
+		w.WriteHeader(http.StatusOK)
+	}))
+
+	req := httptest.NewRequest(http.MethodPost, "/workflows/dispatch", strings.NewReader(`{"inputs":{"token":"secret"}}`))
+	handler.ServeHTTP(httptest.NewRecorder(), req)
+
+	entry := lastAuditEntry(t, hook)
+	assert.NotContains(t, entry.Data, "request_body")
+	assert.Equal(t, "/workflows/dispatch", entry.Data["path"])
+}

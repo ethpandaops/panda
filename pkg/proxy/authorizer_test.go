@@ -3,11 +3,13 @@ package proxy
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/sirupsen/logrus"
@@ -1117,6 +1119,111 @@ func TestNamedVariantsKeepPolicyMeaningWhenReordered(t *testing.T) {
 	cfg := testConfig()
 	cfg.ClickHouse = []ClickHouseClusterConfig{{BaseDatasourceConfig: BaseDatasourceConfig{Name: "raw"}, Variants: []ClickHouseClusterVariantConfig{internal, internal}}}
 	require.ErrorContains(t, cfg.Validate(), "not unique")
+}
+
+func workflowTestConfig(policies string) ServerConfig {
+	cfg := ServerConfig{
+		Auth: AuthConfig{Mode: AuthModeOIDC, Issuers: []OIDCIssuerConfig{{IssuerURL: "https://issuer.example", ClientID: "panda-proxy"}}},
+		ClickHouse: []ClickHouseClusterConfig{
+			{BaseDatasourceConfig: BaseDatasourceConfig{Name: "ch", AllowedOrgs: []string{AllowAllAuthenticated}}, Host: "example.com", Port: 8123, Username: "u", Password: "p"},
+		},
+		GitHub: &GitHubAPIConfig{
+			Token: "t",
+			Workflows: []GitHubWorkflowConfig{{
+				ID:         "integration",
+				Repository: "example-org/tests",
+				Workflow:   "integration.yaml",
+				Ref:        "main",
+				Inputs:     map[string]GitHubWorkflowInputConfig{"mode": {Enum: []string{"fast"}}},
+			}},
+		},
+		Authorization: AuthorizationConfig{Policies: policies},
+	}
+	cfg.ApplyDefaults()
+
+	return cfg
+}
+
+func TestWorkflowDispatchAuthorization(t *testing.T) {
+	t.Parallel()
+
+	srv, err := newServer(logrus.New(), workflowTestConfig(`
+		permit (principal == User::"github:1001", action == Action::"dispatch", resource == Workflow::"integration");
+	`), "http://proxy.test", "18081")
+	require.NoError(t, err)
+
+	asUser := func(id string) context.Context {
+		return withAuthUser(context.Background(), &AuthUser{Subject: "s", Username: "s", PrincipalType: PrincipalTypeUser, PrincipalID: id})
+	}
+
+	assert.True(t, srv.authorizer.AuthorizeWorkflow(asUser("github:1001"), "dispatch", "integration", false))
+	assert.False(t, srv.authorizer.AuthorizeWorkflow(asUser("github:1001"), "read", "integration", false))
+	assert.False(t, srv.authorizer.AuthorizeWorkflow(asUser("github:1002"), "dispatch", "integration", false))
+	assert.False(t, srv.authorizer.AuthorizeWorkflow(asUser("github:1001"), "dispatch", "other", false))
+
+	// Through the route: an undeclared input is a 400, which is only reachable
+	// once authorization passed.
+	body := `{"workflow":"integration","inputs":{"extra":"x"}}`
+	for _, tt := range []struct {
+		principalID string
+		want        int
+	}{
+		{principalID: "github:1001", want: http.StatusBadRequest},
+		{principalID: "github:1002", want: http.StatusForbidden},
+	} {
+		rec := httptest.NewRecorder()
+		req := requestAsUser(http.MethodPost, "/workflows/dispatch", tt.principalID, nil)
+		req.Body = io.NopCloser(strings.NewReader(body))
+		srv.authorizer.Middleware()(srv.workflowsHandler).ServeHTTP(rec, req)
+		assert.Equal(t, tt.want, rec.Code, "%s: %s", tt.principalID, rec.Body.String())
+	}
+
+	assert.False(t, srv.authorizer.AuthorizeWorkflow(context.Background(), "dispatch", "integration", false), "no user with auth required")
+
+	anonymous := workflowTestConfig("")
+	anonymous.Auth = AuthConfig{Mode: AuthModeNone}
+	require.ErrorContains(t, anonymous.Validate(), "requires authentication")
+}
+
+func TestWorkflowConfigValidation(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		name    string
+		mutate  func(*GitHubWorkflowConfig)
+		wantErr string
+	}{
+		{name: "valid", mutate: func(*GitHubWorkflowConfig) {}},
+		{name: "bad id", mutate: func(w *GitHubWorkflowConfig) { w.ID = "Integration Tests" }, wantErr: "id"},
+		{name: "workflow path", mutate: func(w *GitHubWorkflowConfig) { w.Workflow = "../x.yaml" }, wantErr: "workflow must be"},
+		{name: "repository", mutate: func(w *GitHubWorkflowConfig) { w.Repository = "tests" }, wantErr: "owner/name"},
+		{name: "missing ref", mutate: func(w *GitHubWorkflowConfig) { w.Ref = "" }, wantErr: "ref is required"},
+		{name: "two constraints", mutate: func(w *GitHubWorkflowConfig) {
+			w.Inputs["mode"] = GitHubWorkflowInputConfig{Enum: []string{"a"}, Pattern: "a"}
+		}, wantErr: "exactly one"},
+		{name: "no constraint", mutate: func(w *GitHubWorkflowConfig) { w.Inputs["mode"] = GitHubWorkflowInputConfig{} }, wantErr: "exactly one"},
+		{name: "format without schema", mutate: func(w *GitHubWorkflowConfig) {
+			w.Inputs["mode"] = GitHubWorkflowInputConfig{Pattern: "a", Format: "yaml"}
+		}, wantErr: "format only"},
+		{name: "bad pattern", mutate: func(w *GitHubWorkflowConfig) { w.Inputs["mode"] = GitHubWorkflowInputConfig{Pattern: "("} }, wantErr: "pattern"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			cfg := workflowTestConfig("")
+			tt.mutate(&cfg.GitHub.Workflows[0])
+
+			err := cfg.Validate()
+			if tt.wantErr == "" {
+				require.NoError(t, err)
+
+				return
+			}
+
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), tt.wantErr)
+		})
+	}
 }
 
 func TestAuthorizerRejectsCollidingResources(t *testing.T) {

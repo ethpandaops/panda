@@ -314,3 +314,59 @@ type BuildStatusResponse struct {
 	Conclusion string `json:"conclusion"`
 	HTMLURL    string `json:"html_url"`
 }
+
+// WorkflowListResponse is the response from GET /api/v1/workflows: the
+// workflows the caller may dispatch.
+type WorkflowListResponse struct {
+	Workflows []WorkflowSummary `json:"workflows"`
+}
+
+// WorkflowSummary describes a dispatchable workflow and the inputs it accepts.
+type WorkflowSummary struct {
+	ID          string                 `json:"id"`
+	Description string                 `json:"description,omitempty"`
+	Repository  string                 `json:"repository"`
+	Workflow    string                 `json:"workflow"`
+	Ref         string                 `json:"ref"`
+	Inputs      []WorkflowInputSummary `json:"inputs,omitempty"`
+}
+
+// WorkflowInputSummary describes one input a workflow accepts. At most one of
+// Value, Enum, Pattern or Format is set.
+type WorkflowInputSummary struct {
+	Name        string   `json:"name"`
+	Description string   `json:"description,omitempty"`
+	Required    bool     `json:"required,omitempty"`
+	Value       *string  `json:"value,omitempty"`
+	Enum        []string `json:"enum,omitempty"`
+	Pattern     string   `json:"pattern,omitempty"`
+	Format      string   `json:"format,omitempty"`
+	MaxLength   int      `json:"max_length"`
+}
+
+// WorkflowDispatchRequest is the request for POST /api/v1/workflows/dispatch.
+type WorkflowDispatchRequest struct {
+	Workflow string            `json:"workflow"`
+	Inputs   map[string]string `json:"inputs,omitempty"`
+}
+
+// WorkflowDispatchResponse is the response from POST /api/v1/workflows/dispatch.
+type WorkflowDispatchResponse struct {
+	WorkflowURL string `json:"workflow_url"`
+	RunID       int64  `json:"run_id,omitempty"`
+	RunURL      string `json:"run_url,omitempty"`
+}
+
+// WorkflowRunStatusRequest is the request for POST /api/v1/workflows/run-status.
+type WorkflowRunStatusRequest struct {
+	Workflow string `json:"workflow"`
+	RunID    int64  `json:"run_id"`
+}
+
+// WorkflowRunStatusResponse is the response from POST /api/v1/workflows/run-status.
+type WorkflowRunStatusResponse struct {
+	RunID      int64  `json:"run_id"`
+	Status     string `json:"status"`
+	Conclusion string `json:"conclusion"`
+	HTMLURL    string `json:"html_url"`
+}

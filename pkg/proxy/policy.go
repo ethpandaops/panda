@@ -28,9 +28,12 @@ entity ServiceAccount in [Group] { username: String };
 entity Datasource { kind: String, name: String, variant?: String };
 entity Compute { name: String };
 entity Feature;
+entity Workflow { repository: String, workflow: String };
 
 action query appliesTo { principal: [User, ServiceAccount], resource: [Datasource], context: {} };
 action use appliesTo { principal: [User, ServiceAccount], resource: [Compute, Feature], context: {} };
+action dispatch appliesTo { principal: [User, ServiceAccount], resource: [Workflow], context: {} };
+action read appliesTo { principal: [User, ServiceAccount], resource: [Workflow], context: {} };
 `
 
 const (
@@ -40,6 +43,7 @@ const (
 	entityDatasource types.EntityType = "Datasource"
 	entityCompute    types.EntityType = "Compute"
 	entityFeature    types.EntityType = "Feature"
+	entityWorkflow   types.EntityType = "Workflow"
 	entityAction     types.EntityType = "Action"
 
 	idAnnotation types.AnnotationKey = "id"
@@ -143,6 +147,16 @@ func computeEntity(name string) types.Entity {
 	return types.Entity{
 		UID:        types.NewEntityUID(entityCompute, types.String(name)),
 		Attributes: types.NewRecord(types.RecordMap{"name": types.String(name)}),
+	}
+}
+
+func workflowEntity(id, repository, file string) types.Entity {
+	return types.Entity{
+		UID: types.NewEntityUID(entityWorkflow, types.String(id)),
+		Attributes: types.NewRecord(types.RecordMap{
+			"repository": types.String(repository),
+			"workflow":   types.String(file),
+		}),
 	}
 }
 

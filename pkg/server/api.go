@@ -44,6 +44,9 @@ func (s *service) mountAPIRoutes(r chi.Router) {
 		r.Get("/resources/read", s.handleAPIReadResource)
 		r.Post("/build/trigger", s.handleAPIBuildTrigger)
 		r.Post("/build/status", s.handleAPIBuildStatus)
+		r.Get("/workflows", s.handleAPIWorkflowList)
+		r.Post("/workflows/dispatch", s.handleAPIWorkflowDispatch)
+		r.Post("/workflows/run-status", s.handleAPIWorkflowRunStatus)
 		r.HandleFunc("/operations/{operationID}", s.handleAPIOperation)
 		if !s.cfg.UploadsEnabled() {
 			// Explicit refusal (not a bare 404) so `panda upload` explains itself.

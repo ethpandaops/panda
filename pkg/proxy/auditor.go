@@ -52,7 +52,9 @@ func (a *Auditor) Middleware() func(http.Handler) http.Handler {
 			// full payload upstream. The capped buffer fills as the downstream
 			// handler reads the body.
 			var reqBody *cappedBuffer
-			if a.logRequestBody && r.Body != nil {
+			// Workflow inputs are free text a caller may paste secrets into;
+			// the entry records the workflow, action and outcome instead.
+			if a.logRequestBody && r.Body != nil && extractDatasourceType(r.URL.Path) != "workflows" {
 				reqBody = &cappedBuffer{limit: a.maxBodyBytes}
 				r.Body = readCloser{Reader: io.TeeReader(r.Body, reqBody), Closer: r.Body}
 			}

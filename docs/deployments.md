@@ -109,9 +109,12 @@ entity ServiceAccount in [Group] { username: String };
 entity Datasource { kind: String, name: String, variant?: String };
 entity Compute { name: String };
 entity Feature;
+entity Workflow { repository: String, workflow: String };
 
 action query appliesTo { principal: [User, ServiceAccount], resource: [Datasource], context: {} };
 action use appliesTo { principal: [User, ServiceAccount], resource: [Compute, Feature], context: {} };
+action dispatch appliesTo { principal: [User, ServiceAccount], resource: [Workflow], context: {} };
+action read appliesTo { principal: [User, ServiceAccount], resource: [Workflow], context: {} };
 ```
 
 - The principal is the identity the token's issuer asserts. An issuer with
@@ -127,7 +130,7 @@ action use appliesTo { principal: [User, ServiceAccount], resource: [Compute, Fe
   policy refers to: an unnamed variant falls back to its index, which changes
   when the list is reordered. Compute backends are
   `Compute::"<name>"`; `ethnode`, `faucet`, `github` and `uploads` are
-  `Feature::"<name>"`.
+  `Feature::"<name>"`; each `github.workflows` entry is `Workflow::"<id>"`.
 - A policy's `@id` annotation names it in audit entries; ids starting with
   `allowed_orgs:` are reserved.
 - A `forbid` that fails to evaluate denies the request.
@@ -165,6 +168,28 @@ is rejected. With `optional`, such a token falls back to its subject, so
 existing sessions keep working until their tokens carry the claims. Only set
 it for issuers whose `principal_id` values are stable and not user-editable;
 issuers that set it share one identity namespace.
+
+### Workflow dispatch
+
+`github.workflows` lists the only workflows `panda workflow` can dispatch (see
+`proxy-config.example.yaml`). Each entry pins the repository, workflow file
+and ref, and declares the inputs a caller may pass; anything undeclared is
+rejected before GitHub is called. No `allowed_orgs` applies: a workflow is
+unreachable until a policy permits `dispatch` on it. `read` allows checking
+the status of any run of the workflow, not only the caller's. A value checked
+against a `schema` is dispatched as compact JSON (valid YAML) of what was
+validated, not the caller's original text.
+
+```yaml
+authorization:
+  policies: |
+    @id("integration-tests")
+    permit (
+      principal == User::"github:1234567",
+      action in [Action::"dispatch", Action::"read"],
+      resource == Workflow::"integration-tests"
+    );
+```
 
 With `auth.mode: none` (all-local mode) there is no user and neither
 `allowed_orgs` nor `authorization.policies` is enforced.
