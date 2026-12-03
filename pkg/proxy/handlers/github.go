@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"path"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -102,6 +103,9 @@ type GitHubHandler struct {
 	httpClient    *http.Client
 	globalLimiter GlobalTriggerRateLimiter
 	repositories  map[string]struct{}
+	// guessRunByTime keeps the pre-run-details behaviour of matching the run
+	// by creation time when GitHub returns no run.
+	guessRunByTime bool
 
 	mu          sync.Mutex
 	lastTrigger map[string]time.Time // workflow -> last trigger time
@@ -110,7 +114,10 @@ type GitHubHandler struct {
 // NewGitHubHandler creates a new GitHub handler. globalLimiter enforces the
 // cross-workflow trigger budget; it may be nil to disable that budget.
 func NewGitHubHandler(log logrus.FieldLogger, cfg GitHubConfig, globalLimiter GlobalTriggerRateLimiter) *GitHubHandler {
-	return newGitHubHandler(log.WithField("handler", "github"), cfg, []string{defaultAllowedRepository}, globalLimiter)
+	h := newGitHubHandler(log.WithField("handler", "github"), cfg, []string{defaultAllowedRepository}, globalLimiter)
+	h.guessRunByTime = true
+
+	return h
 }
 
 // newGitHubHandler builds a handler that dispatches only to repositories, all
@@ -321,8 +328,9 @@ func (h *GitHubHandler) trigger(ctx context.Context, req GitHubTriggerRequest) (
 
 	// Build GitHub API request.
 	body := map[string]any{
-		"ref":    req.Ref,
-		"inputs": req.Inputs,
+		"ref":                req.Ref,
+		"inputs":             req.Inputs,
+		"return_run_details": true,
 	}
 
 	jsonBody, err := json.Marshal(body)
@@ -352,7 +360,7 @@ func (h *GitHubHandler) trigger(ctx context.Context, req GitHubTriggerRequest) (
 	}
 	defer func() { _ = resp.Body.Close() }()
 
-	if resp.StatusCode != http.StatusNoContent {
+	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusNoContent {
 		respBody, _ := io.ReadAll(resp.Body)
 
 		h.log.WithFields(logrus.Fields{
@@ -371,17 +379,36 @@ func (h *GitHubHandler) trigger(ctx context.Context, req GitHubTriggerRequest) (
 		WorkflowURL: fmt.Sprintf("https://github.com/%s/actions/workflows/%s", req.Repository, req.Workflow),
 	}
 
-	// Try to find the workflow run that was just triggered.
-	if run := h.findTriggeredRun(ctx, req.Repository, req.Workflow, dispatchTime); run != nil {
-		triggerResp.RunID = run.ID
-		triggerResp.RunURL = run.HTMLURL
+	var details struct {
+		WorkflowRunID int64  `json:"workflow_run_id"`
+		HTMLURL       string `json:"html_url"`
 	}
+
+	if resp.StatusCode == http.StatusOK && json.NewDecoder(resp.Body).Decode(&details) == nil && details.WorkflowRunID > 0 {
+		triggerResp.RunID = details.WorkflowRunID
+		triggerResp.RunURL = details.HTMLURL
+	} else if h.guessRunByTime {
+		// GitHub did not return the run, so fall back to the newest run
+		// created after the dispatch, which a concurrent dispatch can win.
+		if run := h.findTriggeredRun(ctx, req.Repository, req.Workflow, dispatchTime); run != nil {
+			triggerResp.RunID = run.ID
+			triggerResp.RunURL = run.HTMLURL
+		}
+	}
+
+	inputNames := make([]string, 0, len(req.Inputs))
+	for name := range req.Inputs {
+		inputNames = append(inputNames, name)
+	}
+
+	sort.Strings(inputNames)
 
 	h.log.WithFields(logrus.Fields{
 		"repository": req.Repository,
 		"workflow":   req.Workflow,
 		"ref":        req.Ref,
-		"inputs":     req.Inputs,
+		"inputs":     inputNames,
+		"run_id":     triggerResp.RunID,
 		"run_url":    triggerResp.RunURL,
 	}).Info("Triggered GitHub workflow")
 

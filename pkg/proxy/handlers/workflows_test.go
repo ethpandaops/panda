@@ -23,6 +23,7 @@ type fakeActions struct {
 	dispatches []map[string]any
 	dispatchTo []string
 	runPath    string
+	runListed  bool
 }
 
 func (f *fakeActions) handler(t *testing.T) http.Handler {
@@ -39,13 +40,18 @@ func (f *fakeActions) handler(t *testing.T) http.Handler {
 
 			f.dispatches = append(f.dispatches, body)
 			f.dispatchTo = append(f.dispatchTo, r.URL.Path)
-			w.WriteHeader(http.StatusNoContent)
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"workflow_run_id": 7,
+				"run_url":         "https://api.github.com/run/7",
+				"html_url":        "https://github.com/run/7",
+			})
 		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/runs"):
+			f.runListed = true
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"workflow_runs": []map[string]any{{
-					"id":         7,
+					"id":         99,
 					"status":     "queued",
-					"html_url":   "https://github.com/run/7",
+					"html_url":   "https://github.com/run/99",
 					"created_at": time.Now().UTC().Add(time.Minute).Format(time.RFC3339),
 				}},
 			})
@@ -189,6 +195,8 @@ func TestWorkflowDispatchValidatesInputs(t *testing.T) {
 			require.Len(t, fake.dispatches, 1)
 			assert.Equal(t, "/repos/example-org/tests/actions/workflows/integration.yaml/dispatches", fake.dispatchTo[0])
 			assert.Equal(t, "main", fake.dispatches[0]["ref"])
+			assert.Equal(t, true, fake.dispatches[0]["return_run_details"])
+			assert.False(t, fake.runListed, "the run comes from the dispatch response, not a time-based guess")
 			assert.Equal(t, tt.wantSent, fake.dispatches[0]["inputs"])
 			assert.Contains(t, rec.Body.String(), `"run_id":7`)
 		})
@@ -296,4 +304,30 @@ func TestWorkflowRequestBodyIsCapped(t *testing.T) {
 	body := `{"workflow":"integration","inputs":{"mode":"` + strings.Repeat("a", maxWorkflowRequestBytes) + `"}}`
 	rec := serveWorkflows(h, http.MethodPost, "/workflows/dispatch", body)
 	assert.Equal(t, http.StatusBadRequest, rec.Code)
+}
+
+func TestWorkflowDispatchDoesNotGuessRunWhenGitHubReturnsNone(t *testing.T) {
+	t.Parallel()
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			w.WriteHeader(http.StatusNoContent)
+
+			return
+		}
+
+		t.Errorf("unexpected run lookup %s %s", r.Method, r.URL.Path)
+	}))
+	t.Cleanup(srv.Close)
+
+	log := logrus.New()
+	log.SetOutput(io.Discard)
+
+	h := NewWorkflowsHandler(log, GitHubConfig{Token: "t"}, testWorkflows(t), nil,
+		func(context.Context, string, string, bool) bool { return true })
+	h.github.apiBase = srv.URL
+
+	rec := serveWorkflows(h, http.MethodPost, "/workflows/dispatch", `{"workflow":"restricted"}`)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	assert.NotContains(t, rec.Body.String(), "run_id")
 }
