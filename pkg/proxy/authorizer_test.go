@@ -1246,3 +1246,37 @@ func TestAuthorizerRejectsCollidingResources(t *testing.T) {
 	numeric.ClickHouse = []ClickHouseClusterConfig{{BaseDatasourceConfig: BaseDatasourceConfig{Name: "raw"}, Variants: []ClickHouseClusterVariantConfig{{Name: "1", Host: "example.com"}}}}
 	require.ErrorContains(t, numeric.Validate(), "must match")
 }
+
+func TestWorkflowSelectorConfigValidation(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		name     string
+		workflow string
+		inputs   map[string]GitHubWorkflowInputConfig
+		wantErr  string
+	}{
+		{name: "valid", workflow: "build-push-{client}.yml", inputs: map[string]GitHubWorkflowInputConfig{"client": {Pattern: "[a-z]+"}}},
+		{name: "undeclared selector", workflow: "build-push-{client}.yml", wantErr: "must name an input"},
+		{name: "schema selector", workflow: "build-push-{client}.yml", inputs: map[string]GitHubWorkflowInputConfig{"client": {Schema: map[string]any{"type": "string"}}}, wantErr: "must name an input"},
+		{name: "two selectors", workflow: "{a}-{b}.yml", inputs: map[string]GitHubWorkflowInputConfig{"a": {Enum: []string{"x"}}, "b": {Enum: []string{"y"}}}, wantErr: "at most one"},
+		{name: "path traversal", workflow: "../{client}.yml", inputs: map[string]GitHubWorkflowInputConfig{"client": {Enum: []string{"x"}}}, wantErr: "file name"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			cfg := workflowTestConfig("")
+			cfg.GitHub.Workflows[0].Workflow = tt.workflow
+			cfg.GitHub.Workflows[0].Inputs = tt.inputs
+
+			err := cfg.Validate()
+			if tt.wantErr == "" {
+				require.NoError(t, err)
+
+				return
+			}
+
+			require.ErrorContains(t, err, tt.wantErr)
+		})
+	}
+}

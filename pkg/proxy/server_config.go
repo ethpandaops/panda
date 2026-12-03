@@ -198,6 +198,7 @@ var (
 	workflowIDPattern         = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
 	workflowRepositoryPattern = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
 	workflowFilePattern       = regexp.MustCompile(`^[A-Za-z0-9_.-]+\.ya?ml$`)
+	workflowSelectorPattern   = regexp.MustCompile(`\{([a-z_][a-z0-9_]*)\}`)
 )
 
 // ToWorkflows validates the workflows and converts them for the handler.
@@ -232,7 +233,21 @@ func (c *GitHubAPIConfig) ToWorkflows() ([]handlers.Workflow, error) {
 
 		owner = repoOwner
 
-		if !workflowFilePattern.MatchString(cfg.Workflow) {
+		selector := ""
+		if placeholders := workflowSelectorPattern.FindAllStringSubmatch(cfg.Workflow, -1); len(placeholders) > 0 {
+			if len(placeholders) > 1 {
+				return nil, fmt.Errorf("github.workflows[%s]: workflow may contain at most one {input}", cfg.ID)
+			}
+
+			selector = placeholders[0][1]
+
+			input, declared := cfg.Inputs[selector]
+			if !declared || (len(input.Enum) == 0 && input.Pattern == "") {
+				return nil, fmt.Errorf("github.workflows[%s]: {%s} must name an input with enum or pattern", cfg.ID, selector)
+			}
+		}
+
+		if !workflowFilePattern.MatchString(workflowSelectorPattern.ReplaceAllString(cfg.Workflow, "x")) {
 			return nil, fmt.Errorf("github.workflows[%s]: workflow must be a file name under .github/workflows", cfg.ID)
 		}
 
@@ -248,6 +263,10 @@ func (c *GitHubAPIConfig) ToWorkflows() ([]handlers.Workflow, error) {
 				return nil, fmt.Errorf("github.workflows[%s].inputs.%s: %w", cfg.ID, name, err)
 			}
 
+			if name == selector {
+				input.Required = true
+			}
+
 			inputs[name] = input
 		}
 
@@ -256,6 +275,7 @@ func (c *GitHubAPIConfig) ToWorkflows() ([]handlers.Workflow, error) {
 			Description: cfg.Description,
 			Repository:  cfg.Repository,
 			File:        cfg.Workflow,
+			Selector:    selector,
 			Ref:         cfg.Ref,
 			Inputs:      inputs,
 		})

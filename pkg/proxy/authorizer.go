@@ -165,7 +165,8 @@ func NewAuthorizer(log logrus.FieldLogger, cfg ServerConfig) (*Authorizer, error
 
 	// Without authentication there is no user to authorize, so empty
 	// allowed_orgs only makes something unreachable in authenticated modes.
-	if a.authRequired {
+	// With authorization.policies set, access is expected to come from them.
+	if a.authRequired && strings.TrimSpace(cfg.Authorization.Policies) == "" {
 		a.warnUnreachable()
 	}
 
