@@ -64,6 +64,9 @@ func (a *Auditor) Middleware() func(http.Handler) http.Handler {
 				wrapped.bodyCapture = &cappedBuffer{limit: a.maxBodyBytes}
 			}
 
+			ctx, decision := withAuthzDecision(r.Context())
+			r = r.WithContext(ctx)
+
 			// Call next handler.
 			next.ServeHTTP(wrapped, r)
 
@@ -94,6 +97,14 @@ func (a *Auditor) Middleware() func(http.Handler) http.Handler {
 				if len(authUser.Groups) > 0 {
 					fields["groups"] = authUser.Groups
 				}
+			}
+
+			if decision.Action != "" {
+				fields["authz_principal"] = decision.Principal
+				fields["authz_action"] = decision.Action
+				fields["authz_resource"] = decision.Resource
+				fields["authz_allowed"] = decision.Allowed
+				fields["authz_policies"] = decision.Policies
 			}
 
 			if ds := r.Header.Get(handlers.DatasourceHeader); ds != "" {

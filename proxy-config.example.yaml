@@ -20,6 +20,14 @@
 #                          (e.g. "ethpandaops" or "ethpandaops:Core")
 # The proxy logs a warning at startup for each entry left unreachable. With
 # auth mode "none" there is no user, so allowed_orgs is not enforced.
+#
+# Each allowed_orgs entry becomes a Cedar permit policy. `authorization.policies`
+# adds Cedar policies of your own; see docs/deployments.md for the schema.
+# authorization:
+#   policies: |
+#     @id("members-only")
+#     forbid (principal, action, resource)
+#       unless { principal in Group::"example-access" };
 
 server:
   # Address to listen on
@@ -53,6 +61,10 @@ auth:
   #     client_id: "panda-proxy"
   #   - issuer_url: "https://authentik.example.com/application/o/panda-proxy/"
   #     client_id: "panda-eval"
+  #     # Trust this issuer's principal_type/principal_id claims as the
+  #     # identity policies name (docs/deployments.md). "optional" falls back
+  #     # to the subject for tokens without them; "required" rejects those.
+  #     principal_claims: optional
 
   # GitHub OAuth app config (required when mode is "oauth")
   # github:

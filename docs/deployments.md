@@ -94,8 +94,80 @@ every request default-deny against `allowed_orgs`:
 - `/datasources` (filtered to what the caller may use) and the embedding routes
   are open to every authenticated user
 
-With `auth.mode: none` (all-local mode) there is no user and `allowed_orgs` is
-not enforced.
+### Authorization policies
+
+Every decision is made by [Cedar](https://www.cedarpolicy.com/). Each
+`allowed_orgs` entry becomes a `permit` policy, and `authorization.policies`
+adds your own. A `forbid` overrides every `permit`, including those from
+`allowed_orgs`. Policies are validated against the schema below at startup, so
+an unknown entity type, action or attribute stops the proxy from starting.
+
+```cedar
+entity Group;
+entity User in [Group] { username: String };
+entity ServiceAccount in [Group] { username: String };
+entity Datasource { kind: String, name: String, variant?: String };
+entity Compute { name: String };
+entity Feature;
+
+action query appliesTo { principal: [User, ServiceAccount], resource: [Datasource], context: {} };
+action use appliesTo { principal: [User, ServiceAccount], resource: [Compute, Feature], context: {} };
+```
+
+- The principal is the identity the token's issuer asserts. An issuer with
+  `principal_claims` set (see below) asserts it in the `principal_type`
+  (`user` or `service`) and `principal_id` claims, giving
+  `User::"<principal_id>"` or `ServiceAccount::"<principal_id>"`. Otherwise
+  the principal is `User::"<issuer>#<subject>"`. In auth mode `oauth` the
+  proxy is the issuer and asserts `User::"github:<GitHub user id>"`. Either
+  principal is `in` a `Group` for every entry of the token's `groups`.
+- Datasources are `Datasource::"<kind>/<name>"`; a datasource with `variants`
+  has one resource per variant, `Datasource::"<kind>/<name>#<variant name>"`,
+  and the first variant the caller is permitted wins. Name every variant a
+  policy refers to: an unnamed variant falls back to its index, which changes
+  when the list is reordered. Compute backends are
+  `Compute::"<name>"`; `ethnode`, `faucet`, `github` and `uploads` are
+  `Feature::"<name>"`.
+- A policy's `@id` annotation names it in audit entries; ids starting with
+  `allowed_orgs:` are reserved.
+- A `forbid` that fails to evaluate denies the request.
+
+```yaml
+authorization:
+  policies: |
+    @id("core-everything")
+    permit (principal in Group::"example-org:Core", action, resource);
+
+    @id("members-only")
+    forbid (principal, action, resource)
+      unless { principal in Group::"example-access" };
+```
+
+With audit logging on, each entry records the decision as `authz_principal`,
+`authz_action`, `authz_resource`, `authz_allowed` and `authz_policies` (the
+policies that permitted the request, or the ones that forbade it).
+
+### Issuer-asserted identities
+
+Policies that name a person or service account need an identity that cannot
+be renamed or reassigned. Have the issuer assert one, and trust it per issuer:
+
+```yaml
+auth:
+  issuers:
+    - issuer_url: "https://idp.example.com"
+      client_id: "panda-proxy"
+      principal_claims: required   # or optional, while clients migrate
+```
+
+With `required`, a token without a valid `principal_type` and `principal_id`
+is rejected. With `optional`, such a token falls back to its subject, so
+existing sessions keep working until their tokens carry the claims. Only set
+it for issuers whose `principal_id` values are stable and not user-editable;
+issuers that set it share one identity namespace.
+
+With `auth.mode: none` (all-local mode) there is no user and neither
+`allowed_orgs` nor `authorization.policies` is enforced.
 
 ## Notes
 

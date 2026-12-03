@@ -27,6 +27,9 @@ type ServerConfig struct {
 	// Auth holds authentication configuration.
 	Auth AuthConfig `yaml:"auth"`
 
+	// Authorization holds Cedar policies evaluated alongside allowed_orgs.
+	Authorization AuthorizationConfig `yaml:"authorization,omitempty"`
+
 	// ClickHouse holds ClickHouse cluster configurations.
 	ClickHouse []ClickHouseClusterConfig `yaml:"clickhouse,omitempty"`
 
@@ -130,6 +133,13 @@ func normalizeKeyPrefix(p string) string {
 	}
 
 	return strings.TrimRight(p, "/") + "/"
+}
+
+// AuthorizationConfig holds the Cedar policies the proxy evaluates on every
+// request, together with the permits compiled from allowed_orgs. Policies are
+// validated against PolicySchema at startup.
+type AuthorizationConfig struct {
+	Policies string `yaml:"policies,omitempty"`
 }
 
 // GitHubAPIConfig holds GitHub API configuration for the proxy. Set either
@@ -366,6 +376,10 @@ func bindingsToInfo(bindings []DatasetBindingConfig) []types.DatasetBinding {
 
 // ClickHouseClusterVariantConfig holds one selectable ClickHouse backend.
 type ClickHouseClusterVariantConfig struct {
+	// Name identifies the variant in authorization policies as
+	// Datasource::"<kind>/<datasource>#<name>". Unnamed variants use their
+	// index, which changes when variants are reordered.
+	Name        string   `yaml:"name,omitempty"`
 	AllowedOrgs []string `yaml:"allowed_orgs,omitempty"`
 	Host        string   `yaml:"host"`
 	Port        int      `yaml:"port"`
@@ -388,6 +402,10 @@ type PrometheusInstanceConfig struct {
 
 // PrometheusInstanceVariantConfig holds one selectable Prometheus backend.
 type PrometheusInstanceVariantConfig struct {
+	// Name identifies the variant in authorization policies as
+	// Datasource::"<kind>/<datasource>#<name>". Unnamed variants use their
+	// index, which changes when variants are reordered.
+	Name        string   `yaml:"name,omitempty"`
 	AllowedOrgs []string `yaml:"allowed_orgs,omitempty"`
 	URL         string   `yaml:"url"`
 	Username    string   `yaml:"username,omitempty"`
@@ -405,6 +423,10 @@ type LokiInstanceConfig struct {
 
 // LokiInstanceVariantConfig holds one selectable Loki backend.
 type LokiInstanceVariantConfig struct {
+	// Name identifies the variant in authorization policies as
+	// Datasource::"<kind>/<datasource>#<name>". Unnamed variants use their
+	// index, which changes when variants are reordered.
+	Name        string   `yaml:"name,omitempty"`
 	AllowedOrgs []string `yaml:"allowed_orgs,omitempty"`
 	URL         string   `yaml:"url"`
 	Username    string   `yaml:"username,omitempty"`
@@ -727,6 +749,10 @@ func (c *ServerConfig) Validate() error {
 		}
 	}
 
+	if _, err := ParsePolicies(c.Authorization.Policies); err != nil {
+		return fmt.Errorf("authorization.policies: %w", err)
+	}
+
 	// Validate at least one datasource is configured.
 	if len(c.ClickHouse) == 0 && len(c.Prometheus) == 0 && len(c.Loki) == 0 && c.EthNode == nil && len(c.Benchmarkoor) == 0 && len(c.Compute) == 0 {
 		return fmt.Errorf("at least one datasource (clickhouse, prometheus, loki, ethnode, benchmarkoor, or compute) must be configured")
@@ -762,10 +788,17 @@ func (c *ServerConfig) Validate() error {
 				return fmt.Errorf("clickhouse[%d] %q cannot mix top-level backend fields with variants", i, ch.Name)
 			}
 
+			names := make([]string, 0, len(ch.Variants))
 			for j, variant := range ch.Variants {
 				if variant.Host == "" {
 					return fmt.Errorf("clickhouse[%d].variants[%d].host is required", i, j)
 				}
+
+				names = append(names, variant.Name)
+			}
+
+			if err := validateVariantNames(fmt.Sprintf("clickhouse[%d]", i), names); err != nil {
+				return err
 			}
 
 			continue
@@ -795,10 +828,17 @@ func (c *ServerConfig) Validate() error {
 				return fmt.Errorf("prometheus[%d] %q cannot mix top-level backend fields with variants", i, prom.Name)
 			}
 
+			names := make([]string, 0, len(prom.Variants))
 			for j, variant := range prom.Variants {
 				if variant.URL == "" {
 					return fmt.Errorf("prometheus[%d].variants[%d].url is required", i, j)
 				}
+
+				names = append(names, variant.Name)
+			}
+
+			if err := validateVariantNames(fmt.Sprintf("prometheus[%d]", i), names); err != nil {
+				return err
 			}
 
 			continue
@@ -846,10 +886,17 @@ func (c *ServerConfig) Validate() error {
 				return fmt.Errorf("loki[%d] %q cannot mix top-level backend fields with variants", i, loki.Name)
 			}
 
+			names := make([]string, 0, len(loki.Variants))
 			for j, variant := range loki.Variants {
 				if variant.URL == "" {
 					return fmt.Errorf("loki[%d].variants[%d].url is required", i, j)
 				}
+
+				names = append(names, variant.Name)
+			}
+
+			if err := validateVariantNames(fmt.Sprintf("loki[%d]", i), names); err != nil {
+				return err
 			}
 
 			continue
@@ -1017,6 +1064,30 @@ func defaultClickHousePort(secure bool) int {
 	}
 
 	return 8123
+}
+
+var variantNamePattern = regexp.MustCompile(`^[a-z][a-z0-9-]{0,62}$`)
+
+func validateVariantNames(field string, names []string) error {
+	seen := make(map[string]struct{}, len(names))
+
+	for j, name := range names {
+		if name == "" {
+			continue
+		}
+
+		if !variantNamePattern.MatchString(name) {
+			return fmt.Errorf("%s.variants[%d].name %q must match %s", field, j, name, variantNamePattern)
+		}
+
+		if _, dup := seen[name]; dup {
+			return fmt.Errorf("%s.variants[%d].name %q is not unique", field, j, name)
+		}
+
+		seen[name] = struct{}{}
+	}
+
+	return nil
 }
 
 func datasourceVariantRouteName(name string, index int) string {

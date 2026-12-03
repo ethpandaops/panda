@@ -186,7 +186,12 @@ func newServer(log logrus.FieldLogger, cfg ServerConfig, hostURL, port string) (
 	}
 
 	// Create authorizer for per-datasource access control.
-	s.authorizer = NewAuthorizer(log, cfg)
+	authorizer, err := NewAuthorizer(log, cfg)
+	if err != nil {
+		return nil, err
+	}
+
+	s.authorizer = authorizer
 
 	// Create handlers from config.
 	chConfigs, promConfigs, lokiConfigs, ethNodeConfig := cfg.ToHandlerConfigs()

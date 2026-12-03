@@ -4,9 +4,14 @@ import "context"
 
 // AuthUser represents the authenticated identity for proxy requests.
 type AuthUser struct {
+	Issuer   string
 	Subject  string
 	Username string
 	Groups   []string
+	// PrincipalType ("user" or "service") and PrincipalID are the identity
+	// the issuer asserted. When empty, the principal is Issuer and Subject.
+	PrincipalType string
+	PrincipalID   string
 }
 
 type authUserContextKey string

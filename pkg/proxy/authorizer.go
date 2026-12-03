@@ -2,14 +2,19 @@ package proxy
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"sort"
+	"strconv"
+	"strings"
 
+	"github.com/cedar-policy/cedar-go"
+	"github.com/cedar-policy/cedar-go/types"
 	"github.com/sirupsen/logrus"
 
 	"github.com/ethpandaops/panda/pkg/auth"
 	"github.com/ethpandaops/panda/pkg/proxy/handlers"
-	"github.com/ethpandaops/panda/pkg/types"
+	ptypes "github.com/ethpandaops/panda/pkg/types"
 )
 
 // AllowAllAuthenticated is the allowed_orgs entry that grants access to every
@@ -17,13 +22,13 @@ import (
 // tokens with only org:team groups, or CI service accounts).
 const AllowAllAuthenticated = "*"
 
-// Authorizer enforces per-datasource access control based on GitHub org membership.
-// Rules are built from datasource configs at startup and checked on every request.
+// Authorizer decides every request with Cedar policies: the policies compiled
+// from each datasource's and feature's allowed_orgs, plus the policies in
+// authorization.policies.
 //
-// Authorization is default-deny for authenticated users: a datasource, variant or
-// feature with an empty allowed_orgs list is unreachable, and a request for a
-// datasource or route type without a rule is denied. "*" in allowed_orgs admits
-// every authenticated user. Requests without an authenticated user (auth mode
+// Authorization is default-deny for authenticated users: a datasource, variant
+// or feature that no policy permits is unreachable, and a route type without a
+// resource is denied. Requests without an authenticated user (auth mode
 // "none") are not restricted.
 type Authorizer struct {
 	log logrus.FieldLogger
@@ -31,34 +36,68 @@ type Authorizer struct {
 	// without a user in its context is then denied rather than treated as
 	// auth mode "none", so a missing or group-less identity never fails open.
 	authRequired bool
+	policies     *cedar.PolicySet
+	entities     types.EntityMap
+	resourceKeys map[types.EntityUID]string
+	duplicates   []string
 	rules        map[string][]datasourceVariantRule // "type:name" -> variants; "type" for type-level rules (ethnode, github, uploads, faucet)
 }
 
 type datasourceVariantRule struct {
 	routeName   string
+	action      types.EntityUID
+	resource    types.EntityUID
 	allowedOrgs []string
 	metadata    map[string]string
 	isVariant   bool // built from a variants[] entry (for startup warnings)
+	variantName string
+}
+
+// AuthzDecision is the authorization outcome of one request, recorded in its
+// audit entry.
+type AuthzDecision struct {
+	Principal string
+	Action    string
+	Resource  string
+	Allowed   bool
+	Policies  []string
+}
+
+type authzDecisionKey struct{}
+
+func withAuthzDecision(ctx context.Context) (context.Context, *AuthzDecision) {
+	decision := &AuthzDecision{}
+
+	return context.WithValue(ctx, authzDecisionKey{}, decision), decision
 }
 
 // NewAuthorizer creates an Authorizer from the server config.
-func NewAuthorizer(log logrus.FieldLogger, cfg ServerConfig) *Authorizer {
+func NewAuthorizer(log logrus.FieldLogger, cfg ServerConfig) (*Authorizer, error) {
 	a := &Authorizer{
 		log:          log.WithField("component", "authorizer"),
 		authRequired: cfg.Auth.Mode != AuthModeNone && cfg.Auth.Mode != "",
+		entities:     types.EntityMap{},
+		resourceKeys: map[types.EntityUID]string{},
 		rules:        make(map[string][]datasourceVariantRule, len(cfg.ClickHouse)+len(cfg.Prometheus)+len(cfg.Loki)+4),
 	}
 
+	policies, err := ParsePolicies(cfg.Authorization.Policies)
+	if err != nil {
+		return nil, fmt.Errorf("authorization.policies: %w", err)
+	}
+
+	a.policies = policies
+
 	for _, ds := range cfg.ClickHouse {
-		a.rules[ruleKey("clickhouse", ds.Name)] = clickHouseVariantRules(ds)
+		a.addDatasourceRules("clickhouse", ds.Name, clickHouseVariantRules(ds))
 	}
 
 	for _, ds := range cfg.Prometheus {
-		a.rules[ruleKey("prometheus", ds.Name)] = prometheusVariantRules(ds)
+		a.addDatasourceRules("prometheus", ds.Name, prometheusVariantRules(ds))
 	}
 
 	for _, ds := range cfg.Loki {
-		a.rules[ruleKey("loki", ds.Name)] = lokiVariantRules(ds)
+		a.addDatasourceRules("loki", ds.Name, lokiVariantRules(ds))
 	}
 
 	for _, ds := range cfg.Benchmarkoor {
@@ -71,34 +110,35 @@ func NewAuthorizer(log logrus.FieldLogger, cfg ServerConfig) *Authorizer {
 			metadata["ui_url"] = ds.UIURL
 		}
 
-		a.rules[ruleKey("benchmarkoor", ds.Name)] = []datasourceVariantRule{{
+		a.addDatasourceRules("benchmarkoor", ds.Name, []datasourceVariantRule{{
 			routeName:   ds.Name,
 			allowedOrgs: append([]string(nil), ds.AllowedOrgs...),
 			metadata:    metadata,
-		}}
+		}})
 	}
 
 	for _, ds := range cfg.Compute {
 		// No url metadata: the compute backend address is private and must not
 		// surface to callers (see ComputeDatasourceInfo).
-		a.rules[ruleKey("compute", ds.Name)] = []datasourceVariantRule{{
+		a.addRule(ruleKey("compute", ds.Name), computeEntity(ds.Name), datasourceVariantRule{
 			routeName:   ds.Name,
+			action:      actionUse,
 			allowedOrgs: append([]string(nil), ds.AllowedOrgs...),
-		}}
+		})
 	}
 
 	// Type-level feature rules. Built whenever the feature is configured so an
 	// empty allowed_orgs denies rather than leaving the route without a rule.
 	if cfg.EthNode != nil {
-		a.rules[ruleKey("ethnode", "")] = typeRule(cfg.EthNode.AllowedOrgs)
+		a.addFeatureRule("ethnode", cfg.EthNode.AllowedOrgs)
 	}
 
 	if cfg.GitHub != nil {
-		a.rules[ruleKey("github", "")] = typeRule(cfg.GitHub.AllowedOrgs)
+		a.addFeatureRule("github", cfg.GitHub.AllowedOrgs)
 	}
 
 	if cfg.Uploads != nil {
-		a.rules[ruleKey("uploads", "")] = typeRule(cfg.Uploads.AllowedOrgs)
+		a.addFeatureRule("uploads", cfg.Uploads.AllowedOrgs)
 	}
 
 	// The faucet route is also served on the ethnode credential when the faucet
@@ -109,7 +149,11 @@ func NewAuthorizer(log logrus.FieldLogger, cfg ServerConfig) *Authorizer {
 			allowedOrgs = cfg.Faucet.AllowedOrgs
 		}
 
-		a.rules[ruleKey("faucet", "")] = typeRule(allowedOrgs)
+		a.addFeatureRule("faucet", allowedOrgs)
+	}
+
+	if len(a.duplicates) > 0 {
+		return nil, fmt.Errorf("authorization resources are not unique (rename the datasource or variant): %s", strings.Join(a.duplicates, ", "))
 	}
 
 	// Without authentication there is no user to authorize, so empty
@@ -118,11 +162,59 @@ func NewAuthorizer(log logrus.FieldLogger, cfg ServerConfig) *Authorizer {
 		a.warnUnreachable()
 	}
 
-	return a
+	return a, nil
 }
 
-// warnUnreachable logs every rule (datasource, variant or feature) that no
-// authenticated user can satisfy because its allowed_orgs list is empty.
+func (a *Authorizer) addDatasourceRules(kind, name string, variants []datasourceVariantRule) {
+	// A later definition of the same datasource replaces the earlier one.
+	for _, previous := range a.rules[ruleKey(kind, name)] {
+		delete(a.entities, previous.resource)
+		delete(a.resourceKeys, previous.resource)
+
+		for _, org := range previous.allowedOrgs {
+			a.policies.Remove(cedar.PolicyID(allowedOrgsPolicyPrefix + previous.resource.String() + ":" + org))
+		}
+	}
+
+	delete(a.rules, ruleKey(kind, name))
+
+	for i, variant := range variants {
+		variantID := ""
+		if variant.isVariant {
+			variantID = variant.variantName
+			if variantID == "" {
+				variantID = strconv.Itoa(i)
+			}
+		}
+
+		variant.action = actionQuery
+		a.addRule(ruleKey(kind, name), datasourceEntity(kind, name, variantID), variant)
+	}
+}
+
+func (a *Authorizer) addFeatureRule(name string, allowedOrgs []string) {
+	a.addRule(ruleKey(name, ""), featureEntity(name), datasourceVariantRule{
+		action:      actionUse,
+		allowedOrgs: append([]string(nil), allowedOrgs...),
+	})
+}
+
+func (a *Authorizer) addRule(key string, resource types.Entity, rule datasourceVariantRule) {
+	if owner, exists := a.resourceKeys[resource.UID]; exists && owner != key {
+		a.duplicates = append(a.duplicates, resource.UID.String())
+	}
+
+	a.resourceKeys[resource.UID] = key
+
+	rule.resource = resource.UID
+	a.entities[resource.UID] = resource
+	a.rules[key] = append(a.rules[key], rule)
+
+	addAllowedOrgsPolicies(a.policies, rule.action, rule.resource, rule.allowedOrgs)
+}
+
+// warnUnreachable logs every rule (datasource, variant or feature) whose
+// allowed_orgs list is empty, since only authorization.policies can reach it.
 func (a *Authorizer) warnUnreachable() {
 	keys := make([]string, 0, len(a.rules))
 	for key := range a.rules {
@@ -138,18 +230,14 @@ func (a *Authorizer) warnUnreachable() {
 				continue
 			}
 
-			entry := a.log.WithField("rule", key)
+			entry := a.log.WithFields(logrus.Fields{"rule": key, "resource": variant.resource.String()})
 			if variant.isVariant {
 				entry = entry.WithField("variant", i)
 			}
 
-			entry.Warn(`allowed_orgs is empty: unreachable by authenticated users until allowed_orgs is set (use "*" to allow every authenticated user)`)
+			entry.Warn(`allowed_orgs is empty: unreachable by authenticated users unless authorization.policies permits it (use "*" to allow every authenticated user)`)
 		}
 	}
-}
-
-func typeRule(allowedOrgs []string) []datasourceVariantRule {
-	return []datasourceVariantRule{{allowedOrgs: append([]string(nil), allowedOrgs...)}}
 }
 
 // Middleware returns an HTTP middleware that checks datasource access.
@@ -178,7 +266,7 @@ func (a *Authorizer) Middleware() func(http.Handler) http.Handler {
 // FilterDatasources returns a copy of the response with only the datasources
 // the authenticated user is allowed to access.
 func (a *Authorizer) FilterDatasources(ctx context.Context, resp DatasourcesResponse) DatasourcesResponse {
-	userOrgs, hasUser := getUserOrgs(ctx)
+	principal, hasUser := requestPrincipal(ctx)
 	if !hasUser {
 		if a.authRequired {
 			return DatasourcesResponse{}
@@ -187,30 +275,32 @@ func (a *Authorizer) FilterDatasources(ctx context.Context, resp DatasourcesResp
 		return resp // no auth → return everything
 	}
 
+	_, ethNodeAllowed := a.matchingVariant(principal, ruleKey("ethnode", ""), nil)
+
 	filtered := DatasourcesResponse{
-		EthNodeAvailable:   resp.EthNodeAvailable && a.orgsMatch(userOrgs, hasUser, ruleKey("ethnode", "")),
+		EthNodeAvailable:   resp.EthNodeAvailable && ethNodeAllowed,
 		EmbeddingAvailable: resp.EmbeddingAvailable,
 		EmbeddingModel:     resp.EmbeddingModel,
 	}
 
-	filtered.ClickHouseInfo = a.filterDatasourceList(userOrgs, hasUser, "clickhouse", resp.ClickHouseInfo)
-	filtered.PrometheusInfo = a.filterDatasourceList(userOrgs, hasUser, "prometheus", resp.PrometheusInfo)
-	filtered.LokiInfo = a.filterDatasourceList(userOrgs, hasUser, "loki", resp.LokiInfo)
-	filtered.BenchmarkoorInfo = a.filterDatasourceList(userOrgs, hasUser, "benchmarkoor", resp.BenchmarkoorInfo)
-	filtered.ComputeInfo = a.filterDatasourceList(userOrgs, hasUser, "compute", resp.ComputeInfo)
+	filtered.ClickHouseInfo = a.filterDatasourceList(principal, "clickhouse", resp.ClickHouseInfo)
+	filtered.PrometheusInfo = a.filterDatasourceList(principal, "prometheus", resp.PrometheusInfo)
+	filtered.LokiInfo = a.filterDatasourceList(principal, "loki", resp.LokiInfo)
+	filtered.BenchmarkoorInfo = a.filterDatasourceList(principal, "benchmarkoor", resp.BenchmarkoorInfo)
+	filtered.ComputeInfo = a.filterDatasourceList(principal, "compute", resp.ComputeInfo)
 
 	return filtered
 }
 
-func (a *Authorizer) filterDatasourceList(userOrgs []string, hasUser bool, dsType string, infos []types.DatasourceInfo) []types.DatasourceInfo {
+func (a *Authorizer) filterDatasourceList(principal *types.Entity, dsType string, infos []ptypes.DatasourceInfo) []ptypes.DatasourceInfo {
 	if len(infos) == 0 {
 		return nil
 	}
 
-	filtered := make([]types.DatasourceInfo, 0, len(infos))
+	filtered := make([]ptypes.DatasourceInfo, 0, len(infos))
 
 	for _, info := range infos {
-		variant, ok := a.matchingVariant(userOrgs, hasUser, ruleKey(dsType, info.Name))
+		variant, ok := a.matchingVariant(principal, ruleKey(dsType, info.Name), nil)
 		if !ok {
 			continue
 		}
@@ -229,10 +319,12 @@ func (a *Authorizer) isAllowed(ctx context.Context, dsType, dsName string) bool 
 }
 
 func (a *Authorizer) routeName(ctx context.Context, dsType, dsName string) (string, bool) {
-	userOrgs, hasUser := getUserOrgs(ctx)
+	principal, hasUser := requestPrincipal(ctx)
 	if !hasUser && a.authRequired {
 		return "", false
 	}
+
+	decision, _ := ctx.Value(authzDecisionKey{}).(*AuthzDecision)
 
 	switch dsType {
 	case "datasources", "embed":
@@ -241,9 +333,11 @@ func (a *Authorizer) routeName(ctx context.Context, dsType, dsName string) (stri
 		return "", true
 	case "ethnode", "github", "uploads", "faucet":
 		// Type-level rules (no per-name granularity).
-		return "", a.orgsMatch(userOrgs, hasUser, ruleKey(dsType, ""))
+		_, ok := a.matchingVariant(principal, ruleKey(dsType, ""), decision)
+
+		return "", ok
 	case "clickhouse", "prometheus", "loki", "benchmarkoor", "compute":
-		variant, ok := a.matchingVariant(userOrgs, hasUser, ruleKey(dsType, dsName))
+		variant, ok := a.matchingVariant(principal, ruleKey(dsType, dsName), decision)
 		if !ok {
 			return "", false
 		}
@@ -260,18 +354,12 @@ func (a *Authorizer) routeName(ctx context.Context, dsType, dsName string) (stri
 	}
 }
 
-// orgsMatch returns true if the user has access based on the rule for the given key.
-// If no rule exists for the key, authenticated users are denied.
-func (a *Authorizer) orgsMatch(userOrgs []string, hasUser bool, key string) bool {
-	_, ok := a.matchingVariant(userOrgs, hasUser, key)
-
-	return ok
-}
-
-func (a *Authorizer) matchingVariant(userOrgs []string, hasUser bool, key string) (datasourceVariantRule, bool) {
+// A nil principal is auth mode "none". decision, when set, receives the
+// outcome of the last evaluation.
+func (a *Authorizer) matchingVariant(principal *types.Entity, key string, decision *AuthzDecision) (datasourceVariantRule, bool) {
 	variants, exists := a.rules[key]
 
-	if !hasUser {
+	if principal == nil {
 		// No auth user in context (none mode): no restriction; select the
 		// first configured backend when there is one.
 		if !exists {
@@ -287,7 +375,7 @@ func (a *Authorizer) matchingVariant(userOrgs []string, hasUser bool, key string
 
 	// Default deny: an unknown datasource or unconfigured feature has no rule.
 	for _, variant := range variants {
-		if allowedOrgsMatch(userOrgs, variant.allowedOrgs) {
+		if a.authorize(*principal, variant, decision) {
 			return variant, true
 		}
 	}
@@ -295,39 +383,68 @@ func (a *Authorizer) matchingVariant(userOrgs []string, hasUser bool, key string
 	return datasourceVariantRule{}, false
 }
 
-// allowedOrgsMatch reports whether an authenticated user with userOrgs may use
-// a rule. An empty allowedOrgs matches nobody; "*" matches every authenticated
-// user; any other entry must equal one of the user's groups exactly.
-func allowedOrgsMatch(userOrgs, allowedOrgs []string) bool {
-	for _, allowed := range allowedOrgs {
-		if allowed == AllowAllAuthenticated {
-			return true
-		}
+func (a *Authorizer) authorize(principal types.Entity, rule datasourceVariantRule, decision *AuthzDecision) bool {
+	result, diag := cedar.Authorize(a.policies, requestEntities{static: a.entities, principal: principal}, cedar.Request{
+		Principal: principal.UID,
+		Action:    rule.action,
+		Resource:  rule.resource,
+		Context:   types.NewRecord(nil),
+	})
 
-		for _, userOrg := range userOrgs {
-			if allowed == userOrg {
-				return true
-			}
+	for _, evalErr := range diag.Errors {
+		a.log.WithFields(logrus.Fields{
+			"policy":    evalErr.PolicyID,
+			"principal": principal.UID.String(),
+			"resource":  rule.resource.String(),
+		}).Warn("Authorization policy failed to evaluate: " + evalErr.Message)
+
+		// Cedar skips a policy that errors, so a broken forbid would let a
+		// matching permit through.
+		if policy := a.policies.Get(evalErr.PolicyID); policy != nil && policy.Effect() == cedar.Forbid {
+			result = cedar.Deny
+			diag.Reasons = append(diag.Reasons[:0], types.DiagnosticReason{PolicyID: evalErr.PolicyID})
 		}
 	}
 
-	return false
+	if decision != nil {
+		*decision = AuthzDecision{
+			Principal: principal.UID.String(),
+			Action:    rule.action.String(),
+			Resource:  rule.resource.String(),
+			Allowed:   result == cedar.Allow,
+		}
+
+		for _, reason := range diag.Reasons {
+			decision.Policies = append(decision.Policies, string(reason.PolicyID))
+		}
+	}
+
+	return result == cedar.Allow
 }
 
-// getUserOrgs extracts the user's org/group memberships from the request context.
-// Works across both auth modes:
-//   - OAuth mode: auth.AuthUser.Orgs
-//   - OIDC mode: proxy.AuthUser.Groups
+// requestPrincipal builds the Cedar principal for the authenticated user in
+// the request context. Works across both auth modes:
+//   - OIDC mode: proxy.AuthUser
+//   - OAuth mode: auth.AuthUser, whose orgs are its groups and whose
+//     principal is User::"github:<GitHub user id>"
 //   - None mode: returns false (no restriction)
-func getUserOrgs(ctx context.Context) ([]string, bool) {
-	// Check proxy.AuthUser (OIDC mode).
+func requestPrincipal(ctx context.Context) (*types.Entity, bool) {
 	if user := GetAuthUser(ctx); user != nil {
-		return user.Groups, true
+		principal := principalEntity(user)
+
+		return &principal, true
 	}
 
-	// Check auth.AuthUser (OAuth mode).
 	if user := auth.GetAuthUser(ctx); user != nil {
-		return user.Orgs, true
+		principal := principalEntity(&AuthUser{
+			Subject:       user.Subject,
+			Username:      user.Username,
+			Groups:        user.Orgs,
+			PrincipalType: PrincipalTypeUser,
+			PrincipalID:   "github:" + strconv.FormatInt(user.GitHubID, 10),
+		})
+
+		return &principal, true
 	}
 
 	return nil, false
@@ -358,6 +475,7 @@ func clickHouseVariantRules(ds ClickHouseClusterConfig) []datasourceVariantRule 
 			allowedOrgs: append([]string(nil), variant.AllowedOrgs...),
 			metadata:    metadataValue("database", variant.Database),
 			isVariant:   true,
+			variantName: variant.Name,
 		})
 	}
 
@@ -380,6 +498,7 @@ func prometheusVariantRules(ds PrometheusInstanceConfig) []datasourceVariantRule
 			allowedOrgs: append([]string(nil), variant.AllowedOrgs...),
 			metadata:    metadataValue("url", variant.URL),
 			isVariant:   true,
+			variantName: variant.Name,
 		})
 	}
 
@@ -402,13 +521,14 @@ func lokiVariantRules(ds LokiInstanceConfig) []datasourceVariantRule {
 			allowedOrgs: append([]string(nil), variant.AllowedOrgs...),
 			metadata:    metadataValue("url", variant.URL),
 			isVariant:   true,
+			variantName: variant.Name,
 		})
 	}
 
 	return rules
 }
 
-func datasourceInfoForVariant(info types.DatasourceInfo, variant datasourceVariantRule) types.DatasourceInfo {
+func datasourceInfoForVariant(info ptypes.DatasourceInfo, variant datasourceVariantRule) ptypes.DatasourceInfo {
 	if len(variant.metadata) == 0 {
 		return info
 	}
