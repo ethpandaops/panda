@@ -38,6 +38,7 @@ type Authorizer struct {
 	authRequired bool
 	policies     *cedar.PolicySet
 	entities     types.EntityMap
+	resourceKeys map[types.EntityUID]string
 	duplicates   []string
 	rules        map[string][]datasourceVariantRule // "type:name" -> variants; "type" for type-level rules (ethnode, github, uploads, faucet)
 }
@@ -76,6 +77,7 @@ func NewAuthorizer(log logrus.FieldLogger, cfg ServerConfig) (*Authorizer, error
 		log:          log.WithField("component", "authorizer"),
 		authRequired: cfg.Auth.Mode != AuthModeNone && cfg.Auth.Mode != "",
 		entities:     types.EntityMap{},
+		resourceKeys: map[types.EntityUID]string{},
 		rules:        make(map[string][]datasourceVariantRule, len(cfg.ClickHouse)+len(cfg.Prometheus)+len(cfg.Loki)+4),
 	}
 
@@ -164,6 +166,18 @@ func NewAuthorizer(log logrus.FieldLogger, cfg ServerConfig) (*Authorizer, error
 }
 
 func (a *Authorizer) addDatasourceRules(kind, name string, variants []datasourceVariantRule) {
+	// A later definition of the same datasource replaces the earlier one.
+	for _, previous := range a.rules[ruleKey(kind, name)] {
+		delete(a.entities, previous.resource)
+		delete(a.resourceKeys, previous.resource)
+
+		for _, org := range previous.allowedOrgs {
+			a.policies.Remove(cedar.PolicyID(allowedOrgsPolicyPrefix + previous.resource.String() + ":" + org))
+		}
+	}
+
+	delete(a.rules, ruleKey(kind, name))
+
 	for i, variant := range variants {
 		variantID := ""
 		if variant.isVariant {
@@ -186,9 +200,11 @@ func (a *Authorizer) addFeatureRule(name string, allowedOrgs []string) {
 }
 
 func (a *Authorizer) addRule(key string, resource types.Entity, rule datasourceVariantRule) {
-	if _, exists := a.entities[resource.UID]; exists {
+	if owner, exists := a.resourceKeys[resource.UID]; exists && owner != key {
 		a.duplicates = append(a.duplicates, resource.UID.String())
 	}
+
+	a.resourceKeys[resource.UID] = key
 
 	rule.resource = resource.UID
 	a.entities[resource.UID] = resource
