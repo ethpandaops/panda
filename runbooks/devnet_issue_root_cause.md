@@ -1,6 +1,6 @@
 ---
 name: Root-Cause a Devnet Issue
-description: Orchestrate the investigation of one Ethereum devnet issue — reproduce or restore it, run bounded hypothesis tests, escalate to spec/source drilldown when evidence demands it, trace reachability before blame, pass adversarial review, and produce a cited root-cause report. Use for single-issue investigation after collation, or on a manually reported issue.
+description: Orchestrate the investigation of one Ethereum devnet issue — reproduce it, run bounded hypothesis tests, escalate to spec/source drilldown when evidence demands it, trace reachability before blame, pass adversarial review, and produce a cited root-cause report. Use for single-issue investigation after collation, or on a manually reported issue.
 tags: [devnet, issue, root-cause, reproduction, hypotheses, orchestration]
 triggers:
   - find the root cause of a devnet issue
@@ -8,7 +8,7 @@ triggers:
   - investigate this collated issue record end to end
   - why did validators fail to produce blocks on my kurtosis devnet
   - investigate missed blocks on a local enclave
-  - which snapshot should I restore to investigate an issue
+  - how do I reproduce a devnet issue before blaming a client
 ---
 
 Orchestrates root-cause investigation for ONE issue in the shape of
@@ -27,7 +27,7 @@ demonstrated cause is a tunable metric regime
 Required: one issue (title, evidence, suspected category/layer). Split multi-symptom
 input into separate issues unless one clear first cause links them.
 Preferred: a full issue record — `first_bad`, affected components, handles
-(snapshot/sandbox/enclave/network), setup summary, citations.
+(enclave/network), setup summary, citations.
 
 ## Output
 The final report below. State what the evidence supports and no more: a failed
@@ -43,7 +43,7 @@ in the summary and bind `confidence` to the deeper claim.
 2. **Fingerprint before expensive work.** A `duplicate` with a matched prior issue and
    no new variant dimension is a valid early exit: return the fingerprint block,
    occurrence evidence, and a `publish`/`manual-review` feedback task.
-3. **Reproduce or restore before blaming.** Work through these in order:
+3. **Reproduce before blaming.** Work through these in order:
    - **Disqualifier 1 — tooling surface.** An issue classified `layer: tooling` whose
      failing component runs OUTSIDE the devnet's own enclave/network — the ClickHouse /
      CBT (ClickHouse Build Tool) datasources, the datasource side of the ingestion
@@ -55,7 +55,7 @@ in the summary and bind `confidence` to the deeper claim.
      outage investigated from its
      traces is `historical-only`. Components that run INSIDE the enclave (the
      logs-collector, spamoor/assertoor, builders) are devnet components — they take
-     the normal restore/launch path below even when the issue is `layer: tooling`.
+     the normal reproduction path below even when the issue is `layer: tooling`.
      When the failing component is not yet identified (in-enclave collector vs
      datasource-side ingestion both explain "data missing"), probe the tooling
      surface first — it is the cheap check — and commit to a path only on what the
@@ -67,50 +67,42 @@ in the summary and bind `confidence` to the deeper claim.
      rather than reproducing. On a handle other investigations also target
      (fan-out siblings), live targeting is READ-ONLY: observation and queries only —
      any perturbing hypothesis test (holding services up, re-inducing, config
-     changes) needs a private restore instead, or the siblings cite each other's
+     changes) needs a private reproduction instead, or the siblings cite each other's
      interventions as network behavior. Label the mode by the handle's kind — `public-live` for
-     a public network, `local-live` for a local or compute enclave — never
+     a public network, `local-live` for a local enclave — never
      `reproduced`, which is reserved for a symptom re-exhibited on a fresh target.
      When the needed evidence has aged out of the live target (rotated logs, pruned
-     state), this disqualifier does not apply: fall through to a restore — a
-     pre-`first_bad` restore is how the aged-out onset is recovered.
-   - **Otherwise reproduce.** Prefer a snapshot restore
-     (`runbooks://panda_compute_kurtosis_lifecycle`); otherwise pick the cheapest
-     faithful target kind (`runbooks://debug_ethereum_network`). Label the mode
-     explicitly: `reproduced | partial | not-reproduced | local-live | public-live |
-     tooling-live | historical-only` (naming the historical evidence).
+     state), this disqualifier does not apply: fall through to reproduction — a
+     fresh target driven through the `first_bad` window is how the aged-out onset is
+     recovered.
+   - **Otherwise reproduce.** Prefer reusing an existing local enclave
+     (`runbooks://kurtosis_devnet`), then relaunching the provided config, then
+     synthesizing a faithful config (`runbooks://kurtosis_devnet_config`); otherwise
+     pick the cheapest faithful target kind (`runbooks://debug_ethereum_network`).
+     Label the mode explicitly: `reproduced | partial | not-reproduced | local-live |
+     public-live | tooling-live | historical-only` (naming the historical evidence).
    - **Fidelity check before claiming reproduction.** Applies only when labeling
      `status` `reproduced` or `partial` on a fresh target; the live, tooling, and
-     historical modes skip it. Record the target's consensus genesis time against
-     the source network's — from the lifecycle output's `launch.genesis_time` for
-     compute sources, or `runbooks://public_devnet_context` for public networks
-     (also compare chain id when the source is public; the lifecycle output carries
-     no chain id) — and put the comparison in `reproduction.recipe`, citing where
-     each value came from. A MISMATCH on a supposed same-lineage restore means the
-     wrong snapshot or network: stop and re-resolve the handle before any claim.
+     historical modes skip it. Record the target's consensus genesis time and chain
+     id against the source network's — from the source enclave's
+     `/eth/v1/beacon/genesis` and EL `eth_chainId` for local sources, or
+     `runbooks://public_devnet_context` for public networks — and put the comparison
+     in `reproduction.recipe`, citing where each value came from. A MISMATCH on a
+     reused enclave that is supposed to be the source means the wrong enclave or
+     network: stop and re-resolve the handle before any claim.
      When no source value exists, record the check as unverifiable rather than
      guessing — an unverifiable check caps `status` at `partial`.
    - **Mirrors.** Any relaunch (its genesis necessarily differs from the source's)
-     and any snapshot restore are local MIRRORS of the source, not the source
-     itself: record the mirror provenance in `reproduction.recipe`, keep `status`
+     or synthesized config is a local MIRROR of the source, not the source itself:
+     record the mirror provenance in `reproduction.recipe`, keep `status`
      outcome-based (`reproduced` only when the mirror itself re-exhibited the
      symptom), and never claim reproduction on evidence the target did not produce.
-     A lineage/genesis match does not attest state purity: a reused sandbox that ran
-     past the restore point or hosted a prior task's tests is not a faithful mirror —
-     note prior interventions in the recipe and prefer a fresh restore
-     (`runbooks://panda_compute_kurtosis_lifecycle`: reuse conditions).
-   - **Restore-point choice.** Given several snapshots of the same network, choose by
-     what the investigation needs: the broken-state (latest) snapshot to inspect the
-     failure as it stands, or the latest snapshot strictly BEFORE the issue's
-     `first_bad` to re-run the window and watch the failure develop under targeted
-     observation. The epoch-0 base snapshot is not a start-of-epoch capture — check
-     its recorded `captured_at` before treating it as pre-`first_bad` for an issue
-     that begins inside epoch 0 (`runbooks://panda_compute_kurtosis_lifecycle`); an
-     epoch-0 entry with no `captured_at` is assumed mid-epoch — never license to
-     treat it as start-of-epoch. A
-     pre-`first_bad` restore re-executes rather than replays — peer, proposer, and
-     builder timing re-randomize — so a failure that does not recur is a determinism
-     finding to record, not a dead end.
+     A lineage/genesis match does not attest state purity: a reused enclave that
+     hosted a prior task's tests or interventions is not a faithful target — note
+     prior interventions in the recipe and prefer a fresh relaunch. A relaunch
+     re-executes rather than replays — peer, proposer, and builder timing
+     re-randomize — so a failure that does not recur is a determinism finding to
+     record, not a dead end.
 4. **Hypotheses are bounded.** 3–5 concrete hypotheses, each with an angle, a test, a
    supporting observable, AND a rejecting observable.
 5. **Judge twice.** Adversarial plan review before compute-heavy work; adversarial
@@ -128,18 +120,16 @@ in the summary and bind `confidence` to the deeper claim.
 ## Procedure
 
 1. **Canonicalize** the input into the issue record shape and fill the fingerprint
-   block. Preserve upstream snapshot handles and evidence verbatim; add fields without
+   block. Preserve upstream handles and evidence verbatim; add fields without
    rewriting facts.
 2. **Choose the reproduction path** — after applying rule 3's disqualifiers in order
    (live tooling surface first, then a still-symptomatic live handle with reachable
-   evidence) — first viable: restore a snapshot, picking the
-   restore point per rule 3 (`runbooks://panda_compute_kurtosis_lifecycle`); reuse an existing enclave
-   (`runbooks://kurtosis_devnet`); relaunch the provided config and drive it to the
-   window; synthesize a faithful config (`runbooks://public_devnet_context` +
-   `runbooks://kurtosis_devnet_config`); or investigate the public network live
-   (`runbooks://debug_ethereum_network`). When replaying rather than restoring, record
-   the non-determinism sources (validator assignment, peer/builder timing, load, image
-   drift, fork epochs).
+   evidence) — first viable: reuse an existing enclave (`runbooks://kurtosis_devnet`);
+   relaunch the provided config and drive it to the window; synthesize a faithful
+   config (`runbooks://public_devnet_context` + `runbooks://kurtosis_devnet_config`);
+   or investigate the public network live (`runbooks://debug_ethereum_network`). When
+   relaunching or synthesizing, record the non-determinism sources (validator
+   assignment, peer/builder timing, load, image drift, fork epochs).
 3. **Build 3–5 hypotheses** across consensus / execution / tooling-builder /
    network-infra / config / spec angles; use the CL-vs-EL matrix in
    `runbooks://debug_ethereum_network` and start at the CL. For `finality-stall`, test
@@ -171,10 +161,10 @@ in the summary and bind `confidence` to the deeper claim.
 report:
   summary: >
     Finality stalled at epoch 12 because ~45% of stake (teku VCs vc-2/vc-3) entered a
-    restart loop at epoch 11; reproduced on restore; participation recovered when the
+    restart loop at epoch 11; reproduced on a relaunch; participation recovered when the
     VCs were held up. Buildoor reveal errors are chronic and unrelated (co-present).
   root_cause: { statement: "teku VC restart loop removed >1/3 stake", family: "lifecycle/participation", confidence: high }   # >1/3 stall threshold: runbooks://ethereum_protocol_model
-  reproduction: { status: reproduced, recipe: ["restore snap-9", "observe epochs 11-14"] }   # status: reproduced|partial|not-reproduced|local-live|public-live|tooling-live|historical-only
+  reproduction: { status: reproduced, recipe: ["relaunch devnet-1 args file", "observe epochs 11-14"] }   # status: reproduced|partial|not-reproduced|local-live|public-live|tooling-live|historical-only
   timeline:                      # objects, board-renderer-ready; kind: restart|block|timing|log|note
     - { ts: "2026-07-01T10:41:55Z", kind: restart, text: "vc-2 first restart", log: "<verbatim log line>" }
     - { ts: "2026-07-01T10:48:00Z", kind: timing, text: "checkpoints freeze at epoch 12" }

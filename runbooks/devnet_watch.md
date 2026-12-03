@@ -1,6 +1,6 @@
 ---
 name: Watch a Devnet and Record Facts
-description: Observe a running Ethereum devnet — a local or restored Kurtosis enclave, or a live public devnet — over a fixed epoch window and collect neutral per-node and network-wide observations — consensus, execution, validator/builder, and tooling lanes — as facts for a later collation step to judge. Use to watch a devnet without deciding what is or isn't a problem.
+description: Observe a running Ethereum devnet — a local Kurtosis enclave or a live public devnet — over a fixed epoch window and collect neutral per-node and network-wide observations — consensus, execution, validator/builder, and tooling lanes — as facts for a later collation step to judge. Use to watch a devnet without deciding what is or isn't a problem.
 tags: [devnet, watch, kurtosis, public, consensus, execution]
 triggers:
   - watch a devnet for a few epochs
@@ -14,8 +14,8 @@ FACTS; judging belongs to `runbooks://devnet_issue_collation`. For interactive
 debugging use `runbooks://debug_ethereum_network` instead.
 
 ## Inputs
-Required: a `network_target` of any kind — `local`, `compute`, or
-`public` — and a watch length in epochs. The observation lanes are the same across
+Required: a `network_target` of kind `local` or `public` — and a watch length in
+epochs. The observation lanes are the same across
 kinds; what differs is the access layer and, on public targets, per-node reach (see
 Setup). Resolve how to reach the target's nodes, logs, and chain view for its kind
 via `runbooks://debug_ethereum_network` (the per-kind access table) and, for public,
@@ -30,7 +30,7 @@ leave root-causing to downstream stages.
 ## Setup
 
 - Reach and map the target for its kind — resolve topology, ports/endpoints, and logs
-  via the access table in `runbooks://debug_ethereum_network`: for enclave kinds map the
+  via the access table in `runbooks://debug_ethereum_network`: for local targets map the
   enclave and verify the rendered config with `runbooks://kurtosis_devnet`; for public
   resolve the network id, published endpoints, and node inventory with
   `runbooks://public_devnet_context` and read logs from the public-devnet otel-logs
@@ -68,7 +68,7 @@ leave root-causing to downstream stages.
   (`runbooks://evidence_discipline` — judge against setup); on ePBS, payload presence;
   on PeerDAS, sidecar/column availability.
 
-Use bounded log pulls. On enclave kinds, Kurtosis applies `-n` (tail) BEFORE `--match`,
+Use bounded log pulls. On local targets, Kurtosis applies `-n` (tail) BEFORE `--match`,
 so pull `-n 2000`+ and treat an empty filtered result as absent from the fetched tail,
 not globally absent (owner: `runbooks://kurtosis_devnet`). On public targets, pull from the
 otel-logs datasource filtered by `ResourceAttributes['network']` rather than
@@ -99,19 +99,8 @@ watch:
     network: []
     tooling: []
   handles:                # collation copies these into each issue's handles block
-    network_target: { kind: compute, sandbox_id: "sbx-4", enclave: "devnet-1" }
-                          # local: { kind: local, enclave: "devnet-1" }
+    network_target: { kind: local, enclave: "devnet-1" }
                           # public: { kind: public, network_id: "peerdas-devnet-6" }
-    final_snapshot_id: "snap-9"
-                          # owned compute target — the watch run is itself the
-                          # standing request: take exactly one final capture after
-                          # end_epoch, no further approval needed, and copy its id
-                          # here (runbooks://panda_compute_kurtosis_lifecycle). A
-                          # sandbox provisioned for this watch (including a restore
-                          # made on its behalf) counts as owned. Keep "" on local
-                          # and public targets, and on a shared sandbox another live
-                          # task is using — etiquette: never snapshot it; record the
-                          # owner dependency instead
 ```
 
 ## Self-Check

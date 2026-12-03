@@ -66,7 +66,7 @@ issue:
     variant_dimension: ""        # filled when decision is variant
     confidence: high             # fingerprint-local; scale: runbooks://evidence_discipline
   handles:
-    { snapshot_id: "snap-9", sandbox_id: "sbx-4", enclave: "devnet-1", network: "",
+    { enclave: "devnet-1", network: "",
       setup_summary: { fork_schedule: { gloas: 8 }, blob_schedule: {}, load: [], builders: ["buildoor"] } }
   confidence: high               # scale: runbooks://evidence_discipline
 ```
@@ -89,7 +89,7 @@ Field rules:
   stalled) over this scale (`runbooks://devnet_bug_report`).
 - `first_bad` anchors the issue at the earliest artifact that explains later symptoms;
   `value`/`at` MUST be a concrete coordinate (a slot, block, epoch, or log timestamp),
-  never prose — downstream stages restore to just before it
+  never prose — downstream stages reproduce and observe the window around it
   (`runbooks://devnet_issue_root_cause`) and cap confidence on a prose-only `first_bad`
   (`runbooks://devnet_issue_reachability_trace`). For a gradual or monotonic onset, set
   `value`/`at` to the best onset coordinate (e.g. the first threshold-crossing epoch)
@@ -99,12 +99,12 @@ Field rules:
   (public devnets often expose no validator→node mapping), keep what is known and
   set the rest to `unknown`; the gap becomes a feedback task
   (`runbooks://devnet_issue_feedback_queue`), never an invented value.
-- `handles` carries whatever makes the issue reproducible: ids (snapshot, sandbox,
-  enclave, or public network) plus the `setup_summary` (fork/blob schedule, load,
-  builders) that reproduction and reachability judge against. An issue with no handle
-  gets a `snapshot` feedback task (`runbooks://devnet_issue_feedback_queue`).
-  Fill only the id kind that exists — a public-network issue carries `network` with the
-  other ids empty. Inside `setup_summary`, fork/blob schedule are required; `load`
+- `handles` carries whatever makes the issue reproducible: ids (enclave or public
+  network) plus the `setup_summary` (fork/blob schedule, load, builders) that
+  reproduction and reachability judge against. An issue with no handle gets a `config`
+  feedback task (`runbooks://devnet_issue_feedback_queue`).
+  Fill only the id kind that exists — a public-network issue carries `network` with
+  `enclave` empty. Inside `setup_summary`, fork/blob schedule are required; `load`
   and `builders` may be empty when the grounded context does not establish them —
   empty means "not established", not "none configured".
 

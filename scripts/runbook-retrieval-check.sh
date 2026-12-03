@@ -28,9 +28,6 @@ set -u
 MATRIX=(
   # consumer phrases (mirrors of triggers)
   "run a devnet locally with kurtosis|kurtosis_devnet"
-  "snapshot a devnet|panda_compute_kurtosis_lifecycle"
-  "epoch aligned snapshot restore|panda_compute_kurtosis_lifecycle"
-  "compute sandbox snapshot lifecycle|panda_compute_kurtosis_lifecycle"
   "can this component cause the failure|devnet_issue_reachability_trace"
   "engine_getBlobs returning empty|blob_propagation_vs_getblobs"
   "generate a devnet consensus bug report|devnet_bug_report"
@@ -60,7 +57,6 @@ MATRIX=(
   "html bug board leaderboard with upvotes|devnet_bug_board_html"
   "render bug objects into an html bug board|devnet_bug_board_html"
   "clickhouse block number range time window|clickhouse_querying"
-  "panda compute devnet lifecycle|panda_compute_kurtosis_lifecycle"
   "devnet node metrics prometheus peer count|prometheus_devnet_health"
   "dora and the beacon node disagree|reconcile_chain_sources"
   "query the devnet observability apis over a past window|devnet_observability_apis"
@@ -75,7 +71,6 @@ MATRIX=(
   "why did the devnet break|debug_ethereum_network|top2"
   "watch a running devnet live for a few epochs|devnet_watch"
   "watch a public devnet for a few epochs|devnet_watch"
-  "restore a snapshot on remote compute|panda_compute_kurtosis_lifecycle"
   "read logs from a local kurtosis enclave|kurtosis_devnet"
   "clickhouse query slow timing out|clickhouse_querying"
   "make a chart of query results|sandbox_output_conventions"

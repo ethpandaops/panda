@@ -32,8 +32,7 @@ outputs instead.
 
 - **`network_target`** — required. For a public devnet resolve it with
   `runbooks://public_devnet_context` (`networks://active`, then the network resource);
-  for a local enclave use `runbooks://kurtosis_devnet`; for a compute enclave use
-  `runbooks://panda_compute_kurtosis_lifecycle`. Do not guess.
+  for a local enclave use `runbooks://kurtosis_devnet`. Do not guess.
 - **Time window** — the reporting period. Use the user's window verbatim if given;
   otherwise default to the past 4 epochs and state the default. Pin one concrete
   slot/epoch range and reuse it across every scan query; record it in the report

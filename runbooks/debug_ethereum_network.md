@@ -1,6 +1,6 @@
 ---
 name: Debug an Ethereum Network
-description: Systematically debug any Ethereum network — local Kurtosis enclave, remote compute-sandbox enclave, or live public devnet — by resolving a network_target, building the active fork model, establishing a health baseline, classifying the symptom, and localizing the fault to the CL, EL, engine API, or shared infrastructure. Use to diagnose splits, stalls, missed blocks, missing payloads, engine_newPayload failures, execution errors, or data-availability failures.
+description: Systematically debug any Ethereum network — local Kurtosis enclave or live public devnet — by resolving a network_target, building the active fork model, establishing a health baseline, classifying the symptom, and localizing the fault to the CL, EL, engine API, or shared infrastructure. Use to diagnose splits, stalls, missed blocks, missing payloads, engine_newPayload failures, execution errors, or data-availability failures.
 tags: [ethereum, devnet, debugging, consensus, execution, engine-api, forks]
 triggers:
   - debug a devnet or ethereum network why did it break
@@ -23,8 +23,6 @@ A `network_target` is how you reach the network under study:
 
 - `kind: local` — a Kurtosis devnet on this machine
   (`runbooks://kurtosis_devnet`).
-- `kind: compute` — a Kurtosis devnet in a panda-compute sandbox; adds
-  snapshot/restore (`runbooks://panda_compute_kurtosis_lifecycle`).
 - `kind: public` — a live public (ethpandaops-hosted) devnet: resolved network id +
   published endpoints (`runbooks://public_devnet_context`).
 - `kind: tooling` — not a network: the live tooling surface a `tooling-live`
@@ -34,10 +32,11 @@ A `network_target` is how you reach the network under study:
   kind — the fork model and symptom branches do not.
 
 Downstream steps consume a target and reason identically for every kind; providers are
-swappable. Steps that want a capability one kind lacks (e.g. restore on a local enclave)
-degrade gracefully — to live observation or historical evidence — instead of failing.
+swappable. Steps that want a capability one kind lacks (e.g. per-node beacon access on
+a public devnet) degrade gracefully — to published endpoints, logs, or historical
+evidence — instead of failing.
 
-| Concern | local / compute | public |
+| Concern | local | public |
 | --- | --- | --- |
 | Topology / services | `kurtosis enclave inspect <enclave>` (there is no `service ls` subcommand) | network resource + node inventory |
 | Endpoints | Kurtosis port names (`runbooks://kurtosis_devnet`) | published endpoints (beacon RPC, Dora, Forky, Ethnode) |

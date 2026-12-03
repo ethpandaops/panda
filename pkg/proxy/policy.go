@@ -17,7 +17,7 @@ import (
 // against. The principal is the identity the token's issuer asserted: a User
 // or ServiceAccount keyed by its principal_id, or, when the issuer asserts
 // none, a User keyed by "<issuer>#<subject>". Either is a member of a Group
-// per entry in the token's groups claim. Datasources and compute backends
+// per entry in the token's groups claim. Datasources
 // with variants expose one resource per variant, with id
 // "<kind>/<name>#<variant name, or index when unnamed>". Workflows are keyed
 // by their github.workflows id.
@@ -26,12 +26,11 @@ entity Group;
 entity User in [Group] { username: String };
 entity ServiceAccount in [Group] { username: String };
 entity Datasource { kind: String, name: String, variant?: String };
-entity Compute { name: String };
 entity Feature;
 entity Workflow { repository: String, workflow: String };
 
 action query appliesTo { principal: [User, ServiceAccount], resource: [Datasource], context: {} };
-action use appliesTo { principal: [User, ServiceAccount], resource: [Compute, Feature], context: {} };
+action use appliesTo { principal: [User, ServiceAccount], resource: [Feature], context: {} };
 action dispatch appliesTo { principal: [User, ServiceAccount], resource: [Workflow], context: {} };
 action read appliesTo { principal: [User, ServiceAccount], resource: [Workflow], context: {} };
 `
@@ -41,7 +40,6 @@ const (
 	entityUser       types.EntityType = "User"
 	entityService    types.EntityType = "ServiceAccount"
 	entityDatasource types.EntityType = "Datasource"
-	entityCompute    types.EntityType = "Compute"
 	entityFeature    types.EntityType = "Feature"
 	entityWorkflow   types.EntityType = "Workflow"
 	entityAction     types.EntityType = "Action"
@@ -141,13 +139,6 @@ func datasourceEntity(kind, name, variant string) types.Entity {
 	}
 
 	return types.Entity{UID: types.NewEntityUID(entityDatasource, types.String(id)), Attributes: types.NewRecord(attrs)}
-}
-
-func computeEntity(name string) types.Entity {
-	return types.Entity{
-		UID:        types.NewEntityUID(entityCompute, types.String(name)),
-		Attributes: types.NewRecord(types.RecordMap{"name": types.String(name)}),
-	}
 }
 
 func workflowEntity(id, repository, file string) types.Entity {

@@ -117,16 +117,6 @@ func NewAuthorizer(log logrus.FieldLogger, cfg ServerConfig) (*Authorizer, error
 		}})
 	}
 
-	for _, ds := range cfg.Compute {
-		// No url metadata: the compute backend address is private and must not
-		// surface to callers (see ComputeDatasourceInfo).
-		a.addRule(ruleKey("compute", ds.Name), computeEntity(ds.Name), datasourceVariantRule{
-			routeName:   ds.Name,
-			action:      actionUse,
-			allowedOrgs: append([]string(nil), ds.AllowedOrgs...),
-		})
-	}
-
 	// Type-level feature rules. Built whenever the feature is configured so an
 	// empty allowed_orgs denies rather than leaving the route without a rule.
 	if cfg.EthNode != nil {
@@ -294,7 +284,6 @@ func (a *Authorizer) FilterDatasources(ctx context.Context, resp DatasourcesResp
 	filtered.PrometheusInfo = a.filterDatasourceList(principal, "prometheus", resp.PrometheusInfo)
 	filtered.LokiInfo = a.filterDatasourceList(principal, "loki", resp.LokiInfo)
 	filtered.BenchmarkoorInfo = a.filterDatasourceList(principal, "benchmarkoor", resp.BenchmarkoorInfo)
-	filtered.ComputeInfo = a.filterDatasourceList(principal, "compute", resp.ComputeInfo)
 
 	return filtered
 }
@@ -344,7 +333,7 @@ func (a *Authorizer) routeName(ctx context.Context, dsType, dsName string) (stri
 		_, ok := a.matchingVariant(principal, ruleKey(dsType, ""), decision)
 
 		return "", ok
-	case "clickhouse", "prometheus", "loki", "benchmarkoor", "compute":
+	case "clickhouse", "prometheus", "loki", "benchmarkoor":
 		variant, ok := a.matchingVariant(principal, ruleKey(dsType, dsName), decision)
 		if !ok {
 			return "", false
