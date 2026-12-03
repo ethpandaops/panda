@@ -1118,3 +1118,24 @@ func TestNamedVariantsKeepPolicyMeaningWhenReordered(t *testing.T) {
 	cfg.ClickHouse = []ClickHouseClusterConfig{{BaseDatasourceConfig: BaseDatasourceConfig{Name: "raw"}, Variants: []ClickHouseClusterVariantConfig{internal, internal}}}
 	require.ErrorContains(t, cfg.Validate(), "not unique")
 }
+
+func TestAuthorizerRejectsCollidingResources(t *testing.T) {
+	t.Parallel()
+
+	cfg := ServerConfig{
+		Auth: AuthConfig{Mode: AuthModeOIDC},
+		ClickHouse: []ClickHouseClusterConfig{
+			{BaseDatasourceConfig: BaseDatasourceConfig{Name: "raw#external", AllowedOrgs: []string{AllowAllAuthenticated}}, Host: "example.com", Port: 8123},
+			{BaseDatasourceConfig: BaseDatasourceConfig{Name: "raw"}, Variants: []ClickHouseClusterVariantConfig{
+				{Name: "external", AllowedOrgs: []string{"core"}, Host: "example.com", Port: 8123},
+			}},
+		},
+	}
+
+	_, err := NewAuthorizer(logrus.New(), cfg)
+	require.ErrorContains(t, err, `Datasource::"clickhouse/raw#external"`)
+
+	numeric := testConfig()
+	numeric.ClickHouse = []ClickHouseClusterConfig{{BaseDatasourceConfig: BaseDatasourceConfig{Name: "raw"}, Variants: []ClickHouseClusterVariantConfig{{Name: "1", Host: "example.com"}}}}
+	require.ErrorContains(t, numeric.Validate(), "must match")
+}
