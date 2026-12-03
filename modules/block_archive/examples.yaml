@@ -5,72 +5,43 @@ block_archive_fetch:
     - name: List active networks
       description: Show which networks the archive is currently polling (mainnet/sepolia/hoodi plus rotating devnets)
       query: |
-        from ethpandaops import block_archive
-
-        for n in block_archive.list_networks():
-            print(f"{n['name']:30s}  status={n['status']}  source={n['source']}")
+        panda block-archive networks --json \
+          | jq -r '.data.networks[] | "\(.name)  status=\(.extra.status)  source=\(.extra.source)"'
 
     - name: Include inactive devnets
-      description: Inactive devnets keep their archived history; pass active_only=False to see them
+      description: Inactive devnets keep their archived history; pass --all to see them
       query: |
-        from ethpandaops import block_archive
-
-        all_nets = block_archive.list_networks(active_only=False)
-        active = [n for n in all_nets if n["polling"]]
-        inactive = [n for n in all_nets if not n["polling"]]
-        print(f"active polling: {len(active)}, archived-only: {len(inactive)}")
+        panda block-archive networks --all --json | jq '.data.networks | {
+          active_polling: map(select(.extra.polling)) | length,
+          archived_only: map(select(.extra.polling | not)) | length
+        }'
 
     - name: Download SSZ for a block
       description: Fetch the SSZ-encoded SignedBeaconBlock bytes for clients that need the canonical binary payload
       query: |
-        from ethpandaops import block_archive
-
-        network = "mainnet"
-        slot = 9000000
-        block_root = "0x..."  # 0x-prefixed 32-byte root
-
-        raw = block_archive.download_ssz(network, slot, block_root)
-        print(f"{len(raw)} bytes (SSZ)")
-        print(raw[:8].hex())
+        panda block-archive download mainnet 9000000 <0x-prefixed 32-byte block root> --out block.ssz
+        wc -c < block.ssz
 
     - name: Get decoded JSON for a block
-      description: Server-side decode of the SSZ into the canonical JSON SignedBeaconBlock (mainnet/sepolia/hoodi only; devnets need download_ssz + local decode)
+      description: Server-side decode of the SSZ into the canonical JSON SignedBeaconBlock (mainnet/sepolia/hoodi only; devnets need panda block-archive download + local decode)
       query: |
-        from ethpandaops import block_archive
-
-        block = block_archive.get_block_json("mainnet", 9000000, "0x...")
-        msg = block["block"]["message"]
-        print(f"proposer={msg['proposer_index']} slot={msg['slot']}")
+        panda block-archive get mainnet 9000000 <block_root> | jq '.block.message | {proposer_index, slot}'
 
     - name: Look up the latest archived block from the xatu-raw dataset
-      description: Combine the xatu-raw dataset with the block archive to fetch the most recently observed block
+      description: Combine the xatu-raw dataset with the block archive to fetch the most recent canonical block
       query: |
-        from ethpandaops import block_archive, clickhouse
-
-        # Resolve the datasource that holds the xatu-raw dataset
-        datasource = next(
-            s["name"] for s in clickhouse.list_datasources()
-            if any(b.get("dataset") == "xatu-raw"
-                   for b in (s.get("extra") or {}).get("datasets") or [])
-        )
-
-        df = clickhouse.query(datasource, """
-            SELECT slot, block_root
-            FROM beacon_api_eth_v1_events_block
-            WHERE meta_network_name = 'mainnet'
-            ORDER BY slot DESC
-            LIMIT 1
-        """)
-        slot = int(df.iloc[0]["slot"])
-        root = df.iloc[0]["block_root"]
-
-        block = block_archive.get_block_json("mainnet", slot, root)
-        print(f"latest archived block at slot {slot}: proposer "
-              f"{block['block']['message']['proposer_index']}")
+        # The xatu-raw placement names the ClickHouse datasource to query
+        panda datasets xatu-raw
+        read -r slot root < <(panda clickhouse query <datasource> "
+          SELECT slot, block_root
+          FROM canonical_beacon_block
+          WHERE meta_network_name = 'mainnet'
+            AND slot_start_date_time >= now() - INTERVAL 1 DAY
+          ORDER BY slot DESC
+          LIMIT 1" --json | jq -r '.rows[0] | "\(.slot) \(.block_root)"')
+        panda block-archive get mainnet "$slot" "$root" | jq '.block.message | {slot, proposer_index}'
 
     - name: Browser link to a block
       description: Build a link to the block archive UI page
       query: |
-        from ethpandaops import block_archive
-
-        print(block_archive.link("mainnet", 9000000, "0x..."))
+        panda block-archive link mainnet 9000000 <block_root>

@@ -1,4 +1,4 @@
-.PHONY: build build-server build-panda build-proxy install install-server install-panda install-proxy test lint clean docker docker-push docker-sandbox test-sandbox run studio help setup-hooks govulncheck
+.PHONY: build build-server build-panda build-proxy install install-server install-panda install-proxy test lint clean docker docker-push run studio help setup-hooks govulncheck
 
 # Build variables
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo "dev")
@@ -77,21 +77,6 @@ docker: ## Build Docker image
 docker-push: docker ## Push Docker image
 	docker push $(DOCKER_IMAGE):$(DOCKER_TAG)
 	docker push $(DOCKER_IMAGE):latest
-
-docker-sandbox: ## Build sandbox Docker image
-	docker build -t ethpandaops-panda-sandbox:latest -f sandbox/Dockerfile .
-
-sandbox-hash: ## Print the content hash of the sandbox image build inputs
-	@./scripts/sandbox-hash.sh
-
-docker-sandbox-tagged: ## Build sandbox image tagged with its content hash (+ latest)
-	docker build \
-		-t ethpandaops-panda-sandbox:$(shell ./scripts/sandbox-hash.sh) \
-		-t ethpandaops-panda-sandbox:latest \
-		-f sandbox/Dockerfile .
-
-test-sandbox: ## Run sandbox package tests
-	go test -race -v ./pkg/sandbox/...
 
 run: build-server ## Run the server
 	./panda-server serve

@@ -2,7 +2,6 @@ package clickhouse
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"sync"
 
@@ -21,9 +20,7 @@ var (
 	_ module.DiscoveryReloadable    = (*Module)(nil)
 	_ module.ProxyAware             = (*Module)(nil)
 	_ module.ResourceProvider       = (*Module)(nil)
-	_ module.SandboxEnvProvider     = (*Module)(nil)
 	_ module.DatasourceInfoProvider = (*Module)(nil)
-	_ module.PythonAPIDocsProvider  = (*Module)(nil)
 )
 
 // Module implements the module.Module interface for ClickHouse.
@@ -65,7 +62,7 @@ func (m *Module) SetProxyClient(client proxy.Service) {
 // Always writes the filtered list, including when empty. ErrNoValidConfig is
 // purely a hint to the registry ("don't activate me at initial init") — an
 // already-running module whose datasources have all disappeared still gets
-// its list cleared, so panda datasources, sandbox env, and schema discovery
+// its list cleared, so panda datasources and schema discovery
 // stop reporting stale entries.
 func (m *Module) InitFromDiscovery(datasources []types.DatasourceInfo) error {
 	filtered := make([]types.DatasourceInfo, 0, len(datasources))
@@ -169,53 +166,6 @@ func (m *Module) Validate() error {
 	return nil
 }
 
-// SandboxEnv returns environment variables for the sandbox.
-func (m *Module) SandboxEnv() (map[string]string, error) {
-	m.dsMu.RLock()
-	defer m.dsMu.RUnlock()
-
-	if len(m.datasources) == 0 {
-		return nil, nil
-	}
-
-	type datasetInfo struct {
-		Dataset string            `json:"dataset"`
-		Params  map[string]string `json:"params,omitempty"`
-		Notes   string            `json:"notes,omitempty"`
-	}
-
-	type datasourceInfo struct {
-		Name        string        `json:"name"`
-		Description string        `json:"description"`
-		Database    string        `json:"database"`
-		Datasets    []datasetInfo `json:"datasets,omitempty"`
-	}
-
-	infos := make([]datasourceInfo, 0, len(m.datasources))
-	for _, ds := range m.datasources {
-		var datasets []datasetInfo
-		for _, b := range ds.Contents {
-			datasets = append(datasets, datasetInfo{Dataset: b.Dataset, Params: b.Params, Notes: b.Notes})
-		}
-
-		infos = append(infos, datasourceInfo{
-			Name:        ds.Name,
-			Description: ds.Description,
-			Database:    ds.Metadata["database"],
-			Datasets:    datasets,
-		})
-	}
-
-	infosJSON, err := json.Marshal(infos)
-	if err != nil {
-		return nil, fmt.Errorf("marshaling ClickHouse datasource info: %w", err)
-	}
-
-	return map[string]string{
-		"ETHPANDAOPS_CLICKHOUSE_DATASOURCES": string(infosJSON),
-	}, nil
-}
-
 // DatasourceInfo returns datasource metadata for datasources:// resources.
 func (m *Module) DatasourceInfo() []types.DatasourceInfo {
 	m.dsMu.RLock()
@@ -225,44 +175,6 @@ func (m *Module) DatasourceInfo() []types.DatasourceInfo {
 	copy(result, m.datasources)
 
 	return result
-}
-
-// PythonAPIDocs returns the ClickHouse module documentation. It describes the
-// generic transport only; dataset-specific guidance (table syntax, conventions)
-// lives in the dataset knowledge packs surfaced via search and datasets://{name}.
-func (m *Module) PythonAPIDocs() map[string]types.ModuleDoc {
-	return map[string]types.ModuleDoc{
-		"clickhouse": {
-			Description: "Execute SQL against a discovered ClickHouse datasource. Use the search tool for query examples and read datasources://clickhouse for available datasources.",
-			Functions: map[string]types.FunctionDoc{
-				"list_datasources": {
-					Signature:   "clickhouse.list_datasources() -> list[dict]",
-					Description: "List available ClickHouse datasources. Prefer datasources://clickhouse resource instead.",
-					Returns:     "List of dicts with 'name', 'description', 'url', 'type', 'extra' keys ('extra.database' holds the default database; 'extra.datasets' lists dataset bindings with 'dataset', 'params', 'notes')",
-				},
-				"query": {
-					Signature:   "clickhouse.query(datasource: str, sql: str, parameters: dict | None = None) -> pandas.DataFrame",
-					Description: "Execute SQL query and materialize the result as a DataFrame. Keep results bounded with SQL filters, aggregation, or LIMIT before loading them into Python.",
-					Parameters: map[string]string{
-						"datasource": "a ClickHouse datasource name from clickhouse.list_datasources() or datasources://clickhouse",
-						"sql":        "SQL query string; reference tables as database.table and inspect schemas via clickhouse://tables/{cluster}/{database}",
-						"parameters": "Optional ClickHouse query parameters referenced in SQL as {name:Type}",
-					},
-					Returns: "pandas.DataFrame",
-				},
-				"query_raw": {
-					Signature:   "clickhouse.query_raw(datasource: str, sql: str, parameters: dict | None = None) -> tuple[list[tuple], list[str]]",
-					Description: "Execute SQL query and materialize raw rows plus column names. Prefer aggregation or LIMIT for row inspection; avoid pulling unbounded tables into the sandbox.",
-					Parameters: map[string]string{
-						"datasource": "a ClickHouse datasource name from clickhouse.list_datasources() or datasources://clickhouse",
-						"sql":        "SQL query string",
-						"parameters": "Optional ClickHouse query parameters referenced in SQL as {name:Type}",
-					},
-					Returns: "(rows, column_names)",
-				},
-			},
-		},
-	}
 }
 
 // RegisterResources registers ClickHouse schema resources.

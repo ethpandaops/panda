@@ -54,18 +54,3 @@ type Example struct {
 	// stamped by the datasets module at load time, never authored in YAML.
 	Dataset string `json:"dataset,omitempty" yaml:"-"`
 }
-
-// ModuleDoc describes a module in the Python library.
-type ModuleDoc struct {
-	Description string                 `json:"description"`
-	Functions   map[string]FunctionDoc `json:"functions"`
-}
-
-// FunctionDoc describes a function in the Python library.
-type FunctionDoc struct {
-	Signature   string            `json:"signature"`
-	Description string            `json:"description"`
-	Parameters  map[string]string `json:"parameters,omitempty"`
-	Returns     string            `json:"returns,omitempty"`
-	Example     string            `json:"example,omitempty"`
-}

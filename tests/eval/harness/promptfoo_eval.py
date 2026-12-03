@@ -148,7 +148,7 @@ async def measure(
     kills runs the subject would have finished (or cleanly timed out) itself."""
     if worker_timeout_ms is None:
         # The worker hosts up to TWO subject attempts (provider.py retries once on a
-        # crash) plus teardown; sizing it for one attempt killed the worker mid-retry
+        # crash); sizing it for one attempt killed the worker mid-retry
         # whenever the first attempt timed out — the retry mechanism was structurally
         # dead for the exact failure class it exists for.
         worker_timeout_ms = (2 * subject_timeout + 180) * 1000

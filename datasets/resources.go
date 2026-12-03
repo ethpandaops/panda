@@ -12,7 +12,6 @@ import (
 	"github.com/sirupsen/logrus"
 
 	"github.com/ethpandaops/panda/pkg/module"
-	"github.com/ethpandaops/panda/pkg/surface"
 	"github.com/ethpandaops/panda/pkg/types"
 )
 
@@ -64,7 +63,7 @@ func (m *Module) RegisterResources(log logrus.FieldLogger, reg module.ResourceRe
 	return nil
 }
 
-func (m *Module) handleDatasetsList(_ context.Context, _ string, _ surface.Dialect) (string, error) {
+func (m *Module) handleDatasetsList(_ context.Context, _ string) (string, error) {
 	exposed := make(map[string]bool, len(m.packs))
 	for _, p := range m.activePacks() {
 		exposed[p.name] = true
@@ -96,7 +95,7 @@ func (m *Module) handleDatasetsList(_ context.Context, _ string, _ surface.Diale
 	return string(data), nil
 }
 
-func (m *Module) handleDatasetDetail(ctx context.Context, uri string, s surface.Dialect) (string, error) {
+func (m *Module) handleDatasetDetail(ctx context.Context, uri string) (string, error) {
 	matches := datasetURIPattern.FindStringSubmatch(uri)
 	if len(matches) != 2 {
 		return "", fmt.Errorf("invalid URI format: %s", uri)
@@ -104,7 +103,7 @@ func (m *Module) handleDatasetDetail(ctx context.Context, uri string, s surface.
 
 	name := matches[1]
 	if name == "list" {
-		return m.handleDatasetsList(ctx, uri, s)
+		return m.handleDatasetsList(ctx, uri)
 	}
 
 	for _, p := range m.packs {
@@ -112,7 +111,7 @@ func (m *Module) handleDatasetDetail(ctx context.Context, uri string, s surface.
 			continue
 		}
 
-		return m.renderDatasetGuide(p, s), nil
+		return m.renderDatasetGuide(p), nil
 	}
 
 	names := make([]string, 0, len(m.packs))
@@ -130,7 +129,7 @@ func (m *Module) handleDatasetDetail(ctx context.Context, uri string, s surface.
 // renderDatasetGuide assembles the full per-dataset guide: identity, where the
 // dataset lives in this deployment, the pack's guidance, and its example
 // categories.
-func (m *Module) renderDatasetGuide(p pack, s surface.Dialect) string {
+func (m *Module) renderDatasetGuide(p pack) string {
 	var b strings.Builder
 
 	fmt.Fprintf(&b, "# %s — %s\n\n", p.name, p.description)
@@ -141,12 +140,10 @@ func (m *Module) renderDatasetGuide(p pack, s surface.Dialect) string {
 	if len(placements) == 0 {
 		if m.hasAnyDatasetDeclarations() {
 			fmt.Fprintf(&b,
-				"No discovered datasource declares this dataset in this deployment. Check %s and %s for available placements.\n",
-				s.ResourceRef("datasets://list"), s.ResourceRef("datasources://clickhouse"))
+				"No discovered datasource declares this dataset in this deployment. Check `panda datasets` and `panda resources datasources://clickhouse` for available placements.\n")
 		} else {
 			fmt.Fprintf(&b,
-				"This server has not advertised dataset placement metadata, so this guide is shown in compatibility mode. Use search result `Target` fields or %s to choose a concrete datasource.\n",
-				s.ResourceRef("datasources://clickhouse"))
+				"This server has not advertised dataset placement metadata, so this guide is shown in compatibility mode. Use search result `Target` fields or `panda resources datasources://clickhouse` to choose a concrete datasource.\n")
 		}
 	}
 
@@ -191,7 +188,7 @@ func (m *Module) renderDatasetGuide(p pack, s surface.Dialect) string {
 		fmt.Fprintf(&b, "- %s (%d examples)\n", key, len(p.examples[key].Examples))
 	}
 
-	fmt.Fprintf(&b, "\nRetrieve them with %s.\n", s.SearchExamples(p.name, "<topic>"))
+	fmt.Fprintf(&b, "\nRetrieve them with `panda search examples --dataset %s \"<topic>\"`.\n", p.name)
 
 	return b.String()
 }

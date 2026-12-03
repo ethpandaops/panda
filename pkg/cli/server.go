@@ -11,12 +11,10 @@ import (
 	"strings"
 	"time"
 
-	dockerclient "github.com/moby/moby/client"
 	"github.com/spf13/cobra"
 
 	"github.com/ethpandaops/panda/pkg/config"
 	"github.com/ethpandaops/panda/pkg/configpath"
-	"github.com/ethpandaops/panda/pkg/sandbox"
 	"github.com/ethpandaops/panda/pkg/serverapi"
 )
 
@@ -110,10 +108,6 @@ func runServerStart(cmd *cobra.Command, _ []string) error {
 }
 
 func runServerStop(_ *cobra.Command, _ []string) error {
-	// Clean up orphaned sandbox containers before compose down,
-	// so the shared network can be removed cleanly.
-	cleanupSandboxContainers()
-
 	return runDockerCompose(resolveComposeFile(), "down")
 }
 
@@ -468,40 +462,5 @@ func printProxyURL() {
 		fmt.Printf("Proxy: %s\n", cfg.Proxy.URL)
 	} else {
 		fmt.Println("Proxy: Not configured")
-	}
-}
-
-// cleanupSandboxContainers removes any sandbox containers managed by panda.
-// This is best-effort — failures are logged but do not block server stop.
-func cleanupSandboxContainers() {
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-
-	cli, err := newDockerClient()
-	if err != nil {
-		return
-	}
-	defer func() { _ = cli.Close() }()
-
-	filterArgs := make(dockerclient.Filters).Add("label", sandbox.LabelManaged+"=true")
-
-	list, err := cli.ContainerList(ctx, dockerclient.ContainerListOptions{
-		All:     true,
-		Filters: filterArgs,
-	})
-	if err != nil {
-		return
-	}
-
-	if len(list.Items) == 0 {
-		return
-	}
-
-	fmt.Printf("Cleaning up %d sandbox container(s)...\n", len(list.Items))
-
-	for _, c := range list.Items {
-		if _, err := cli.ContainerRemove(ctx, c.ID, dockerclient.ContainerRemoveOptions{Force: true}); err != nil {
-			log.WithField("container", c.ID[:12]).WithError(err).Warn("Failed to remove sandbox container")
-		}
 	}
 }

@@ -359,7 +359,7 @@ func exampleSearchGuidance(results []*SearchExampleResult) []string {
 	}
 
 	if len(targets) > 1 {
-		guidance = append(guidance, "When relevant examples span multiple targets, run each SQL query against its own target; combine bounded intermediate results in Python or another client-side step instead of writing one cross-datasource SQL query.")
+		guidance = append(guidance, "When relevant examples span multiple targets, run each SQL query against its own target; combine bounded intermediate results client-side instead of writing one cross-datasource SQL query.")
 	}
 
 	if hasDataset {

@@ -153,7 +153,7 @@ func TestModule_OnDiscoveryReloaded_NoSchemaClient(t *testing.T) {
 // TestModule_InitFromDiscovery_AllDisappearClearsList verifies the contract
 // that even when the filtered list is empty, the module's datasource state is
 // updated. Without this, an already-running module whose datasources have all
-// disappeared would keep reporting them through DatasourceInfo/SandboxEnv.
+// disappeared would keep reporting them through DatasourceInfo.
 func TestModule_InitFromDiscovery_AllDisappearClearsList(t *testing.T) {
 	t.Parallel()
 

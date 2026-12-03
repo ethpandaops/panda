@@ -284,7 +284,7 @@ func TestSearchExamplesScoreAndCategoryFilter(t *testing.T) {
 		resp, err := svc.SearchExamples("q", "", "", 3)
 		require.NoError(t, err)
 
-		assert.Contains(t, resp.Guidance, "When relevant examples span multiple targets, run each SQL query against its own target; combine bounded intermediate results in Python or another client-side step instead of writing one cross-datasource SQL query.")
+		assert.Contains(t, resp.Guidance, "When relevant examples span multiple targets, run each SQL query against its own target; combine bounded intermediate results client-side instead of writing one cross-datasource SQL query.")
 	})
 
 	t.Run("unknown dataset errors with available list", func(t *testing.T) {

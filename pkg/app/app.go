@@ -1,5 +1,5 @@
 // Package app provides the shared application core used by both the MCP server and the CLI.
-// It handles module initialization, proxy connection, sandbox setup, and semantic search indices.
+// It handles module initialization, proxy connection, and semantic search indices.
 package app
 
 import (
@@ -17,14 +17,12 @@ import (
 	"github.com/ethpandaops/panda/pkg/config"
 	"github.com/ethpandaops/panda/pkg/module"
 	"github.com/ethpandaops/panda/pkg/proxy"
-	"github.com/ethpandaops/panda/pkg/sandbox"
 	"github.com/ethpandaops/panda/pkg/types"
 
 	datasetsmodule "github.com/ethpandaops/panda/datasets"
 	benchmarkoormodule "github.com/ethpandaops/panda/modules/benchmarkoor"
 	blockarchivemodule "github.com/ethpandaops/panda/modules/block_archive"
 	cbtmodule "github.com/ethpandaops/panda/modules/cbt"
-	chartkitmodule "github.com/ethpandaops/panda/modules/chartkit"
 	clickhousemodule "github.com/ethpandaops/panda/modules/clickhouse"
 	doramodule "github.com/ethpandaops/panda/modules/dora"
 	ethnodemodule "github.com/ethpandaops/panda/modules/ethnode"
@@ -54,7 +52,6 @@ type App struct {
 	cfg *config.Config
 
 	ModuleRegistry *module.Registry
-	Sandbox        sandbox.Service
 	ProxyClient    proxy.Client
 	LocalProxy     proxy.Server
 	Cartographoor  cartographoor.CartographoorClient
@@ -91,7 +88,7 @@ func (a *App) Config() *config.Config {
 }
 
 // Build initializes all shared components in dependency order:
-// register modules -> sandbox -> proxy -> init modules -> module startup -> cartographoor.
+// register modules -> proxy -> init modules -> module startup -> cartographoor.
 func (a *App) Build(ctx context.Context) error {
 	a.log.Info("Building application dependencies")
 
@@ -99,24 +96,11 @@ func (a *App) Build(ctx context.Context) error {
 	moduleReg := a.registerModules()
 	a.ModuleRegistry = moduleReg
 
-	// 2. Create and start sandbox service.
-	sandboxSvc, err := sandbox.New(a.cfg.Sandbox, a.log)
-	if err != nil {
-		return fmt.Errorf("building sandbox: %w", err)
-	}
-
-	if err := sandboxSvc.Start(ctx); err != nil {
-		return fmt.Errorf("starting sandbox: %w", err)
-	}
-
-	a.Sandbox = sandboxSvc
-	a.log.WithField("backend", sandboxSvc.Name()).Info("Sandbox service started")
-
-	// 3. Create and start proxy client (performs initial discovery).
+	// 2. Create and start proxy client (performs initial discovery).
 	// The OnDiscover hook fires on every successful refresh; it reapplies the
 	// freshly discovered datasource list to ProxyDiscoverable modules so new
 	// datasources show up without a server restart. During the initial
-	// Discover (before step 4) no modules are initialized yet, so the hook is
+	// Discover (before step 3) no modules are initialized yet, so the hook is
 	// a no-op until the first background tick.
 	proxyClient, err := a.buildProxyClient(ctx, a.onDiscoveryRefresh)
 	if err != nil {
@@ -134,14 +118,14 @@ func (a *App) Build(ctx context.Context) error {
 	a.ProxyClient = proxyClient
 	a.log.WithField("url", proxyClient.URL()).Info("Proxy client connected")
 
-	// 4. Initialize modules.
+	// 3. Initialize modules.
 	if err := a.initModules(proxyClient); err != nil {
 		_ = a.stop(ctx)
 
 		return fmt.Errorf("initializing modules: %w", err)
 	}
 
-	// 5. Inject proxy client into modules and start all modules.
+	// 4. Inject proxy client into modules and start all modules.
 	a.injectProxyClient()
 
 	if err := a.ModuleRegistry.StartAll(ctx); err != nil {
@@ -152,7 +136,7 @@ func (a *App) Build(ctx context.Context) error {
 
 	a.log.Info("All modules started")
 
-	// 6. Create and start cartographoor client.
+	// 5. Create and start cartographoor client.
 	cartographoorClient := cartographoor.NewCartographoorClient(a.log, cartographoor.CartographoorConfig{
 		URL:      cartographoor.DefaultCartographoorURL,
 		CacheTTL: cartographoor.DefaultCacheTTL,
@@ -168,7 +152,7 @@ func (a *App) Build(ctx context.Context) error {
 	a.Cartographoor = cartographoorClient
 	a.log.Info("Cartographoor client started")
 
-	// 7. Inject cartographoor client into modules.
+	// 6. Inject cartographoor client into modules.
 	a.injectCartographoorClient()
 
 	return nil
@@ -203,12 +187,6 @@ func (a *App) stop(ctx context.Context) error {
 		_ = a.LocalProxy.Stop(ctx)
 	}
 
-	if a.Sandbox != nil {
-		if err := a.Sandbox.Stop(ctx); err != nil {
-			errs = append(errs, fmt.Errorf("stopping sandbox: %w", err))
-		}
-	}
-
 	return errors.Join(errs...)
 }
 
@@ -220,7 +198,6 @@ func (a *App) registerModules() *module.Registry {
 	reg.Add(benchmarkoormodule.New())
 	reg.Add(blockarchivemodule.New())
 	reg.Add(cbtmodule.New())
-	reg.Add(chartkitmodule.New())
 	reg.Add(clickhousemodule.New())
 	reg.Add(datasetsmodule.New())
 	reg.Add(doramodule.New())

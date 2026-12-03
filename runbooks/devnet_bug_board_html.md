@@ -1,6 +1,6 @@
 ---
 name: Render the Devnet Bug Board HTML
-description: Render bug objects (/workspace/bugs.json — issue records plus board fields from the devnet bug scan) into one self-contained interactive HTML bug board — a leaderboard with upvote buttons (persisted in localStorage), severity/client/PR filter chips, click-to-sort columns, and per-bug detail with connections, discovery timeline, inline SVG charts, and embedded reproduction scripts — then publish it with the storage library. Every field is HTML-escaped; cross-references link to Dora slots, ethpandaops instance pages, GitHub PRs and source lines, and EIPs at commit.
+description: Render bug objects (bugs.json — issue records plus board fields from the devnet bug scan) into one self-contained interactive HTML bug board — a leaderboard with upvote buttons (persisted in localStorage), severity/client/PR filter chips, click-to-sort columns, and per-bug detail with connections, discovery timeline, inline SVG charts, and embedded reproduction commands — then share it with panda upload. Every field is HTML-escaped; cross-references link to Dora slots, ethpandaops instance pages, GitHub PRs and source lines, and EIPs at commit.
 tags: [devnet, bug-report, html, leaderboard, render, publish]
 triggers:
   - render bug objects into an html bug board
@@ -9,15 +9,15 @@ triggers:
   - convert issue records into an interactive html report
 ---
 
-Owns the bug board's **presentation layer**: consumes `/workspace/bugs.json` produced
+Owns the bug board's **presentation layer**: consumes `bugs.json` produced
 by `runbooks://devnet_bug_report` (which owns the scan, severity rubric, and bug-object
-schema) and emits one published, self-contained HTML file. The generator below owns
+schema) and emits one uploaded, self-contained HTML file. The generator below owns
 page chrome, CSS tokens, the leaderboard, the cross-reference link vocabulary, and all
 rendering — bug narrative arrives as plain text and is HTML-escaped without exception.
 
 ## Inputs
 
-Required: `/workspace/bugs.json`, plus `NETWORK`, `WINDOW` (the pinned slot/epoch
+Required: `bugs.json`, plus `NETWORK`, `WINDOW` (the pinned slot/epoch
 range), and `BASELINE` (the one-line health baseline from the scan).
 Preferred: the network's service URLs from the `networks://<network>` resource
 (authority: `runbooks://public_devnet_context`) — set `DORA_BASE` from the published
@@ -25,8 +25,10 @@ Dora URL; the `dora.<network>.ethpandaops.io` convention is only a fallback.
 
 ## Output
 
-One published HTML file: the storage URL and the host path, delivered together
-(upload conventions: `runbooks://sandbox_output_conventions`).
+One HTML file shared with `panda upload`: deliver the URL it prints together with
+the local file path. The upload starts as a private preview that the user publishes
+with "Make public"; pass `--public` only when the run is unattended and publishing
+is part of the request.
 
 It is a **static snapshot**. The viewer's own upvote is saved in their browser;
 shared vote totals, comments, and live log/chart streaming need the bug-board
@@ -61,21 +63,21 @@ verified.
 
 ## Generator
 
-Run verbatim in the sandbox after filling `NETWORK`, `WINDOW`, `BASELINE`, and
-`DORA_BASE`. Every rendered field — including the `*_text` narrative fields — goes
-through `html.escape`, so no bug content can break out of the page.
+Save as a script and run it verbatim with your local `python3` (standard library
+only) after filling `NETWORK`, `WINDOW`, `BASELINE`, and `DORA_BASE`. Every rendered
+field — including the `*_text` narrative fields — goes through `html.escape`, so no
+bug content can break out of the page.
 
 ```python
 import html, json
 from datetime import datetime, timezone
-from ethpandaops import storage
 
 NETWORK = "<network>"
 WINDOW  = "<slot/epoch range>"
 BASELINE = "<one-line health baseline: split? finalizing? participating?>"
 # Set from the Dora service URL in networks://<network>; the convention is a fallback.
 DORA_BASE = f"https://dora.{NETWORK}.ethpandaops.io"
-bugs = json.load(open("/workspace/bugs.json"))
+bugs = json.load(open("bugs.json"))
 
 def esc(s): return html.escape("" if s is None else str(s))
 def para(t):
@@ -150,7 +152,7 @@ def repro(b):
     blocks = b.get("repro") or []
     if isinstance(blocks, str): blocks = [{"title": "Reproduce", "code": blocks}]
     return "".join(f'<div class="repro"><div class="repro-h">{esc(x.get("title","Reproduce"))} '
-                   f'<span class="mut">— run in the panda sandbox</span></div>'
+                   f'<span class="mut">— run with the panda CLI</span></div>'
                    f'<pre>{esc(x["code"])}</pre></div>' for x in blocks)
 
 def part(k, frag): return f'<h3>{esc(k)}</h3>{frag}' if frag else ""
@@ -334,11 +336,15 @@ board = ('<table id="board" class="panel"><thead><tr>'
          + rows + '</tbody></table>')
 doc = head + header + bar + board + "\n".join(bug_section(b) for b in bugs) + "<script>" + JS + "</script></div></body></html>"
 
-path = f"/workspace/{NETWORK}-bugboard-{datetime.now(timezone.utc).strftime('%Y%m%d-%H%M%S')}.html"
+path = f"{NETWORK}-bugboard-{datetime.now(timezone.utc).strftime('%Y%m%d-%H%M%S')}.html"
 open(path, "w").write(doc)
-up = storage.upload(path, remote_name=path.split("/")[-1])
-print(up.url)
-print(up.host_path)
+print(path)
+```
+
+Then share the printed file:
+
+```bash
+panda upload <network>-bugboard-<timestamp>.html
 ```
 
 There are no raw-HTML inputs: `overview_text`, `root_cause_text`, and `fix_text` are
@@ -354,9 +360,9 @@ Before delivering:
 
 - `DORA_BASE` came from the `networks://<network>` service URL when available; the
   convention was used only as a stated fallback.
-- Both the published URL and the host path were delivered.
-- The published URL was fetched back and the page contains every bug id, the
-  baseline line, and the static-snapshot note.
+- Both the upload URL and the local file path were delivered.
+- The generated file contains every bug id, the baseline line, and the
+  static-snapshot note.
 - The delivered message states the page is a static snapshot: upvotes are
   viewer-local, and nothing on it streams live data.
 - No unescaped bug content reached the page — narrative arrived as `*_text` and went

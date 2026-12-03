@@ -142,7 +142,7 @@ func TestPrintExampleUsageHintsMentionMultipleTargets(t *testing.T) {
 	})
 
 	assert.Contains(t, output, "Results span multiple Targets")
-	assert.Contains(t, output, "combine bounded results")
+	assert.Contains(t, output, "combine the bounded results")
 }
 
 func TestPrintDatasourceListUsesCompactIdentityColumns(t *testing.T) {

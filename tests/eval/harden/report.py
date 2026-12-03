@@ -33,13 +33,12 @@ Hard rules (these are gated — violations are reverted, so a "win" that breaks 
 - SEPARATION OF CONCERNS is part of placement: respect the repo's layer boundaries.
   Module behavior stays in that module; the CLI presents, it does not implement
   integration logic; server operations return structured data, not presentation; the
-  proxy stays a thin credentialed gateway; sandbox code calls back into the server,
-  never past it. A fix that "works" from the wrong layer is misplaced and will be
-  rejected even if it scores well.
-- Do NOT change product behavior to relieve pressure the TEST creates. Session lifecycle,
-  execution semantics, timeouts, resource limits, retry counts — if a change only helps
-  because the eval runs many failing attempts, that's gaming the harness, not improving
-  it. Those are test-config knobs. Fix the agent's experience, not the test's plumbing.
+  proxy stays a thin credentialed gateway. A fix that "works" from the wrong layer is
+  misplaced and will be rejected even if it scores well.
+- Do NOT change product behavior to relieve pressure the TEST creates. Timeouts, resource
+  limits, retry counts — if a change only helps because the eval runs many failing
+  attempts, that's gaming the harness, not improving it. Those are test-config knobs.
+  Fix the agent's experience, not the test's plumbing.
 - Prefer fixing the ROOT cause an agent tripped on (a confusing error, a missing hint,
   a wrong default, a real bug) over adding narrow guidance. Do not touch the eval
   harness (tests/eval/**).
@@ -58,11 +57,11 @@ Hard rules (these are gated — violations are reverted, so a "win" that breaks 
 
 _OBJECTIVE = (
     """\
-You are improving the `panda` CLI + MCP harness so AI agents answer questions about the
+You are improving the `panda` CLI harness so AI agents answer questions about the
 ethPandaOps Ethereum data ecosystem more RELIABLY (correct answers) and more EFFICIENTLY
 (far fewer wasted steps/tokens). You may edit anything in the panda source that shapes
-how an agent experiences the tool: CLI command help and output, MCP tool descriptions,
-error messages, the Python sandbox API, docs, examples, and runbooks — and real bugs.
+how an agent experiences the tool: CLI command help and output, error messages, docs,
+examples, and runbooks — and real bugs.
 
 """
     + _RULES

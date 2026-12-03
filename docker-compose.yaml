@@ -1,8 +1,8 @@
 # ethpandaops Panda Server - Docker Compose Configuration
 #
 # Architecture:
-#   1. Proxy service - holds credentials, proxies requests from sandbox containers
-#   2. Panda server - connects to proxy, runs sandbox containers
+#   1. Proxy service - holds credentials, proxies datasource requests
+#   2. Panda server - product API for the panda CLI and MCP clients, connects to the proxy
 #
 # Usage:
 #   docker compose up -d                        # Start all services
@@ -15,16 +15,6 @@
 #   MCP_METRICS_PORT    - Metrics port (default: 31490)
 
 services:
-  # Build-only service to ensure sandbox image is available
-  # This runs "true" and exits immediately - we just need the image built
-  sandbox-builder:
-    build:
-      context: .
-      dockerfile: sandbox/Dockerfile
-    image: ethpandaops-panda-sandbox:latest
-    command: "true"
-    restart: "no"
-
   # Credential proxy - holds datasource credentials
   ethpandaops-panda-proxy:
     build:
@@ -95,16 +85,11 @@ services:
       - CONFIG_PATH=/config/config.yaml
     volumes:
       - ./config.yaml:/config/config.yaml:ro
-      - /var/run/docker.sock:/var/run/docker.sock
-      - /tmp/ethpandaops-panda-sandbox:/tmp/ethpandaops-panda-sandbox  # Shared with sandbox containers
-      - panda-storage:/data/storage  # Local file storage
       - panda-cache:/data/cache      # Local embedding vector cache
     networks:
       - ethpandaops-panda-external
       - ethpandaops-panda-internal
     depends_on:
-      sandbox-builder:
-        condition: service_completed_successfully
       ethpandaops-panda-proxy:
         condition: service_healthy
     restart: unless-stopped
@@ -115,7 +100,6 @@ networks:
     name: ethpandaops-panda-external    # Prevent project-name prefix
     driver: bridge
 
-  # Network for sandbox containers to reach datasources.
   # Not marked internal so containers can resolve external DNS for
   # ClickHouse, Prometheus, and Loki connections.
   ethpandaops-panda-internal:
@@ -123,5 +107,4 @@ networks:
     driver: bridge
 
 volumes:
-  panda-storage:
   panda-cache:

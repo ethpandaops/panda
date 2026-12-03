@@ -197,32 +197,6 @@ func (r *Registry) StopAll(ctx context.Context) {
 	}
 }
 
-// SandboxEnv aggregates sandbox environment variables from all initialized modules.
-func (r *Registry) SandboxEnv() (map[string]string, error) {
-	r.mu.RLock()
-	modules := make([]Module, len(r.initialized))
-	copy(modules, r.initialized)
-	r.mu.RUnlock()
-
-	env := make(map[string]string, 8)
-
-	for _, ext := range modules {
-		provider, ok := ext.(SandboxEnvProvider)
-		if !ok {
-			continue
-		}
-
-		extEnv, err := provider.SandboxEnv()
-		if err != nil {
-			return nil, fmt.Errorf("getting sandbox env for module %q: %w", ext.Name(), err)
-		}
-
-		maps.Copy(env, extEnv)
-	}
-
-	return env, nil
-}
-
 // DatasourceInfo aggregates datasource info from all initialized modules.
 func (r *Registry) DatasourceInfo() []types.DatasourceInfo {
 	r.mu.RLock()
@@ -259,27 +233,6 @@ func (r *Registry) Examples() map[string]types.ExampleCategory {
 		}
 
 		maps.Copy(result, provider.Examples())
-	}
-
-	return result
-}
-
-// PythonAPIDocs aggregates Python API docs from all initialized modules.
-func (r *Registry) PythonAPIDocs() map[string]types.ModuleDoc {
-	r.mu.RLock()
-	modules := make([]Module, len(r.initialized))
-	copy(modules, r.initialized)
-	r.mu.RUnlock()
-
-	result := make(map[string]types.ModuleDoc, 8)
-
-	for _, ext := range modules {
-		provider, ok := ext.(PythonAPIDocsProvider)
-		if !ok {
-			continue
-		}
-
-		maps.Copy(result, provider.PythonAPIDocs())
 	}
 
 	return result

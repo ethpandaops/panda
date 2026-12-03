@@ -9,14 +9,13 @@ panda -> server -> proxy/proxies -> datasources
 ```
 
 - `panda` is a client.
-- `server` owns MCP, HTTP API, sandbox execution, sessions, and search.
+- `server` owns MCP, the HTTP API, and search.
 - `proxy` routes own datasource credentials.
-- sandboxed Python talks to the local server using server-issued runtime tokens.
 
 ## Components
 
 - `panda`: local CLI that talks to `server` over HTTP.
-- `server`: runs MCP transports, the CLI-facing HTTP API, sandboxes, sessions, and search.
+- `server`: runs MCP transports, the CLI-facing HTTP API, and search.
 - `proxy`: credential boundary for ClickHouse, Prometheus, Loki, and ethnode. The server can route across multiple configured proxies plus its embedded local proxy.
 - `modules`: datasource integrations, docs, resources, examples, and schema discovery.
 
@@ -38,7 +37,7 @@ proxy -> datasources
 
 ## Local Server + Hosted Proxy
 
-Use this when users should execute code locally but access your hosted credential proxy.
+Use this when users should run the server locally but access your hosted credential proxy.
 
 ```text
 panda -> local server
@@ -49,17 +48,14 @@ hosted proxy -> datasources
 - the user runs `server` locally
 - the user points `panda` at that local server
 - the local server points a `proxies:` entry at the hosted proxy
-- code still executes on the user’s machine
 
-This is the recommended external-user shape when you do not want to execute code on your own servers.
+This is the recommended external-user shape when you do not want to run servers for your users.
 
 ## Configuration Split
 
 - `panda` config:
   - `server.url` or `server.base_url`
 - `server` config:
-  - `server.sandbox_url`
-  - sandbox settings
   - `proxies:` entries (`name`, `url`)
   - optional `proxies[].auth` (`mode`, `issuer_url`, `client_id`; for
     `mode: client_credentials` also `username` + `password` — service
@@ -199,5 +195,4 @@ With `auth.mode: none` (all-local mode) there is no user and neither
 
 - there is no client-side `proxy.mode`
 - `panda` does not embed the proxy
-- `panda` does not run sandboxes itself
-- if the server is not running, `panda` cannot execute or query anything
+- if the server is not running, `panda` cannot query anything

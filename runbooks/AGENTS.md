@@ -115,16 +115,21 @@ instead of pasting long queries.
 
 ## Surface-neutral addressing
 
-Runbook bodies reach every surface verbatim — the MCP tools, the CLI, and sandbox
-code all read the same markdown, and no dialect rewriting happens on the way out.
+Runbook bodies reach every surface verbatim — MCP search and resources and the CLI
+all read the same markdown, and no dialect rewriting happens on the way out.
 Spell discovery so any reader can follow it:
 
 - Cross-runbook reads: the bare `` `runbooks://<stem>` `` ref. Every surface can
   resolve a ref; only the CLI spells it `panda read`.
-- Searches: prose — "search the examples index for 'chartkit bar chart'" — not one
-  surface's invocation (`panda search …` and `search(type=…)` are both dialects).
-- Literal `panda …` commands belong only where the CLI *is* the procedure
-  (`panda devnets`): those are operations, not addressing.
+- Searches: prose — "search the examples index for 'missed slots over a time
+  range'" — not one surface's invocation (`panda search …` and `search(type=…)`
+  are both dialects).
+- Data access is always the `panda` CLI, whatever surface delivered the runbook:
+  write queries and fetches as literal `panda …` commands
+  (`panda clickhouse query <datasource> "<sql>"`, `panda dora epoch <network> <epoch>`),
+  adding `--json` where the output feeds `jq` or further analysis. Those are
+  operations, not addressing. Leave charting and post-processing to the reader's
+  own tools, and share a produced file with `panda upload`.
 
 ## Orchestrator-neutral contracts
 
@@ -135,8 +140,8 @@ drain loops, gated stages). Keep the dependency one-way:
   "the caller" — never a specific orchestration system, its template names, or
   its field vocabulary. Runbooks must not know who wraps them.
 - When a rule branches on orchestration topology — is there a direct dispatch
-  route? does this task own the sandbox? — name the deciding fact abstractly so
-  the wrapping layer can supply it. A rule that silently assumes one topology
+  route? does this task own the network target? — name the deciding fact
+  abstractly so the wrapping layer can supply it. A rule that silently assumes one topology
   ("collation-emitted issues are already dispatched") misfires in a wrapper
   with a different one.
 - Contract changes ripple outward: wrappers mirror enum values, output fields,

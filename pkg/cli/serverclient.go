@@ -138,19 +138,6 @@ func serverPostJSON(ctx context.Context, path string, payload any, target any) e
 	return nil
 }
 
-func serverDelete(ctx context.Context, path string) error {
-	data, status, _, err := serverDo(ctx, http.MethodDelete, path, nil, nil, nil)
-	if err != nil {
-		return err
-	}
-
-	if status < 200 || status >= 300 {
-		return decodeAPIError(status, data)
-	}
-
-	return nil
-}
-
 func serverOperation(ctx context.Context, operationID string, args map[string]any) (*operations.Response, error) {
 	var response operations.Response
 
@@ -287,7 +274,7 @@ func serverErrorHint(status int, message string) string {
 	case http.StatusBadGateway:
 		return "an upstream datasource or node returned a gateway error; the target may be temporarily unreachable — retry, or confirm it is still advertised with 'panda datasources'"
 	case http.StatusServiceUnavailable:
-		return "the server is running but a required service (e.g. sandbox) is not available — check server logs with 'docker compose logs server'"
+		return "the server is running but a required service is not available — check server logs with 'docker compose logs server'"
 	default:
 		return ""
 	}

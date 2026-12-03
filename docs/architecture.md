@@ -6,15 +6,14 @@ This document defines the supported architecture and responsibility boundaries f
 
 ```text
 panda / MCP client -> server -> proxy router -> proxy/proxies -> upstream datasources
-                     |                 |
-                     |                 -> embedded local proxy -> local datasources
-                     -> sandbox -> server
+                                       |
+                                       -> embedded local proxy -> local datasources
 ```
 
 - `panda` and MCP clients are the only user or agent entry points.
 - `server` is the only product API boundary.
 - `proxy` is not a product API. It is an internal credentialed gateway, and the server may route across multiple configured proxies plus an embedded local proxy.
-- sandboxed Python never talks to `proxy` directly.
+- MCP clients get resources and the `search` tool; querying data goes through the `panda` CLI.
 
 ## Responsibilities
 
@@ -23,9 +22,7 @@ panda / MCP client -> server -> proxy router -> proxy/proxies -> upstream dataso
 `server` owns all product behavior:
 
 - MCP transports and HTTP API
-- `execute_python`, `manage_session`, and `search`
-- sandbox lifecycle and execution routing
-- runtime session tokens for sandbox-to-server calls
+- the `search` MCP tool
 - server-owned operation semantics and response shaping
 - module lifecycle, docs, examples, resources, and availability
 - semantic search runtime and indices
@@ -54,18 +51,7 @@ If a change affects product semantics, defaults, validation, output shape, or th
 - local auth bootstrap UX (`panda auth ...`)
 - output formatting
 - no local module bootstrapping
-- no sandbox ownership
 - no direct datasource or proxy logic
-
-### sandbox runtime
-
-The Python runtime inside the sandbox is server-facing only:
-
-- uses `ETHPANDAOPS_API_URL`
-- uses `ETHPANDAOPS_API_TOKEN`
-- calls `server` runtime endpoints for operations and storage
-- never receives datasource credentials
-- never receives proxy auth tokens
 
 ## Deployment Modes
 
@@ -75,26 +61,20 @@ Only two deployment modes are supported.
 
 ```text
 panda -> local server -> local proxy -> upstreams
-              |
-              -> local sandbox -> local server
 ```
 
 - intended for trusted local operation
 - no hosted auth requirement
-- the sandbox-to-`proxy` isolation is a convention here, not a network boundary: in the default `docker compose` stack the sandbox shares a network with the proxy and proxy auth defaults to `none`. Sandbox code is expected to reach `server` only; if the local proxy holds privileged or shared credentials, enforce the boundary with a sandbox-only network or proxy auth.
 
 ### 2. Local server + hosted proxy
 
 ```text
 panda -> local server -> hosted proxy -> upstreams
-              |
-              -> local sandbox -> local server
 ```
 
-- code still executes on the user's machine
+- the server still runs on the user's machine
 - hosted proxy keeps credentials remote
 - `panda auth login` bootstraps access to the hosted proxy
-- the sandbox cannot reach the hosted proxy (remote and authenticated), so the sandbox-to-`proxy` boundary is enforced by topology in this mode
 
 There is no supported hosted-server product topology in this repo.
 
@@ -113,16 +93,14 @@ Base contract:
 
 Optional capabilities are declared explicitly in `pkg/module/module.go`, for example:
 
-- sandbox env
 - datasource metadata
 - examples
-- Python API docs
 - custom resources
 - proxy-aware startup
 - proxy-discoverable
 - cartographoor-aware startup
 
-Modules are server-side integrations. They do not define new MCP tools.
+Modules are server-side integrations. They expose behavior through server operations, CLI commands, examples, resources, and search; they do not define new MCP tools.
 
 ### Datasource Discovery
 
@@ -135,7 +113,6 @@ The proxy client refreshes datasource info every 60 seconds by default (the embe
 ## Guardrails
 
 - do not add new MCP tools for modules
-- do not make sandbox code talk to `proxy`
 - do not move product semantics back into `proxy`
 - do not make `panda` reconstruct server state locally
 - datasource identity belongs to the proxy route that advertised it; modules must not define their own datasource config

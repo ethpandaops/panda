@@ -10,7 +10,6 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/ethpandaops/panda/pkg/serverapi"
-	"github.com/ethpandaops/panda/pkg/surface"
 )
 
 var resourcesCmd = &cobra.Command{
@@ -28,7 +27,6 @@ Examples:
   panda resources datasets://list
   panda resources read panda://getting-started
   panda resources read networks://active
-  panda resources read python://ethpandaops
   panda resources read clickhouse://tables/<cluster>/<database>
   panda resources -o json`,
 	Args: cobra.MaximumNArgs(1),
@@ -44,7 +42,7 @@ var resourcesReadCmd = &cobra.Command{
 Examples:
   panda resources read panda://getting-started
   panda resources read networks://active
-  panda resources read python://ethpandaops -o json
+  panda resources read datasets://list -o json
   panda resources read datasources://clickhouse`,
 	Args: cobra.ExactArgs(1),
 	RunE: runResourcesRead,
@@ -146,7 +144,6 @@ func listResources(ctx context.Context) (*serverapi.ListResourcesResponse, error
 
 func readResource(ctx context.Context, uri string) (*serverapi.ResourceResponse, error) {
 	query := url.Values{"uri": []string{uri}}
-	query.Set(surface.QueryParam, surface.CLI.Key())
 
 	data, status, headers, err := serverDo(ctx, http.MethodGet, "/api/v1/resources/read", nil, query, nil)
 	if err != nil {

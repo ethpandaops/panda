@@ -5,12 +5,10 @@ import (
 	"regexp"
 
 	"github.com/mark3labs/mcp-go/mcp"
-
-	"github.com/ethpandaops/panda/pkg/surface"
 )
 
-// ReadHandler handles reading a resource by URI for a given client surface.
-type ReadHandler func(ctx context.Context, uri string, s surface.Dialect) (string, error)
+// ReadHandler handles reading a resource by URI.
+type ReadHandler func(ctx context.Context, uri string) (string, error)
 
 // StaticResource is a resource with a fixed URI.
 type StaticResource struct {

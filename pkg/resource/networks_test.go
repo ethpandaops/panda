@@ -12,7 +12,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ethpandaops/panda/pkg/networkspec"
-	"github.com/ethpandaops/panda/pkg/surface"
 )
 
 type fakeNetworkClient struct {
@@ -95,7 +94,7 @@ func TestActiveNetworksIncludesStableIDs(t *testing.T) {
 		},
 	}
 
-	out, err := createActiveNetworksHandler(client)(context.Background(), "networks://active", surface.MCP)
+	out, err := createActiveNetworksHandler(client)(context.Background(), "networks://active")
 	require.NoError(t, err)
 
 	var response NetworksActiveResponse
@@ -135,7 +134,7 @@ func TestActiveNetworksOnlyListsActiveDevnetGroups(t *testing.T) {
 		},
 	}
 
-	out, err := createActiveNetworksHandler(client)(context.Background(), "networks://active", surface.MCP)
+	out, err := createActiveNetworksHandler(client)(context.Background(), "networks://active")
 	require.NoError(t, err)
 
 	var response NetworksActiveResponse
@@ -166,7 +165,7 @@ func TestNetworkDetailErrorSuggestsIDForDisplayName(t *testing.T) {
 	log := logrus.New()
 	log.SetOutput(io.Discard)
 
-	_, err := createNetworkDetailHandler(log, client)(context.Background(), "networks://devnet-1", surface.MCP)
+	_, err := createNetworkDetailHandler(log, client)(context.Background(), "networks://devnet-1")
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "use full network id: group-a-devnet-1")
 	require.Contains(t, err.Error(), "networks://active")
@@ -194,7 +193,7 @@ func TestNetworkDetailIncludesID(t *testing.T) {
 	log := logrus.New()
 	log.SetOutput(io.Discard)
 
-	out, err := createNetworkDetailHandler(log, client)(context.Background(), "networks://group-a-devnet-1", surface.MCP)
+	out, err := createNetworkDetailHandler(log, client)(context.Background(), "networks://group-a-devnet-1")
 	require.NoError(t, err)
 
 	var response NetworkDetailResponse
@@ -258,7 +257,7 @@ func TestNetworkDetailIncludesSpecDigest(t *testing.T) {
 	log := logrus.New()
 	log.SetOutput(io.Discard)
 
-	out, err := createNetworkDetailHandler(log, client)(context.Background(), "networks://group-a-devnet-1", surface.MCP)
+	out, err := createNetworkDetailHandler(log, client)(context.Background(), "networks://group-a-devnet-1")
 	require.NoError(t, err)
 
 	var response NetworkDetailResponse

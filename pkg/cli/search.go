@@ -397,7 +397,7 @@ func printExampleUsageHints(_ string, results []*serverapi.SearchExampleResult) 
 		fmt.Println("  For SQL examples, Target is the ClickHouse datasource/cluster: panda clickhouse query-raw <Target> \"<SQL>\"")
 	}
 	if len(targets) > 1 {
-		fmt.Println("  Results span multiple Targets; query each Target separately and combine bounded results with panda execute or another client-side step.")
+		fmt.Println("  Results span multiple Targets; query each Target separately and combine the bounded results client-side.")
 	}
 	if hasDataset {
 		fmt.Println("  Dataset is a guide name, not a datasource or database. Read it for syntax/placement: panda datasets <Dataset>")

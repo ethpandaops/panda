@@ -12,7 +12,7 @@ transparency log).
 | --- | --- | --- |
 | `checksums.txt` (covers all binaries) | cosign keyless signature (`.sig` + `.pem`) | `cosign verify-blob` |
 | Release archives + checksums | SLSA build provenance (GitHub attestation) | `gh attestation verify` |
-| Docker images (`:<version>`, `:server-<version>`, `:proxy-<version>`, `:sandbox-<version>`) | cosign keyless signature | `cosign verify` |
+| Docker images (`:<version>`, `:server-<version>`, `:proxy-<version>`) | cosign keyless signature | `cosign verify` |
 | Each release archive | CycloneDX SBOM (`*.sbom.json`) | inspect with any SBOM tool |
 
 ## Verify the binaries

@@ -19,10 +19,6 @@ on:
         description: "Comma-separated Docker tags for proxy image"
         required: true
         type: string
-      sandbox-tags:
-        description: "Comma-separated Docker tags for sandbox image"
-        required: true
-        type: string
     secrets:
       IMAGE_MIRROR_URL:
         required: true
@@ -133,30 +129,11 @@ jobs:
           DIGEST=$(jq -r '."containerimage.digest"' "$RUNNER_TEMP/proxy-metadata.json")
           echo "tags=$(printf "%s@${DIGEST} " "${TAG_ARRAY[@]}")" >> "$GITHUB_OUTPUT"
 
-      - name: Build and push sandbox image
-        id: sandbox
-        run: |
-          TAGS=""
-          IFS=',' read -ra TAG_ARRAY <<< "${{ inputs.sandbox-tags }}"
-          for TAG in "${TAG_ARRAY[@]}"; do
-            TAGS="${TAGS} --tag ghcr.io/ethpandaops/panda:${TAG}"
-          done
-
-          docker buildx build \
-            --platform linux/amd64,linux/arm64 \
-            --file sandbox/Dockerfile \
-            ${TAGS} \
-            --metadata-file "$RUNNER_TEMP/sandbox-metadata.json" \
-            --push .
-
-          DIGEST=$(jq -r '."containerimage.digest"' "$RUNNER_TEMP/sandbox-metadata.json")
-          echo "tags=$(printf "%s@${DIGEST} " "${TAG_ARRAY[@]}")" >> "$GITHUB_OUTPUT"
-
-      # All four images were built in this job, so it attests every platform
+      # All three images were built in this job, so it attests every platform
       # manifest behind them too (the default).
       - name: Attest and mirror to Docker Hub
         uses: ethpandaops/actions/mirror-image@738aeadbcdc54f1c9af659d35f8ef29dd5c0fae6
         with:
           image: panda
-          tags: ${{ steps.server.outputs.tags }} ${{ steps.cli.outputs.tags }} ${{ steps.proxy.outputs.tags }} ${{ steps.sandbox.outputs.tags }}
+          tags: ${{ steps.server.outputs.tags }} ${{ steps.cli.outputs.tags }} ${{ steps.proxy.outputs.tags }}
           mirror-url: ${{ secrets.IMAGE_MIRROR_URL }}

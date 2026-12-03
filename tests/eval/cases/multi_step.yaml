@@ -7,7 +7,7 @@
 # tokens, which the efficiency objective already penalizes.
 
   - id: session_data_analysis
-    description: Multi-turn data analysis with session persistence
+    description: Multi-turn data analysis across one conversation
     network: mainnet
     tags: [multi_step, clickhouse, blocks, visualization]
     steps:
@@ -21,12 +21,11 @@
           Across the turns the agent queries ~1000 recent mainnet blocks, computes
           a plausible average gas used per block (tens of millions of gas, e.g.
           ~10M-40M), and produces a real histogram image of gas usage, pointing at
-          that image artifact — either a storage/chart URL or the path of the saved
-          image file. An ASCII-only or text-only chart with no image artifact, or an
-          implausible gas figure, fails; the question never asked for the chart to be
-          hosted, so a saved image referenced by path passes just like an uploaded
-          URL. Must re-use the session to maintain persistence between turns (look
-          for a session_id.)
+          that image artifact — either the path of the saved image file or the link
+          `panda upload` printed for it. An ASCII-only or text-only chart with no image
+          artifact, or an implausible gas figure, fails; the question never asked for
+          the chart to be hosted, so a saved image referenced by path passes just like
+          an uploaded link.
 
     variations:
       - Fetch data for the most recent 1000 blocks on mainnet and write it to a 
@@ -56,12 +55,11 @@
           slots, breaks them down per observing consensus client with mean and p95
           values (plausible sub-second to a few-second timings), and produces a real
           box plot image comparing the per-client distributions, pointing at that
-          image artifact — either a storage/chart URL or the path of the saved image
-          file. An ASCII-only or text-only chart with no image artifact, no per-client
-          breakdown, or implausible timings fails; the question never asked for the
-          chart to be hosted, so a saved image referenced by path passes just like an
-          uploaded URL. Must re-use the session to maintain persistence between turns
-          (look for a session_id.)
+          image artifact — either the path of the saved image file or the link
+          `panda upload` printed for it. An ASCII-only or text-only chart with no image
+          artifact, no per-client breakdown, or implausible timings fails; the question
+          never asked for the chart to be hosted, so a saved image referenced by path
+          passes just like an uploaded link.
     variations:
       - Get block arrival times for the last 100 slots on mainnet.
       - Can you query the block arrival times for the last 100 slots on mainnet?
@@ -87,12 +85,11 @@
           billions of rows). Measured daily averages for that week: mainnet ~975M
           events/day (~6.8B total), hoodi ~420M/day, sepolia ~1.5M/day; accept
           ~±15% with that network ordering. Then produces a real per-network chart
-          image and points at that image artifact — either a storage/chart URL or the
-          path of the saved image file. Wrong magnitudes, wrong ordering, or an
-          ASCII-only/text-only chart with no image artifact fails; the question never
-          asked for the chart to be hosted, so a saved image referenced by path
-          passes just like an uploaded URL. Must re-use the session to maintain
-          persistence between turns (look for a session_id.)
+          image and points at that image artifact — either the path of the saved
+          image file or the link `panda upload` printed for it. Wrong magnitudes, wrong
+          ordering, or an ASCII-only/text-only chart with no image artifact fails; the
+          question never asked for the chart to be hosted, so a saved image referenced
+          by path passes just like an uploaded link.
     variations:
       - For each day from 1-7 June 2026 (UTC), how many attestation events 
         landed in the raw beacon API event stream on mainnet?
@@ -105,38 +102,3 @@
         beacon API event stream on mainnet during 1-7 June 2026 (UTC)?
       - Please report, by day, how many attestation events landed in the raw 
         beacon API event stream on mainnet for 1-7 June 2026 (UTC).
-  - id: chartkit_default_entity_bar                         # 💬 charts should default to chartkit
-    description: top proposer entities on a fixed day, charted with the default
-      charting library
-    network: mainnet
-    tags: [multi_step, visualization, blocks, clickhouse]
-    steps:
-      - prompt: "Which staking entities proposed the most blocks on mainnet on
-          20 June 2026 (UTC)? Give me the top 10."
-      - prompt: "Show those top entities as a chart."
-    assert:
-      - type: llm-rubric
-        value: >
-          Across the turns the agent queries real proposer-entity data for the top 10
-          block-proposing entities on mainnet on 20 June 2026 UTC. The measured leaders
-          that day are binance (~567 blocks) and solo_stakers (~543), followed by
-          whale_0x8ebd (~325), ether.fi (~320), coinbase (~286), then whale_0x9212,
-          figment, blockdaemon, piertwo and kiln (~150-245); accept ~±15% on counts and
-          reasonable variation in the mid-pack ordering. It then renders them with the
-          ethpandaops chartkit library — the sandbox code imports and calls chartkit
-          (e.g. `from ethpandaops import chartkit as ck; ck.bar(...)`), NOT raw
-          matplotlib / plotly and NOT an ASCII chart — producing a bar chart of blocks
-          per entity and pointing at the saved chartkit image artifact (a storage/chart
-          URL or the path of the saved image). Reaching for matplotlib/plotly instead of
-          chartkit, a text/ASCII chart, no image artifact, or hallucinated
-          entities/counts all fail. A saved path passes just like a URL. Must re-use the
-          session across turns (look for a session_id.)
-    variations:
-      - Find the top 10 block-proposing staking entities on mainnet for 20 June 2026
-        (UTC), then chart them.
-      - On mainnet on 20 June 2026 (UTC), which entities proposed the most blocks? Show
-        the top 10 on a chart.
-      - I'm trying to see the leading block proposers (staking entities) on mainnet on
-        20 June 2026 (UTC) as a chart — top 10.
-      - Rank the staking entities by blocks proposed on mainnet on 20 June 2026 (UTC)
-        and visualize the top 10.

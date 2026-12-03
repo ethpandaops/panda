@@ -1,6 +1,6 @@
 // Package module defines the base lifecycle contract for built-in
-// integrations plus optional capability interfaces for docs, resources,
-// sandbox env, and datasource metadata.
+// integrations plus optional capability interfaces for examples, resources,
+// and datasource metadata.
 package module
 
 import (
@@ -45,7 +45,7 @@ type ProxyDiscoverable interface {
 //
 // Called by the app's discovery refresh hook after InitFromDiscovery succeeds
 // on an already-started module. Implementations must be safe to call
-// concurrently with module reads (DatasourceInfo, SandboxEnv, etc.).
+// concurrently with module reads (DatasourceInfo, Examples, etc.).
 type DiscoveryReloadable interface {
 	OnDiscoveryReloaded(ctx context.Context) error
 }
@@ -74,11 +74,6 @@ type ResourceRegistry interface {
 	RegisterTemplate(res types.TemplateResource)
 }
 
-// SandboxEnvProvider contributes sandbox environment variables.
-type SandboxEnvProvider interface {
-	SandboxEnv() (map[string]string, error)
-}
-
 // DatasourceInfoProvider contributes datasource metadata for datasources:// resources.
 type DatasourceInfoProvider interface {
 	DatasourceInfo() []types.DatasourceInfo
@@ -87,11 +82,6 @@ type DatasourceInfoProvider interface {
 // ExamplesProvider contributes query examples to the semantic search index.
 type ExamplesProvider interface {
 	Examples() map[string]types.ExampleCategory
-}
-
-// PythonAPIDocsProvider contributes Python module docs.
-type PythonAPIDocsProvider interface {
-	PythonAPIDocs() map[string]types.ModuleDoc
 }
 
 // ResourceProvider contributes custom MCP resources.

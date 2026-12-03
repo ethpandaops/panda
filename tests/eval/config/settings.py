@@ -152,9 +152,9 @@ class EvalSettings(BaseSettings):
         "(e.g. litellm/starflinger-anthropic).",
     )
     opencode_route: str = Field(
-        default="mcp",
-        description="'mcp' gives opencode panda's MCP server; 'cli' gives it a shell "
-        "+ the built `panda` binary and steers it through the CLI.",
+        default=DEFAULT_AGENT_ROUTE,
+        description="'cli' (the only route) gives opencode a shell + the built `panda` "
+        "binary and steers it through the CLI.",
     )
     opencode_sandbox: bool = Field(
         default=False,

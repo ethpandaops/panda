@@ -349,7 +349,7 @@ def main() -> None:
         )
     finally:
         if server is not None:
-            server.stop()  # purges all sandbox sessions before terminating
+            server.stop()
 
     _report(result)
     gate_pass = result.pass_rate

@@ -21,11 +21,12 @@ Whether EMPTY getBlobs correlates with slower blob propagation, with the per-sta
 timing comparison behind it.
 
 ## Procedure
-The data lives on two clusters, joined in Python on `slot`. See
+The data lives on two clusters, so run one query per cluster and join the two
+results client-side on `slot`. See
 `runbooks://clickhouse_querying` for cluster/partition rules, raw addressing (public
 devnets live in their own `<network>` database on `clickhouse-raw`), and why the gossip table
-must be queried raw (deduplicated views collapse the propagation rows). The Python
-below is a shape to adapt — substitute `{network}` and the time window, prefix raw
+must be queried raw (deduplicated views collapse the propagation rows). The commands
+below are a shape to adapt — substitute `{network}` and the time window, prefix raw
 tables with `` `{network}`. `` on a devnet, and verify each side has rows in the
 window before merging.
 
@@ -36,20 +37,19 @@ window before merging.
    aggregate to one row per `(slot, status)`; `full_return_pct` is the fraction of
    nodes that got all blobs. Backtick-quote a hyphenated devnet database name.
 
-   ```python
-   from ethpandaops import clickhouse
-   getblobs = clickhouse.query("clickhouse-refined", """
+   ```bash
+   panda clickhouse query clickhouse-refined "
        SELECT slot, status,
               -- alias must differ from the weight column: reusing the name makes
               -- ClickHouse substitute the sum() into avgWeighted (ILLEGAL_AGGREGATION)
               sum(observation_count) AS total_observations,
               avgWeighted(avg_duration_ms, observation_count) AS avg_duration_ms,
               avgWeighted(full_return_pct, observation_count) AS full_return_pct
-       FROM `{network}`.fct_engine_get_blobs_by_slot FINAL
+       FROM \`{network}\`.fct_engine_get_blobs_by_slot FINAL
        WHERE slot_start_date_time >= now() - INTERVAL 1 HOUR
          AND status IN ('SUCCESS', 'EMPTY')
        GROUP BY slot, status
-   """)
+   " --json > getblobs.json
    ```
 
    **Raw fallback (raw-only devnets).** The per-observation event table
@@ -68,8 +68,8 @@ window before merging.
    `(meta_network_name, toYYYYMM(event_date_time))`, so the `event_date_time`
    predicate is what prunes partitions:
 
-   ```python
-   propagation = clickhouse.query("clickhouse-raw", """
+   ```bash
+   panda clickhouse query clickhouse-raw "
        SELECT slot,
               AVG(propagation_slot_start_diff) AS avg_ms,
               quantile(0.95)(propagation_slot_start_diff) AS p95_ms,
@@ -79,11 +79,12 @@ window before merging.
          AND event_date_time >= now() - INTERVAL 1 HOUR
          AND slot_start_date_time >= now() - INTERVAL 1 HOUR
        GROUP BY slot
-   """)
+   " --json > propagation.json
    ```
 
-3. **Merge on `slot`, compare timing by status** — `pd.merge(getblobs, propagation,
-   on="slot")`, then group by `status` and compare `avg_ms`/`p95_ms`. If the merge is
+3. **Merge on `slot`, compare timing by status** — join the two JSON results on
+   `slot` with whatever tool you have (`jq`, a dataframe library), then group by
+   `status` and compare `avg_ms`/`p95_ms`. If the merge is
    empty or a cohort (`SUCCESS` or `EMPTY`) is absent in the window, report the
    analysis as inconclusive and name the missing side — do not force a conclusion
    from one-sided data.

@@ -1,5 +1,5 @@
 # Example configuration for the ethpandaops proxy server.
-# The proxy holds datasource credentials and proxies requests from sandbox containers.
+# The proxy holds datasource credentials and proxies datasource requests from panda servers.
 #
 # Usage:
 #   Local dev:  panda-proxy --config proxy-config.yaml

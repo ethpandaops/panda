@@ -37,10 +37,6 @@ concurrency:
 
 permissions:
   contents: read
-  packages: write
-
-env:
-  SANDBOX_IMAGE: ${{ vars.SANDBOX_IMAGE || 'ghcr.io/ethpandaops/panda-sandbox' }}
 
 jobs:
   benchmarkoor-smoke:
@@ -54,31 +50,5 @@ jobs:
           go-version-file: go.mod
           cache: true
 
-      - name: Log in to GHCR (sandbox image cache)
-        run: echo "${{ github.token }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
-
-      # Same content-hash cache as the eval workflows: the candidate sandbox
-      # image (with this commit's python modules) is pulled when its inputs
-      # are unchanged and built+published only when they changed. This keeps
-      # the e2e's python-sandbox leg mandatory (E2E_PYTHON=1) instead of
-      # skipping on a stale published image.
-      - name: Sandbox image (build only if its inputs changed)
-        run: |
-          set -euo pipefail
-          HASH=$(make sandbox-hash)
-          IMG="${SANDBOX_IMAGE}:${HASH}"
-          echo "Sandbox image: $IMG"
-          if docker image inspect "$IMG" >/dev/null 2>&1; then
-            echo "Already present on this runner — no build, no pull."
-          elif docker manifest inspect "$IMG" >/dev/null 2>&1; then
-            echo "In registry — pulling."
-            docker pull "$IMG"
-          else
-            echo "Sandbox inputs changed — building $IMG and publishing it."
-            docker build -t "$IMG" -f sandbox/Dockerfile .
-            docker push "$IMG" || echo "WARNING: push failed (registry creds?); using local image."
-          fi
-          echo "E2E_SANDBOX_IMAGE=$IMG" >> "$GITHUB_ENV"
-
       - name: Run benchmarkoor e2e
-        run: E2E_PYTHON=1 SANDBOX_IMAGE="$E2E_SANDBOX_IMAGE" ./scripts/e2e-benchmarkoor.sh
+        run: ./scripts/e2e-benchmarkoor.sh

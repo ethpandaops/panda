@@ -14,8 +14,8 @@ prerequisites: [clickhouse-raw, dora]
 
 Owns the devnet consensus **bug-board pipeline**: scan a network for consensus issues
 over a pinned window, cluster and rank the candidates, run one bounded root-cause
-investigation per confirmed bug, and emit one bug object per bug into
-`/workspace/bugs.json`. Consumes a `network_target`; rendering and publication of the
+investigation per confirmed bug, and emit one bug object per bug into `bugs.json` in
+the working directory. Consumes a `network_target`; rendering and publication of the
 HTML board belong to `runbooks://devnet_bug_board_html`. Per-bug investigation belongs
 to `runbooks://devnet_issue_root_cause`; the embedded issue record to
 `runbooks://devnet_issue_contract` — this runbook owns the scan queries, the board
@@ -42,7 +42,7 @@ outputs instead.
 
 ## Output
 
-`/workspace/bugs.json` — a list of bug objects in the schema below — plus the pinned
+`bugs.json` — a list of bug objects in the schema below — plus the pinned
 window, the health baseline, and the Phase 2 summary table. Hand the file to
 `runbooks://devnet_bug_board_html` to render and publish the board. A report on a
 healthy network is a valid outcome: an empty list plus the baseline.
@@ -54,7 +54,7 @@ healthy network is a valid outcome: an empty list plus the baseline.
    summary, and prompt the user for which to investigate.
 3. **Investigate** — one root-cause investigation per confirmed bug; each returns one
    bug object.
-4. **Hand off** — write all bug objects to `/workspace/bugs.json` and render with
+4. **Hand off** — write all bug objects to `bugs.json` and render with
    `runbooks://devnet_bug_board_html`.
 
 ## Phase 1: Scan For Consensus Issues
@@ -141,7 +141,7 @@ supports parallel work, otherwise sequentially. Each investigation:
    `timeline` (already renderer-shaped: ts/kind/text/log), `report.citations` →
    `issue.evidence`, and report verdicts (reproduced / reachable / review survives) →
    `board.status_badges`. TRANSLATE `report.reproduction.recipe` into `repro` blocks —
-   each `{ title, code }` with runnable sandbox Python, not prose steps. **Omit any
+   each `{ title, code }` with runnable `panda` CLI commands, not prose steps. **Omit any
    field the evidence does not support — never fabricate a PR, image, flag, source
    line, or EIP commit.**
 
@@ -191,8 +191,8 @@ bug:
     - { ts: "2026-07-01 10:42Z", kind: block, slot: 4711, text: "first missed geth slot", log: "<verbatim log line — escaped by the renderer>" }
   series:                            # rendered as inline SVG; events draw vertical markers
     - { title: "missed slots per epoch", unit: "slots", points: [[147, 0], [148, 7]], events: [{ x: 148, label: "Gloas" }] }
-  repro:                             # embedded panda python the reader runs to reproduce
-    - { title: "show the miss streak", code: "from ethpandaops import clickhouse\n..." }
+  repro:                             # embedded panda CLI commands the reader runs to reproduce
+    - { title: "show the miss streak", code: "panda clickhouse query clickhouse-raw \"SELECT ...\"" }
 ```
 
 If the investigation only narrows the bug to a class, say so in `issue.summary` and
@@ -200,7 +200,7 @@ cap `issue.confidence` accordingly — do not overstate certainty.
 
 ## Phase 4: Hand Off To The Renderer
 
-Collect every bug object into `/workspace/bugs.json`, then render and publish the
+Collect every bug object into `bugs.json`, then render and publish the
 board with `runbooks://devnet_bug_board_html`, passing the network id, the pinned
 window, and the Phase 1 baseline. With zero bugs the board is baseline + empty list.
 
@@ -216,4 +216,4 @@ Before delivering:
   summary-first reasoning and a stated confidence.
 - Every board field is evidence-backed — no fabricated PR, image, flag, source line,
   or EIP commit.
-- `/workspace/bugs.json` was written and handed to `runbooks://devnet_bug_board_html`.
+- `bugs.json` was written and handed to `runbooks://devnet_bug_board_html`.

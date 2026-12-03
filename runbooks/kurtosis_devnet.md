@@ -68,8 +68,7 @@ args parse — not live health, image behavior, or post-fork liveness.
   `match(Body, '(?i)(crit|err|error|fatal)')`. Local enclave logs live here — the
   remote `clickhouse-raw`/`clickhouse-refined` clusters carry public devnets and
   mainnet/testnets, never local enclaves.
-  Run it like any other datasource — `panda clickhouse query local-kurtosis "<sql>"`
-  in a terminal, or `clickhouse.query("local-kurtosis", "<sql>")` in a Python sandbox;
+  Run it like any other datasource — `panda clickhouse query local-kurtosis "<sql>"`;
   full query rules in `runbooks://clickhouse_querying`.
 - **Otherwise `kurtosis service logs <enclave> <service>`.** LOG-TAIL GOTCHA: Kurtosis
   applies `-n` (tail) BEFORE `--match`/`--regex-match`, so a small tail hides older

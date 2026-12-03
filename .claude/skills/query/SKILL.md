@@ -13,11 +13,11 @@ read it first and follow it:
 - **CLI:** `panda getting-started`
 - **MCP:** read the `panda://getting-started` resource
 
-It is generated live from the running server — workflow, discovery pointers, and
-sessions — so it never goes stale. Dataset query rules (table syntax, partition-key
-filters, FINAL, network filtering) live in per-dataset guides: `panda datasets` lists
-them, `panda datasets <name>` shows one. Use `panda docs <module>` for a module's full
-API and `panda search examples "<topic>"` for worked queries. Everything below is the
+It is generated live from the running server — workflow and discovery pointers — so
+it never goes stale. Dataset query rules (table syntax, partition-key filters, FINAL,
+network filtering) live in per-dataset guides: `panda datasets` lists them,
+`panda datasets <name>` shows one. Use `panda <command> --help` for a command's flags
+and `panda search examples "<topic>"` for worked queries. Everything below is the
 durable context those guides do not carry.
 
 ## Discover names — don't hardcode them
@@ -33,8 +33,8 @@ panda datasets <name>                             # one dataset's query guide
 panda schema [<cluster> [<database> [<table>]]]   # clusters → tables → schema
 ```
 
-The embedded examples and docs (`panda search examples`, `panda docs`) are compiled from
-the current binary, so the names in their output are current too — trust those.
+The embedded examples (`panda search examples`) are compiled from the current binary,
+so the names in their output are current too — trust those.
 
 ## Search before writing queries
 
@@ -58,9 +58,10 @@ own database named after the network — backtick-quote it, e.g.
 
 ## Notes
 
-- Prefer the CLI (`panda` binary); use the MCP tools (`execute_python`,
-  `manage_session`, `search`) only if they appear in your tool list.
-- Each execution is a fresh Python process — variables do not persist, but `/workspace/`
-  files do. Default timeout 60s, max 600s.
-- **NEVER recite or paste base64 image data.** Save the image to `/workspace/` and
-  `storage.upload()` it to return it to the user.
+- Every data query goes through the `panda` CLI. The MCP server offers only the
+  `search` tool and resources; use them for discovery if they appear in your tool list.
+- Add `--json` to a command to pipe its output into `jq`. Do any further analysis or
+  plotting with the tools you already have — run separate bounded queries and join
+  them client-side rather than dumping unbounded rows.
+- **NEVER recite or paste base64 image data.** Save the file locally and share it with
+  `panda upload <file>` (a private preview the user can publish).

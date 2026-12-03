@@ -2,9 +2,6 @@ name: Build Check
 
 on:
   workflow_dispatch:
-  # sandbox/** and modules python files are the sandbox image build inputs
-  # (see scripts/sandbox-hash.sh) — build-sandbox needs no secrets, so it is
-  # the gate that catches a broken requirements lock on Dependabot PRs.
   pull_request:
     branches: [master]
     paths:
@@ -14,8 +11,7 @@ on:
       - 'Makefile'
       - '.goreleaser.yaml'
       - 'goreleaser.*.Dockerfile'
-      - 'sandbox/**'
-      - 'modules/*/python/*.py'
+      - 'docker-entrypoint.sh'
   push:
     branches: [master]
     paths:
@@ -25,8 +21,7 @@ on:
       - 'Makefile'
       - '.goreleaser.yaml'
       - 'goreleaser.*.Dockerfile'
-      - 'sandbox/**'
-      - 'modules/*/python/*.py'
+      - 'docker-entrypoint.sh'
 
 concurrency:
   group: build-check-${{ github.ref }}
@@ -62,49 +57,39 @@ jobs:
         env:
           LATEST_TAG: latest
 
-      - name: Build server and sandbox images
+      - name: Build server image
         run: |
           mkdir -p linux/amd64
           cp dist/panda-server_linux_amd64_v1/panda-server linux/amd64/panda-server
           docker build -f goreleaser.server.Dockerfile -t panda-server-smoke .
-          docker build -f sandbox/Dockerfile -t panda-sandbox-smoke .
 
       - name: Test entrypoint runs as the credentials owner (non-1000 UIDs)
         run: scripts/test-entrypoint-uid.sh panda-server-smoke
 
-      - name: Smoke test server sandbox initialization
+      - name: Smoke test server image startup
         run: |
-          # Write a minimal config that the server can parse.
-          # The server will initialize the sandbox (Docker access, image pull,
-          # network creation) before attempting to connect to the proxy.
           cat > /tmp/smoke-config.yaml <<'CONFIG'
           server:
             host: "0.0.0.0"
             port: 2480
-          sandbox:
-            image: "panda-sandbox-smoke:latest"
-            network: "panda-smoke-test"
           proxy:
             url: "http://localhost:19999"
           CONFIG
 
-          # Run the server detached and poll its logs for sandbox initialization.
           # The server keeps running when the proxy is unreachable (initial
-          # discovery is non-fatal), so we must not wait for it to exit.
+          # discovery is non-fatal), so poll /health instead of waiting for exit.
           CID=$(docker run -d \
-            -v /var/run/docker.sock:/var/run/docker.sock \
+            -p 127.0.0.1:2480:2480 \
             -v /tmp/smoke-config.yaml:/app/config.yaml:ro \
-            --group-add "$(stat -c '%g' /var/run/docker.sock)" \
             panda-server-smoke \
             panda-server serve --config /app/config.yaml)
 
           ok=false
-          for _ in $(seq 1 30); do
-            if docker logs "$CID" 2>&1 | grep -q "Sandbox service started"; then
+          for _ in $(seq 1 60); do
+            if curl -sf http://127.0.0.1:2480/health >/dev/null 2>&1; then
               ok=true
               break
             fi
-            # Stop early if the server exited before initializing the sandbox.
             if [ "$(docker inspect -f '{{.State.Running}}' "$CID" 2>/dev/null)" != "true" ]; then
               break
             fi
@@ -113,22 +98,11 @@ jobs:
 
           echo "---- server logs ----"
           docker logs "$CID" 2>&1 || true
-
-          # Clean up the container and the network created by the server.
           docker rm -f "$CID" >/dev/null 2>&1 || true
-          docker network rm panda-smoke-test 2>/dev/null || true
 
           if [ "$ok" = "true" ]; then
-            echo "Smoke test passed: sandbox initialized successfully"
+            echo "Smoke test passed: server image started and served /health"
           else
-            echo "Smoke test failed: sandbox did not initialize"
+            echo "Smoke test failed: server image did not serve /health"
             exit 1
           fi
-
-  build-sandbox:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Build sandbox image
-        run: docker build -f sandbox/Dockerfile .
