@@ -30,6 +30,21 @@ proxies:
     #   username: "panda-chat-svc"          # service-account username
     #   password: "${PANDA_BOT_TOKEN}"      # app password, from env
 
+# Hosted panda for agents (docs/deployments.md). Turns this server into a shared
+# OAuth server and web app; agents call the proxy on behalf of the person who
+# connected them, capped at the permissions that person chose.
+# hosted:
+#   base_url: "https://panda.example.com"
+#   database_url: "${HOSTED_DATABASE_URL}"
+#   signing_key_file: /etc/panda/signing.pem
+#   encryption_key: "${HOSTED_ENCRYPTION_KEY}"
+#   upstream:
+#     issuer_url: "https://idp.example.com"
+#     client_id: "panda-hosted"
+#     client_secret: "${HOSTED_CLIENT_SECRET}"
+#   admins:
+#     groups: ["example-org:admins"]
+
 # Deprecated: the old single-proxy form. Use `proxies:` above. If set it is promoted
 # to proxies[0]; setting both `proxy:` and `proxies:` is an error.
 # proxy:

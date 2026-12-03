@@ -191,6 +191,72 @@ authorization:
 With `auth.mode: none` (all-local mode) there is no user and neither
 `allowed_orgs` nor `authorization.policies` is enforced.
 
+### Agent delegation
+
+Hosted panda calls the proxy as the person an agent works for. Give its
+upstream client a `delegation` block: tokens for that client are accepted only
+together with a delegation assertion signed by hosted panda, and the
+assertion's scopes cap every decision for the request.
+
+```yaml
+auth:
+  issuers:
+    - issuer_url: "https://idp.example.com"
+      client_id: "panda-hosted"
+      principal_claims: required
+      delegation:
+        issuer: "https://panda.example.com"
+        jwks_url: "https://panda.example.com/keys"
+        audience: "panda-proxy"
+```
+
+`panda:read` covers `query`, workflow `read` and the `ethnode` feature;
+`panda:trigger` covers `dispatch` and the other features. Policies can use
+`context.delegated` and `context.scopes`, for example to keep agents off a
+datasource variant. Policy ids starting with `panda:` are reserved.
+
+## Hosted Panda for Agents
+
+Run `panda-server` with a `hosted:` block to serve agents and the web app:
+
+```yaml
+proxies:
+  - name: hosted
+    url: "https://proxy.example.com"
+    auth:
+      mode: client_credentials   # a service account used only for discovery
+      issuer_url: "https://idp.example.com"
+      client_id: "panda-discovery"
+      username: "panda-discovery"
+      password: "${PANDA_DISCOVERY_PASSWORD}"
+
+hosted:
+  base_url: "https://panda.example.com"
+  database_url: "${HOSTED_DATABASE_URL}"        # Postgres
+  signing_key_file: /etc/panda/signing.pem      # P-256, also signs delegation assertions
+  encryption_key: "${HOSTED_ENCRYPTION_KEY}"    # 32 bytes, base64
+  upstream:
+    issuer_url: "https://idp.example.com"
+    client_id: "panda-hosted"
+    client_secret: "${HOSTED_CLIENT_SECRET}"    # redirect URI: <base_url>/auth/callback
+  admins:
+    groups: ["example-org:admins"]
+  # idle_expiry: 2160h                # connections end after 90 idle days
+  # upstream_refresh_interval: 15m    # how fast a revoked upstream session stops agents
+```
+
+- Agents add `<base_url>/mcp`, or follow `<base_url>/connect.md` for the
+  device login and the HTTP API.
+- Agents register with a Client ID Metadata Document, dynamic registration, or
+  the built-in `panda-agent` device client. Metadata documents and their keys
+  are fetched only from public https addresses.
+- People choose each agent's permissions; agents cannot ask for them. Agent
+  access tokens are opaque and checked against the grant on every call, so a
+  revoke takes effect immediately. Refresh tokens rotate, and reusing one
+  revokes the connection.
+- The web app is embedded from `web/dist`; build it with `make build-web`
+  before building the server.
+
 ## Notes
 
 - there is no client-side `proxy.mode`

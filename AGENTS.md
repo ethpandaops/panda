@@ -25,10 +25,11 @@ See `docs/architecture.md` for the canonical boundary definition.
 
 ## Supported Deployment Modes
 
-Only two deployment modes are supported:
+Three deployment modes are supported:
 
 1. all local: `panda -> local server -> local proxy`
 2. local server + hosted proxy: `panda -> local server -> hosted proxy`
+3. hosted panda for agents: `agent -> hosted server -> proxy` (see `docs/architecture.md`)
 
 ## Commands
 
@@ -128,6 +129,8 @@ Datasource identity is owned by the proxy that advertised it. Modules that imple
 
 MCP tools (exactly 1 — this is intentional and must not be expanded; do not add new MCP tools):
 - `search`
+
+Hosted mode (`hosted:` config) is the one exception: its MCP surface is `search`, `query` and, for connections allowed to start workflows, `trigger`, defined in `pkg/server/hosted.go` over a fixed catalog of operations. Keep it at these three tools.
 
 MCP clients get resources and `search`; they cannot query data. Module behavior is exposed through server operations, CLI commands, examples, resources, and search, and all of that content tells the reader which `panda` command to run. There are no per-module MCP tools — the `panda` CLI is the universal interface.
 

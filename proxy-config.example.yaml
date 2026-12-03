@@ -65,6 +65,12 @@ auth:
   #     # identity policies name (docs/deployments.md). "optional" falls back
   #     # to the subject for tokens without them; "required" rejects those.
   #     principal_claims: optional
+  #     # Tokens for this client must carry a delegation assertion from hosted
+  #     # panda; its scopes cap every decision (docs/deployments.md).
+  #     # delegation:
+  #     #   issuer: "https://panda.example.com"
+  #     #   jwks_url: "https://panda.example.com/keys"
+  #     #   audience: "panda-proxy"
 
   # GitHub OAuth app config (required when mode is "oauth")
   # github:

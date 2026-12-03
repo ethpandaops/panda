@@ -55,7 +55,7 @@ If a change affects product semantics, defaults, validation, output shape, or th
 
 ## Deployment Modes
 
-Only two deployment modes are supported.
+Three deployment modes are supported.
 
 ### 1. All local
 
@@ -76,7 +76,24 @@ panda -> local server -> hosted proxy -> upstreams
 - hosted proxy keeps credentials remote
 - `panda auth login` bootstraps access to the hosted proxy
 
-There is no supported hosted-server product topology in this repo.
+### 3. Hosted panda for agents
+
+```text
+agent (MCP or HTTP) -> hosted server -> proxy -> upstreams
+person (browser)    -> hosted server web app
+```
+
+- the server runs as a shared service with a `hosted:` config block
+- it is an OAuth 2.1 authorization server for agents; people sign in through
+  an upstream OIDC identity provider and approve each agent on a consent page
+- every agent request is authenticated by the agent's access token, and the
+  server calls the proxy with the person's own upstream token plus a short
+  delegation assertion carrying the agent's grant and scopes
+- the proxy authorizes with the person's grants capped by the delegated
+  scopes, so an agent never exceeds what the person may do or allowed
+- MCP exposes `search` and `query`, plus `trigger` for connections allowed to
+  start workflows; the same operations are on `/api/v1`
+- `pkg/hosted` owns sign-in, grants and tokens; `web/` is the web app
 
 ## Module Model
 
