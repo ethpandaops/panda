@@ -1245,7 +1245,7 @@ func defaultClickHousePort(secure bool) int {
 	return 8123
 }
 
-var variantNamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
+var variantNamePattern = regexp.MustCompile(`^[a-z][a-z0-9-]{0,62}$`)
 
 func validateVariantNames(field string, names []string) error {
 	seen := make(map[string]struct{}, len(names))

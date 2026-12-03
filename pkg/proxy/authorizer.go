@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"sort"
 	"strconv"
+	"strings"
 
 	"github.com/cedar-policy/cedar-go"
 	"github.com/cedar-policy/cedar-go/types"
@@ -37,6 +38,7 @@ type Authorizer struct {
 	authRequired bool
 	policies     *cedar.PolicySet
 	entities     types.EntityMap
+	duplicates   []string
 	rules        map[string][]datasourceVariantRule // "type:name" -> variants; "type" for type-level rules (ethnode, github, uploads, faucet)
 }
 
@@ -155,6 +157,10 @@ func NewAuthorizer(log logrus.FieldLogger, cfg ServerConfig) (*Authorizer, error
 		a.addFeatureRule("faucet", allowedOrgs)
 	}
 
+	if len(a.duplicates) > 0 {
+		return nil, fmt.Errorf("authorization resources are not unique (rename the datasource or variant): %s", strings.Join(a.duplicates, ", "))
+	}
+
 	// Without authentication there is no user to authorize, so empty
 	// allowed_orgs only makes something unreachable in authenticated modes.
 	if a.authRequired {
@@ -187,6 +193,10 @@ func (a *Authorizer) addFeatureRule(name string, allowedOrgs []string) {
 }
 
 func (a *Authorizer) addRule(key string, resource types.Entity, rule datasourceVariantRule) {
+	if _, exists := a.entities[resource.UID]; exists {
+		a.duplicates = append(a.duplicates, resource.UID.String())
+	}
+
 	rule.resource = resource.UID
 	a.entities[resource.UID] = resource
 	a.rules[key] = append(a.rules[key], rule)
