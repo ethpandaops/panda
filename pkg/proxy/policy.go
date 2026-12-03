@@ -20,7 +20,8 @@ import (
 // per entry in the token's groups claim. Datasources
 // with variants expose one resource per variant, with id
 // "<kind>/<name>#<variant name, or index when unnamed>". Workflows are keyed
-// by their github.workflows id.
+// by their github.workflows id. The context says whether the request is
+// delegated to an agent and which delegation scopes the person granted it.
 const PolicySchema = `
 entity Group;
 entity User in [Group] { username: String };
@@ -29,10 +30,35 @@ entity Datasource { kind: String, name: String, variant?: String };
 entity Feature;
 entity Workflow { repository: String, workflow: String };
 
-action query appliesTo { principal: [User, ServiceAccount], resource: [Datasource], context: {} };
-action use appliesTo { principal: [User, ServiceAccount], resource: [Feature], context: {} };
-action dispatch appliesTo { principal: [User, ServiceAccount], resource: [Workflow], context: {} };
-action read appliesTo { principal: [User, ServiceAccount], resource: [Workflow], context: {} };
+type RequestContext = { delegated: Bool, scopes: Set<String> };
+
+action query appliesTo { principal: [User, ServiceAccount], resource: [Datasource], context: RequestContext };
+action use appliesTo { principal: [User, ServiceAccount], resource: [Feature], context: RequestContext };
+action dispatch appliesTo { principal: [User, ServiceAccount], resource: [Workflow], context: RequestContext };
+action read appliesTo { principal: [User, ServiceAccount], resource: [Workflow], context: RequestContext };
+`
+
+// Delegation scopes an agent can hold. ScopeRead covers queries, workflow
+// status and node reads; ScopeTrigger covers workflow dispatch and the other
+// features.
+const (
+	ScopeRead    = "panda:read"
+	ScopeTrigger = "panda:trigger"
+)
+
+const builtinPolicyPrefix = "panda:"
+
+const delegationPolicy = `
+@id("panda:delegation")
+forbid (principal, action, resource)
+when { context.delegated }
+unless {
+  (context.scopes.contains("panda:read") &&
+    (action == Action::"query" || action == Action::"read" ||
+      (action == Action::"use" && resource == Feature::"ethnode"))) ||
+  (context.scopes.contains("panda:trigger") &&
+    (action == Action::"dispatch" || (action == Action::"use" && resource != Feature::"ethnode")))
+};
 `
 
 const (
@@ -91,6 +117,10 @@ func ParsePolicies(text string) (*cedar.PolicySet, error) {
 			errs = append(errs, fmt.Errorf("policy id %q: the %q prefix is reserved for allowed_orgs", id, allowedOrgsPolicyPrefix))
 		}
 
+		if strings.HasPrefix(string(id), builtinPolicyPrefix) {
+			errs = append(errs, fmt.Errorf("policy id %q: the %q prefix is reserved for built-in policies", id, builtinPolicyPrefix))
+		}
+
 		if err := policyValidator.Policy(string(id), (*xast.Policy)(policy.AST())); err != nil {
 			errs = append(errs, fmt.Errorf("policy %s: %w", id, err))
 		}
@@ -105,6 +135,30 @@ func ParsePolicies(text string) (*cedar.PolicySet, error) {
 	}
 
 	return policies, nil
+}
+
+func addDelegationPolicies(policies *cedar.PolicySet) {
+	builtin, err := cedar.NewPolicySetFromBytes("builtin", []byte(delegationPolicy))
+	if err != nil {
+		panic(fmt.Sprintf("parsing built-in policies: %v", err))
+	}
+
+	for _, policy := range builtin.All() {
+		policies.Add(cedar.PolicyID(policy.Annotations()[idAnnotation]), policy)
+	}
+}
+
+func requestContext(delegation *Delegation) types.Record {
+	if delegation == nil {
+		return types.NewRecord(types.RecordMap{"delegated": types.False, "scopes": types.NewSet()})
+	}
+
+	scopes := make([]types.Value, 0, len(delegation.Scopes))
+	for _, scope := range delegation.Scopes {
+		scopes = append(scopes, types.String(scope))
+	}
+
+	return types.NewRecord(types.RecordMap{"delegated": types.True, "scopes": types.NewSet(scopes...)})
 }
 
 func principalEntity(user *AuthUser) types.Entity {

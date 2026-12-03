@@ -12,6 +12,17 @@ type AuthUser struct {
 	// the issuer asserted. When empty, the principal is Issuer and Subject.
 	PrincipalType string
 	PrincipalID   string
+	// Delegation is set when an agent acts for the user. Its scopes cap
+	// every authorization decision for the request.
+	Delegation *Delegation
+}
+
+// Delegation describes an agent acting for a user: the agent's client, the
+// grant the user approved, and the scopes they granted it.
+type Delegation struct {
+	Client string
+	Grant  string
+	Scopes []string
 }
 
 type authUserContextKey string

@@ -26,6 +26,21 @@ type OIDCIssuerConfig struct {
 	// is the issuer-qualified subject. "optional" uses them when present and
 	// falls back to the subject. "required" rejects tokens without them.
 	PrincipalClaims string `yaml:"principal_claims,omitempty"`
+	// Delegation, when set, makes this issuer and client an agent-delegation
+	// profile: its tokens are accepted only together with a delegation
+	// assertion in the X-Panda-Delegation header, and the assertion's scopes
+	// cap what the request may do.
+	Delegation *DelegationConfig `yaml:"delegation,omitempty"`
+}
+
+// DelegationConfig identifies the service that signs delegation assertions.
+type DelegationConfig struct {
+	// Issuer is the iss the assertions must carry.
+	Issuer string `yaml:"issuer"`
+	// JWKSURL serves the keys that sign the assertions.
+	JWKSURL string `yaml:"jwks_url"`
+	// Audience is the aud the assertions must carry.
+	Audience string `yaml:"audience"`
 }
 
 // Values of OIDCIssuerConfig.PrincipalClaims.
@@ -52,11 +67,13 @@ type oidcIssuer struct {
 	issuerURL       string
 	clientID        string
 	principalClaims string
+	delegation      *DelegationConfig
 }
 
 type oidcVerifier struct {
 	verifier        *oidc.IDTokenVerifier
 	principalClaims string
+	delegation      *delegationVerifier
 }
 
 type oidcAuthenticator struct {
@@ -106,7 +123,16 @@ func NewOIDCAuthenticator(log logrus.FieldLogger, cfg OIDCAuthenticatorConfig) (
 			return nil, fmt.Errorf("principal_claims for issuer %q must be empty, %q or %q",
 				issuerURL, PrincipalClaimsOptional, PrincipalClaimsRequired)
 		}
-		issuers = append(issuers, oidcIssuer{issuerURL: issuerURL, clientID: clientID, principalClaims: candidate.PrincipalClaims})
+		if d := candidate.Delegation; d != nil && (d.Issuer == "" || d.JWKSURL == "" || d.Audience == "") {
+			return nil, fmt.Errorf("delegation for issuer %q needs issuer, jwks_url and audience", issuerURL)
+		}
+
+		issuers = append(issuers, oidcIssuer{
+			issuerURL:       issuerURL,
+			clientID:        clientID,
+			principalClaims: candidate.PrincipalClaims,
+			delegation:      candidate.Delegation,
+		})
 	}
 
 	return &oidcAuthenticator{
@@ -142,10 +168,16 @@ func (a *oidcAuthenticator) Start(ctx context.Context) error {
 			providers[issuer.issuerURL] = provider
 		}
 
-		verifiers[issuer.issuerURL] = append(verifiers[issuer.issuerURL], oidcVerifier{
+		verifier := oidcVerifier{
 			verifier:        provider.Verifier(&oidc.Config{ClientID: issuer.clientID}),
 			principalClaims: issuer.principalClaims,
-		})
+		}
+
+		if issuer.delegation != nil {
+			verifier.delegation = newDelegationVerifier(ctx, *issuer.delegation)
+		}
+
+		verifiers[issuer.issuerURL] = append(verifiers[issuer.issuerURL], verifier)
 	}
 
 	a.mu.Lock()
@@ -207,9 +239,11 @@ func (a *oidcAuthenticator) Middleware() func(http.Handler) http.Handler {
 			var token *oidc.IDToken
 			var verifyErr error
 			var principalClaims string
+			var delegation *delegationVerifier
 			for _, candidate := range issuerVerifiers {
 				if token, verifyErr = candidate.verifier.Verify(verifyCtx, rawToken); verifyErr == nil {
 					principalClaims = candidate.principalClaims
+					delegation = candidate.delegation
 					break
 				}
 			}
@@ -259,6 +293,23 @@ func (a *oidcAuthenticator) Middleware() func(http.Handler) http.Handler {
 					writeBearerError(w, http.StatusUnauthorized, "token has no valid principal_type and principal_id")
 					return
 				}
+			}
+
+			if delegation != nil {
+				assertion := strings.TrimSpace(r.Header.Get(DelegationHeader))
+				if assertion == "" {
+					writeBearerError(w, http.StatusUnauthorized, "delegation assertion is required for this client")
+					return
+				}
+
+				granted, err := delegation.verify(verifyCtx, assertion, rawToken, subject)
+				if err != nil {
+					a.log.WithError(err).Debug("Delegation assertion rejected")
+					writeBearerError(w, http.StatusUnauthorized, "invalid delegation assertion")
+					return
+				}
+
+				user.Delegation = granted
 			}
 
 			ctx := withAuthUser(r.Context(), user)

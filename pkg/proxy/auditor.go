@@ -92,6 +92,12 @@ func (a *Auditor) Middleware() func(http.Handler) http.Handler {
 				if len(proxyUser.Groups) > 0 {
 					fields["groups"] = proxyUser.Groups
 				}
+
+				if d := proxyUser.Delegation; d != nil {
+					fields["delegation_client"] = d.Client
+					fields["delegation_grant"] = d.Grant
+					fields["delegation_scopes"] = d.Scopes
+				}
 			} else if authUser := simpleauth.GetAuthUser(r.Context()); authUser != nil {
 				fields["subject"] = authUser.Subject
 				fields["username"] = authUser.Username
