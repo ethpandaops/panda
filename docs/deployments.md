@@ -106,7 +106,7 @@ an unknown entity type, action or attribute stops the proxy from starting.
 entity Group;
 entity User in [Group] { username: String };
 entity GitHubUser in [Group] { login: String };
-entity Datasource { kind: String, name: String, variant?: Long };
+entity Datasource { kind: String, name: String, variant?: String };
 entity Compute { name: String };
 entity Feature;
 
@@ -118,12 +118,15 @@ action use appliesTo { principal: [User, GitHubUser], resource: [Compute, Featur
   a verified `github_id` claim (and `github_login`), and `User::"<subject>"`
   otherwise. Either is `in` a `Group` for every entry of the token's groups.
 - Datasources are `Datasource::"<kind>/<name>"`; a datasource with `variants`
-  has one resource per variant, `Datasource::"<kind>/<name>#<index>"`, and the
-  first variant the caller is permitted wins. Compute backends are
+  has one resource per variant, `Datasource::"<kind>/<name>#<variant name>"`,
+  and the first variant the caller is permitted wins. Name every variant a
+  policy refers to: an unnamed variant falls back to its index, which changes
+  when the list is reordered. Compute backends are
   `Compute::"<name>"`; `ethnode`, `faucet`, `github` and `uploads` are
   `Feature::"<name>"`.
 - A policy's `@id` annotation names it in audit entries; ids starting with
   `allowed_orgs:` are reserved.
+- A `forbid` that fails to evaluate denies the request.
 
 ```yaml
 authorization:

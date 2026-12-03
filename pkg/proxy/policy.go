@@ -19,12 +19,12 @@ import (
 // github_id claim and a User (keyed by token subject) otherwise; both are
 // members of a Group per entry in the token's groups claim. Datasources and
 // compute backends with variants expose one resource per variant, with id
-// "<kind>/<name>#<index>".
+// "<kind>/<name>#<variant name, or index when unnamed>".
 const PolicySchema = `
 entity Group;
 entity User in [Group] { username: String };
 entity GitHubUser in [Group] { login: String };
-entity Datasource { kind: String, name: String, variant?: Long };
+entity Datasource { kind: String, name: String, variant?: String };
 entity Compute { name: String };
 entity Feature;
 
@@ -125,13 +125,13 @@ func principalEntity(user *AuthUser) types.Entity {
 	}
 }
 
-func datasourceEntity(kind, name string, variant int) types.Entity {
+func datasourceEntity(kind, name, variant string) types.Entity {
 	id := kind + "/" + name
 	attrs := types.RecordMap{"kind": types.String(kind), "name": types.String(name)}
 
-	if variant >= 0 {
-		id += "#" + strconv.Itoa(variant)
-		attrs["variant"] = types.Long(variant)
+	if variant != "" {
+		id += "#" + variant
+		attrs["variant"] = types.String(variant)
 	}
 
 	return types.Entity{UID: types.NewEntityUID(entityDatasource, types.String(id)), Attributes: types.NewRecord(attrs)}

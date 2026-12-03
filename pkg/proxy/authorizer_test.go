@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"testing"
 
@@ -1058,4 +1059,54 @@ func TestAuditRecordsAuthorizationDecision(t *testing.T) {
 		assert.Equal(t, tt.wantPolicies, entry.Data["authz_policies"])
 		assert.Equal(t, tt.githubID, entry.Data["github_id"])
 	}
+}
+
+func TestAuthorizationFailsClosedOnForbidError(t *testing.T) {
+	t.Parallel()
+
+	cfg := ServerConfig{
+		Auth:   AuthConfig{Mode: AuthModeOIDC},
+		GitHub: &GitHubAPIConfig{Token: "t", AllowedOrgs: []string{AllowAllAuthenticated}},
+		Authorization: AuthorizationConfig{Policies: `
+			@id("overflowing-forbid")
+			forbid (principal, action, resource) when { 9223372036854775807 + 1 > 0 };
+		`},
+	}
+
+	a := newTestAuthorizer(t, logrus.New(), cfg)
+	ctx := withAuthUser(context.Background(), &AuthUser{Subject: "s", Username: "s"})
+	ctx, decision := withAuthzDecision(ctx)
+
+	_, ok := a.routeName(ctx, "github", "")
+	assert.False(t, ok)
+	assert.False(t, decision.Allowed)
+	assert.Equal(t, []string{"overflowing-forbid"}, decision.Policies)
+}
+
+func TestNamedVariantsKeepPolicyMeaningWhenReordered(t *testing.T) {
+	t.Parallel()
+
+	internal := ClickHouseClusterVariantConfig{Name: "internal", AllowedOrgs: []string{"core"}, Host: "example.com", Port: 8123, Username: "internal", Password: "p"}
+	external := ClickHouseClusterVariantConfig{Name: "external", Host: "example.com", Port: 8123, Username: "external", Password: "p"}
+
+	for _, order := range [][]ClickHouseClusterVariantConfig{{internal, external}, {external, internal}} {
+		cfg := ServerConfig{
+			Auth:       AuthConfig{Mode: AuthModeOIDC},
+			ClickHouse: []ClickHouseClusterConfig{{BaseDatasourceConfig: BaseDatasourceConfig{Name: "raw"}, Variants: order}},
+			Authorization: AuthorizationConfig{Policies: `
+				permit (principal in Group::"guests", action == Action::"query", resource == Datasource::"clickhouse/raw#external");
+			`},
+		}
+
+		a := newTestAuthorizer(t, logrus.New(), cfg)
+		route, ok := a.routeName(withAuthUser(context.Background(), &AuthUser{Subject: "s", Username: "s", Groups: []string{"guests"}}), "clickhouse", "raw")
+		require.True(t, ok)
+
+		externalIndex := slices.IndexFunc(order, func(v ClickHouseClusterVariantConfig) bool { return v.Name == "external" })
+		assert.Equal(t, datasourceVariantRouteName("raw", externalIndex), route, "guest must get the external credential in either order")
+	}
+
+	cfg := testConfig()
+	cfg.ClickHouse = []ClickHouseClusterConfig{{BaseDatasourceConfig: BaseDatasourceConfig{Name: "raw"}, Variants: []ClickHouseClusterVariantConfig{internal, internal}}}
+	require.ErrorContains(t, cfg.Validate(), "not unique")
 }
