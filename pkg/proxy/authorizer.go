@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"sort"
+	"strconv"
 
 	"github.com/cedar-policy/cedar-go"
 	"github.com/cedar-policy/cedar-go/types"
@@ -46,6 +47,7 @@ type datasourceVariantRule struct {
 	allowedOrgs []string
 	metadata    map[string]string
 	isVariant   bool // built from a variants[] entry (for startup warnings)
+	variantName string
 }
 
 // AuthzDecision is the authorization outcome of one request, recorded in its
@@ -164,13 +166,16 @@ func NewAuthorizer(log logrus.FieldLogger, cfg ServerConfig) (*Authorizer, error
 
 func (a *Authorizer) addDatasourceRules(kind, name string, variants []datasourceVariantRule) {
 	for i, variant := range variants {
-		index := -1
+		variantID := ""
 		if variant.isVariant {
-			index = i
+			variantID = variant.variantName
+			if variantID == "" {
+				variantID = strconv.Itoa(i)
+			}
 		}
 
 		variant.action = actionQuery
-		a.addRule(ruleKey(kind, name), datasourceEntity(kind, name, index), variant)
+		a.addRule(ruleKey(kind, name), datasourceEntity(kind, name, variantID), variant)
 	}
 }
 
@@ -374,6 +379,13 @@ func (a *Authorizer) authorize(principal types.Entity, rule datasourceVariantRul
 			"principal": principal.UID.String(),
 			"resource":  rule.resource.String(),
 		}).Warn("Authorization policy failed to evaluate: " + evalErr.Message)
+
+		// Cedar skips a policy that errors, so a broken forbid would let a
+		// matching permit through.
+		if policy := a.policies.Get(evalErr.PolicyID); policy != nil && policy.Effect() == cedar.Forbid {
+			result = cedar.Deny
+			diag.Reasons = append(diag.Reasons[:0], types.DiagnosticReason{PolicyID: evalErr.PolicyID})
+		}
 	}
 
 	if decision != nil {
@@ -420,7 +432,8 @@ func (a *Authorizer) AuthorizeWorkflow(ctx context.Context, action, id string, a
 // requestPrincipal builds the Cedar principal for the authenticated user in
 // the request context. Works across both auth modes:
 //   - OIDC mode: proxy.AuthUser
-//   - OAuth mode: auth.AuthUser, whose orgs are its groups
+//   - OAuth mode: auth.AuthUser, whose orgs are its groups and whose
+//     principal is User::"github:<GitHub user id>"
 //   - None mode: returns false (no restriction)
 func requestPrincipal(ctx context.Context) (*types.Entity, bool) {
 	if user := GetAuthUser(ctx); user != nil {
@@ -431,11 +444,11 @@ func requestPrincipal(ctx context.Context) (*types.Entity, bool) {
 
 	if user := auth.GetAuthUser(ctx); user != nil {
 		principal := principalEntity(&AuthUser{
-			Subject:     user.Subject,
-			Username:    user.Username,
-			Groups:      user.Orgs,
-			GitHubID:    user.GitHubID,
-			GitHubLogin: user.GitHubLogin,
+			Subject:       user.Subject,
+			Username:      user.Username,
+			Groups:        user.Orgs,
+			PrincipalType: PrincipalTypeUser,
+			PrincipalID:   "github:" + strconv.FormatInt(user.GitHubID, 10),
 		})
 
 		return &principal, true
@@ -469,6 +482,7 @@ func clickHouseVariantRules(ds ClickHouseClusterConfig) []datasourceVariantRule 
 			allowedOrgs: append([]string(nil), variant.AllowedOrgs...),
 			metadata:    metadataValue("database", variant.Database),
 			isVariant:   true,
+			variantName: variant.Name,
 		})
 	}
 
@@ -491,6 +505,7 @@ func prometheusVariantRules(ds PrometheusInstanceConfig) []datasourceVariantRule
 			allowedOrgs: append([]string(nil), variant.AllowedOrgs...),
 			metadata:    metadataValue("url", variant.URL),
 			isVariant:   true,
+			variantName: variant.Name,
 		})
 	}
 
@@ -513,6 +528,7 @@ func lokiVariantRules(ds LokiInstanceConfig) []datasourceVariantRule {
 			allowedOrgs: append([]string(nil), variant.AllowedOrgs...),
 			metadata:    metadataValue("url", variant.URL),
 			isVariant:   true,
+			variantName: variant.Name,
 		})
 	}
 

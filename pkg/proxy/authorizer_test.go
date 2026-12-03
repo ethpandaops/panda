@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -909,14 +910,15 @@ func clickHouseUsernameForRoute(configs []handlers.ClickHouseConfig, authorizer 
 	return ""
 }
 
-func requestAsGitHubUser(method, path string, githubID int64, groups []string) *http.Request {
+func requestAsUser(method, path, principalID string, groups []string) *http.Request {
 	req := httptest.NewRequest(method, path, nil)
 	ctx := withAuthUser(req.Context(), &AuthUser{
-		Subject:     "authentik-user",
-		Username:    "authentik-user",
-		Groups:      groups,
-		GitHubID:    githubID,
-		GitHubLogin: "example-login",
+		Issuer:        "https://issuer.example",
+		Subject:       "example-user",
+		Username:      "example-user",
+		Groups:        groups,
+		PrincipalType: PrincipalTypeUser,
+		PrincipalID:   principalID,
 	})
 
 	return req.WithContext(ctx)
@@ -940,7 +942,10 @@ func TestAuthorizationPolicies(t *testing.T) {
 		GitHub: &GitHubAPIConfig{Token: "t", AllowedOrgs: []string{"core"}},
 		Authorization: AuthorizationConfig{Policies: `
 			@id("grant-github")
-			permit (principal == GitHubUser::"1001", action == Action::"use", resource == Feature::"github");
+			permit (principal == User::"github:1001", action == Action::"use", resource == Feature::"github");
+
+			@id("bot-github")
+			permit (principal == ServiceAccount::"bot", action == Action::"use", resource == Feature::"github");
 
 			@id("members-only")
 			forbid (principal, action, resource) unless { principal in Group::"members" };
@@ -949,8 +954,11 @@ func TestAuthorizationPolicies(t *testing.T) {
 
 	a := newTestAuthorizer(t, logrus.New(), cfg)
 
-	githubUser := func(id int64, groups ...string) context.Context {
-		return withAuthUser(context.Background(), &AuthUser{Subject: "s", Username: "s", Groups: groups, GitHubID: id, GitHubLogin: "l"})
+	as := func(principalType, principalID string, groups ...string) context.Context {
+		return withAuthUser(context.Background(), &AuthUser{
+			Issuer: "https://issuer.example", Subject: "s", Username: "s", Groups: groups,
+			PrincipalType: principalType, PrincipalID: principalID,
+		})
 	}
 
 	tests := []struct {
@@ -961,18 +969,20 @@ func TestAuthorizationPolicies(t *testing.T) {
 		wantOK    bool
 		wantRoute string
 	}{
-		{name: "user granted by id", ctx: githubUser(1001, "members"), dsType: "github", wantOK: true},
-		{name: "other user with the same groups", ctx: githubUser(1002, "members"), dsType: "github"},
+		{name: "user granted by id", ctx: as(PrincipalTypeUser, "github:1001", "members"), dsType: "github", wantOK: true},
+		{name: "other user with the same groups", ctx: as(PrincipalTypeUser, "github:1002", "members"), dsType: "github"},
+		{name: "service account with the user's id", ctx: as(PrincipalTypeService, "github:1001", "members"), dsType: "github"},
+		{name: "service account granted by id", ctx: as(PrincipalTypeService, "bot", "members"), dsType: "github", wantOK: true},
 		{
-			name:   "subject equal to the id without a verified github_id",
-			ctx:    withAuthUser(context.Background(), &AuthUser{Subject: "1001", Username: "1001", Groups: []string{"members"}}),
+			name:   "unasserted subject equal to the id",
+			ctx:    withAuthUser(context.Background(), &AuthUser{Subject: "github:1001", Username: "u", Groups: []string{"members"}}),
 			dsType: "github",
 		},
-		{name: "forbid overrides the id grant", ctx: githubUser(1001), dsType: "github"},
-		{name: "forbid overrides allowed_orgs wildcard", ctx: githubUser(1001), dsType: "clickhouse", dsName: "public"},
-		{name: "allowed_orgs still grants", ctx: githubUser(1002, "members", "core"), dsType: "github", wantOK: true},
-		{name: "first permitted variant wins", ctx: githubUser(1002, "members", "core"), dsType: "clickhouse", dsName: "raw", wantOK: true, wantRoute: datasourceVariantRouteName("raw", 0)},
-		{name: "later variant for other groups", ctx: githubUser(1002, "members"), dsType: "clickhouse", dsName: "raw", wantOK: true, wantRoute: datasourceVariantRouteName("raw", 1)},
+		{name: "forbid overrides the id grant", ctx: as(PrincipalTypeUser, "github:1001"), dsType: "github"},
+		{name: "forbid overrides allowed_orgs wildcard", ctx: as(PrincipalTypeUser, "github:1001"), dsType: "clickhouse", dsName: "public"},
+		{name: "allowed_orgs still grants", ctx: as(PrincipalTypeUser, "github:1002", "members", "core"), dsType: "github", wantOK: true},
+		{name: "first permitted variant wins", ctx: as(PrincipalTypeUser, "github:1002", "members", "core"), dsType: "clickhouse", dsName: "raw", wantOK: true, wantRoute: datasourceVariantRouteName("raw", 0)},
+		{name: "later variant for other groups", ctx: as(PrincipalTypeUser, "github:1002", "members"), dsType: "clickhouse", dsName: "raw", wantOK: true, wantRoute: datasourceVariantRouteName("raw", 1)},
 	}
 
 	for _, tt := range tests {
@@ -997,7 +1007,7 @@ func TestAuthorizationPoliciesValidation(t *testing.T) {
 		{name: "valid", policies: `permit (principal in Group::"core", action == Action::"query", resource is Datasource) when { resource.kind == "clickhouse" };`},
 		{name: "unknown action", policies: `permit (principal, action == Action::"delete", resource);`, wantErr: "delete"},
 		{name: "unknown entity type", policies: `permit (principal in Team::"core", action, resource);`, wantErr: "Team"},
-		{name: "unknown attribute", policies: `permit (principal is GitHubUser, action, resource) when { principal.email == "a" };`, wantErr: "email"},
+		{name: "unknown attribute", policies: `permit (principal is User, action, resource) when { principal.email == "a" };`, wantErr: "email"},
 		{name: "action on wrong resource type", policies: `permit (principal, action == Action::"query", resource == Feature::"github");`, wantErr: "applicable action"},
 		{name: "reserved id", policies: `@id("allowed_orgs:x") permit (principal, action, resource);`, wantErr: "reserved"},
 		{name: "duplicate id", policies: `@id("a") permit (principal, action, resource); @id("a") permit (principal, action, resource);`, wantErr: "duplicate"},
@@ -1033,7 +1043,7 @@ func TestAuditRecordsAuthorizationDecision(t *testing.T) {
 		Audit:  AuditConfig{Enabled: true},
 		Authorization: AuthorizationConfig{Policies: `
 			@id("grant-github")
-			permit (principal == GitHubUser::"1001", action == Action::"use", resource == Feature::"github");
+			permit (principal == User::"github:1001", action == Action::"use", resource == Feature::"github");
 		`},
 	}
 	cfg.ApplyDefaults()
@@ -1043,23 +1053,72 @@ func TestAuditRecordsAuthorizationDecision(t *testing.T) {
 	require.NoError(t, err)
 
 	for _, tt := range []struct {
-		githubID     int64
+		principalID  string
 		wantAllowed  bool
 		wantPolicies []string
 	}{
-		{githubID: 1001, wantAllowed: true, wantPolicies: []string{"grant-github"}},
-		{githubID: 1002},
+		{principalID: "github:1001", wantAllowed: true, wantPolicies: []string{"grant-github"}},
+		{principalID: "github:1002"},
 	} {
-		srv.mux.ServeHTTP(httptest.NewRecorder(), requestAsGitHubUser(http.MethodPost, "/github/actions/run-status", tt.githubID, nil))
+		srv.mux.ServeHTTP(httptest.NewRecorder(), requestAsUser(http.MethodPost, "/github/actions/run-status", tt.principalID, nil))
 
 		entry := lastAuditEntry(t, hook)
-		assert.Equal(t, `GitHubUser::"`+strconv.FormatInt(tt.githubID, 10)+`"`, entry.Data["authz_principal"])
+		assert.Equal(t, `User::"`+tt.principalID+`"`, entry.Data["authz_principal"])
 		assert.Equal(t, `Action::"use"`, entry.Data["authz_action"])
 		assert.Equal(t, `Feature::"github"`, entry.Data["authz_resource"])
 		assert.Equal(t, tt.wantAllowed, entry.Data["authz_allowed"])
 		assert.Equal(t, tt.wantPolicies, entry.Data["authz_policies"])
-		assert.Equal(t, tt.githubID, entry.Data["github_id"])
 	}
+}
+
+func TestAuthorizationFailsClosedOnForbidError(t *testing.T) {
+	t.Parallel()
+
+	cfg := ServerConfig{
+		Auth:   AuthConfig{Mode: AuthModeOIDC},
+		GitHub: &GitHubAPIConfig{Token: "t", AllowedOrgs: []string{AllowAllAuthenticated}},
+		Authorization: AuthorizationConfig{Policies: `
+			@id("overflowing-forbid")
+			forbid (principal, action, resource) when { 9223372036854775807 + 1 > 0 };
+		`},
+	}
+
+	a := newTestAuthorizer(t, logrus.New(), cfg)
+	ctx := withAuthUser(context.Background(), &AuthUser{Subject: "s", Username: "s"})
+	ctx, decision := withAuthzDecision(ctx)
+
+	_, ok := a.routeName(ctx, "github", "")
+	assert.False(t, ok)
+	assert.False(t, decision.Allowed)
+	assert.Equal(t, []string{"overflowing-forbid"}, decision.Policies)
+}
+
+func TestNamedVariantsKeepPolicyMeaningWhenReordered(t *testing.T) {
+	t.Parallel()
+
+	internal := ClickHouseClusterVariantConfig{Name: "internal", AllowedOrgs: []string{"core"}, Host: "example.com", Port: 8123, Username: "internal", Password: "p"}
+	external := ClickHouseClusterVariantConfig{Name: "external", Host: "example.com", Port: 8123, Username: "external", Password: "p"}
+
+	for _, order := range [][]ClickHouseClusterVariantConfig{{internal, external}, {external, internal}} {
+		cfg := ServerConfig{
+			Auth:       AuthConfig{Mode: AuthModeOIDC},
+			ClickHouse: []ClickHouseClusterConfig{{BaseDatasourceConfig: BaseDatasourceConfig{Name: "raw"}, Variants: order}},
+			Authorization: AuthorizationConfig{Policies: `
+				permit (principal in Group::"guests", action == Action::"query", resource == Datasource::"clickhouse/raw#external");
+			`},
+		}
+
+		a := newTestAuthorizer(t, logrus.New(), cfg)
+		route, ok := a.routeName(withAuthUser(context.Background(), &AuthUser{Subject: "s", Username: "s", Groups: []string{"guests"}}), "clickhouse", "raw")
+		require.True(t, ok)
+
+		externalIndex := slices.IndexFunc(order, func(v ClickHouseClusterVariantConfig) bool { return v.Name == "external" })
+		assert.Equal(t, datasourceVariantRouteName("raw", externalIndex), route, "guest must get the external credential in either order")
+	}
+
+	cfg := testConfig()
+	cfg.ClickHouse = []ClickHouseClusterConfig{{BaseDatasourceConfig: BaseDatasourceConfig{Name: "raw"}, Variants: []ClickHouseClusterVariantConfig{internal, internal}}}
+	require.ErrorContains(t, cfg.Validate(), "not unique")
 }
 
 func workflowTestConfig(policies string) ServerConfig {
@@ -1089,34 +1148,34 @@ func TestWorkflowDispatchAuthorization(t *testing.T) {
 	t.Parallel()
 
 	srv, err := newServer(logrus.New(), workflowTestConfig(`
-		permit (principal == GitHubUser::"1001", action == Action::"dispatch", resource == Workflow::"integration");
+		permit (principal == User::"github:1001", action == Action::"dispatch", resource == Workflow::"integration");
 	`), "http://proxy.test", "18081")
 	require.NoError(t, err)
 
-	asUser := func(id int64) context.Context {
-		return withAuthUser(context.Background(), &AuthUser{Subject: "s", Username: "s", GitHubID: id, GitHubLogin: "l"})
+	asUser := func(id string) context.Context {
+		return withAuthUser(context.Background(), &AuthUser{Subject: "s", Username: "s", PrincipalType: PrincipalTypeUser, PrincipalID: id})
 	}
 
-	assert.True(t, srv.authorizer.AuthorizeWorkflow(asUser(1001), "dispatch", "integration", false))
-	assert.False(t, srv.authorizer.AuthorizeWorkflow(asUser(1001), "read", "integration", false))
-	assert.False(t, srv.authorizer.AuthorizeWorkflow(asUser(1002), "dispatch", "integration", false))
-	assert.False(t, srv.authorizer.AuthorizeWorkflow(asUser(1001), "dispatch", "other", false))
+	assert.True(t, srv.authorizer.AuthorizeWorkflow(asUser("github:1001"), "dispatch", "integration", false))
+	assert.False(t, srv.authorizer.AuthorizeWorkflow(asUser("github:1001"), "read", "integration", false))
+	assert.False(t, srv.authorizer.AuthorizeWorkflow(asUser("github:1002"), "dispatch", "integration", false))
+	assert.False(t, srv.authorizer.AuthorizeWorkflow(asUser("github:1001"), "dispatch", "other", false))
 
 	// Through the route: an undeclared input is a 400, which is only reachable
 	// once authorization passed.
 	body := `{"workflow":"integration","inputs":{"extra":"x"}}`
 	for _, tt := range []struct {
-		githubID int64
-		want     int
+		principalID string
+		want        int
 	}{
-		{githubID: 1001, want: http.StatusBadRequest},
-		{githubID: 1002, want: http.StatusForbidden},
+		{principalID: "github:1001", want: http.StatusBadRequest},
+		{principalID: "github:1002", want: http.StatusForbidden},
 	} {
 		rec := httptest.NewRecorder()
-		req := requestAsGitHubUser(http.MethodPost, "/workflows/dispatch", tt.githubID, nil)
+		req := requestAsUser(http.MethodPost, "/workflows/dispatch", tt.principalID, nil)
 		req.Body = io.NopCloser(strings.NewReader(body))
 		srv.mux.ServeHTTP(rec, req)
-		assert.Equal(t, tt.want, rec.Code, "github id %d: %s", tt.githubID, rec.Body.String())
+		assert.Equal(t, tt.want, rec.Code, "%s: %s", tt.principalID, rec.Body.String())
 	}
 
 	authed := workflowTestConfig("")

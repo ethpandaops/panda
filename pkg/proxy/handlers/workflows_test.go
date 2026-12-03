@@ -139,7 +139,20 @@ func TestWorkflowDispatchValidatesInputs(t *testing.T) {
 			name:       "valid inputs, fixed value filled in",
 			inputs:     map[string]string{"clients": `["alpha"]`, "mode": "fast", "fixtures_tag": "v1.2", "client_config": clientConfig},
 			wantStatus: http.StatusOK,
-			wantSent:   map[string]any{"clients": `["alpha"]`, "mode": "fast", "fixtures_tag": "v1.2", "client_config": clientConfig, "tool_version": "org/tool@main"},
+			wantSent: map[string]any{
+				"clients": `["alpha"]`, "mode": "fast", "fixtures_tag": "v1.2", "tool_version": "org/tool@main",
+				"client_config": `[{"build_args":{"baseimage":"registry.example/alpha","tag":"v1.2.3"},"client":"alpha","nametag":"v1.2.3"}]`,
+			},
+		},
+		{
+			name:       "yaml merge keys are resolved before validation and dispatch",
+			inputs:     map[string]string{"clients": "[ \"alpha\" ]", "client_config": "- &a {client: alpha}\n- <<: *a\n  nametag: x\n"},
+			wantStatus: http.StatusOK,
+			wantSent: map[string]any{
+				"clients":       `["alpha"]`,
+				"client_config": `[{"client":"alpha"},{"client":"alpha","nametag":"x"}]`,
+				"tool_version":  "org/tool@main",
+			},
 		},
 		{name: "undeclared input", inputs: map[string]string{"clients": `["alpha"]`, "extra_flags": "--x"}, wantStatus: http.StatusBadRequest, wantError: "extra_flags"},
 		{name: "fixed value overridden", inputs: map[string]string{"clients": `["alpha"]`, "tool_version": "attacker/tool@main"}, wantStatus: http.StatusBadRequest, wantError: "fixed"},

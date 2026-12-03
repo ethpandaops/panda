@@ -436,3 +436,99 @@ func TestOIDCAuthenticatorAcceptsTrailingSlashIssuer(t *testing.T) {
 		t.Fatalf("expected %d, got %d: %s", http.StatusNoContent, rec.Code, rec.Body.String())
 	}
 }
+
+func signedRSATokenWithClaims(t *testing.T, privateKey *rsa.PrivateKey, issuer string, extra jwt.MapClaims) string {
+	t.Helper()
+
+	now := time.Now()
+	claims := jwt.MapClaims{
+		"iss": issuer, "aud": []string{"panda-proxy"}, "sub": "subject-1",
+		"preferred_username": "example-user", "groups": []string{"members"},
+		"iat": now.Unix(), "exp": now.Add(time.Hour).Unix(),
+	}
+
+	for key, value := range extra {
+		claims[key] = value
+	}
+
+	token := jwt.NewWithClaims(jwt.SigningMethodRS256, claims)
+	token.Header["kid"] = "test-key"
+
+	signed, err := token.SignedString(privateKey)
+	if err != nil {
+		t.Fatalf("SignedString failed: %v", err)
+	}
+
+	return signed
+}
+
+func TestOIDCAuthenticatorPrincipalClaims(t *testing.T) {
+	t.Parallel()
+
+	server, key, _ := newTestOIDCProvider(t)
+
+	asserted := jwt.MapClaims{"principal_type": "user", "principal_id": "github:1001"}
+	service := jwt.MapClaims{"principal_type": "service", "principal_id": "bot"}
+	invalid := jwt.MapClaims{"principal_type": "robot", "principal_id": "x"}
+
+	for _, tt := range []struct {
+		name       string
+		mode       string
+		claims     jwt.MapClaims
+		wantStatus int
+		wantType   string
+		wantID     string
+	}{
+		{name: "ignored when not trusted", mode: "", claims: asserted, wantStatus: http.StatusNoContent},
+		{name: "optional uses asserted user", mode: PrincipalClaimsOptional, claims: asserted, wantStatus: http.StatusNoContent, wantType: "user", wantID: "github:1001"},
+		{name: "optional uses asserted service", mode: PrincipalClaimsOptional, claims: service, wantStatus: http.StatusNoContent, wantType: "service", wantID: "bot"},
+		{name: "optional falls back without claims", mode: PrincipalClaimsOptional, wantStatus: http.StatusNoContent},
+		{name: "optional rejects invalid claims", mode: PrincipalClaimsOptional, claims: invalid, wantStatus: http.StatusUnauthorized},
+		{name: "required rejects missing claims", mode: PrincipalClaimsRequired, wantStatus: http.StatusUnauthorized},
+		{name: "required rejects id without type", mode: PrincipalClaimsRequired, claims: jwt.MapClaims{"principal_id": "github:1001"}, wantStatus: http.StatusUnauthorized},
+		{name: "required accepts asserted user", mode: PrincipalClaimsRequired, claims: asserted, wantStatus: http.StatusNoContent, wantType: "user", wantID: "github:1001"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			authenticator, err := NewOIDCAuthenticator(logrus.New(), OIDCAuthenticatorConfig{
+				Issuers: []OIDCIssuerConfig{{IssuerURL: server.URL, ClientID: "panda-proxy", PrincipalClaims: tt.mode}},
+			})
+			if err != nil {
+				t.Fatalf("NewOIDCAuthenticator failed: %v", err)
+			}
+
+			if err := authenticator.Start(context.Background()); err != nil {
+				t.Fatalf("Start failed: %v", err)
+			}
+
+			var got *AuthUser
+
+			handler := authenticator.Middleware()(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				got = GetAuthUser(r.Context())
+				w.WriteHeader(http.StatusNoContent)
+			}))
+
+			req := httptest.NewRequest(http.MethodGet, "/clickhouse/query", nil)
+			req.Header.Set("Authorization", "Bearer "+signedRSATokenWithClaims(t, key, server.URL, tt.claims))
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, req)
+
+			if rec.Code != tt.wantStatus {
+				t.Fatalf("status %d, want %d: %s", rec.Code, tt.wantStatus, rec.Body.String())
+			}
+
+			if tt.wantStatus != http.StatusNoContent {
+				return
+			}
+
+			if got.PrincipalType != tt.wantType || got.PrincipalID != tt.wantID {
+				t.Fatalf("principal %q/%q, want %q/%q", got.PrincipalType, got.PrincipalID, tt.wantType, tt.wantID)
+			}
+
+			if got.Issuer != server.URL || got.Subject != "subject-1" {
+				t.Fatalf("issuer/subject %q/%q", got.Issuer, got.Subject)
+			}
+		})
+	}
+}

@@ -4,13 +4,14 @@ import "context"
 
 // AuthUser represents the authenticated identity for proxy requests.
 type AuthUser struct {
+	Issuer   string
 	Subject  string
 	Username string
 	Groups   []string
-	// GitHubID and GitHubLogin are set when the token carries the verified
-	// github_id and github_login claims.
-	GitHubID    int64
-	GitHubLogin string
+	// PrincipalType ("user" or "service") and PrincipalID are the identity
+	// the issuer asserted. When empty, the principal is Issuer and Subject.
+	PrincipalType string
+	PrincipalID   string
 }
 
 type authUserContextKey string

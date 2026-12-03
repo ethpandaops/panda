@@ -307,11 +307,12 @@ func (w Workflow) validateInputs(in map[string]string) (map[string]string, error
 			continue
 		}
 
-		if err := input.validate(value); err != nil {
+		canonical, err := input.validate(value)
+		if err != nil {
 			return nil, fmt.Errorf("input %q: %w", name, err)
 		}
 
-		out[name] = value
+		out[name] = canonical
 	}
 
 	return out, nil
@@ -325,32 +326,42 @@ func (i WorkflowInput) maxLength() int {
 	return defaultWorkflowInputMaxLength
 }
 
-func (i WorkflowInput) validate(value string) error {
+// validate checks value and returns what to dispatch: the value itself, or
+// for a schema-checked input the parsed value re-encoded as compact JSON, so
+// the workflow receives exactly what was validated. JSON is valid YAML.
+func (i WorkflowInput) validate(value string) (string, error) {
 	if len(value) > i.maxLength() {
-		return fmt.Errorf("longer than %d bytes", i.maxLength())
+		return "", fmt.Errorf("longer than %d bytes", i.maxLength())
 	}
 
 	switch {
 	case len(i.Enum) > 0:
 		if !slices.Contains(i.Enum, value) {
-			return fmt.Errorf("must be one of %s", strings.Join(i.Enum, ", "))
+			return "", fmt.Errorf("must be one of %s", strings.Join(i.Enum, ", "))
 		}
 	case i.Pattern != nil:
 		if !i.Pattern.MatchString(value) {
-			return fmt.Errorf("must match %s", i.Pattern.String())
+			return "", fmt.Errorf("must match %s", i.Pattern.String())
 		}
 	case i.Schema != nil:
 		instance, err := parseStructuredInput(i.Format, value)
 		if err != nil {
-			return err
+			return "", err
 		}
 
 		if err := i.Schema.Validate(instance); err != nil {
-			return err
+			return "", err
 		}
+
+		canonical, err := json.Marshal(instance)
+		if err != nil {
+			return "", err
+		}
+
+		return string(canonical), nil
 	}
 
-	return nil
+	return value, nil
 }
 
 // parseStructuredInput parses a JSON or YAML value into the JSON data model
