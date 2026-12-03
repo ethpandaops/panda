@@ -149,7 +149,7 @@ func TestRunbooksAreDiscoverableByTags(t *testing.T) {
 	require.NoError(t, err)
 
 	tags := reg.Tags()
-	for _, tag := range []string{"devnet", "kurtosis", "panda-compute", "clickhouse", "ethereum"} {
+	for _, tag := range []string{"devnet", "kurtosis", "clickhouse", "ethereum"} {
 		require.Truef(t, slices.Contains(tags, tag), "expected tag %q in %s", tag, strings.Join(tags, ", "))
 	}
 }

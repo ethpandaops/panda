@@ -62,9 +62,6 @@ type Service interface {
 	// BenchmarkoorDatasourceInfo returns detailed benchmarkoor datasource info.
 	BenchmarkoorDatasourceInfo() []types.DatasourceInfo
 
-	// ComputeDatasourceInfo returns detailed compute datasource info.
-	ComputeDatasourceInfo() []types.DatasourceInfo
-
 	// EthNodeAvailable returns true if ethnode proxy access is configured.
 	EthNodeAvailable() bool
 	// EthNodeDatasourceInfo returns the ethnode datasource info when ethnode

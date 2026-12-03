@@ -124,7 +124,7 @@ Spell discovery so any reader can follow it:
 - Searches: prose — "search the examples index for 'chartkit bar chart'" — not one
   surface's invocation (`panda search …` and `search(type=…)` are both dialects).
 - Literal `panda …` commands belong only where the CLI *is* the procedure
-  (`panda compute`, `panda devnets`): those are operations, not addressing.
+  (`panda devnets`): those are operations, not addressing.
 
 ## Orchestrator-neutral contracts
 

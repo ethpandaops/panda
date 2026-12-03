@@ -1,6 +1,6 @@
 ---
 name: Run and Reach a Kurtosis Devnet
-description: Start an Ethereum devnet locally with Kurtosis (ethereum-package) or attach to a running enclave, then map its CL/EL/VC/tooling services, resolve endpoints by port name, verify the rendered config, and read its logs and OTel data correctly — local OTel logs live in the local-kurtosis datasource (db otel, table otel_logs, always filter by EnclaveName). Use to launch a local devnet, reach an existing or restored enclave, or pull service logs without the tail-before-filter trap.
+description: Start an Ethereum devnet locally with Kurtosis (ethereum-package) or attach to a running enclave, then map its CL/EL/VC/tooling services, resolve endpoints by port name, verify the rendered config, and read its logs and OTel data correctly — local OTel logs live in the local-kurtosis datasource (db otel, table otel_logs, always filter by EnclaveName). Use to launch a local devnet, reach an existing enclave, or pull service logs without the tail-before-filter trap.
 tags: [kurtosis, devnet, enclave, local, logs, otel]
 triggers:
   - run a devnet locally with kurtosis
@@ -11,12 +11,11 @@ triggers:
   - verify devnet config fork epochs after launch
 ---
 
-Owns starting a local Kurtosis devnet and reaching any Kurtosis enclave (local or
-restored): service discovery, endpoints, config verification, and log access. Emits a
+Owns starting a local Kurtosis devnet and reaching any running Kurtosis enclave:
+service discovery, endpoints, config verification, and log access. Emits a
 `network_target` with `kind: local` — see `runbooks://debug_ethereum_network`
-for how targets are consumed. Snapshot and restore live on remote compute only
-(`runbooks://panda_compute_kurtosis_lifecycle`); a local devnet is observed live or its
-evidence preserved as historical.
+for how targets are consumed. A local devnet is observed live or its evidence
+preserved as historical.
 
 ## Inputs
 Required: an ethereum-package args file (`runbooks://kurtosis_devnet_config`), or the
@@ -54,7 +53,7 @@ image tag, or log samples before applying a label. Resolve endpoints by Kurtosis
 
 ## Verify the rendered config
 
-After launch or restore, verify the RUNNING config, not just the input args file:
+After launch or attach, verify the RUNNING config, not just the input args file:
 `<beacon>/eth/v1/config/spec` (`PRESET_BASE`, `SECONDS_PER_SLOT`, `SLOTS_PER_EPOCH`,
 fork epochs, `BLOB_SCHEDULE`) and EL `eth_chainId`. A successful `--dry-run` proves
 args parse — not live health, image behavior, or post-fork liveness.

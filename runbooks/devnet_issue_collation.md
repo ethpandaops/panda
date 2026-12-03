@@ -1,6 +1,6 @@
 ---
 name: Collate Devnet Watch Issues
-description: Turn neutral watch observations from a devnet into self-contained issue records with evidence, scope, affected components, and a restore handle — deciding what is actually an issue and packaging each one for downstream investigation. Use after a watch step, before root-cause work.
+description: Turn neutral watch observations from a devnet into self-contained issue records with evidence, scope, affected components, and a reproduction handle — deciding what is actually an issue and packaging each one for downstream investigation. Use after a watch step, before root-cause work.
 tags: [devnet, issue, collation, triage, judgment, pipeline]
 triggers:
   - turn watch observations into issue records
@@ -15,8 +15,8 @@ from `runbooks://devnet_issue_fingerprint_dedupe`; terminal issues go to
 
 ## Inputs
 Required: the watch output (observations, setup summary, window, handles with the
-network target and any final snapshot id).
-Preferred: sandbox id + enclave (for narrow re-verification), the source devnet id, and
+network target).
+Preferred: the enclave (for narrow re-verification), the source devnet id, and
 prior issue records for dedupe.
 Input observations are FACTS, not verdicts. If the setup summary is missing,
 reconstruct it before judging — without it, normal idle behavior (empty blocks on an
@@ -44,10 +44,10 @@ collation:
       # severity), first_bad, affected, evidence, co_present, confidence — copied from
       # the example in runbooks://devnet_issue_contract
       fingerprint: { decision: new }   # identity via runbooks://devnet_issue_fingerprint_dedupe
-      handles:                         # watch handles mapped in: final_snapshot_id -> snapshot_id,
-                                       # network_target flattened (sandbox_id/enclave copied, network_id -> network),
+      handles:                         # watch handles mapped in: network_target flattened
+                                       # (enclave copied, network_id -> network),
                                        # watch setup_summary copied WHOLE into handles.setup_summary
-        { snapshot_id: "snap-9", sandbox_id: "sbx-4", enclave: "devnet-1", network: "",
+        { enclave: "devnet-1", network: "",
           setup_summary: { fork_schedule: { gloas: 8 }, blob_schedule: {}, load: [], builders: ["buildoor"] } }
   feedback: []                   # gap tasks (runbooks://devnet_issue_feedback_queue),
                                  # emitted here beside issues — not embedded inside them
@@ -55,8 +55,8 @@ collation:
 
 ## Correlation rules
 
-1. **One timeline.** Align logs, CL slots/epochs, EL blocks, and tooling events on the
-   sandbox clock.
+1. **One timeline.** Align logs, CL slots/epochs, EL blocks, and tooling events on one
+   UTC clock.
 2. **Group duplicates.** The same normalized error across many nodes at the same time
    is usually ONE issue with multiple affected components — grouping recipe:
    `runbooks://devnet_issue_fingerprint_dedupe`.
@@ -112,7 +112,7 @@ evidence still only narrows the class, say so and name the next query for the
 downstream stage.
 
 When an issue is real but missing a handoff field, shape the gap with
-`runbooks://devnet_issue_feedback_queue` (a `snapshot` task for a missing broken-state
+`runbooks://devnet_issue_feedback_queue` (a `config` task for a missing reproduction
 handle, `watch` for a too-short window, `investigate` for one missing query) and emit
 it in the top-level `feedback` list instead of hiding it in prose.
 
@@ -125,7 +125,7 @@ Before returning:
 - Shared symptoms are grouped by first artifact and component roles, not service suffix.
 - Empty blocks, missing blobs, and absent builder activity were judged against
   configured demand.
-- Every issue carries a handle or a `snapshot` feedback task.
+- Every issue carries a handle or a `config` feedback task.
 - No client-bug or converged-root-cause framing was emitted before its fork-triage
   row (finality / ePBS payload / builder / DA) was completed.
 - Evidence stays factual; no final root cause is assigned.

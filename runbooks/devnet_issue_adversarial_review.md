@@ -36,7 +36,7 @@ plan_review:
   summary: >
     The plan tests the finality stall via client-bug hypotheses before checking VC
     availability; h3 has no rejecting observable. Reproduction via full relaunch
-    when snap-9 exists is wasteful.
+    while devnet-1 still shows the stall is wasteful.
   verdict: weakened              # survives|weakened|refuted — refuted needs a decisive, checkable break
   strongest_counterargument: "h1-h5 all test why the block was rejected; none tests why the node failed to recover for 1200+ slots"
   missing_evidence:              # same shape as runbooks://devnet_issue_reachability_trace

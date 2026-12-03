@@ -19,34 +19,34 @@ the target workflows.
 Any of: `required_next_queries` from evidence review; a report's `next_action`;
 low-confidence source findings; a trace verdict + `missing_evidence`; partial/failed
 reproduction details; the fingerprint decision; and the available handles (network,
-config artifact, snapshot id, sandbox id, enclave).
+config artifact, enclave).
 
 ## Output
 
 ```yaml
 feedback:
   priority_summary: >
-    One high task: restore snap-9 and capture the buildoor reveal response at slot 385 —
+    One high task: capture the buildoor reveal response at slot 385 on devnet-1 —
     it decides the root-cause claim. Everything else is calibration.
   terminal: false
   terminal_reason: ""
   tasks:
     - id: "fq-1"
-      kind: investigate        # watch|investigate|config|snapshot|source-trace|reachability-trace|experiment-triage|manual-review|publish|no-op
+      kind: investigate        # watch|investigate|config|source-trace|reachability-trace|experiment-triage|manual-review|publish|no-op
       reason: "evidence review requires the missing direct edge before publish"
       priority: high           # high|medium|low
-      inputs: { snapshot_id: "snap-9", slot: "385", service: "buildoor" }
+      inputs: { enclave: "devnet-1", slot: "385", service: "buildoor" }
       success_condition: "reveal response for payload id at slot 385 captured"
-      stop_condition: "one restore + one bounded log/API pull"
+      stop_condition: "one bounded log/API pull"
       runbook_refs: ["runbooks://devnet_issue_root_cause"]
       blocked_by: ""
 ```
 
 `kind` comes from the enum above — reproduction-oriented work maps to `investigate`
-(bounded runtime verification), `config` (config-fidelity gap), or `snapshot` (missing
-broken-state starting point). `inputs` carries handles and query params only, every value stringified. Every
+(bounded runtime verification) or `config` (config-fidelity gap, or no handle to
+reproduce from). `inputs` carries handles and query params only, every value stringified. Every
 task closes ONE named gap and has both a success and a stop condition.
-`runbook_refs` names the workflow the task hands to, by kind: `investigate`/`snapshot`
+`runbook_refs` names the workflow the task hands to, by kind: `investigate`
 → `runbooks://devnet_issue_root_cause`, `watch` → `runbooks://devnet_watch`, `config`
 → `runbooks://kurtosis_devnet_config`, `source-trace` →
 `runbooks://ethereum_spec_source_drilldown`, `reachability-trace` →
@@ -55,21 +55,20 @@ task closes ONE named gap and has both a success and a stop condition.
 
 ## Mapping rules
 
-**Required next queries** → the narrowest kind: local/restored runtime query →
-`investigate`; broader window → `watch`; missing setup/config field → `config`; missing
-broken state → `snapshot`; exact image/commit/code path → `source-trace`; connecting a
-finding to the observed failure → `reachability-trace`; ambiguous operator policy or a
-destructive action → `manual-review`. Preserve each query's support and reject
-conditions: the support condition becomes the task's `success_condition`; carry the
-reject condition in `inputs` (e.g. `inputs.reject_condition`) so a requeue gets both
-without reading prose.
+**Required next queries** → the narrowest kind: local runtime query →
+`investigate`; broader window → `watch`; missing setup/config field → `config`; exact
+image/commit/code path → `source-trace`; connecting a finding to the observed failure
+→ `reachability-trace`; ambiguous operator policy or a destructive action →
+`manual-review`. Preserve each query's support and reject conditions: the support
+condition becomes the task's `success_condition`; carry the reject condition in
+`inputs` (e.g. `inputs.reject_condition`) so a requeue gets both without reading prose.
 
 **Partial reproduction:** shifted slot/epoch → `investigate` with a narrowed window;
 different network shape → `config`; timing/load dependent → `watch` with explicit load
 and epoch window; remaining gap is source reachability → `reachability-trace`.
-**Not reproduced:** unfaithful local args file → `config`; no broken-state snapshot →
-`snapshot`; public devnet still observable non-destructively → `investigate`; otherwise
-`terminal=true`, reason `non-reproducible-with-current-handles`.
+**Not reproduced:** unfaithful local args file → `config`; public devnet still
+observable non-destructively → `investigate`; otherwise `terminal=true`, reason
+`non-reproducible-with-current-handles`.
 
 **Low-confidence source findings:** unresolved runtime image → `source-trace`;
 inspected path not tied to a runtime input → `reachability-trace`; unclear spec rule →
@@ -91,7 +90,7 @@ launch-ready bundle goes to the caller (launching is not a queue task) and a
 refusal's `next_step` maps back through these rules like any required next
 query; rerun with more evidence → `watch` or
 `investigate` scoped to the missing evidence; no issue reproduced → `no-op`, or
-`snapshot` if a broken-state start would change the outcome.
+`config` if a more faithful relaunch would change the outcome.
 
 **Fingerprint decision:**
 
@@ -122,9 +121,8 @@ query; rerun with more evidence → `watch` or
 ## Priority
 
 High: the task would confirm or refute a final-report root-cause claim, resolve a
-missing runtime commit behind a claimed client bug, complete the trace needed before
-publishing, or capture a missing broken-state snapshot for a reproducible serious
-issue. Medium: variant analysis across versions/topology, an extra watch window for
+missing runtime commit behind a claimed client bug, or complete the trace needed before
+publishing. Medium: variant analysis across versions/topology, an extra watch window for
 calibration, config fidelity after partial reproduction. Low: report polish, extra
 citations, observability improvements after review already survives.
 
@@ -147,7 +145,7 @@ next-round queue:
   occurrence-attachment — plus a `watch` only for a missing variant dimension (see
   Fingerprint decision above) — and a variant gets at most ONE bounded distinguishing
   task per named dimension (re-randomized peer/proposer/builder timing from a
-  re-executed restore is noise, not a new dimension). Neither ever gets a fresh
+  relaunch is noise, not a new dimension). Neither ever gets a fresh
   investigate task, or the drain never converges.
 - Re-check `blocked_by` against this round's results and clear blockers that resolved.
 - Re-judge `terminal` on the MERGED queue by the rules below; per-queue terminal flags
@@ -158,7 +156,7 @@ next-round queue:
 Set `terminal=true` when: evidence review survives and no next queries remain;
 reachability is demonstrated and the report is publishable; the issue is a duplicate
 needing no variant info; all useful non-destructive evidence is collected and
-compute/source access is unavailable; or the remaining step needs human policy approval
+runtime/source access is unavailable; or the remaining step needs human policy approval
 or a destructive action (name the blocker in `terminal_reason`). Terminal means no
 useful bounded follow-up remains with the available handles — low confidence alone is a
 reason to queue work, not to stop. The `manual-review` boundary: when a human decision
@@ -169,7 +167,7 @@ human-gated step is itself the only remaining step, set `terminal=true` instead.
 
 Before returning:
 - Every task kind is from the enum; reproduction work is expressed as
-  `investigate`/`config`/`snapshot`.
+  `investigate`/`config`.
 - Every task has one named gap, a success condition, and a stop condition.
 - High-priority tasks affect final confidence or publishability.
 - Blockers are explicit; ordinary uncertainty is queued, not declared terminal.

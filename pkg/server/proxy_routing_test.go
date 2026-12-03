@@ -244,7 +244,6 @@ type routingProxyClient struct {
 	prometheus   []types.DatasourceInfo
 	loki         []types.DatasourceInfo
 	benchmarkoor []types.DatasourceInfo
-	compute      []types.DatasourceInfo
 }
 
 func (c *routingProxyClient) Start(_ context.Context) error { return nil }
@@ -274,9 +273,6 @@ func (c *routingProxyClient) LokiDatasourceInfo() []types.DatasourceInfo {
 }
 func (c *routingProxyClient) BenchmarkoorDatasourceInfo() []types.DatasourceInfo {
 	return append([]types.DatasourceInfo(nil), c.benchmarkoor...)
-}
-func (c *routingProxyClient) ComputeDatasourceInfo() []types.DatasourceInfo {
-	return append([]types.DatasourceInfo(nil), c.compute...)
 }
 func (c *routingProxyClient) EthNodeAvailable() bool { return false }
 func (c *routingProxyClient) EthNodeDatasourceInfo() []types.DatasourceInfo {

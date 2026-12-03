@@ -79,8 +79,8 @@ This is the recommended external-user shape when you do not want to execute code
 With proxy auth enabled (`auth.mode: oauth` or `oidc`), the proxy authorizes
 every request default-deny against `allowed_orgs`:
 
-- each datasource (`clickhouse`, `prometheus`, `loki`, `benchmarkoor`,
-  `compute`), or each of its `variants`, needs its own `allowed_orgs`
+- each datasource (`clickhouse`, `prometheus`, `loki`, `benchmarkoor`), or
+  each of its `variants`, needs its own `allowed_orgs`
 - the type-level features `ethnode`, `faucet`, `github` and `uploads` each need
   `allowed_orgs` too; `faucet.allowed_orgs` is required even when the faucet
   reuses the ethnode credential
@@ -107,12 +107,11 @@ entity Group;
 entity User in [Group] { username: String };
 entity ServiceAccount in [Group] { username: String };
 entity Datasource { kind: String, name: String, variant?: String };
-entity Compute { name: String };
 entity Feature;
 entity Workflow { repository: String, workflow: String };
 
 action query appliesTo { principal: [User, ServiceAccount], resource: [Datasource], context: {} };
-action use appliesTo { principal: [User, ServiceAccount], resource: [Compute, Feature], context: {} };
+action use appliesTo { principal: [User, ServiceAccount], resource: [Feature], context: {} };
 action dispatch appliesTo { principal: [User, ServiceAccount], resource: [Workflow], context: {} };
 action read appliesTo { principal: [User, ServiceAccount], resource: [Workflow], context: {} };
 ```
@@ -128,8 +127,7 @@ action read appliesTo { principal: [User, ServiceAccount], resource: [Workflow],
   has one resource per variant, `Datasource::"<kind>/<name>#<variant name>"`,
   and the first variant the caller is permitted wins. Name every variant a
   policy refers to: an unnamed variant falls back to its index, which changes
-  when the list is reordered. Compute backends are
-  `Compute::"<name>"`; `ethnode`, `faucet`, `github` and `uploads` are
+  when the list is reordered. `ethnode`, `faucet`, `github` and `uploads` are
   `Feature::"<name>"`; each `github.workflows` entry is `Workflow::"<id>"`.
 - A policy's `@id` annotation names it in audit entries; ids starting with
   `allowed_orgs:` are reserved.
