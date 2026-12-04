@@ -1,6 +1,5 @@
 import { CircleAlertIcon } from "lucide-react";
 import { CopyField } from "@/components/copy-field";
-import { PandaMark } from "@/components/wordmark";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useInfo, useSession } from "@/lib/queries";
@@ -11,19 +10,17 @@ export function HomePage() {
   const signinError = new URLSearchParams(window.location.search).get("signin_error");
 
   return (
-    <div className="flex flex-1 flex-col items-center justify-center pb-16 text-center">
+    <div className="flex flex-1 flex-col items-center justify-center pb-24 text-center">
       {signinError && !session.data ? <SignInError reason={signinError} /> : null}
 
-      <PandaMark className="size-16" />
-      <h1 className="mt-8 max-w-[18ch] text-[36px] leading-[1.1] font-semibold tracking-[-0.02em] text-balance sm:text-[52px]">
-        panda is your gateway to ethPandaOps data
+      <h1 className="max-w-[20ch] text-[32px] leading-[1.15] font-semibold tracking-[-0.02em] text-balance sm:text-[44px]">
+        Connect your agent to ethPandaOps data
       </h1>
 
-      <div className="mt-12 w-full max-w-3xl text-left">
-        <p className="mb-2 text-center text-sm text-muted-foreground">Copy this to your agent</p>
+      <div className="mt-10 w-full max-w-2xl text-left">
         {info.data ? (
           <CopyField
-            value={`Connect to panda by following ${info.data.connect_md_url}`}
+            value={`Follow the steps at ${info.data.connect_md_url}`}
             label="Copy message"
             prominent
           />

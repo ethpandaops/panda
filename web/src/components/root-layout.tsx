@@ -18,25 +18,6 @@ export function RootLayout() {
       >
         <Outlet />
       </main>
-      <footer className="border-t">
-        <div className="mx-auto flex h-14 max-w-5xl items-center justify-between gap-4 px-4 text-[13px] text-muted-foreground sm:px-6">
-          <span>
-            panda by{" "}
-            <a
-              href="https://ethpandaops.io"
-              className="font-medium text-foreground/80 underline-offset-4 transition-colors hover:text-foreground hover:underline"
-            >
-              ethPandaOps
-            </a>
-          </span>
-          <a
-            href="https://github.com/ethpandaops/panda"
-            className="underline-offset-4 transition-colors hover:text-foreground hover:underline"
-          >
-            Source
-          </a>
-        </div>
-      </footer>
     </div>
   );
 }
