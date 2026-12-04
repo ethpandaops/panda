@@ -12,6 +12,7 @@ on:
       - '.goreleaser.yaml'
       - 'goreleaser.*.Dockerfile'
       - 'docker-entrypoint.sh'
+      - 'web/**'
   push:
     branches: [master]
     paths:
@@ -22,6 +23,7 @@ on:
       - '.goreleaser.yaml'
       - 'goreleaser.*.Dockerfile'
       - 'docker-entrypoint.sh'
+      - 'web/**'
 
 concurrency:
   group: build-check-${{ github.ref }}
@@ -41,6 +43,13 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: go.mod
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+
+      - name: Enable pnpm
+        run: corepack enable
 
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
 

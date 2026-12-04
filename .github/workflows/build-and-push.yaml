@@ -41,6 +41,13 @@ jobs:
         with:
           go-version-file: go.mod
 
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+
+      - name: Enable pnpm
+        run: corepack enable
+
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
 
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
@@ -62,6 +69,8 @@ jobs:
             -X github.com/ethpandaops/panda/internal/version.Version=${VERSION} \
             -X github.com/ethpandaops/panda/internal/version.GitCommit=${SHA} \
             -X github.com/ethpandaops/panda/internal/version.BuildTime=${BUILD_TIME}"
+
+          make build-web
 
           for GOARCH in amd64 arm64; do
             PLATFORM="linux/${GOARCH}"
