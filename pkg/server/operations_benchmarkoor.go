@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -35,7 +36,7 @@ var benchmarkoorReservedParams = map[string]struct{}{
 func (s *service) handleBenchmarkoorOperation(operationID string, w http.ResponseWriter, r *http.Request) bool {
 	switch operationID {
 	case "benchmarkoor.list_datasources":
-		s.handleBenchmarkoorListDatasources(w)
+		s.handleBenchmarkoorListDatasources(w, r)
 	case "benchmarkoor.get_index":
 		s.handleBenchmarkoorPassthrough(w, r, "/index/", nil)
 	case "benchmarkoor.list_runs":
@@ -73,8 +74,8 @@ func (s *service) handleBenchmarkoorOperation(operationID string, w http.Respons
 	return true
 }
 
-func (s *service) handleBenchmarkoorListDatasources(w http.ResponseWriter) {
-	infos, err := s.benchmarkoorDatasources()
+func (s *service) handleBenchmarkoorListDatasources(w http.ResponseWriter, r *http.Request) {
+	infos, err := s.benchmarkoorDatasources(r.Context())
 	if err != nil {
 		writeAPIError(w, http.StatusServiceUnavailable, err.Error())
 		return
@@ -114,7 +115,7 @@ func (s *service) handleBenchmarkoorPassthrough(
 		return
 	}
 
-	datasource, status, err := s.benchmarkoorDatasource(req.Args)
+	datasource, status, err := s.benchmarkoorDatasource(r.Context(), req.Args)
 	if err != nil {
 		writeAPIError(w, status, err.Error())
 		return
@@ -137,7 +138,7 @@ func (s *service) handleBenchmarkoorQuery(
 		return
 	}
 
-	datasource, status, err := s.benchmarkoorDatasource(req.Args)
+	datasource, status, err := s.benchmarkoorDatasource(r.Context(), req.Args)
 	if err != nil {
 		writeAPIError(w, status, err.Error())
 		return
@@ -161,7 +162,7 @@ func (s *service) handleBenchmarkoorGetRun(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	datasource, status, err := s.benchmarkoorDatasource(req.Args)
+	datasource, status, err := s.benchmarkoorDatasource(r.Context(), req.Args)
 	if err != nil {
 		writeAPIError(w, status, err.Error())
 		return
@@ -220,7 +221,7 @@ func (s *service) handleBenchmarkoorSuiteStats(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	datasource, status, err := s.benchmarkoorDatasource(req.Args)
+	datasource, status, err := s.benchmarkoorDatasource(r.Context(), req.Args)
 	if err != nil {
 		writeAPIError(w, status, err.Error())
 		return
@@ -253,7 +254,7 @@ func (s *service) handleBenchmarkoorGetFile(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	datasource, status, err := s.benchmarkoorDatasource(req.Args)
+	datasource, status, err := s.benchmarkoorDatasource(r.Context(), req.Args)
 	if err != nil {
 		writeAPIError(w, status, err.Error())
 		return
@@ -288,7 +289,7 @@ func (s *service) handleBenchmarkoorLink(w http.ResponseWriter, r *http.Request,
 		return
 	}
 
-	datasource, status, err := s.benchmarkoorDatasource(req.Args)
+	datasource, status, err := s.benchmarkoorDatasource(r.Context(), req.Args)
 	if err != nil {
 		writeAPIError(w, status, err.Error())
 		return
@@ -300,7 +301,7 @@ func (s *service) handleBenchmarkoorLink(w http.ResponseWriter, r *http.Request,
 		return
 	}
 
-	info, ok := s.benchmarkoorDatasourceInfo(datasource)
+	info, ok := s.benchmarkoorDatasourceInfo(r.Context(), datasource)
 	if !ok {
 		writeAPIError(w, http.StatusNotFound, fmt.Sprintf("benchmarkoor datasource %q not found", datasource))
 		return
@@ -366,13 +367,15 @@ func benchmarkoorQueryParams(args map[string]any, eqArgs map[string]string) (url
 	return params, nil
 }
 
-// benchmarkoorDatasources returns the discovered benchmarkoor datasources.
-func (s *service) benchmarkoorDatasources() ([]benchmarkoorInfo, error) {
-	if s.proxyService == nil {
-		return nil, fmt.Errorf("benchmarkoor is unavailable")
+// benchmarkoorDatasources returns the benchmarkoor datasources the caller can
+// reach.
+func (s *service) benchmarkoorDatasources(ctx context.Context) ([]benchmarkoorInfo, error) {
+	view, err := s.view(ctx)
+	if err != nil {
+		return nil, err
 	}
 
-	infos := s.proxyService.BenchmarkoorDatasourceInfo()
+	infos := view.ofType("benchmarkoor")
 
 	result := make([]benchmarkoorInfo, 0, len(infos))
 	for _, info := range infos {
@@ -392,8 +395,8 @@ type benchmarkoorInfo struct {
 	Metadata    map[string]string
 }
 
-func (s *service) benchmarkoorDatasourceInfo(name string) (benchmarkoorInfo, bool) {
-	infos, err := s.benchmarkoorDatasources()
+func (s *service) benchmarkoorDatasourceInfo(ctx context.Context, name string) (benchmarkoorInfo, bool) {
+	infos, err := s.benchmarkoorDatasources(ctx)
 	if err != nil {
 		return benchmarkoorInfo{}, false
 	}
@@ -409,8 +412,8 @@ func (s *service) benchmarkoorDatasourceInfo(name string) (benchmarkoorInfo, boo
 
 // benchmarkoorDatasource resolves the datasource argument: explicit name when
 // given, otherwise the sole configured datasource.
-func (s *service) benchmarkoorDatasource(args map[string]any) (string, int, error) {
-	infos, err := s.benchmarkoorDatasources()
+func (s *service) benchmarkoorDatasource(ctx context.Context, args map[string]any) (string, int, error) {
+	infos, err := s.benchmarkoorDatasources(ctx)
 	if err != nil {
 		return "", http.StatusServiceUnavailable, err
 	}

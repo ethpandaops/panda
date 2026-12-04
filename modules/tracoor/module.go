@@ -11,11 +11,9 @@ import (
 
 // Compile-time interface checks.
 var (
-	_ module.Module                 = (*Module)(nil)
-	_ module.DefaultEnabled         = (*Module)(nil)
-	_ module.CartographoorAware     = (*Module)(nil)
-	_ module.DatasourceInfoProvider = (*Module)(nil)
-	_ module.ExamplesProvider       = (*Module)(nil)
+	_ module.Module             = (*Module)(nil)
+	_ module.CartographoorAware = (*Module)(nil)
+	_ module.ExamplesProvider   = (*Module)(nil)
 )
 
 // Module implements the module.Module interface for the Tracoor module.
@@ -30,21 +28,11 @@ func New() *Module {
 
 func (m *Module) Name() string { return "tracoor" }
 
-// DefaultEnabled implements module.DefaultEnabled.
-// Tracoor is enabled by default since it requires no configuration.
-func (m *Module) DefaultEnabled() bool { return true }
-
 func (m *Module) Init(_ []byte) error { return nil }
 
 func (m *Module) ApplyDefaults() {}
 
 func (m *Module) Validate() error {
-	return nil
-}
-
-// DatasourceInfo returns empty since networks are the datasources,
-// and those come from cartographoor.
-func (m *Module) DatasourceInfo() []types.DatasourceInfo {
 	return nil
 }
 

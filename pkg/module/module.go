@@ -1,16 +1,16 @@
 // Package module defines the base lifecycle contract for built-in
 // integrations plus optional capability interfaces for examples, resources,
-// and datasource metadata.
+// and acting for a request's caller.
 package module
 
 import (
 	"context"
 	"errors"
+	"net/url"
 
 	"github.com/sirupsen/logrus"
 
 	"github.com/ethpandaops/panda/pkg/cartographoor"
-	"github.com/ethpandaops/panda/pkg/proxy"
 	"github.com/ethpandaops/panda/pkg/types"
 )
 
@@ -25,39 +25,21 @@ type CartographoorAware interface {
 	SetCartographoorClient(client cartographoor.CartographoorClient)
 }
 
-// ProxyAware is an optional interface for modules that need raw proxy access.
-type ProxyAware interface {
-	SetProxyClient(client proxy.Service)
+// Caller reaches the proxies as the person or agent a request runs for. The
+// server has no view of its own: what exists is what the caller can see.
+type Caller struct {
+	// Datasources lists the datasources the caller can see across every
+	// proxy, each tagged with the proxy that owns it.
+	Datasources func(ctx context.Context) ([]types.DatasourceInfo, error)
+	// ClickHouseQuery runs SQL on a ClickHouse datasource as the caller and
+	// returns the raw response body.
+	ClickHouseQuery func(ctx context.Context, datasource, sql string, params url.Values) ([]byte, error)
 }
 
-// ProxyDiscoverable modules initialize from datasources discovered via the proxy.
-type ProxyDiscoverable interface {
-	// InitFromDiscovery initializes the module from discovered datasources.
-	// Returns ErrNoValidConfig if no relevant datasources exist.
-	InitFromDiscovery(datasources []types.DatasourceInfo) error
-}
-
-// DiscoveryReloadable is an optional capability for ProxyDiscoverable modules
-// that need to rebuild internal state when the discovered datasource list
-// changes after Start. Without this, the module's datasource list updates but
-// downstream resources (e.g. ClickHouse schema discovery clients) keep their
-// startup-time view.
-//
-// Called by the app's discovery refresh hook after InitFromDiscovery succeeds
-// on an already-started module. Implementations must be safe to call
-// concurrently with module reads (DatasourceInfo, Examples, etc.).
-type DiscoveryReloadable interface {
-	OnDiscoveryReloaded(ctx context.Context) error
-}
-
-// DefaultEnabled is an optional interface that modules can implement
-// to indicate they should be initialized even without explicit config.
-// This is useful for modules like dora that work with discovered data
-// and require no user configuration.
-type DefaultEnabled interface {
-	// DefaultEnabled returns true if the module should be initialized
-	// without explicit config in the config file.
-	DefaultEnabled() bool
+// CallerAware is an optional interface for modules that read datasources or
+// query them on behalf of each request's caller.
+type CallerAware interface {
+	SetCaller(caller Caller)
 }
 
 // EnabledAware is an optional interface for modules that can be
@@ -72,11 +54,6 @@ type EnabledAware interface {
 type ResourceRegistry interface {
 	RegisterStatic(res types.StaticResource)
 	RegisterTemplate(res types.TemplateResource)
-}
-
-// DatasourceInfoProvider contributes datasource metadata for datasources:// resources.
-type DatasourceInfoProvider interface {
-	DatasourceInfo() []types.DatasourceInfo
 }
 
 // ExamplesProvider contributes query examples to the semantic search index.

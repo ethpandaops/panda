@@ -4,17 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/url"
 	"strings"
-	"sync"
 
 	"github.com/sirupsen/logrus"
-
-	"github.com/ethpandaops/panda/pkg/types"
 )
 
-// Router is a proxy client that can resolve datasource ownership across
-// multiple underlying proxy clients.
+// Router is a proxy client over several proxies. Which proxy owns a datasource
+// depends on who asks, so the router does not track datasources.
 type Router interface {
 	Client
 
@@ -22,17 +18,9 @@ type Router interface {
 	// local clients are configured.
 	Primary() Client
 
-	// OwnerForDatasource returns the proxy that owns a datasource by type/name.
-	OwnerForDatasource(datasourceType, datasourceName string) (DatasourceOwner, bool)
-
-	// ClientForDatasource returns the proxy client that owns a datasource by type/name.
-	ClientForDatasource(datasourceType, datasourceName string) (Client, bool)
-}
-
-// DatasourceOwner identifies the proxy that owns a datasource.
-type DatasourceOwner struct {
-	ProxyName string
-	URL       string
+	// Routes returns every proxy client in configuration order, the embedded
+	// local proxy last.
+	Routes() []ClientRoute
 }
 
 // ClientRoute is one proxy client in a router.
@@ -49,9 +37,6 @@ type routerClient struct {
 	log     logrus.FieldLogger
 	routes  []clientRoute
 	primary *clientRoute
-
-	mu               sync.Mutex
-	warnedCollisions map[string]struct{}
 }
 
 type clientRoute struct {
@@ -60,17 +45,11 @@ type clientRoute struct {
 	local  bool
 }
 
-type datasourceKey struct {
-	typ  string
-	name string
-}
-
 // NewRouter creates a multi-proxy router.
 func NewRouter(log logrus.FieldLogger, routes []ClientRoute) Router {
 	r := &routerClient{
-		log:              log.WithField("component", "proxy-router"),
-		routes:           make([]clientRoute, 0, len(routes)),
-		warnedCollisions: make(map[string]struct{}),
+		log:    log.WithField("component", "proxy-router"),
+		routes: make([]clientRoute, 0, len(routes)),
 	}
 
 	for i, route := range routes {
@@ -219,6 +198,16 @@ func (r *routerClient) EnsureAuthenticated(ctx context.Context) error {
 	return primary.EnsureAuthenticated(ctx)
 }
 
+// Routes returns every proxy client in configuration order.
+func (r *routerClient) Routes() []ClientRoute {
+	routes := make([]ClientRoute, 0, len(r.routes))
+	for _, route := range r.routes {
+		routes = append(routes, ClientRoute{Name: route.name, Client: route.client, Local: route.local})
+	}
+
+	return routes
+}
+
 // Primary returns the first external proxy client.
 func (r *routerClient) Primary() Client {
 	if r.primary == nil {
@@ -226,67 +215,6 @@ func (r *routerClient) Primary() Client {
 	}
 
 	return r.primary.client
-}
-
-// ClickHouseDatasources returns merged ClickHouse datasource names.
-func (r *routerClient) ClickHouseDatasources() []string {
-	return namesFromInfo(r.ClickHouseDatasourceInfo())
-}
-
-// ClickHouseDatasourceInfo returns merged ClickHouse datasource info.
-func (r *routerClient) ClickHouseDatasourceInfo() []types.DatasourceInfo {
-	infos, _ := r.mergeDatasourceInfo("clickhouse")
-
-	return infos
-}
-
-// ClickHouseQuery routes a ClickHouse query to the proxy that owns the datasource.
-func (r *routerClient) ClickHouseQuery(ctx context.Context, datasource, sql string, params url.Values) ([]byte, error) {
-	client, ok := r.ClientForDatasource("clickhouse", datasource)
-	if !ok {
-		return nil, fmt.Errorf("clickhouse datasource %q not found", datasource)
-	}
-
-	return client.ClickHouseQuery(ctx, datasource, sql, params)
-}
-
-// PrometheusDatasources returns merged Prometheus datasource names.
-func (r *routerClient) PrometheusDatasources() []string {
-	return namesFromInfo(r.PrometheusDatasourceInfo())
-}
-
-// PrometheusDatasourceInfo returns merged Prometheus datasource info.
-func (r *routerClient) PrometheusDatasourceInfo() []types.DatasourceInfo {
-	infos, _ := r.mergeDatasourceInfo("prometheus")
-
-	return infos
-}
-
-// BenchmarkoorDatasourceInfo returns merged benchmarkoor datasource info.
-func (r *routerClient) BenchmarkoorDatasourceInfo() []types.DatasourceInfo {
-	infos, _ := r.mergeDatasourceInfo("benchmarkoor")
-
-	return infos
-}
-
-// EthNodeAvailable returns primary-proxy ethnode availability.
-func (r *routerClient) EthNodeAvailable() bool {
-	primary := r.Primary()
-	if primary == nil {
-		return false
-	}
-
-	return primary.EthNodeAvailable()
-}
-
-// EthNodeDatasourceInfo returns primary-proxy ethnode datasource info.
-func (r *routerClient) EthNodeDatasourceInfo() []types.DatasourceInfo {
-	primary := r.Primary()
-	if primary == nil {
-		return nil
-	}
-
-	return primary.EthNodeDatasourceInfo()
 }
 
 // EmbeddingAvailable returns primary-proxy embedding availability.
@@ -307,110 +235,6 @@ func (r *routerClient) EmbeddingModel() string {
 	}
 
 	return primary.EmbeddingModel()
-}
-
-// OwnerForDatasource returns the proxy that owns a datasource by type/name.
-func (r *routerClient) OwnerForDatasource(datasourceType, datasourceName string) (DatasourceOwner, bool) {
-	_, owners := r.mergeDatasourceInfo(datasourceType)
-
-	route, ok := owners[datasourceKey{
-		typ:  normalizeDatasourceType(datasourceType),
-		name: strings.TrimSpace(datasourceName),
-	}]
-	if !ok {
-		return DatasourceOwner{}, false
-	}
-
-	return DatasourceOwner{
-		ProxyName: route.name,
-		URL:       route.client.URL(),
-	}, true
-}
-
-// ClientForDatasource returns the proxy client that owns a datasource by type/name.
-func (r *routerClient) ClientForDatasource(datasourceType, datasourceName string) (Client, bool) {
-	_, owners := r.mergeDatasourceInfo(datasourceType)
-
-	route, ok := owners[datasourceKey{
-		typ:  normalizeDatasourceType(datasourceType),
-		name: strings.TrimSpace(datasourceName),
-	}]
-	if !ok {
-		return nil, false
-	}
-
-	return route.client, true
-}
-
-func (r *routerClient) mergeDatasourceInfo(datasourceType string) ([]types.DatasourceInfo, map[datasourceKey]clientRoute) {
-	datasourceType = normalizeDatasourceType(datasourceType)
-
-	infos := make([]types.DatasourceInfo, 0)
-	owners := make(map[datasourceKey]clientRoute)
-
-	for _, route := range r.routes {
-		for _, info := range routeDatasourceInfo(route.client, datasourceType) {
-			info.Name = strings.TrimSpace(info.Name)
-			if info.Name == "" {
-				continue
-			}
-
-			info.Type = datasourceType
-			info.ProxyName = route.name
-
-			key := datasourceKey{typ: info.Type, name: info.Name}
-			existing, exists := owners[key]
-			if exists {
-				if existing.name != route.name {
-					r.warnCollision(info.Type, info.Name, existing.name, route.name)
-				}
-
-				continue
-			}
-
-			owners[key] = route
-			infos = append(infos, info)
-		}
-	}
-
-	return infos, owners
-}
-
-func normalizeDatasourceType(datasourceType string) string {
-	return strings.ToLower(strings.TrimSpace(datasourceType))
-}
-
-func routeDatasourceInfo(client Client, datasourceType string) []types.DatasourceInfo {
-	switch datasourceType {
-	case "clickhouse":
-		return client.ClickHouseDatasourceInfo()
-	case "prometheus":
-		return client.PrometheusDatasourceInfo()
-	case "benchmarkoor":
-		return client.BenchmarkoorDatasourceInfo()
-	default:
-		return nil
-	}
-}
-
-func (r *routerClient) warnCollision(datasourceType, datasourceName, winnerProxy, ignoredProxy string) {
-	key := strings.Join([]string{datasourceType, datasourceName, winnerProxy, ignoredProxy}, "\x00")
-
-	r.mu.Lock()
-	defer r.mu.Unlock()
-
-	if _, exists := r.warnedCollisions[key]; exists {
-		return
-	}
-
-	r.warnedCollisions[key] = struct{}{}
-
-	r.log.WithFields(logrus.Fields{
-		"datasource_type": datasourceType,
-		"datasource_name": datasourceName,
-		"winner_proxy":    winnerProxy,
-		"ignored_proxy":   ignoredProxy,
-	}).Warn("Datasource collision across proxies; keeping first")
 }
 
 var (

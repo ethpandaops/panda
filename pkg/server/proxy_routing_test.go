@@ -3,10 +3,10 @@ package server
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"strings"
 	"testing"
 
@@ -192,10 +192,17 @@ func testRoutingService(t *testing.T, transport http.RoundTripper, routes []prox
 	log := logrus.New()
 	log.SetOutput(io.Discard)
 
+	proxies := make(map[string]*routingProxyClient, len(routes))
+	for _, route := range routes {
+		if fake, ok := route.Client.(*routingProxyClient); ok {
+			proxies[strings.TrimRight(fake.url, "/")] = fake
+		}
+	}
+
 	return &service{
 		log:          log,
 		proxyService: proxy.NewRouter(log, routes),
-		httpClient:   &http.Client{Transport: transport},
+		httpClient:   &http.Client{Transport: listingTransport{next: transport, proxies: proxies}},
 	}
 }
 
@@ -243,52 +250,56 @@ type routingProxyClient struct {
 	clickhouse   []types.DatasourceInfo
 	prometheus   []types.DatasourceInfo
 	benchmarkoor []types.DatasourceInfo
+	ethnode      bool
 }
 
-func (c *routingProxyClient) Start(_ context.Context) error { return nil }
-func (c *routingProxyClient) Stop(_ context.Context) error  { return nil }
-func (c *routingProxyClient) URL() string                   { return c.url }
-func (c *routingProxyClient) RegisterToken() string         { return c.token }
-func (c *routingProxyClient) Ready() bool                   { return true }
-func (c *routingProxyClient) Invalidate()                   {}
-func (c *routingProxyClient) RevokeToken()                  {}
-func (c *routingProxyClient) ClickHouseDatasources() []string {
-	return datasourceNames(c.ClickHouseDatasourceInfo())
+func (c *routingProxyClient) listsDatasources() bool {
+	return c.clickhouse != nil || c.prometheus != nil || c.benchmarkoor != nil || c.ethnode
 }
-func (c *routingProxyClient) ClickHouseDatasourceInfo() []types.DatasourceInfo {
-	return append([]types.DatasourceInfo(nil), c.clickhouse...)
+
+// listingTransport answers GET /datasources for fake proxies that list
+// datasources, as those proxies would for any caller, and passes every other
+// request to next.
+type listingTransport struct {
+	next    http.RoundTripper
+	proxies map[string]*routingProxyClient
 }
-func (c *routingProxyClient) PrometheusDatasources() []string {
-	return datasourceNames(c.PrometheusDatasourceInfo())
+
+func (t listingTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	fake, ok := t.proxies[req.URL.Scheme+"://"+req.URL.Host]
+	if !ok || req.URL.Path != "/datasources" || !fake.listsDatasources() {
+		return t.next.RoundTrip(req)
+	}
+
+	body, err := json.Marshal(proxy.DatasourcesResponse{
+		ClickHouseInfo:   fake.clickhouse,
+		PrometheusInfo:   fake.prometheus,
+		BenchmarkoorInfo: fake.benchmarkoor,
+		EthNodeAvailable: fake.ethnode,
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return &http.Response{
+		StatusCode: http.StatusOK,
+		Header:     http.Header{"Content-Type": []string{"application/json"}},
+		Body:       io.NopCloser(bytes.NewReader(body)),
+	}, nil
 }
-func (c *routingProxyClient) PrometheusDatasourceInfo() []types.DatasourceInfo {
-	return append([]types.DatasourceInfo(nil), c.prometheus...)
-}
-func (c *routingProxyClient) BenchmarkoorDatasourceInfo() []types.DatasourceInfo {
-	return append([]types.DatasourceInfo(nil), c.benchmarkoor...)
-}
-func (c *routingProxyClient) EthNodeAvailable() bool { return false }
-func (c *routingProxyClient) EthNodeDatasourceInfo() []types.DatasourceInfo {
-	return nil
-}
+
+func (c *routingProxyClient) Start(_ context.Context) error    { return nil }
+func (c *routingProxyClient) Stop(_ context.Context) error     { return nil }
+func (c *routingProxyClient) URL() string                      { return c.url }
+func (c *routingProxyClient) RegisterToken() string            { return c.token }
+func (c *routingProxyClient) Ready() bool                      { return true }
+func (c *routingProxyClient) Invalidate()                      {}
+func (c *routingProxyClient) RevokeToken()                     {}
 func (c *routingProxyClient) EmbeddingAvailable() bool         { return false }
 func (c *routingProxyClient) EmbeddingModel() string           { return "" }
 func (c *routingProxyClient) Discover(_ context.Context) error { return nil }
 func (c *routingProxyClient) EnsureAuthenticated(_ context.Context) error {
 	return nil
-}
-
-func (c *routingProxyClient) ClickHouseQuery(_ context.Context, _, _ string, _ url.Values) ([]byte, error) {
-	return nil, nil
-}
-
-func datasourceNames(infos []types.DatasourceInfo) []string {
-	names := make([]string, 0, len(infos))
-	for _, info := range infos {
-		names = append(names, info.Name)
-	}
-
-	return names
 }
 
 var _ proxy.Client = (*routingProxyClient)(nil)

@@ -73,23 +73,19 @@ func (s *service) handleAPIProxyAuthMetadata(w http.ResponseWriter, _ *http.Requ
 }
 
 func (s *service) handleAPIDatasources(w http.ResponseWriter, r *http.Request) {
-	if s.moduleRegistry == nil {
-		writeAPIError(w, http.StatusServiceUnavailable, "module registry is unavailable")
+	view, err := s.view(r.Context())
+	if err != nil {
+		writeAPIError(w, http.StatusBadGateway, err.Error())
 		return
 	}
 
-	filterType := strings.TrimSpace(r.URL.Query().Get("type"))
-	all := s.moduleRegistry.DatasourceInfo()
+	all := view.datasources
+	if filterType := strings.TrimSpace(r.URL.Query().Get("type")); filterType != "" {
+		all = view.ofType(filterType)
+	}
 
-	if filterType != "" {
-		filtered := make([]types.DatasourceInfo, 0, len(all))
-		for _, info := range all {
-			if info.Type == filterType {
-				filtered = append(filtered, info)
-			}
-		}
-
-		all = filtered
+	if all == nil {
+		all = []types.DatasourceInfo{}
 	}
 
 	writeJSON(w, http.StatusOK, serverapi.DatasourcesResponse{Datasources: all})
@@ -481,7 +477,7 @@ func (s *service) proxyDatasourceRequest(
 	body io.Reader,
 	headers http.Header,
 ) ([]byte, int, http.Header, error) {
-	proxySvc, status, err := s.proxyServiceForDatasource(datasourceType, datasourceName)
+	proxySvc, status, err := s.proxyServiceForDatasource(ctx, datasourceType, datasourceName)
 	if err != nil {
 		return nil, status, nil, err
 	}
@@ -511,11 +507,6 @@ func (s *service) proxyRequestWithService(
 	}
 
 	delegated := s.delegatedHeaders != nil
-	if delegated {
-		if status, err := s.checkDelegatedRoute(baseURL); err != nil {
-			return nil, status, nil, err
-		}
-	}
 
 	targetURL := baseURL + requestPath
 
@@ -617,19 +608,6 @@ func (s *service) proxyRequestWithService(
 	return data, status, header, nil
 }
 
-func (s *service) checkDelegatedRoute(baseURL string) (int, error) {
-	primary, err := s.primaryProxyService()
-	if err != nil {
-		return http.StatusServiceUnavailable, err
-	}
-
-	if strings.TrimRight(primary.URL(), "/") != baseURL {
-		return http.StatusBadGateway, fmt.Errorf("this datasource is not served by the proxy agents are delegated to")
-	}
-
-	return http.StatusOK, nil
-}
-
 func (s *service) primaryProxyService() (proxy.Service, error) {
 	if s.proxyService == nil {
 		return nil, fmt.Errorf("proxy service is unavailable")
@@ -647,27 +625,24 @@ func (s *service) primaryProxyService() (proxy.Service, error) {
 	return s.proxyService, nil
 }
 
-func (s *service) proxyServiceForDatasource(datasourceType, datasourceName string) (proxy.Service, int, error) {
-	if s.proxyService == nil {
-		return nil, http.StatusServiceUnavailable, fmt.Errorf("proxy service is unavailable")
-	}
-
+func (s *service) proxyServiceForDatasource(ctx context.Context, datasourceType, datasourceName string) (proxy.Service, int, error) {
 	datasourceType = strings.TrimSpace(datasourceType)
 	datasourceName = strings.TrimSpace(datasourceName)
 	if datasourceType == "" || datasourceName == "" {
 		return nil, http.StatusBadRequest, fmt.Errorf("datasource type and name are required")
 	}
 
-	if router, ok := s.proxyService.(proxy.Router); ok {
-		client, found := router.ClientForDatasource(datasourceType, datasourceName)
-		if !found {
-			return nil, http.StatusNotFound, fmt.Errorf("%s datasource %q not found", datasourceType, datasourceName)
-		}
-
-		return client, http.StatusOK, nil
+	view, err := s.view(ctx)
+	if err != nil {
+		return nil, http.StatusBadGateway, err
 	}
 
-	return s.proxyService, http.StatusOK, nil
+	owner, ok := view.owner(datasourceType, datasourceName)
+	if !ok {
+		return nil, http.StatusNotFound, fmt.Errorf("%s datasource %q not found", datasourceType, datasourceName)
+	}
+
+	return owner, http.StatusOK, nil
 }
 
 func parseOptionalInt(r *http.Request, key string) (int, error) {

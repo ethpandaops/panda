@@ -3,7 +3,6 @@ package clickhouse
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/url"
 	"regexp"
@@ -54,14 +53,7 @@ type TableDetailResponse struct {
 	Table   *TableSchema `json:"table"`
 }
 
-// RegisterSchemaResources registers ClickHouse schema resources with the registry.
-func RegisterSchemaResources(
-	log logrus.FieldLogger,
-	reg module.ResourceRegistry,
-	client SchemaClient,
-) {
-	log = log.WithField("resource", "clickhouse_schema")
-
+func (m *Module) registerSchemaResources(reg module.ResourceRegistry) {
 	reg.RegisterTemplate(types.TemplateResource{
 		Template: mcp.NewResourceTemplate(
 			"clickhouse://tables/{cluster}",
@@ -71,7 +63,7 @@ func RegisterSchemaResources(
 			mcp.WithTemplateAnnotations([]mcp.Role{mcp.RoleAssistant}, 0.6, ""),
 		),
 		Pattern: regexp.MustCompile(`^clickhouse://tables/([^/]+)$`),
-		Handler: createClusterTablesHandler(client),
+		Handler: m.readClusterTables,
 	})
 
 	reg.RegisterTemplate(types.TemplateResource{
@@ -83,7 +75,7 @@ func RegisterSchemaResources(
 			mcp.WithTemplateAnnotations([]mcp.Role{mcp.RoleAssistant}, 0.6, ""),
 		),
 		Pattern: regexp.MustCompile(`^clickhouse://tables/([^/]+)/([^/]+)$`),
-		Handler: createDatabaseTablesHandler(client),
+		Handler: m.readDatabaseTables,
 	})
 
 	reg.RegisterTemplate(types.TemplateResource{
@@ -95,132 +87,97 @@ func RegisterSchemaResources(
 			mcp.WithTemplateAnnotations([]mcp.Role{mcp.RoleAssistant}, 0.6, ""),
 		),
 		Pattern: regexp.MustCompile(`^clickhouse://tables/([^/]+)/([^/]+)/([^/]+)$`),
-		Handler: createTableDetailHandler(log, client),
+		Handler: m.readTableDetail,
 	})
-
-	log.Debug("Registered ClickHouse schema resources")
 }
 
-func createClusterTablesHandler(client SchemaClient) types.ReadHandler {
-	return func(ctx context.Context, uri string) (string, error) {
-		parts := tableURISegments(uri)
-		if len(parts) != 1 {
-			return "", fmt.Errorf("invalid cluster URI: %s", uri)
-		}
-
-		clusterName := parts[0]
-
-		cluster, ok := cachedClusterTables(ctx, client, clusterName)
-		if !ok {
-			var fetchErr error
-			cluster, fetchErr = client.FetchTablesInCluster(ctx, clusterName, "")
-			if fetchErr != nil {
-				if errors.Is(fetchErr, ErrSchemaClusterNotConfigured) {
-					return "", clusterNotFoundError(ctx, client, clusterName)
-				}
-
-				return "", fmt.Errorf("listing live tables in cluster %q: %w", clusterName, fetchErr)
-			}
-		}
-
-		response := &TablesListResponse{
-			Description: fmt.Sprintf("Databases in ClickHouse cluster %q.", clusterName),
-			Clusters:    map[string]*ClusterTablesSummary{clusterName: buildClusterDatabaseSummary(cluster)},
-			Usage:       "Use concrete ClickHouse identifiers: {cluster} is a datasource name, and {database} is a ClickHouse database/namespace. Read clickhouse://tables/{cluster}/{database} for table names, then clickhouse://tables/{cluster}/{database}/{table_name} for detailed schema. The cluster view intentionally omits table names to keep output bounded.",
-		}
-
-		if clusterTablesIncludeTables(uri) {
-			response.Description = fmt.Sprintf("Tables in ClickHouse cluster %q, keyed by (database, table).", clusterName)
-			response.Clusters[clusterName] = buildClusterSummary(cluster, "")
-			response.Usage = "Read clickhouse://tables/{cluster}/{database}/{table_name} for detailed schema. Prefer the compact cluster URI or database-scoped URI unless you need every table name. Dataset ids are guide names, not schema path segments."
-		}
-
-		return marshalResource(response, "cluster tables")
+func (m *Module) readClusterTables(ctx context.Context, uri string) (string, error) {
+	parts := tableURISegments(uri)
+	if len(parts) != 1 {
+		return "", fmt.Errorf("invalid cluster URI: %s", uri)
 	}
+
+	clusterName := parts[0]
+
+	if err := m.requireCallerDatasource(ctx, clusterName); err != nil {
+		return "", err
+	}
+
+	cluster, err := m.fetchTablesInCluster(ctx, clusterName, "")
+	if err != nil {
+		return "", fmt.Errorf("listing live tables in cluster %q: %w", clusterName, err)
+	}
+
+	response := &TablesListResponse{
+		Description: fmt.Sprintf("Databases in ClickHouse cluster %q.", clusterName),
+		Clusters:    map[string]*ClusterTablesSummary{clusterName: buildClusterDatabaseSummary(cluster)},
+		Usage:       "Use concrete ClickHouse identifiers: {cluster} is a datasource name, and {database} is a ClickHouse database/namespace. Read clickhouse://tables/{cluster}/{database} for table names, then clickhouse://tables/{cluster}/{database}/{table_name} for detailed schema. The cluster view intentionally omits table names to keep output bounded.",
+	}
+
+	if clusterTablesIncludeTables(uri) {
+		response.Description = fmt.Sprintf("Tables in ClickHouse cluster %q, keyed by (database, table).", clusterName)
+		response.Clusters[clusterName] = buildClusterSummary(cluster, "")
+		response.Usage = "Read clickhouse://tables/{cluster}/{database}/{table_name} for detailed schema. Prefer the compact cluster URI or database-scoped URI unless you need every table name. Dataset ids are guide names, not schema path segments."
+	}
+
+	return marshalResource(response, "cluster tables")
 }
 
-func createDatabaseTablesHandler(client SchemaClient) types.ReadHandler {
-	return func(ctx context.Context, uri string) (string, error) {
-		parts := tableURISegments(uri)
-		if len(parts) != 2 {
-			return "", fmt.Errorf("invalid database URI: %s", uri)
-		}
-
-		clusterName, database := parts[0], parts[1]
-
-		cluster, ok := cachedClusterTables(ctx, client, clusterName)
-		if !ok {
-			var fetchErr error
-			cluster, fetchErr = client.FetchTablesInCluster(ctx, clusterName, database)
-			if fetchErr != nil {
-				if errors.Is(fetchErr, ErrSchemaClusterNotConfigured) {
-					return "", clusterNotFoundError(ctx, client, clusterName)
-				}
-
-				return "", fmt.Errorf("listing live tables in database %q of cluster %q: %w", database, clusterName, fetchErr)
-			}
-		}
-
-		response := &TablesListResponse{
-			Description: fmt.Sprintf("Tables in database %q of ClickHouse cluster %q.", database, clusterName),
-			Clusters:    map[string]*ClusterTablesSummary{clusterName: buildClusterSummary(cluster, database)},
-			Usage:       "Read clickhouse://tables/{cluster}/{database}/{table_name} for the detailed schema. Use concrete table names from this list.",
-		}
-
-		return marshalResource(response, "database tables")
+func (m *Module) readDatabaseTables(ctx context.Context, uri string) (string, error) {
+	parts := tableURISegments(uri)
+	if len(parts) != 2 {
+		return "", fmt.Errorf("invalid database URI: %s", uri)
 	}
+
+	clusterName, database := parts[0], parts[1]
+
+	if err := m.requireCallerDatasource(ctx, clusterName); err != nil {
+		return "", err
+	}
+
+	cluster, err := m.fetchTablesInCluster(ctx, clusterName, database)
+	if err != nil {
+		return "", fmt.Errorf("listing live tables in database %q of cluster %q: %w", database, clusterName, err)
+	}
+
+	response := &TablesListResponse{
+		Description: fmt.Sprintf("Tables in database %q of ClickHouse cluster %q.", database, clusterName),
+		Clusters:    map[string]*ClusterTablesSummary{clusterName: buildClusterSummary(cluster, database)},
+		Usage:       "Read clickhouse://tables/{cluster}/{database}/{table_name} for the detailed schema. Use concrete table names from this list.",
+	}
+
+	return marshalResource(response, "database tables")
 }
 
-func createTableDetailHandler(log logrus.FieldLogger, client SchemaClient) types.ReadHandler {
-	return func(ctx context.Context, uri string) (string, error) {
-		parts := tableURISegments(uri)
-		if len(parts) != 3 {
-			return "", fmt.Errorf("invalid table URI: %s", uri)
-		}
-
-		clusterName, database, tableName := parts[0], parts[1], parts[2]
-
-		schema, ok := cachedTable(ctx, client, clusterName, database, tableName)
-		if !ok {
-			var fetchErr error
-			schema, fetchErr = client.FetchTableInCluster(ctx, clusterName, database, tableName)
-			if fetchErr == nil {
-				data, err := marshalResource(&TableDetailResponse{Cluster: clusterName, Table: schema}, "table detail")
-				if err != nil {
-					return "", err
-				}
-
-				log.WithFields(logrus.Fields{
-					"cluster":  clusterName,
-					"database": database,
-					"table":    tableName,
-				}).Debug("Returned live table schema")
-
-				return data, nil
-			}
-
-			if _, clusterOK := client.GetClusterTables(clusterName); !clusterOK {
-				if errors.Is(fetchErr, ErrSchemaClusterNotConfigured) {
-					return "", clusterNotFoundError(ctx, client, clusterName)
-				}
-			}
-
-			return "", fmt.Errorf("table %q in database %q not found in cluster %q: %w", tableName, database, clusterName, fetchErr)
-		}
-
-		data, err := marshalResource(&TableDetailResponse{Cluster: clusterName, Table: schema}, "table detail")
-		if err != nil {
-			return "", err
-		}
-
-		log.WithFields(logrus.Fields{
-			"cluster":  clusterName,
-			"database": database,
-			"table":    tableName,
-		}).Debug("Returned table schema")
-
-		return data, nil
+func (m *Module) readTableDetail(ctx context.Context, uri string) (string, error) {
+	parts := tableURISegments(uri)
+	if len(parts) != 3 {
+		return "", fmt.Errorf("invalid table URI: %s", uri)
 	}
+
+	clusterName, database, tableName := parts[0], parts[1], parts[2]
+
+	if err := m.requireCallerDatasource(ctx, clusterName); err != nil {
+		return "", err
+	}
+
+	schema, err := m.fetchTableInCluster(ctx, clusterName, database, tableName)
+	if err != nil {
+		return "", fmt.Errorf("table %q in database %q not found in cluster %q: %w", tableName, database, clusterName, err)
+	}
+
+	data, err := marshalResource(&TableDetailResponse{Cluster: clusterName, Table: schema}, "table detail")
+	if err != nil {
+		return "", err
+	}
+
+	m.log.WithFields(logrus.Fields{
+		"cluster":  clusterName,
+		"database": database,
+		"table":    tableName,
+	}).Debug("Returned live table schema")
+
+	return data, nil
 }
 
 // buildClusterSummary builds a compact summary of a cluster's tables, optionally
@@ -294,44 +251,6 @@ func buildClusterDatabaseSummary(cluster *ClusterTables) *ClusterTablesSummary {
 	return summary
 }
 
-// The schema cache is filled with the module's own proxy credentials, so a
-// read that runs as someone else must not be answered from it.
-func cachedClusterTables(ctx context.Context, client SchemaClient, clusterName string) (*ClusterTables, bool) {
-	if schemaQueryFrom(ctx) != nil {
-		return nil, false
-	}
-
-	return client.GetClusterTables(clusterName)
-}
-
-func cachedTable(ctx context.Context, client SchemaClient, clusterName, database, tableName string) (*TableSchema, bool) {
-	if schemaQueryFrom(ctx) != nil {
-		return nil, false
-	}
-
-	return client.GetTableInCluster(clusterName, database, tableName)
-}
-
-// clusterNotFoundError builds an error that names the clusters that do exist.
-func clusterNotFoundError(ctx context.Context, client SchemaClient, clusterName string) error {
-	if schemaQueryFrom(ctx) != nil {
-		return fmt.Errorf("cluster %q not found", clusterName)
-	}
-
-	available := make([]string, 0, len(client.GetAllTables()))
-	for name := range client.GetAllTables() {
-		available = append(available, name)
-	}
-
-	sort.Strings(available)
-
-	if len(available) == 0 {
-		return fmt.Errorf("cluster %q not found: no ClickHouse schema cache is available yet; live datasource names are listed in datasources://clickhouse — retry after discovery warms up", clusterName)
-	}
-
-	return fmt.Errorf("cluster %q not found: available clusters are %s", clusterName, strings.Join(available, ", "))
-}
-
 func marshalResource(payload any, what string) (string, error) {
 	data, err := json.MarshalIndent(payload, "", "  ")
 	if err != nil {
@@ -341,8 +260,7 @@ func marshalResource(payload any, what string) (string, error) {
 	return string(data), nil
 }
 
-// SchemaDatasource returns the cluster a clickhouse://tables/ URI reads.
-// Clusters discovered from the proxy are named after their datasource.
+// SchemaDatasource returns the datasource a clickhouse://tables/ URI reads.
 func SchemaDatasource(uri string) (string, bool) {
 	parts := tableURISegments(uri)
 	if len(parts) == 0 {

@@ -2,15 +2,12 @@ package server
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"testing"
 
-	"github.com/sirupsen/logrus"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -26,7 +23,7 @@ func TestEthNodeListOperationsReturnUnavailableWhenEthNodeUnavailable(t *testing
 		t.Run(operationID, func(t *testing.T) {
 			t.Parallel()
 
-			svc := newEthNodeOperationService(false)
+			svc := newEthNodeOperationService(t, false, nil)
 			rec := httptest.NewRecorder()
 
 			handled := svc.handleEthNodeOperation(operationID, rec, newEthNodeOpRequest(t))
@@ -40,7 +37,7 @@ func TestEthNodeListOperationsReturnUnavailableWhenEthNodeUnavailable(t *testing
 func TestEthNodeListNetworksRequiresCartographoorWhenEthNodeAvailable(t *testing.T) {
 	t.Parallel()
 
-	svc := newEthNodeOperationService(true)
+	svc := newEthNodeOperationService(t, true, nil)
 	rec := httptest.NewRecorder()
 
 	handled := svc.handleEthNodeOperation("ethnode.list_networks", rec, newEthNodeOpRequest(t))
@@ -53,9 +50,7 @@ func TestEthNodeCuratedBeaconPathEscapesStateIdentifier(t *testing.T) {
 	t.Parallel()
 
 	transport := &recordingTransport{body: `{}`, contentType: "application/json"}
-	svc := newEthNodeOperationService(true)
-	svc.proxyService.(*ethNodeOperationProxy).url = "https://proxy.example"
-	svc.httpClient = &http.Client{Transport: transport}
+	svc := newEthNodeOperationService(t, true, transport)
 
 	rec := httptest.NewRecorder()
 	handled := svc.handleEthNodeOperation("ethnode.get_finality_checkpoints", rec, newEthNodeOpRequestWithArgs(t, map[string]any{
@@ -71,14 +66,17 @@ func TestEthNodeCuratedBeaconPathEscapesStateIdentifier(t *testing.T) {
 	assert.Empty(t, transport.last.URL.RawQuery)
 }
 
-func newEthNodeOperationService(ethnodeAvailable bool) *service {
-	log := logrus.New()
-	log.SetOutput(io.Discard)
+func newEthNodeOperationService(t *testing.T, ethnodeAvailable bool, transport http.RoundTripper) *service {
+	t.Helper()
 
-	return &service{
-		log:          log,
-		proxyService: &ethNodeOperationProxy{ethnodeAvailable: ethnodeAvailable},
+	if transport == nil {
+		transport = &recordingTransport{}
 	}
+
+	return testRoutingService(t, transport, []proxy.ClientRoute{{
+		Name:   "hosted",
+		Client: &routingProxyClient{url: "https://proxy.example", token: proxy.NoAuthToken, ethnode: ethnodeAvailable, prometheus: []types.DatasourceInfo{}},
+	}})
 }
 
 func newEthNodeOpRequest(t *testing.T) *http.Request {
@@ -102,42 +100,3 @@ func newEthNodeOpRequestWithArgs(t *testing.T, args map[string]any) *http.Reques
 
 	return req
 }
-
-type ethNodeOperationProxy struct {
-	ethnodeAvailable bool
-	url              string
-}
-
-func (p *ethNodeOperationProxy) Start(_ context.Context) error { return nil }
-func (p *ethNodeOperationProxy) Stop(_ context.Context) error  { return nil }
-func (p *ethNodeOperationProxy) URL() string                   { return p.url }
-func (p *ethNodeOperationProxy) RegisterToken() string         { return proxy.NoAuthToken }
-func (p *ethNodeOperationProxy) Ready() bool                   { return true }
-func (p *ethNodeOperationProxy) Invalidate()                   {}
-func (p *ethNodeOperationProxy) RevokeToken()                  {}
-func (p *ethNodeOperationProxy) ClickHouseDatasources() []string {
-	return nil
-}
-func (p *ethNodeOperationProxy) ClickHouseDatasourceInfo() []types.DatasourceInfo {
-	return nil
-}
-func (p *ethNodeOperationProxy) ClickHouseQuery(_ context.Context, _, _ string, _ url.Values) ([]byte, error) {
-	return nil, nil
-}
-func (p *ethNodeOperationProxy) PrometheusDatasourceInfo() []types.DatasourceInfo {
-	return nil
-}
-func (p *ethNodeOperationProxy) BenchmarkoorDatasourceInfo() []types.DatasourceInfo {
-	return nil
-}
-
-func (p *ethNodeOperationProxy) EthNodeAvailable() bool { return p.ethnodeAvailable }
-func (p *ethNodeOperationProxy) EthNodeDatasourceInfo() []types.DatasourceInfo {
-	if !p.ethnodeAvailable {
-		return nil
-	}
-
-	return []types.DatasourceInfo{{Type: "ethnode", Name: "ethnode"}}
-}
-func (p *ethNodeOperationProxy) EmbeddingAvailable() bool { return false }
-func (p *ethNodeOperationProxy) EmbeddingModel() string   { return "" }

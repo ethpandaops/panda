@@ -69,50 +69,6 @@ func (r *Registry) InitModule(name string, rawConfig []byte) error {
 	return nil
 }
 
-// InitModuleFromDiscovery initializes a module from discovered datasources.
-// The module must implement ProxyDiscoverable.
-//
-// Safe to call repeatedly: when the module is already initialized, the new
-// datasource list is applied in place and the module is not re-added to the
-// initialized set. This is what allows the proxy client's periodic refresh to
-// propagate to module state without restarting the server.
-func (r *Registry) InitModuleFromDiscovery(name string, datasources []types.DatasourceInfo) error {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-
-	ext, ok := r.all[name]
-	if !ok {
-		return fmt.Errorf("unknown module %q", name)
-	}
-
-	discoverable, ok := ext.(ProxyDiscoverable)
-	if !ok {
-		return fmt.Errorf("module %q does not implement ProxyDiscoverable", name)
-	}
-
-	if err := discoverable.InitFromDiscovery(datasources); err != nil {
-		return fmt.Errorf("initializing module %q from discovery: %w", name, err)
-	}
-
-	ext.ApplyDefaults()
-
-	if err := ext.Validate(); err != nil {
-		return fmt.Errorf("validating module %q: %w", name, err)
-	}
-
-	if r.isInitializedLocked(name) {
-		r.log.WithField("module", name).Debug("Module re-initialized from proxy discovery")
-
-		return nil
-	}
-
-	r.initialized = append(r.initialized, ext)
-
-	r.log.WithField("module", name).Info("Module initialized from proxy discovery")
-
-	return nil
-}
-
 // Initialized returns all modules that passed Init/Validate.
 func (r *Registry) Initialized() []Module {
 	r.mu.RLock()
@@ -197,26 +153,6 @@ func (r *Registry) StopAll(ctx context.Context) {
 	}
 }
 
-// DatasourceInfo aggregates datasource info from all initialized modules.
-func (r *Registry) DatasourceInfo() []types.DatasourceInfo {
-	r.mu.RLock()
-	modules := make([]Module, len(r.initialized))
-	copy(modules, r.initialized)
-	r.mu.RUnlock()
-
-	var infos []types.DatasourceInfo
-	for _, ext := range modules {
-		provider, ok := ext.(DatasourceInfoProvider)
-		if !ok {
-			continue
-		}
-
-		infos = append(infos, provider.DatasourceInfo()...)
-	}
-
-	return infos
-}
-
 // Examples aggregates query examples from all initialized modules.
 func (r *Registry) Examples() map[string]types.ExampleCategory {
 	r.mu.RLock()
@@ -236,4 +172,19 @@ func (r *Registry) Examples() map[string]types.ExampleCategory {
 	}
 
 	return result
+}
+
+// SetCaller gives every initialized CallerAware module the caller access it
+// acts through.
+func (r *Registry) SetCaller(caller Caller) {
+	r.mu.RLock()
+	modules := make([]Module, len(r.initialized))
+	copy(modules, r.initialized)
+	r.mu.RUnlock()
+
+	for _, ext := range modules {
+		if aware, ok := ext.(CallerAware); ok {
+			aware.SetCaller(caller)
+		}
+	}
 }

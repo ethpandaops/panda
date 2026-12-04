@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -16,9 +15,7 @@ import (
 	"github.com/sirupsen/logrus"
 
 	"github.com/ethpandaops/panda/internal/version"
-	"github.com/ethpandaops/panda/pkg/attribution"
 	"github.com/ethpandaops/panda/pkg/auth/token"
-	"github.com/ethpandaops/panda/pkg/proxy/handlers"
 	"github.com/ethpandaops/panda/pkg/types"
 )
 
@@ -79,8 +76,7 @@ type ClientConfig struct {
 
 	// OnDiscover is invoked after every successful Discover (initial and background).
 	// It runs synchronously on the discovery goroutine — keep work short and panic-free.
-	// Typical use: re-initialize ProxyDiscoverable modules so newly added datasources
-	// surface without a server restart.
+	// Typical use: activate semantic search once the proxy advertises embedding.
 	OnDiscover func()
 }
 
@@ -266,21 +262,6 @@ func (c *proxyClient) RevokeToken() {
 	// No-op: tokens are managed by the proxy control plane.
 }
 
-func namesFromInfo(infos []types.DatasourceInfo) []string {
-	if len(infos) == 0 {
-		return nil
-	}
-
-	names := make([]string, 0, len(infos))
-	for _, info := range infos {
-		if info.Name != "" {
-			names = append(names, info.Name)
-		}
-	}
-
-	return names
-}
-
 func namesToInfo(kind string, names []string, proxyName string) []types.DatasourceInfo {
 	if len(names) == 0 {
 		return nil
@@ -321,145 +302,6 @@ func normalizeInfo(kind string, infos []types.DatasourceInfo, proxyName string) 
 	}
 
 	return result
-}
-
-// ClickHouseDatasources returns the discovered ClickHouse datasource names.
-func (c *proxyClient) ClickHouseDatasources() []string {
-	c.mu.RLock()
-	defer c.mu.RUnlock()
-
-	return datasourceNames(c.datasources.ClickHouseInfo)
-}
-
-// ClickHouseDatasourceInfo returns detailed ClickHouse datasource info.
-func (c *proxyClient) ClickHouseDatasourceInfo() []types.DatasourceInfo {
-	c.mu.RLock()
-	defer c.mu.RUnlock()
-
-	return normalizeInfo("clickhouse", c.datasources.ClickHouseInfo, c.cfg.Name)
-}
-
-// ClickHouseQuery runs a ClickHouse SQL query against the named datasource by
-// POSTing to the proxy's /clickhouse/ route with a proxy-scoped bearer token.
-func (c *proxyClient) ClickHouseQuery(ctx context.Context, datasource, sql string, params url.Values) ([]byte, error) {
-	if datasource == "" {
-		return nil, fmt.Errorf("datasource name is required")
-	}
-
-	if _, ok := ctx.Deadline(); !ok {
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, c.cfg.HTTPTimeout)
-		defer cancel()
-	}
-
-	baseURL := strings.TrimRight(c.cfg.URL, "/")
-	if baseURL == "" {
-		return nil, fmt.Errorf("proxy URL is empty")
-	}
-
-	requestURL := baseURL + "/clickhouse/"
-	if encoded := params.Encode(); encoded != "" {
-		requestURL += "?" + encoded
-	}
-
-	send := func() (int, []byte, error) {
-		req, err := http.NewRequestWithContext(ctx, http.MethodPost, requestURL, strings.NewReader(sql))
-		if err != nil {
-			return 0, nil, fmt.Errorf("creating request: %w", err)
-		}
-
-		req.Header.Set(handlers.DatasourceHeader, datasource)
-		req.Header.Set("Content-Type", "text/plain")
-
-		if v := attribution.FromContext(ctx); v != "" {
-			req.Header.Set(attribution.Header, v)
-		}
-
-		if token := c.RegisterToken(); token != "" && token != NoAuthToken {
-			req.Header.Set("Authorization", "Bearer "+token)
-		}
-
-		resp, err := c.queryHTTPClient.Do(req)
-		if err != nil {
-			return 0, nil, fmt.Errorf("executing query: %w", err)
-		}
-		defer func() { _ = resp.Body.Close() }()
-
-		body, err := io.ReadAll(resp.Body)
-		if err != nil {
-			return resp.StatusCode, nil, fmt.Errorf("reading response: %w", err)
-		}
-
-		return resp.StatusCode, body, nil
-	}
-
-	status, body, err := send()
-	if err != nil {
-		return nil, err
-	}
-
-	// One invalidate-and-retry on auth rejection covers a token revoked
-	// server-side before the local refresh buffer kicks in.
-	if isAuthRejection(status) && c.tokenSource != nil {
-		c.log.Debug("Proxy rejected query token; invalidating and retrying")
-		c.tokenSource.Invalidate()
-
-		if status, body, err = send(); err != nil {
-			return nil, err
-		}
-	}
-
-	if status < 200 || status >= 300 {
-		return nil, fmt.Errorf("query failed (%d): %s", status, strings.TrimSpace(string(body)))
-	}
-
-	return body, nil
-}
-
-// isAuthRejection reports whether status is a proxy auth rejection that a token
-// refresh-and-retry can recover from.
-func isAuthRejection(status int) bool {
-	return status == http.StatusUnauthorized || status == http.StatusForbidden
-}
-
-// PrometheusDatasources returns the discovered Prometheus datasource names.
-func (c *proxyClient) PrometheusDatasources() []string {
-	c.mu.RLock()
-	defer c.mu.RUnlock()
-
-	return datasourceNames(c.datasources.PrometheusInfo)
-}
-
-// PrometheusDatasourceInfo returns detailed Prometheus datasource info.
-func (c *proxyClient) PrometheusDatasourceInfo() []types.DatasourceInfo {
-	c.mu.RLock()
-	defer c.mu.RUnlock()
-
-	return normalizeInfo("prometheus", c.datasources.PrometheusInfo, c.cfg.Name)
-}
-
-// BenchmarkoorDatasourceInfo returns detailed benchmarkoor datasource info.
-func (c *proxyClient) BenchmarkoorDatasourceInfo() []types.DatasourceInfo {
-	c.mu.RLock()
-	defer c.mu.RUnlock()
-
-	return normalizeInfo("benchmarkoor", c.datasources.BenchmarkoorInfo, c.cfg.Name)
-}
-
-// EthNodeAvailable returns true if the proxy has ethnode credentials configured.
-func (c *proxyClient) EthNodeAvailable() bool {
-	c.mu.RLock()
-	defer c.mu.RUnlock()
-
-	return c.datasources.EthNodeAvailable
-}
-
-// EthNodeDatasourceInfo returns the ethnode datasource info when configured.
-func (c *proxyClient) EthNodeDatasourceInfo() []types.DatasourceInfo {
-	c.mu.RLock()
-	defer c.mu.RUnlock()
-
-	return ethNodeDatasourceInfo(c.datasources.EthNodeAvailable)
 }
 
 // EmbeddingAvailable returns true if the proxy has embedding configured.
@@ -559,10 +401,7 @@ func (c *proxyClient) discoverOnce(ctx context.Context) error {
 		c.cfg.OnDiscover()
 	}
 
-	c.log.WithFields(logrus.Fields{
-		"clickhouse": len(datasources.ClickHouseInfo),
-		"prometheus": len(datasources.PrometheusInfo),
-	}).Debug("Discovered datasources from proxy")
+	c.log.WithField("embedding", datasources.EmbeddingAvailable).Debug("Discovered proxy")
 
 	return nil
 }

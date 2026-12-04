@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"net/url"
 	"strings"
 
 	"github.com/sirupsen/logrus"
@@ -20,6 +21,7 @@ import (
 	"github.com/ethpandaops/panda/pkg/searchruntime"
 	"github.com/ethpandaops/panda/pkg/searchsvc"
 	"github.com/ethpandaops/panda/pkg/serverapi"
+	"github.com/ethpandaops/panda/pkg/types"
 	"github.com/ethpandaops/panda/runbooks"
 	"github.com/ethpandaops/panda/web"
 )
@@ -94,10 +96,26 @@ func (b *Builder) Build(ctx context.Context) (Service, error) {
 		searchRuntime.SpecsRegistry,
 	)
 
+	// Modules and resources act as each request's caller through the service,
+	// which is built below and serves no request before Build returns.
+	var built *service
+
+	caller := module.Caller{
+		Datasources: func(ctx context.Context) ([]types.DatasourceInfo, error) {
+			return built.callerDatasources(ctx)
+		},
+		ClickHouseQuery: func(ctx context.Context, datasource, sql string, params url.Values) ([]byte, error) {
+			return built.callerClickHouseQuery(ctx, datasource, sql, params)
+		},
+	}
+
+	application.ModuleRegistry.SetCaller(caller)
+
 	// Create resource registry and register resources (MCP-server-specific).
 	resourceReg := b.buildResourceRegistry(
 		application.Cartographoor,
 		application.ModuleRegistry,
+		caller,
 		searchRuntime.RunbookRegistry,
 		searchRuntime.EIPRegistry,
 		searchRuntime.SpecsRegistry,
@@ -108,22 +126,6 @@ func (b *Builder) Build(ctx context.Context) (Service, error) {
 	// embedding was unavailable at build time. Without this, search stays disabled
 	// until a manual restart.
 	application.AddDiscoveryObserver(searchRuntime.OnDiscover)
-
-	// Arm the background discovery refresh only now that the registries exist:
-	// activation during build raced registry wiring, and modules that activate
-	// later (e.g. a local Kurtosis datasource appearing after startup) still
-	// need their resources registered.
-	application.ArmDiscoveryRefresh(func(ext module.Module) {
-		provider, ok := ext.(module.ResourceProvider)
-		if !ok {
-			return
-		}
-
-		if err := provider.RegisterResources(b.log, resourceReg); err != nil {
-			b.log.WithError(err).WithField("module", ext.Name()).
-				Warn("Failed to register resources for late-activated module")
-		}
-	})
 
 	cleanup := func(stopCtx context.Context) error {
 		var errs []error
@@ -188,9 +190,11 @@ func (b *Builder) Build(ctx context.Context) (Service, error) {
 		cleanup,
 	)
 
+	built = svc.(*service)
+
 	if hostedSvc != nil {
-		svc.(*service).hosted = hostedSvc
-		svc.(*service).delegatedHeaders = hosted.ProxyHeaders
+		built.hosted = hostedSvc
+		built.delegatedHeaders = hosted.ProxyHeaders
 	}
 
 	return svc, nil
@@ -230,14 +234,14 @@ func buildProxyAuthMetadata(cfg *config.Config) *serverapi.ProxyAuthMetadataResp
 func (b *Builder) buildResourceRegistry(
 	cartographoorClient cartographoor.CartographoorClient,
 	moduleReg *module.Registry,
+	caller module.Caller,
 	runbookReg *runbooks.Registry,
 	eipReg *eips.Registry,
 	specsReg *consensusspecs.Registry,
 ) resource.Registry {
 	reg := resource.NewRegistry(b.log)
 
-	// Register datasources resources (from module registry).
-	resource.RegisterDatasourcesResources(b.log, reg, moduleReg)
+	resource.RegisterDatasourcesResources(b.log, reg, caller.Datasources)
 
 	// Register networks resources.
 	resource.RegisterNetworksResources(b.log, reg, cartographoorClient)

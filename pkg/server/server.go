@@ -69,6 +69,8 @@ type service struct {
 
 	hosted           *hosted.Service
 	delegatedHeaders func(context.Context) (http.Header, error)
+
+	views callerViews
 }
 
 // NewService creates a new MCP server service.
