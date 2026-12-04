@@ -5,82 +5,148 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
+	"strings"
 
 	"github.com/ethpandaops/panda/pkg/proxy"
-	"github.com/ethpandaops/panda/pkg/types"
 )
 
-type accessSummary struct {
-	Datasources []accessDatasource `json:"datasources"`
-	Workflows   []accessWorkflow   `json:"workflows"`
+// Permissions are what a person granted an agent connection. Datasources are
+// "<type>/<name>" ids, Workflows are workflow ids and Features are
+// proxy.FeatureEthNode, proxy.FeatureFaucet and proxy.FeatureUploads.
+// AllData covers every datasource and read-only node requests.
+type Permissions struct {
+	AllData     bool     `json:"all_data"`
+	Datasources []string `json:"datasources"`
+	Workflows   []string `json:"workflows"`
+	Features    []string `json:"features"`
 }
 
-type accessDatasource struct {
-	Type        string `json:"type"`
-	Name        string `json:"name"`
-	Description string `json:"description,omitempty"`
+// Datasource reports whether the connection may query the datasource with
+// this "<type>/<name>" id.
+func (p Permissions) Datasource(id string) bool {
+	return p.AllData || slices.Contains(p.Datasources, id)
 }
 
-type accessWorkflow struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
+// DatasourceOfType reports whether the connection may query any datasource
+// of this type.
+func (p Permissions) DatasourceOfType(typ string) bool {
+	return p.AllData || slices.ContainsFunc(p.Datasources, func(id string) bool { return strings.HasPrefix(id, typ+"/") })
 }
 
-func (s *Service) accessFor(ctx context.Context, principal string) (accessSummary, []permissionInfo) {
-	summary := accessSummary{Datasources: []accessDatasource{}, Workflows: []accessWorkflow{}}
+// DatasourcesOfType lists the names of the granted datasources of this type.
+// It is empty when AllData covers them all.
+func (p Permissions) DatasourcesOfType(typ string) []string {
+	var names []string
 
-	headers, err := s.proxyHeaders(ctx, principal, summaryClientID, summaryGrantID, []string{proxy.ScopeRead})
-	if err == nil {
-		var ds proxy.DatasourcesResponse
-		if err := s.proxyGet(ctx, "/datasources", headers, &ds); err != nil {
-			s.log.WithError(err).Warn("Reading datasources for the consent page failed")
+	for _, id := range p.Datasources {
+		if name, ok := strings.CutPrefix(id, typ+"/"); ok {
+			names = append(names, name)
 		}
-
-		for _, list := range [][]types.DatasourceInfo{ds.ClickHouseInfo, ds.PrometheusInfo, ds.LokiInfo, ds.BenchmarkoorInfo} {
-			for _, info := range list {
-				summary.Datasources = append(summary.Datasources, accessDatasource{Type: info.Type, Name: info.Name, Description: firstLine(info.Description)})
-			}
-		}
-
-		var wf struct {
-			Workflows []struct {
-				ID          string `json:"id"`
-				Description string `json:"description"`
-			} `json:"workflows"`
-		}
-
-		if dispatchable, err := s.proxyHeaders(ctx, principal, summaryClientID, summaryGrantID, []string{proxy.ScopeTrigger}); err != nil {
-			s.log.WithError(err).Debug("No upstream token for the consent page's workflows")
-		} else if err := s.proxyGet(ctx, "/workflows", dispatchable, &wf); err != nil {
-			s.log.WithError(err).Debug("Reading workflows for the consent page failed")
-		}
-
-		for _, w := range wf.Workflows {
-			summary.Workflows = append(summary.Workflows, accessWorkflow{ID: w.ID, Name: firstNonEmpty(w.Description, w.ID)})
-		}
-	} else {
-		s.log.WithError(err).Warn("No upstream token for the consent page")
 	}
 
-	read := permissionInfo{
-		ID: "read", Label: "Read data",
-		Description: "Query ClickHouse, Prometheus and the explorers, and read docs and workflow status.",
-		Default:     true, Available: len(summary.Datasources) > 0,
+	return names
+}
+
+// Workflow reports whether the connection may start and follow the workflow.
+func (p Permissions) Workflow(id string) bool {
+	return slices.Contains(p.Workflows, id)
+}
+
+// Feature reports whether the connection was granted the feature.
+func (p Permissions) Feature(name string) bool {
+	return slices.Contains(p.Features, name)
+}
+
+// NodeRead reports whether the connection may make read-only Ethereum node
+// requests.
+func (p Permissions) NodeRead() bool {
+	return p.AllData || p.Feature(proxy.FeatureEthNode)
+}
+
+// Actions reports whether the connection may do anything with side effects:
+// start a workflow, use the faucet or publish uploads.
+func (p Permissions) Actions() bool {
+	return len(p.Workflows) > 0 || p.Feature(proxy.FeatureFaucet) || p.Feature(proxy.FeatureUploads)
+}
+
+func (p Permissions) empty() bool {
+	return !p.AllData && len(p.Datasources) == 0 && len(p.Workflows) == 0 && len(p.Features) == 0
+}
+
+func (p Permissions) normalized() Permissions {
+	p.Datasources = nonNil(p.Datasources)
+	p.Workflows = nonNil(p.Workflows)
+	p.Features = nonNil(p.Features)
+
+	return p
+}
+
+func (p Permissions) delegated() proxy.DelegatedPermissions {
+	return proxy.DelegatedPermissions{
+		AllData:     p.AllData,
+		Datasources: p.Datasources,
+		Workflows:   p.Workflows,
+		Features:    p.Features,
 	}
-	if !read.Available {
-		read.UnavailableReason = "Your account has no datasources."
+}
+
+func grantable(access proxy.AccessResponse, requested Permissions) Permissions {
+	out := Permissions{AllData: requested.AllData}
+
+	for _, ds := range access.Datasources {
+		if slices.Contains(requested.Datasources, ds.ID) {
+			out.Datasources = append(out.Datasources, ds.ID)
+		}
 	}
 
-	trigger := permissionInfo{
-		ID: "trigger", Label: "Start workflows",
-		Description: "Start the GitHub workflows you are allowed to run.",
-		Available:   len(summary.Workflows) > 0,
-	}
-	if !trigger.Available {
-		trigger.UnavailableReason = "Your account can't start any workflows."
+	for _, w := range access.Workflows {
+		if slices.Contains(requested.Workflows, w.ID) {
+			out.Workflows = append(out.Workflows, w.ID)
+		}
 	}
 
-	return summary, []permissionInfo{read, trigger}
+	for _, f := range access.Features {
+		if slices.Contains(requested.Features, f) {
+			out.Features = append(out.Features, f)
+		}
+	}
+
+	return out.normalized()
+}
+
+func defaultPermissions(access proxy.AccessResponse) Permissions {
+	p := Permissions{AllData: true}
+	if slices.Contains(access.Features, proxy.FeatureEthNode) {
+		p.Features = []string{proxy.FeatureEthNode}
+	}
+
+	return p.normalized()
+}
+
+func (s *Service) accessFor(ctx context.Context, principal string) (proxy.AccessResponse, error) {
+	var access proxy.AccessResponse
+
+	headers, err := s.proxyHeaders(ctx, principal, accessClientID, accessGrantID, Permissions{})
+	if err != nil {
+		return access, err
+	}
+
+	if err := s.proxyGet(ctx, "/access", headers, &access); err != nil {
+		return access, err
+	}
+
+	if access.Datasources == nil {
+		access.Datasources = []proxy.AccessDatasource{}
+	}
+
+	if access.Workflows == nil {
+		access.Workflows = []proxy.AccessWorkflow{}
+	}
+
+	access.Features = nonNil(access.Features)
+
+	return access, nil
 }
 
 func (s *Service) proxyGet(ctx context.Context, path string, headers http.Header, v any) error {
@@ -102,14 +168,4 @@ func (s *Service) proxyGet(ctx context.Context, path string, headers http.Header
 	}
 
 	return json.NewDecoder(resp.Body).Decode(v)
-}
-
-func firstLine(s string) string {
-	for i, r := range s {
-		if r == '\n' {
-			return s[:i]
-		}
-	}
-
-	return s
 }

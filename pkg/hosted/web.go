@@ -26,29 +26,6 @@ const (
 	csrfHeader      = "X-Panda-CSRF"
 )
 
-type permissionInfo struct {
-	ID                string `json:"id"`
-	Label             string `json:"label"`
-	Description       string `json:"description"`
-	Default           bool   `json:"default"`
-	Available         bool   `json:"available"`
-	UnavailableReason string `json:"unavailable_reason,omitempty"`
-}
-
-var permissionScopes = map[string]string{"read": proxy.ScopeRead, "trigger": proxy.ScopeTrigger}
-
-func permissionsFromScopes(scopes []string) []string {
-	out := []string{}
-
-	for _, id := range []string{"read", "trigger"} {
-		if slices.Contains(scopes, permissionScopes[id]) {
-			out = append(out, id)
-		}
-	}
-
-	return out
-}
-
 type agentInfo struct {
 	ClientID string `json:"client_id"`
 	Name     string `json:"name"`
@@ -97,6 +74,7 @@ func (s *Service) webAPI(r chi.Router) {
 	r.Group(func(r chi.Router) {
 		r.Use(s.requireSession)
 		r.Get("/session", s.handleSession)
+		r.Get("/access", s.handleAccess)
 		r.Get("/connections", s.handleListConnections)
 		r.Patch("/connections/{id}", s.handleUpdateConnection)
 		r.Delete("/connections/{id}", s.handleRevokeConnection)
@@ -166,6 +144,44 @@ func (s *Service) requireSession(next http.Handler) http.Handler {
 	})
 }
 
+// PersonMiddleware authenticates a signed-in person's browser session for
+// pages served outside the web app. Signed-out GET requests are sent to sign
+// in and come back afterwards; other methods need the X-Panda-CSRF header.
+func (s *Service) PersonMiddleware(next http.Handler) http.Handler {
+	session := s.requireSession(next)
+
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet && !s.hasSession(r) {
+			http.Redirect(w, r, "/auth/login?return_to="+url.QueryEscape(safeReturnTo(r.URL.RequestURI())), http.StatusFound)
+			return
+		}
+
+		session.ServeHTTP(w, r)
+	})
+}
+
+func (s *Service) hasSession(r *http.Request) bool {
+	cookie, err := r.Cookie(sessionCookie)
+	if err != nil {
+		return false
+	}
+
+	_, err = s.store.sessionPrincipal(r.Context(), sessionHash(cookie.Value))
+
+	return !errors.Is(err, errNotFound)
+}
+
+// PersonFrom returns the principal of a request authenticated by
+// PersonMiddleware.
+func PersonFrom(ctx context.Context) (string, bool) {
+	u, ok := ctx.Value(webUserKey{}).(*webUser)
+	if !ok || u == nil {
+		return "", false
+	}
+
+	return u.Principal, true
+}
+
 func (s *Service) isAdmin(u user) bool {
 	if slices.Contains(s.cfg.Admins.Principals, u.Principal) {
 		return true
@@ -199,13 +215,13 @@ func (s *Service) handleSession(w http.ResponseWriter, r *http.Request) {
 }
 
 type connectionView struct {
-	ID          string     `json:"id"`
-	Agent       agentInfo  `json:"agent"`
-	Permissions []string   `json:"permissions"`
-	CreatedAt   time.Time  `json:"created_at"`
-	LastUsedAt  *time.Time `json:"last_used_at"`
-	ExpiresAt   time.Time  `json:"expires_at"`
-	Calls7d     int64      `json:"calls_7d"`
+	ID          string      `json:"id"`
+	Agent       agentInfo   `json:"agent"`
+	Permissions Permissions `json:"permissions"`
+	CreatedAt   time.Time   `json:"created_at"`
+	LastUsedAt  *time.Time  `json:"last_used_at"`
+	ExpiresAt   time.Time   `json:"expires_at"`
+	Calls7d     int64       `json:"calls_7d"`
 }
 
 func (s *Service) connectionView(g grantRecord) connectionView {
@@ -215,7 +231,7 @@ func (s *Service) connectionView(g grantRecord) connectionView {
 	return connectionView{
 		ID:          g.ID,
 		Agent:       agent,
-		Permissions: permissionsFromScopes(g.Scopes),
+		Permissions: g.Permissions.normalized(),
 		CreatedAt:   g.CreatedAt,
 		LastUsedAt:  g.LastUsedAt,
 		ExpiresAt:   g.lastActivity().Add(s.cfg.IdleExpiry),
@@ -241,26 +257,46 @@ func (s *Service) handleListConnections(w http.ResponseWriter, r *http.Request) 
 	writeJSON(w, http.StatusOK, map[string]any{"connections": views})
 }
 
-func scopesFromPermissions(ids []string) ([]string, bool) {
-	var scopes []string
-
-	for _, id := range ids {
-		scope, ok := permissionScopes[id]
-		if !ok {
-			return nil, false
-		}
-
-		if !slices.Contains(scopes, scope) {
-			scopes = append(scopes, scope)
-		}
+func (s *Service) handleAccess(w http.ResponseWriter, r *http.Request) {
+	access, ok := s.personAccess(w, r)
+	if !ok {
+		return
 	}
 
-	return scopes, true
+	writeJSON(w, http.StatusOK, access)
+}
+
+func (s *Service) personAccess(w http.ResponseWriter, r *http.Request) (proxy.AccessResponse, bool) {
+	access, err := s.accessFor(r.Context(), currentUser(r).Principal)
+	if err != nil {
+		s.log.WithError(err).Warn("Reading a person's access from the proxy failed")
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "unavailable", "message": "Could not read what you can access. Try again shortly."})
+
+		return access, false
+	}
+
+	return access, true
+}
+
+func (s *Service) grantedPermissions(w http.ResponseWriter, r *http.Request, requested Permissions) (Permissions, bool) {
+	access, ok := s.personAccess(w, r)
+	if !ok {
+		return Permissions{}, false
+	}
+
+	granted := grantable(access, requested)
+	if granted.empty() {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "bad_request", "message": "Choose at least one permission you have. To remove every permission, revoke the agent."})
+
+		return Permissions{}, false
+	}
+
+	return granted, true
 }
 
 func (s *Service) handleUpdateConnection(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Permissions []string `json:"permissions"`
+		Permissions Permissions `json:"permissions"`
 	}
 
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
@@ -268,24 +304,15 @@ func (s *Service) handleUpdateConnection(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	scopes, ok := scopesFromPermissions(body.Permissions)
-	if !ok || len(scopes) == 0 {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "bad_request", "message": "Choose at least one permission. To remove every permission, revoke the agent."})
-		return
-	}
-
 	u := currentUser(r)
 	id := chi.URLParam(r, "id")
 
-	_, perms := s.accessFor(r.Context(), u.Principal)
-	for _, p := range perms {
-		if !p.Available && slices.Contains(body.Permissions, p.ID) {
-			writeJSON(w, http.StatusForbidden, map[string]string{"error": "forbidden", "message": p.UnavailableReason})
-			return
-		}
+	perms, ok := s.grantedPermissions(w, r, body.Permissions)
+	if !ok {
+		return
 	}
 
-	if err := s.store.updateGrantScopes(r.Context(), u.Principal, id, scopes); err != nil {
+	if err := s.store.updateGrantPermissions(r.Context(), u.Principal, id, perms); err != nil {
 		s.notFoundOr(w, err)
 		return
 	}
@@ -318,13 +345,13 @@ func (s *Service) handleRevokeAll(w http.ResponseWriter, r *http.Request) {
 }
 
 type consentView struct {
-	ID          string           `json:"id"`
-	Flow        string           `json:"flow"`
-	UserCode    string           `json:"user_code,omitempty"`
-	Agent       agentInfo        `json:"agent"`
-	ExpiresAt   time.Time        `json:"expires_at"`
-	Permissions []permissionInfo `json:"permissions"`
-	Access      accessSummary    `json:"access"`
+	ID        string               `json:"id"`
+	Flow      string               `json:"flow"`
+	UserCode  string               `json:"user_code,omitempty"`
+	Agent     agentInfo            `json:"agent"`
+	ExpiresAt time.Time            `json:"expires_at"`
+	Access    proxy.AccessResponse `json:"access"`
+	Defaults  Permissions          `json:"defaults"`
 }
 
 func (s *Service) handleGetConsent(w http.ResponseWriter, r *http.Request) {
@@ -340,44 +367,36 @@ func (s *Service) handleGetConsent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	access, perms := s.accessFor(r.Context(), currentUser(r).Principal)
+	access, ok := s.personAccess(w, r)
+	if !ok {
+		return
+	}
 
 	writeJSON(w, http.StatusOK, consentView{
 		ID: req.ID, Flow: "authorization_code", Agent: agentFromClient(client, ""),
-		ExpiresAt: req.ExpiresAt, Permissions: perms, Access: access,
+		ExpiresAt: req.ExpiresAt, Access: access, Defaults: defaultPermissions(access),
 	})
 }
 
 type decision struct {
-	Decision    string   `json:"decision"`
-	Permissions []string `json:"permissions"`
+	Decision    string      `json:"decision"`
+	Permissions Permissions `json:"permissions"`
 }
 
-func (s *Service) readDecision(w http.ResponseWriter, r *http.Request, perms []permissionInfo) (bool, []string, bool) {
+func (s *Service) readDecision(w http.ResponseWriter, r *http.Request) (bool, Permissions, bool) {
 	var d decision
 	if err := json.NewDecoder(r.Body).Decode(&d); err != nil || (d.Decision != "allow" && d.Decision != "deny") {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "bad_request", "message": "decision must be allow or deny"})
-		return false, nil, false
+		return false, Permissions{}, false
 	}
 
 	if d.Decision == "deny" {
-		return false, nil, true
+		return false, Permissions{}, true
 	}
 
-	var granted []string
+	perms, ok := s.grantedPermissions(w, r, d.Permissions)
 
-	for _, p := range perms {
-		if p.Available && slices.Contains(d.Permissions, p.ID) {
-			granted = append(granted, permissionScopes[p.ID])
-		}
-	}
-
-	if len(granted) == 0 {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "bad_request", "message": "allow at least one permission"})
-		return false, nil, false
-	}
-
-	return true, granted, true
+	return ok, perms, ok
 }
 
 func (s *Service) handleDecideConsent(w http.ResponseWriter, r *http.Request) {
@@ -400,9 +419,7 @@ func (s *Service) handleDecideConsent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	_, perms := s.accessFor(r.Context(), u.Principal)
-
-	allow, scopes, ok := s.readDecision(w, r, perms)
+	allow, perms, ok := s.readDecision(w, r)
 	if !ok {
 		return
 	}
@@ -411,11 +428,10 @@ func (s *Service) handleDecideConsent(w http.ResponseWriter, r *http.Request) {
 		agent := agentFromClient(client, "")
 		grant := grantRecord{
 			ID: "grt_" + randomToken(12), Principal: u.Principal, ClientID: client.ID,
-			AgentName: agent.Name, Product: agent.Product, Scopes: scopes,
+			AgentName: agent.Name, Product: agent.Product, Permissions: perms,
 		}
 
 		req.AuthTime = time.Now()
-		req.Scopes = append(req.Scopes, scopes...)
 		err = s.store.approveAuthRequest(r.Context(), req, grant)
 	} else {
 		err = s.store.denyAuthRequest(r.Context(), req.ID)
@@ -478,11 +494,14 @@ func (s *Service) handleGetDevice(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	access, perms := s.accessFor(r.Context(), currentUser(r).Principal)
+	access, ok := s.personAccess(w, r)
+	if !ok {
+		return
+	}
 
 	writeJSON(w, http.StatusOK, consentView{
 		ID: normalizeUserCode(code), Flow: "device", UserCode: normalizeUserCode(code), Agent: deviceAgent(client, d),
-		ExpiresAt: d.ExpiresAt, Permissions: perms, Access: access,
+		ExpiresAt: d.ExpiresAt, Access: access, Defaults: defaultPermissions(access),
 	})
 }
 
@@ -508,9 +527,7 @@ func (s *Service) handleDecideDevice(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	_, perms := s.accessFor(r.Context(), u.Principal)
-
-	allow, scopes, ok := s.readDecision(w, r, perms)
+	allow, perms, ok := s.readDecision(w, r)
 	if !ok {
 		return
 	}
@@ -521,7 +538,7 @@ func (s *Service) handleDecideDevice(w http.ResponseWriter, r *http.Request) {
 		agent := deviceAgent(client, d)
 		grant = &grantRecord{
 			ID: "grt_" + randomToken(12), Principal: u.Principal, ClientID: client.ID,
-			AgentName: agent.Name, Product: agent.Product, Scopes: scopes,
+			AgentName: agent.Name, Product: agent.Product, Permissions: perms,
 		}
 	}
 

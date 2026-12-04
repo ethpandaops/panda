@@ -21,8 +21,10 @@ import (
 // with variants expose one resource per variant, with id
 // "<kind>/<name>#<variant name, or index when unnamed>". Workflows are keyed
 // by their github.workflows id. The context says whether the request is
-// delegated to an agent, which delegation scopes the person granted it, and
-// whether it is an Ethereum node request that only reads (nodeRead).
+// delegated to an agent, what the person granted it (allData, datasources,
+// workflows and features; empty when not delegated), and whether it is an
+// Ethereum node request that only reads (nodeRead). A granted datasource
+// covers all of its variants.
 const PolicySchema = `
 entity Group;
 entity User in [Group] { username: String };
@@ -31,7 +33,14 @@ entity Datasource { kind: String, name: String, variant?: String };
 entity Feature;
 entity Workflow { repository: String, workflow: String };
 
-type RequestContext = { delegated: Bool, scopes: Set<String>, nodeRead: Bool };
+type RequestContext = {
+  delegated: Bool,
+  allData: Bool,
+  datasources: Set<Datasource>,
+  workflows: Set<Workflow>,
+  features: Set<Feature>,
+  nodeRead: Bool
+};
 
 action query appliesTo { principal: [User, ServiceAccount], resource: [Datasource], context: RequestContext };
 action use appliesTo { principal: [User, ServiceAccount], resource: [Feature], context: RequestContext };
@@ -39,12 +48,11 @@ action dispatch appliesTo { principal: [User, ServiceAccount], resource: [Workfl
 action read appliesTo { principal: [User, ServiceAccount], resource: [Workflow], context: RequestContext };
 `
 
-// Delegation scopes an agent can hold. ScopeRead covers queries, workflow
-// status and read-only node requests; ScopeTrigger covers workflow dispatch.
-// No scope covers the other features.
+// Features a person can grant an agent in DelegatedPermissions.Features.
 const (
-	ScopeRead    = "panda:read"
-	ScopeTrigger = "panda:trigger"
+	FeatureEthNode = "ethnode"
+	FeatureFaucet  = "faucet"
+	FeatureUploads = "uploads"
 )
 
 const builtinPolicyPrefix = "panda:"
@@ -54,10 +62,14 @@ const delegationPolicy = `
 forbid (principal, action, resource)
 when { context.delegated }
 unless {
-  (context.scopes.contains("panda:read") &&
-    (action == Action::"query" || action == Action::"read" ||
-      (action == Action::"use" && resource == Feature::"ethnode" && context.nodeRead))) ||
-  (context.scopes.contains("panda:trigger") && action == Action::"dispatch")
+  (action == Action::"query" && resource is Datasource &&
+    (context.allData || context.datasources.contains(resource))) ||
+  ((action == Action::"read" || action == Action::"dispatch") && resource is Workflow &&
+    context.workflows.contains(resource)) ||
+  (action == Action::"use" && resource == Feature::"ethnode" && context.nodeRead &&
+    (context.allData || context.features.contains(Feature::"ethnode"))) ||
+  (action == Action::"use" && (resource == Feature::"faucet" || resource == Feature::"uploads") &&
+    context.features.contains(resource))
 };
 `
 
@@ -148,17 +160,36 @@ func addDelegationPolicies(policies *cedar.PolicySet) {
 	}
 }
 
-func requestContext(delegation *Delegation, nodeRead bool) types.Record {
+func requestContext(delegation *delegationContext, nodeRead bool) types.Record {
 	if delegation == nil {
-		return types.NewRecord(types.RecordMap{"delegated": types.False, "scopes": types.NewSet(), "nodeRead": types.Boolean(nodeRead)})
+		delegation = &delegationContext{}
 	}
 
-	scopes := make([]types.Value, 0, len(delegation.Scopes))
-	for _, scope := range delegation.Scopes {
-		scopes = append(scopes, types.String(scope))
+	return types.NewRecord(types.RecordMap{
+		"delegated":   types.Boolean(delegation.delegated),
+		"allData":     types.Boolean(delegation.allData),
+		"datasources": entitySet(delegation.datasources),
+		"workflows":   entitySet(delegation.workflows),
+		"features":    entitySet(delegation.features),
+		"nodeRead":    types.Boolean(nodeRead),
+	})
+}
+
+type delegationContext struct {
+	delegated   bool
+	allData     bool
+	datasources []types.EntityUID
+	workflows   []types.EntityUID
+	features    []types.EntityUID
+}
+
+func entitySet(uids []types.EntityUID) types.Set {
+	values := make([]types.Value, 0, len(uids))
+	for _, uid := range uids {
+		values = append(values, uid)
 	}
 
-	return types.NewRecord(types.RecordMap{"delegated": types.True, "scopes": types.NewSet(scopes...), "nodeRead": types.Boolean(nodeRead)})
+	return types.NewSet(values...)
 }
 
 func principalEntity(user *AuthUser) types.Entity {

@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -32,8 +33,8 @@ const (
 	deviceWaitMax        = 60 * time.Second
 	delegationLifetime   = time.Minute
 	mcpPath              = "/mcp"
-	summaryClientID      = "panda-hosted"
-	summaryGrantID       = "consent-summary"
+	accessClientID       = "panda-hosted"
+	accessGrantID        = "access"
 	wwwAuthenticateRealm = "panda"
 	gcInterval           = 10 * time.Minute
 	gcRetention          = 35 * 24 * time.Hour
@@ -225,6 +226,11 @@ func (s *Service) collectGarbage(ctx context.Context) {
 	}
 }
 
+// BaseURL is the public URL people and agents reach hosted panda on.
+func (s *Service) BaseURL() string {
+	return s.cfg.BaseURL
+}
+
 // MCPURL is the URL agents add as an MCP server.
 func (s *Service) MCPURL() string {
 	return s.cfg.BaseURL + mcpPath
@@ -234,7 +240,7 @@ func (s *Service) MCPURL() string {
 func (s *Service) Routes(r chi.Router) {
 	r.With(s.limits.authorize.middleware, s.addIssuerToRedirects, s.authorizeParams).Handle("/authorize", s.provider)
 	r.With(s.addIssuerToRedirects).Handle("/authorize/callback", http.HandlerFunc(s.handleAuthorizeCallback))
-	r.With(s.limits.token.middleware, s.tokenScratch).Handle("/oauth/token", s.provider)
+	r.With(s.limits.token.middleware, s.tokenScratch, ignoreUnknownRefreshScopes).Handle("/oauth/token", s.provider)
 	r.With(s.limits.token.middleware).Handle("/revoke", s.provider)
 	r.With(s.limits.device.middleware, s.captureDeviceAgentName).Handle("/device_authorization", s.provider)
 
@@ -265,7 +271,7 @@ func (s *Service) handleResourceMetadata(w http.ResponseWriter, _ *http.Request)
 		"resource_name":            "panda",
 		"authorization_servers":    []string{s.cfg.BaseURL},
 		"bearer_methods_supported": []string{"header"},
-		"scopes_supported":         []string{oidc.ScopeOfflineAccess},
+		"scopes_supported":         []string{pandaScope, oidc.ScopeOfflineAccess},
 	})
 }
 
@@ -276,7 +282,7 @@ func (s *Service) handleServerMetadata(w http.ResponseWriter, r *http.Request) {
 	cfg.RegistrationEndpoint = s.cfg.BaseURL + "/oauth/register"
 	cfg.ClientIDMetadataDocumentSupported = true
 	cfg.CodeChallengeMethodsSupported = []oidc.CodeChallengeMethod{oidc.CodeChallengeMethodS256}
-	cfg.ScopesSupported = []string{oidc.ScopeOpenID, oidc.ScopeOfflineAccess}
+	cfg.ScopesSupported = []string{pandaScope, oidc.ScopeOfflineAccess}
 	cfg.ResponseTypesSupported = []string{string(oidc.ResponseTypeCode)}
 	cfg.ResponseModesSupported = []string{string(oidc.ResponseModeQuery)}
 	cfg.IntrospectionEndpoint = ""
@@ -447,7 +453,7 @@ func (s *Service) authorizeParams(next http.Handler) http.Handler {
 		}
 
 		if strings.TrimSpace(r.Form.Get("scope")) == "" {
-			r.Form.Set("scope", proxy.ScopeRead)
+			r.Form.Set("scope", pandaScope)
 		}
 
 		next.ServeHTTP(w, r)
@@ -457,6 +463,28 @@ func (s *Service) authorizeParams(next http.Handler) http.Handler {
 func (s *Service) tokenScratch(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		next.ServeHTTP(w, r.WithContext(withTokenScratch(r.Context())))
+	})
+}
+
+// ignoreUnknownRefreshScopes drops scopes a refresh request cannot narrow to,
+// which zitadel/oidc would otherwise refuse with invalid_scope.
+func ignoreUnknownRefreshScopes(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && r.ParseForm() == nil && r.PostForm.Get("grant_type") == string(oidc.GrantTypeRefreshToken) && r.PostForm.Has("scope") {
+			kept := slices.DeleteFunc(strings.Fields(r.PostForm.Get("scope")), func(scope string) bool {
+				return !slices.Contains(refreshScopes, scope)
+			})
+
+			for _, form := range []url.Values{r.PostForm, r.Form} {
+				if len(kept) == 0 {
+					form.Del("scope")
+				} else {
+					form.Set("scope", strings.Join(kept, " "))
+				}
+			}
+		}
+
+		next.ServeHTTP(w, r)
 	})
 }
 
@@ -506,18 +534,9 @@ type Caller struct {
 	ClientID  string
 	AgentName string
 	Product   string
-	Scopes    []string
-}
-
-// Can reports whether the person granted the agent scope.
-func (c *Caller) Can(scope string) bool {
-	for _, s := range c.Scopes {
-		if s == scope {
-			return true
-		}
-	}
-
-	return false
+	// Permissions are what the person granted the connection when the
+	// request was authenticated.
+	Permissions Permissions
 }
 
 type callerKey struct{}
@@ -549,14 +568,52 @@ func CarryCaller(dst, src context.Context) context.Context {
 
 // ProxyHeaders returns the headers that authenticate a proxy request as the
 // person, delegated to the agent: their current upstream token and a short
-// assertion that binds the agent's grant and scopes to that token.
+// assertion that binds the connection and its current permissions to that
+// token. It fails once the connection is revoked or expired.
 func ProxyHeaders(ctx context.Context) (http.Header, error) {
 	c, ok := ctx.Value(callerKey{}).(*callerContext)
 	if !ok {
 		return nil, errors.New("no agent connection on this request")
 	}
 
-	return c.service.proxyHeaders(ctx, c.caller.Principal, c.caller.ClientID, c.caller.GrantID, c.caller.Scopes)
+	grant, err := c.service.store.getGrant(ctx, c.caller.GrantID)
+	if err != nil && !errors.Is(err, errNotFound) {
+		return nil, err
+	}
+
+	if err != nil || grant.Principal != c.caller.Principal || !grant.active(time.Now(), c.service.cfg.IdleExpiry) {
+		return nil, errGrantInactive
+	}
+
+	return c.service.proxyHeaders(ctx, grant.Principal, grant.ClientID, grant.ID, grant.Permissions)
+}
+
+// WithConnection returns ctx acting through the person's connection grantID,
+// for requests the person makes themselves on a connection's behalf, such as
+// publishing an upload the agent prepared.
+func (s *Service) WithConnection(ctx context.Context, principal, grantID string) (context.Context, error) {
+	grant, err := s.store.getGrant(ctx, grantID)
+	if err != nil && !errors.Is(err, errNotFound) {
+		return ctx, err
+	}
+
+	if err != nil || grant.Principal != principal || !grant.active(time.Now(), s.cfg.IdleExpiry) {
+		return ctx, errGrantInactive
+	}
+
+	return context.WithValue(ctx, callerKey{}, &callerContext{caller: callerFromGrant(grant, ""), service: s}), nil
+}
+
+func callerFromGrant(g grantRecord, username string) *Caller {
+	return &Caller{
+		Principal:   g.Principal,
+		Username:    username,
+		GrantID:     g.ID,
+		ClientID:    g.ClientID,
+		AgentName:   g.AgentName,
+		Product:     g.Product,
+		Permissions: g.Permissions,
+	}
 }
 
 // RecordUse counts one call on the request's connection.
@@ -571,7 +628,7 @@ func RecordUse(ctx context.Context, failed, denied bool) {
 	}
 }
 
-func (s *Service) proxyHeaders(ctx context.Context, principal, clientID, grantID string, scopes []string) (http.Header, error) {
+func (s *Service) proxyHeaders(ctx context.Context, principal, clientID, grantID string, perms Permissions) (http.Header, error) {
 	tok, err := s.upstream.token(ctx, principal)
 	if err != nil {
 		return nil, err
@@ -588,10 +645,10 @@ func (s *Service) proxyHeaders(ctx context.Context, principal, clientID, grantID
 			ExpiresAt: jwt.NewNumericDate(now.Add(delegationLifetime)),
 			ID:        randomToken(12),
 		},
-		TokenHash: proxy.TokenHash(tok.raw),
-		ClientID:  clientID,
-		GrantID:   grantID,
-		Scope:     strings.Join(scopes, " "),
+		TokenHash:   proxy.TokenHash(tok.raw),
+		ClientID:    clientID,
+		GrantID:     grantID,
+		Permissions: perms.delegated(),
 	}
 
 	token := jwt.NewWithClaims(jwt.SigningMethodES256, claims)
@@ -675,15 +732,7 @@ func (s *Service) authenticateAgent(r *http.Request) (*Caller, error) {
 		return nil, errors.New("unknown person")
 	}
 
-	return &Caller{
-		Principal: principal,
-		Username:  u.Username,
-		GrantID:   grant.ID,
-		ClientID:  grant.ClientID,
-		AgentName: grant.AgentName,
-		Product:   grant.Product,
-		Scopes:    intersectScopes(access.Scopes, grant.Scopes),
-	}, nil
+	return callerFromGrant(grant, u.Username), nil
 }
 
 func unavailableMessage(err error) string {

@@ -28,8 +28,8 @@ type OIDCIssuerConfig struct {
 	PrincipalClaims string `yaml:"principal_claims,omitempty"`
 	// Delegation, when set, makes this issuer and client an agent-delegation
 	// profile: its tokens are accepted only together with a delegation
-	// assertion in the X-Panda-Delegation header, and the assertion's scopes
-	// cap what the request may do.
+	// assertion in the X-Panda-Delegation header, and the assertion's
+	// permissions cap what the request may do.
 	Delegation *DelegationConfig `yaml:"delegation,omitempty"`
 }
 

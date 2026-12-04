@@ -7,7 +7,7 @@ import { ConsentPanel, ConsentShell, type Decision } from "@/components/consent-
 import { ConsentSkeleton } from "@/components/consent-skeleton";
 import { RequireSession } from "@/components/require-session";
 import { ErrorState, PageState, Spinner } from "@/components/states";
-import { api, ApiError, queryKeys, type Permission, type Session } from "@/lib/api";
+import { api, ApiError, queryKeys, type Permissions, type Session } from "@/lib/api";
 
 export function ConsentPage() {
   const { requestId } = useParams({ from: "/consent/$requestId" });
@@ -27,7 +27,7 @@ function Consent({ requestId, session }: { requestId: string; session: Session }
   });
   const [redirecting, setRedirecting] = useState(false);
   const decide = useMutation({
-    mutationFn: (vars: { decision: Decision; permissions: Permission[] }) =>
+    mutationFn: (vars: { decision: Decision; permissions: Permissions }) =>
       api.decideConsent(requestId, vars.decision, vars.permissions),
     onSuccess: (data) => {
       const target = new URL(data.redirect_url, window.location.origin);

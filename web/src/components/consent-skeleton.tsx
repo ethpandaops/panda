@@ -14,8 +14,10 @@ export function ConsentSkeleton() {
         <Skeleton className="mt-3 h-4 w-40" />
       </div>
       <Skeleton className="mt-7 h-20 w-full rounded-lg" />
-      <Skeleton className="mt-7 h-4 w-32" />
-      <Skeleton className="mt-3 h-36 w-full rounded-lg" />
+      <Skeleton className="mt-7 h-4 w-12" />
+      <Skeleton className="mt-3 h-48 w-full rounded-lg" />
+      <Skeleton className="mt-6 h-4 w-16" />
+      <Skeleton className="mt-3 h-24 w-full rounded-lg" />
       <div className="mt-8 grid grid-cols-2 gap-3">
         <Skeleton className="h-10 rounded-md" />
         <Skeleton className="h-10 rounded-md" />

@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { api, queryKeys, type Connection, type Permission } from "@/lib/api";
+import { api, queryKeys, type Connection, type Permissions } from "@/lib/api";
 
 type Snapshot = { connections: Connection[] } | undefined;
 
@@ -31,7 +31,7 @@ function errorMessage(err: unknown) {
 export function useUpdatePermissions() {
   const cache = useConnectionsCache();
   return useMutation({
-    mutationFn: (vars: { connection: Connection; permissions: Permission[] }) =>
+    mutationFn: (vars: { connection: Connection; permissions: Permissions }) =>
       api.updateConnection(vars.connection.id, vars.permissions),
     onMutate: (vars) =>
       cache.snapshot((list) =>

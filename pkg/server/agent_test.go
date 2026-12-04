@@ -14,8 +14,10 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/mark3labs/mcp-go/client"
 	"github.com/mark3labs/mcp-go/mcp"
+	mcpserver "github.com/mark3labs/mcp-go/server"
 	"github.com/sirupsen/logrus"
 
+	"github.com/ethpandaops/panda/pkg/hosted"
 	"github.com/ethpandaops/panda/pkg/module"
 	"github.com/ethpandaops/panda/pkg/proxy"
 	"github.com/ethpandaops/panda/pkg/resource"
@@ -129,7 +131,7 @@ func TestAgentMCPIsTheSameLocallyAndHosted(t *testing.T) {
 
 	hosted := listTools(t, hostedClient)
 	if _, ok := hosted["trigger"]; ok || len(hosted) != 2 {
-		t.Fatalf("hosted tools without the trigger scope = %v, want search and query", hosted)
+		t.Fatalf("hosted tools without a connection = %v, want search and query", hosted)
 	}
 
 	for name, tool := range hosted {
@@ -246,5 +248,154 @@ func TestSearchReturnsOperationsAndKnowledge(t *testing.T) {
 
 	if text, isErr := callTool(t, c, "search", map[string]any{"query": "x", "tag": "finality"}); !isErr {
 		t.Fatalf("tag without type=runbooks = %q, want an error", text)
+	}
+}
+
+func connectionMCPHandler(svc *service, perms hosted.Permissions) http.Handler {
+	caller := agentCaller{conn: &hosted.Caller{Principal: "alice", GrantID: "grt_test", Permissions: perms}}
+
+	r := chi.NewRouter()
+	r.Handle("/mcp", mcpserver.NewStreamableHTTPServer(
+		svc.newAgentMCPServer(func(context.Context) (agentCaller, bool) { return caller, true }),
+		mcpserver.WithStateLess(true),
+	))
+
+	return r
+}
+
+func searchOps(t *testing.T, c *client.Client, query string) map[string]agentSearchOperation {
+	t.Helper()
+
+	text, isErr := callTool(t, c, "search", map[string]any{"query": query})
+	if isErr {
+		t.Fatalf("search %q failed: %s", query, text)
+	}
+
+	var result agentSearchResult
+	if err := json.Unmarshal([]byte(text), &result); err != nil {
+		t.Fatalf("decoding %q: %v", text, err)
+	}
+
+	ops := make(map[string]agentSearchOperation, len(result.Operations))
+	for _, op := range result.Operations {
+		ops[op.ID] = op
+	}
+
+	return ops
+}
+
+func argEnum(op agentSearchOperation, name string) []string {
+	for _, a := range op.Args {
+		if a.Name == name {
+			return a.Enum
+		}
+	}
+
+	return nil
+}
+
+func TestHostedConnectionOnlyQueriesGrantedDatasources(t *testing.T) {
+	t.Parallel()
+
+	transport := &recordingTransport{body: "x\n1\n", contentType: "text/tab-separated-values"}
+	svc := hostedTestService(t, transport, []proxy.ClientRoute{{
+		Name:   "hosted",
+		Client: &routingProxyClient{url: "https://hosted.proxy", clickhouse: []types.DatasourceInfo{{Name: "xatu"}, {Name: "secret"}}},
+	}})
+
+	c, _ := connectMCP(t, connectionMCPHandler(svc, hosted.Permissions{Datasources: []string{"clickhouse/xatu"}}))
+
+	if _, ok := listTools(t, c)["trigger"]; ok {
+		t.Fatal("trigger is listed for a connection without actions")
+	}
+
+	ops := searchOps(t, c, "query clickhouse prometheus node workflow")
+	if enum := argEnum(ops["clickhouse.query"], "datasource"); !slices.Equal(enum, []string{"xatu"}) {
+		t.Fatalf("clickhouse.query datasources = %v, want [xatu]", enum)
+	}
+
+	for id := range ops {
+		if strings.HasPrefix(id, "prometheus.") || strings.HasPrefix(id, "ethnode.") || strings.HasPrefix(id, "workflows.") {
+			t.Fatalf("search offered %s to a connection without it", id)
+		}
+	}
+
+	text, isErr := callTool(t, c, "query", map[string]any{
+		"operation": "clickhouse.query",
+		"args":      map[string]any{"datasource": "secret", "sql": "SELECT 1"},
+	})
+	if !isErr || !strings.Contains(text, `may not query clickhouse datasource "secret"`) || !strings.Contains(text, "xatu") {
+		t.Fatalf("query on secret = %q (error %v), want a refusal naming xatu", text, isErr)
+	}
+
+	if transport.last != nil {
+		t.Fatalf("a refused query reached the proxy at %s", transport.last.URL)
+	}
+
+	text, isErr = callTool(t, c, "query", map[string]any{
+		"operation": "clickhouse.query",
+		"args":      map[string]any{"datasource": "xatu", "sql": "SELECT 1"},
+	})
+	if isErr || text != "x\n1\n" {
+		t.Fatalf("query on xatu = %q (error %v), want the proxy's rows", text, isErr)
+	}
+}
+
+func TestHostedConnectionOnlyDispatchesGrantedWorkflows(t *testing.T) {
+	t.Parallel()
+
+	transport := &recordingTransport{body: `{"workflow_url":"https://example.com/run"}`, contentType: "application/json"}
+	svc := hostedTestService(t, transport, []proxy.ClientRoute{{
+		Name:   "hosted",
+		Client: &routingProxyClient{url: "https://hosted.proxy"},
+	}})
+
+	c, _ := connectMCP(t, connectionMCPHandler(svc, hosted.Permissions{Workflows: []string{"deploy"}}))
+
+	if _, ok := listTools(t, c)["trigger"]; !ok {
+		t.Fatal("trigger is not listed for a connection with a workflow")
+	}
+
+	ops := searchOps(t, c, "workflow clickhouse faucet upload")
+
+	dispatch, ok := ops["workflows.dispatch"]
+	if !ok || dispatch.Tool != "trigger" || !slices.Equal(argEnum(dispatch, "workflow"), []string{"deploy"}) {
+		t.Fatalf("workflows.dispatch = %+v (found %v), want the trigger tool limited to deploy", dispatch, ok)
+	}
+
+	for _, id := range []string{"clickhouse.query", "evm.faucet_start", "uploads.create"} {
+		if _, ok := ops[id]; ok {
+			t.Fatalf("search offered %s to a connection with only a workflow", id)
+		}
+	}
+
+	text, isErr := callTool(t, c, "trigger", map[string]any{"operation": "workflows.dispatch", "args": map[string]any{"workflow": "release"}})
+	if !isErr || !strings.Contains(text, `may not use workflow "release"`) || transport.last != nil {
+		t.Fatalf("dispatching release = %q (error %v), want a refusal before the proxy", text, isErr)
+	}
+
+	text, isErr = callTool(t, c, "trigger", map[string]any{"operation": "workflows.dispatch", "args": map[string]any{"workflow": "deploy"}})
+	if isErr || transport.last == nil || transport.last.URL.Path != "/workflows/dispatch" {
+		t.Fatalf("dispatching deploy = %q (error %v), want it sent to the proxy", text, isErr)
+	}
+}
+
+func TestLocalSearchOffersEveryOperation(t *testing.T) {
+	t.Parallel()
+
+	c, _ := connectMCP(t, localMCPHandler(localAgentService(t, &recordingTransport{})))
+
+	ops := searchOps(t, c, "faucet upload dispatch ethnode")
+	for id, tool := range map[string]string{"evm.faucet_start": "trigger", "uploads.create": "trigger", "workflows.dispatch": "trigger", "ethnode.list_networks": "query"} {
+		op, ok := ops[id]
+		if !ok || op.Tool != tool {
+			t.Fatalf("local search %s = %+v (found %v), want it on %s", id, op, ok, tool)
+		}
+
+		for _, a := range op.Args {
+			if len(a.Enum) > 0 {
+				t.Fatalf("local %s limits %s to %v", id, a.Name, a.Enum)
+			}
+		}
 	}
 }

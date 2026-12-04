@@ -1,5 +1,5 @@
 import { delay, http, HttpResponse } from "msw";
-import { API_BASE, type Connection, type Permission } from "@/lib/api";
+import { API_BASE, type Connection, type Permissions } from "@/lib/api";
 import * as fixtures from "@/mocks/fixtures";
 
 export type Scenario = "default" | "empty" | "signedout" | "error" | "user";
@@ -63,11 +63,16 @@ export const handlers = [
     return guard() ?? HttpResponse.json({ connections: connections() });
   }),
 
+  http.get(api("/access"), async () => {
+    await delay(300);
+    return guard() ?? HttpResponse.json(fixtures.access);
+  }),
+
   http.patch(api("/connections/:id"), async ({ params, request }) => {
     await delay(400);
     const blocked = guard();
     if (blocked) return blocked;
-    const body = (await request.json()) as { permissions: Permission[] };
+    const body = (await request.json()) as { permissions: Permissions };
     const conn = connections().find((c) => c.id === params.id);
     if (!conn) return error(404, "not_found", "That connection no longer exists.");
     conn.permissions = body.permissions;

@@ -309,9 +309,24 @@ func (f *fakeIdP) handleToken(w http.ResponseWriter, r *http.Request) {
 type proxyCall struct {
 	Path   string
 	Bearer string
-	Client string `json:"client_id"`
-	Grant  string `json:"grant_id"`
-	Scope  string `json:"scope"`
+	Client string      `json:"client_id"`
+	Grant  string      `json:"grant_id"`
+	Perm   Permissions `json:"perm"`
+}
+
+func assertionClaims(t *testing.T, assertion string) proxyCall {
+	t.Helper()
+
+	parts := strings.Split(assertion, ".")
+	require.Len(t, parts, 3)
+
+	payload, err := base64.RawURLEncoding.DecodeString(parts[1])
+	require.NoError(t, err)
+
+	var call proxyCall
+	require.NoError(t, json.Unmarshal(payload, &call))
+
+	return call
 }
 
 type fakeProxy struct {
@@ -343,10 +358,15 @@ func newFakeProxy(t *testing.T) (*httptest.Server, *fakeProxy) {
 		fp.mu.Unlock()
 
 		switch r.URL.Path {
-		case "/datasources":
-			_, _ = w.Write([]byte(`{"clickhouse_info":[{"type":"clickhouse","name":"xatu"}]}`))
-		case "/workflows":
-			_, _ = w.Write([]byte(`{"workflows":[{"id":"deploy","description":"Deploy"}]}`))
+		case "/access":
+			_, _ = w.Write([]byte(`{
+				"datasources":[
+					{"id":"clickhouse/xatu","type":"clickhouse","name":"xatu"},
+					{"id":"prometheus/metrics","type":"prometheus","name":"metrics"}
+				],
+				"workflows":[{"id":"deploy","name":"example/app/deploy.yml","description":"Deploy"}],
+				"features":["ethnode","faucet"]
+			}`))
 		default:
 			http.NotFound(w, r)
 		}
@@ -416,7 +436,28 @@ func newTestEnv(t *testing.T, configure ...func(*Config)) *testEnv {
 			return
 		}
 
-		writeJSON(w, http.StatusOK, map[string]string{"authorization": headers.Get("Authorization")})
+		writeJSON(w, http.StatusOK, map[string]string{
+			"authorization": headers.Get("Authorization"),
+			"delegation":    headers.Get(proxy.DelegationHeader),
+		})
+	})
+
+	r.With(svc.PersonMiddleware).Get("/test/person/{grant}", func(w http.ResponseWriter, r *http.Request) {
+		principal, _ := PersonFrom(r.Context())
+
+		ctx, err := svc.WithConnection(r.Context(), principal, chi.URLParam(r, "grant"))
+		if err != nil {
+			writeJSON(w, http.StatusForbidden, map[string]string{"error": err.Error()})
+			return
+		}
+
+		headers, err := ProxyHeaders(ctx)
+		if err != nil {
+			writeJSON(w, http.StatusForbidden, map[string]string{"error": err.Error()})
+			return
+		}
+
+		writeJSON(w, http.StatusOK, map[string]string{"delegation": headers.Get(proxy.DelegationHeader)})
 	})
 
 	return &testEnv{t: t, svc: svc, idp: idp, proxy: fp, handler: r}
@@ -587,10 +628,12 @@ func (e *testEnv) consentID(params url.Values) string {
 	return strings.TrimPrefix(loc, consentPath)
 }
 
-func (e *testEnv) decideConsent(session *http.Cookie, id, decision string, permissions ...string) *httptest.ResponseRecorder {
+var allData = Permissions{AllData: true}
+
+func (e *testEnv) decideConsent(session *http.Cookie, id, decision string) *httptest.ResponseRecorder {
 	e.t.Helper()
 
-	return e.web(http.MethodPost, "/consent/"+id, session, map[string]any{"decision": decision, "permissions": permissions})
+	return e.web(http.MethodPost, "/consent/"+id, session, map[string]any{"decision": decision, "permissions": allData})
 }
 
 func (e *testEnv) followCallback(redirectURL string) *url.URL {
@@ -605,12 +648,12 @@ func (e *testEnv) followCallback(redirectURL string) *url.URL {
 	return loc
 }
 
-func (e *testEnv) authCode(session *http.Cookie, clientID string, p pkce, scope string, permissions ...string) string {
+func (e *testEnv) authCode(session *http.Cookie, clientID string, p pkce, scope string) string {
 	e.t.Helper()
 
 	id := e.consentID(authorizeParams(clientID, p, scope))
 
-	rec := e.decideConsent(session, id, "allow", permissions...)
+	rec := e.decideConsent(session, id, "allow")
 	require.Equal(e.t, http.StatusOK, rec.Code, rec.Body.String())
 
 	loc := e.followCallback(decodeJSON[map[string]string](e.t, rec)["redirect_url"])
@@ -636,11 +679,11 @@ type tokenResponse struct {
 	Error        string `json:"error"`
 }
 
-func (e *testEnv) codeTokens(session *http.Cookie, clientID string, scope string, permissions ...string) tokenResponse {
+func (e *testEnv) codeTokens(session *http.Cookie, clientID string, scope string) tokenResponse {
 	e.t.Helper()
 
 	p := newPKCE()
-	code := e.authCode(session, clientID, p, scope, permissions...)
+	code := e.authCode(session, clientID, p, scope)
 
 	rec := e.exchangeCode(clientID, code, p)
 	require.Equal(e.t, http.StatusOK, rec.Code, rec.Body.String())
@@ -683,7 +726,7 @@ func (e *testEnv) deviceToken(deviceCode string) *httptest.ResponseRecorder {
 	}})
 }
 
-func (e *testEnv) deviceTokens(session *http.Cookie, permissions ...string) tokenResponse {
+func (e *testEnv) deviceTokens(session *http.Cookie, permissions Permissions) tokenResponse {
 	e.t.Helper()
 
 	d := e.startDevice()

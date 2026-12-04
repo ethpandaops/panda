@@ -66,8 +66,9 @@ auth:
   #     # to the subject for tokens without them; "required" rejects those.
   #     principal_claims: optional
   #     # Tokens for this client must carry a delegation assertion from hosted
-  #     # panda; its scopes cap every decision (docs/deployments.md). A token
-  #     # whose audiences also match a client without delegation is rejected.
+  #     # panda; its permissions cap every decision (docs/deployments.md). A
+  #     # token whose audiences also match a client without delegation is
+  #     # rejected.
   #     # delegation:
   #     #   issuer: "https://panda.example.com"
   #     #   jwks_url: "https://panda.example.com/keys"

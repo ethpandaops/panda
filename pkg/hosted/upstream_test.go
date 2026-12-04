@@ -13,8 +13,6 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-
-	"github.com/ethpandaops/panda/pkg/proxy"
 )
 
 func (e *testEnv) proxyBearer(accessToken string) (int, string) {
@@ -43,7 +41,7 @@ func TestOpaqueUpstreamTokensKeepABearer(t *testing.T) {
 	env.idp.configure(func(f *fakeIdP) { f.opaqueAccess, f.refreshOmitsID = true, true })
 	env.idp.addUser("alice")
 	session := env.login("alice")
-	tokens := env.deviceTokens(session, "read")
+	tokens := env.deviceTokens(session, allData)
 
 	code, bearer := env.proxyBearer(tokens.AccessToken)
 	require.Equal(t, http.StatusOK, code)
@@ -81,7 +79,7 @@ func TestConcurrentReplicaRefreshesDoNotRevoke(t *testing.T) {
 	env.idp.configure(func(f *fakeIdP) { f.rotateRefresh, f.refreshDelay = true, 200*time.Millisecond })
 	env.idp.addUser("alice")
 	session := env.login("alice")
-	tokens := env.deviceTokens(session, "read")
+	tokens := env.deviceTokens(session, allData)
 
 	env.exec(`UPDATE hosted_users SET upstream_refreshed_at = now() - interval '1 hour' WHERE principal = 'alice'`)
 	env.svc.upstream.forget("alice")
@@ -115,7 +113,7 @@ func TestInvalidGrantForAReplacedRefreshTokenDoesNotRevoke(t *testing.T) {
 	env := newTestEnv(t, func(c *Config) { c.UpstreamRefreshInterval = time.Nanosecond })
 	env.idp.addUser("alice")
 	session := env.login("alice")
-	tokens := env.deviceTokens(session, "read")
+	tokens := env.deviceTokens(session, allData)
 
 	var once sync.Once
 
@@ -138,7 +136,7 @@ func TestUserinfoAndIDTokensForPrincipalsWithColons(t *testing.T) {
 	env.idp.addUser(principal)
 	session := env.login(principal)
 
-	device := env.deviceTokens(session, "read")
+	device := env.deviceTokens(session, allData)
 
 	userinfo := env.do(testRequest{method: http.MethodGet, target: "/userinfo", headers: map[string]string{"Authorization": "Bearer " + device.AccessToken}})
 	require.Equal(t, http.StatusOK, userinfo.Code, userinfo.Body.String())
@@ -148,7 +146,7 @@ func TestUserinfoAndIDTokensForPrincipalsWithColons(t *testing.T) {
 	assert.Equal(t, principal, caller.Principal)
 
 	clientID := env.register(testRedirectURI)
-	code := env.codeTokens(session, clientID, "openid offline_access", "read")
+	code := env.codeTokens(session, clientID, "openid offline_access")
 	require.NotEmpty(t, code.IDToken)
 
 	parts := strings.Split(code.IDToken, ".")
@@ -166,32 +164,4 @@ func TestUserinfoAndIDTokensForPrincipalsWithColons(t *testing.T) {
 	}})
 	require.Equal(t, http.StatusOK, revoke.Code)
 	assert.Equal(t, http.StatusUnauthorized, env.whoami(device.AccessToken).Code)
-}
-
-func TestConsentSummaryDelegatesOnlyWhatEachCallNeeds(t *testing.T) {
-	t.Parallel()
-
-	env := newTestEnv(t)
-	env.idp.addUser("alice")
-	session := env.login("alice")
-	d := env.startDevice()
-
-	view := env.web(http.MethodGet, "/device/"+d.UserCode, session, nil)
-	require.Equal(t, http.StatusOK, view.Code)
-
-	got := decodeJSON[consentView](t, view)
-	assert.Equal(t, []accessWorkflow{{ID: "deploy", Name: "Deploy"}}, got.Access.Workflows)
-	assert.Len(t, got.Access.Datasources, 1)
-
-	scopes := map[string]string{}
-
-	for _, call := range env.proxy.recorded() {
-		assert.Equal(t, summaryClientID, call.Client, call.Path)
-		assert.Equal(t, summaryGrantID, call.Grant, call.Path)
-		assert.Len(t, strings.Fields(call.Scope), 1, call.Path)
-		scopes[call.Path] = call.Scope
-	}
-
-	assert.Equal(t, proxy.ScopeRead, scopes["/datasources"])
-	assert.Equal(t, proxy.ScopeTrigger, scopes["/workflows"])
 }

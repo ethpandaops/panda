@@ -16,7 +16,7 @@ import {
   InputOTPSeparator,
   InputOTPSlot,
 } from "@/components/ui/input-otp";
-import { api, ApiError, queryKeys, type Permission, type Session } from "@/lib/api";
+import { api, ApiError, queryKeys, type Permissions, type Session } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
 const CODE_LENGTH = 8;
@@ -145,7 +145,7 @@ function DeviceRequest({ userCode, session }: { userCode: string; session: Sessi
   });
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const decide = useMutation({
-    mutationFn: (vars: { decision: Decision; permissions: Permission[] }) =>
+    mutationFn: (vars: { decision: Decision; permissions: Permissions }) =>
       api.decideDevice(userCode, vars.decision, vars.permissions),
     onSuccess: (data, vars) => {
       setOutcome(

@@ -4,6 +4,7 @@ import { useState } from "react";
 import { AgentAvatar } from "@/components/agent-avatar";
 import { AgentHost } from "@/components/agent-identity";
 import { PageHeader } from "@/components/page-header";
+import { PermissionChecklist } from "@/components/permission-checklist";
 import { RequireSession } from "@/components/require-session";
 import { ErrorState, PageState } from "@/components/states";
 import {
@@ -27,7 +28,6 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Switch } from "@/components/ui/switch";
 import {
   Table,
   TableBody,
@@ -37,15 +37,20 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import type { Connection, Permission } from "@/lib/api";
+import type { Connection, Permissions } from "@/lib/api";
 import {
   useRevokeAll,
   useRevokeConnection,
   useUpdatePermissions,
 } from "@/lib/connection-mutations";
 import { formatDate, formatDateTime, formatNumber, plural, relativeTime } from "@/lib/format";
-import { PERMISSIONS, sortPermissions } from "@/lib/permissions";
-import { useConnections } from "@/lib/queries";
+import {
+  hasAnyPermission,
+  normalizePermissions,
+  permissionSummary,
+  samePermissions,
+} from "@/lib/permissions";
+import { useAccess, useConnections } from "@/lib/queries";
 
 export function ConnectionsPage() {
   return (
@@ -318,20 +323,20 @@ function AgentCell({ connection }: { connection: Connection }) {
   );
 }
 
-function PermissionChips({ permissions }: { permissions: Permission[] }) {
-  const sorted = sortPermissions(permissions);
-  if (sorted.length === 0) {
+function PermissionChips({ permissions }: { permissions: Permissions }) {
+  const summary = permissionSummary(permissions);
+  if (summary.length === 0) {
     return <span className="text-sm text-muted-foreground">None</span>;
   }
   return (
     <span className="inline-flex flex-wrap gap-1.5">
-      {sorted.map((p) => (
+      {summary.map((p) => (
         <Badge
           key={p}
           variant="outline"
           className="h-6 rounded-md bg-secondary/60 px-2 font-medium text-foreground/80"
         >
-          {PERMISSIONS.find((x) => x.id === p)?.short}
+          {p}
         </Badge>
       ))}
     </span>
@@ -371,7 +376,7 @@ function EditPermissionsDialog({
 }) {
   return (
     <Dialog open={connection !== null} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="flex max-h-[calc(100dvh-2rem)] flex-col sm:max-w-md">
         {connection ? (
           <EditPermissionsForm key={connection.id} connection={connection} onClose={onClose} />
         ) : null}
@@ -387,16 +392,22 @@ function EditPermissionsForm({
   connection: Connection;
   onClose: () => void;
 }) {
-  const [selected, setSelected] = useState<Permission[]>(connection.permissions);
+  const access = useAccess();
+  const [selected, setSelected] = useState<Permissions>(connection.permissions);
   const update = useUpdatePermissions();
+  const permissions = access.data ? normalizePermissions(selected, access.data) : null;
+  const original = access.data ? normalizePermissions(connection.permissions, access.data) : null;
+  const empty = permissions === null || !hasAnyPermission(permissions);
   const unchanged =
-    sortPermissions(selected).join() === sortPermissions(connection.permissions).join();
+    permissions === null || original === null || samePermissions(permissions, original);
 
   return (
     <form
+      className="flex min-h-0 flex-col"
       onSubmit={(e) => {
         e.preventDefault();
-        update.mutate({ connection, permissions: sortPermissions(selected) });
+        if (!permissions) return;
+        update.mutate({ connection, permissions });
         onClose();
       }}
     >
@@ -409,43 +420,38 @@ function EditPermissionsForm({
           </div>
         </div>
       </DialogHeader>
-      <div className="mt-5 divide-y rounded-lg border">
-        {PERMISSIONS.map((p) => {
-          const id = `perm-${p.id}`;
-          return (
-            <label
-              key={p.id}
-              htmlFor={id}
-              className="flex cursor-pointer items-start justify-between gap-4 px-4 py-3.5"
-            >
-              <span>
-                <span className="block text-sm leading-5 font-medium">{p.label}</span>
-                <span className="mt-0.5 block text-[13px] leading-5 text-muted-foreground">
-                  {p.description}
-                </span>
-              </span>
-              <Switch
-                id={id}
-                checked={selected.includes(p.id)}
-                onCheckedChange={(on) =>
-                  setSelected((prev) => (on ? [...prev, p.id] : prev.filter((x) => x !== p.id)))
-                }
-                className="mt-0.5"
-              />
-            </label>
-          );
-        })}
+      <div className="-mx-6 mt-5 min-h-0 overflow-y-auto border-y px-6 py-5">
+        {access.isPending ? (
+          <div className="space-y-6" aria-busy>
+            <div>
+              <Skeleton className="h-4 w-12" />
+              <Skeleton className="mt-3 h-48 w-full rounded-lg" />
+            </div>
+            <div>
+              <Skeleton className="h-4 w-16" />
+              <Skeleton className="mt-3 h-24 w-full rounded-lg" />
+            </div>
+          </div>
+        ) : access.isError ? (
+          <ErrorState
+            title="Couldn't load your access"
+            error={access.error}
+            onRetry={() => void access.refetch()}
+          />
+        ) : (
+          <PermissionChecklist access={access.data} value={selected} onChange={setSelected} />
+        )}
       </div>
-      {selected.length === 0 ? (
+      {access.data && empty ? (
         <p className="mt-3 text-[13px] text-muted-foreground">
           An agent needs at least one permission. To remove its access, revoke it instead.
         </p>
       ) : null}
-      <DialogFooter className="mt-6">
+      <DialogFooter className="mt-5">
         <Button type="button" variant="outline" onClick={onClose}>
           Cancel
         </Button>
-        <Button type="submit" disabled={selected.length === 0 || unchanged}>
+        <Button type="submit" disabled={empty || unchanged}>
           Save
         </Button>
       </DialogFooter>

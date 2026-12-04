@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -131,7 +130,15 @@ ALTER TABLE hosted_users
 	ADD COLUMN upstream_refreshed_at TIMESTAMPTZ;
 `
 
-var schemaMigrations = []string{schemaV1, schemaV2}
+const schemaV3 = `
+ALTER TABLE hosted_grants
+	ADD COLUMN permissions JSONB NOT NULL DEFAULT '{"all_data":false,"datasources":[],"workflows":[],"features":[]}';
+UPDATE hosted_grants SET permissions = jsonb_set(permissions, '{all_data}', to_jsonb('panda:read' = ANY(scopes)));
+ALTER TABLE hosted_grants DROP COLUMN scopes;
+ALTER TABLE hosted_access_tokens DROP COLUMN scopes;
+`
+
+var schemaMigrations = []string{schemaV1, schemaV2, schemaV3}
 
 type store struct {
 	db *pgxpool.Pool
@@ -388,7 +395,7 @@ type grantRecord struct {
 	ClientID      string
 	AgentName     string
 	Product       string
-	Scopes        []string
+	Permissions   Permissions
 	CreatedAt     time.Time
 	LastUsedAt    *time.Time
 	RevokedAt     *time.Time
@@ -415,7 +422,7 @@ func (g grantRecord) lastActivity() time.Time {
 }
 
 const grantSelect = `
-	SELECT g.id, g.principal, g.client_id, g.agent_name, g.product, g.scopes, g.created_at, g.last_used_at,
+	SELECT g.id, g.principal, g.client_id, g.agent_name, g.product, g.permissions, g.created_at, g.last_used_at,
 		g.revoked_at, g.revoked_reason, g.epoch = u.epoch,
 		c.id, c.kind, c.name, c.host, c.redirect_uris, c.auth_method, c.secret_hash, c.jwks_uri, c.fetched_at,
 		COALESCE((SELECT SUM(us.calls) FROM hosted_usage us WHERE us.grant_id = g.id AND us.day > current_date - 7), 0)
@@ -428,7 +435,7 @@ func scanGrant(row pgx.Row) (grantRecord, error) {
 
 	c := &g.Client
 
-	err := row.Scan(&g.ID, &g.Principal, &g.ClientID, &g.AgentName, &g.Product, &g.Scopes, &g.CreatedAt, &g.LastUsedAt,
+	err := row.Scan(&g.ID, &g.Principal, &g.ClientID, &g.AgentName, &g.Product, &g.Permissions, &g.CreatedAt, &g.LastUsedAt,
 		&g.RevokedAt, &g.RevokedReason, &g.CurrentEpoch,
 		&c.ID, &c.Kind, &c.Name, &c.Host, &c.RedirectURIs, &c.AuthMethod, &c.SecretHash, &c.JWKSURI, &c.FetchedAt,
 		&g.Calls7d)
@@ -436,14 +443,16 @@ func scanGrant(row pgx.Row) (grantRecord, error) {
 		return g, errNotFound
 	}
 
+	g.Permissions = g.Permissions.normalized()
+
 	return g, err
 }
 
 func insertGrant(ctx context.Context, db execer, g grantRecord) error {
 	tag, err := db.Exec(ctx, `
-		INSERT INTO hosted_grants (id, principal, client_id, agent_name, product, scopes, epoch)
+		INSERT INTO hosted_grants (id, principal, client_id, agent_name, product, permissions, epoch)
 		SELECT $1, principal, $3, $4, $5, $6, epoch FROM hosted_users WHERE principal = $2`,
-		g.ID, g.Principal, g.ClientID, g.AgentName, g.Product, nonNil(g.Scopes))
+		g.ID, g.Principal, g.ClientID, g.AgentName, g.Product, g.Permissions.normalized())
 	if err == nil && tag.RowsAffected() == 0 {
 		return errNotFound
 	}
@@ -476,10 +485,9 @@ func (s *store) listGrants(ctx context.Context, principal string) ([]grantRecord
 	return grants, rows.Err()
 }
 
-func (s *store) updateGrantScopes(ctx context.Context, principal, id string, scopes []string) error {
-	scopes = nonNil(scopes)
-
-	tag, err := s.db.Exec(ctx, `UPDATE hosted_grants SET scopes = $3 WHERE id = $2 AND principal = $1 AND revoked_at IS NULL`, principal, id, scopes)
+func (s *store) updateGrantPermissions(ctx context.Context, principal, id string, perms Permissions) error {
+	tag, err := s.db.Exec(ctx, `UPDATE hosted_grants SET permissions = $3 WHERE id = $2 AND principal = $1 AND revoked_at IS NULL`,
+		principal, id, perms.normalized())
 	if err == nil && tag.RowsAffected() == 0 {
 		return errNotFound
 	}
@@ -641,7 +649,6 @@ func (s *store) deleteAuthRequest(ctx context.Context, id string) error {
 type tokenIssue struct {
 	AccessID      string
 	AccessExpires time.Time
-	Scopes        []string
 	Refresh       *refreshRecord
 }
 
@@ -685,21 +692,19 @@ func scanGrantID(row pgx.Row, missing error) (string, error) {
 	return grantID, err
 }
 
-func (s *store) issueTokens(ctx context.Context, consume consumeFunc, t tokenIssue) ([]string, error) {
-	var scopes []string
-
-	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+func (s *store) issueTokens(ctx context.Context, consume consumeFunc, t tokenIssue) error {
+	return pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		grantID, err := consume(ctx, tx)
 		if err != nil {
 			return err
 		}
 
-		var granted []string
+		var active bool
 
 		err = tx.QueryRow(ctx, `
-			SELECT g.scopes FROM hosted_grants g JOIN hosted_users u ON u.principal = g.principal
+			SELECT true FROM hosted_grants g JOIN hosted_users u ON u.principal = g.principal
 			WHERE g.id = $1 AND g.revoked_at IS NULL AND g.epoch = u.epoch
-			FOR SHARE OF g`, grantID).Scan(&granted)
+			FOR SHARE OF g`, grantID).Scan(&active)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return errGrantInactive
 		}
@@ -708,11 +713,9 @@ func (s *store) issueTokens(ctx context.Context, consume consumeFunc, t tokenIss
 			return err
 		}
 
-		scopes = intersectScopes(t.Scopes, granted)
-
 		if _, err := tx.Exec(ctx, `
-			INSERT INTO hosted_access_tokens (id, grant_id, scopes, expires_at) VALUES ($1, $2, $3, $4)`,
-			t.AccessID, grantID, scopes, t.AccessExpires); err != nil {
+			INSERT INTO hosted_access_tokens (id, grant_id, expires_at) VALUES ($1, $2, $3)`,
+			t.AccessID, grantID, t.AccessExpires); err != nil {
 			return err
 		}
 
@@ -724,32 +727,17 @@ func (s *store) issueTokens(ctx context.Context, consume consumeFunc, t tokenIss
 
 		return err
 	})
-
-	return scopes, err
-}
-
-func intersectScopes(requested, granted []string) []string {
-	out := []string{}
-
-	for _, s := range granted {
-		if slices.Contains(requested, s) && !slices.Contains(out, s) {
-			out = append(out, s)
-		}
-	}
-
-	return out
 }
 
 type accessTokenRecord struct {
 	GrantID string
-	Scopes  []string
 }
 
 func (s *store) accessToken(ctx context.Context, id string) (accessTokenRecord, error) {
 	var t accessTokenRecord
 
-	err := s.db.QueryRow(ctx, `SELECT grant_id, scopes FROM hosted_access_tokens WHERE id = $1 AND expires_at > now()`, id).
-		Scan(&t.GrantID, &t.Scopes)
+	err := s.db.QueryRow(ctx, `SELECT grant_id FROM hosted_access_tokens WHERE id = $1 AND expires_at > now()`, id).
+		Scan(&t.GrantID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return t, errNotFound
 	}

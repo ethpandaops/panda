@@ -1,4 +1,12 @@
-import type { Connection, ConsentRequest, Info, Session, Usage } from "@/lib/api";
+import type {
+  Access,
+  Connection,
+  ConsentRequest,
+  Info,
+  Permissions,
+  Session,
+  Usage,
+} from "@/lib/api";
 
 const minutes = (n: number) => new Date(Date.now() - n * 60_000).toISOString();
 const days = (n: number) => minutes(n * 24 * 60);
@@ -35,7 +43,7 @@ export function connections(): Connection[] {
         host: "claude.ai",
         verified: true,
       },
-      permissions: ["read"],
+      permissions: { all_data: true, datasources: [], workflows: [], features: [] },
       created_at: days(12),
       last_used_at: minutes(135),
       expires_at: inMinutes(60 * 24 * 30),
@@ -50,7 +58,12 @@ export function connections(): Connection[] {
         kind: "device",
         verified: false,
       },
-      permissions: ["read", "trigger"],
+      permissions: {
+        all_data: false,
+        datasources: ["clickhouse/xatu", "prometheus/metrics"],
+        workflows: ["hive-tests"],
+        features: ["ethnode", "faucet"],
+      },
       created_at: days(3),
       last_used_at: minutes(4),
       expires_at: inMinutes(60 * 24 * 30),
@@ -66,7 +79,12 @@ export function connections(): Connection[] {
         host: "chatgpt.com",
         verified: true,
       },
-      permissions: ["read"],
+      permissions: {
+        all_data: true,
+        datasources: [],
+        workflows: ["hive-tests", "sync-tests"],
+        features: ["uploads"],
+      },
       created_at: days(1),
       last_used_at: null,
       expires_at: inMinutes(60 * 24 * 14),
@@ -75,35 +93,45 @@ export function connections(): Connection[] {
   ];
 }
 
-const access: ConsentRequest["access"] = {
+export const access: Access = {
   datasources: [
-    { type: "clickhouse", name: "xatu", description: "Raw network data" },
-    { type: "clickhouse", name: "xatu-cbt", description: "Aggregated tables" },
-    { type: "prometheus", name: "metrics", description: "Devnet and infra metrics" },
-    { type: "loki", name: "logs", description: "Devnet logs" },
-    { type: "dora", name: "mainnet", description: "Beacon chain explorer" },
+    {
+      id: "clickhouse/xatu",
+      type: "clickhouse",
+      name: "xatu",
+      description: "Raw network data from mainnet and testnets",
+    },
+    {
+      id: "clickhouse/xatu-cbt",
+      type: "clickhouse",
+      name: "xatu-cbt",
+      description: "Aggregated tables built from xatu",
+    },
+    {
+      id: "prometheus/metrics",
+      type: "prometheus",
+      name: "metrics",
+      description: "Devnet and infrastructure metrics",
+    },
+    { id: "dora/mainnet", type: "dora", name: "mainnet", description: "Beacon chain explorer" },
+    { id: "dora/hoodi", type: "dora", name: "hoodi" },
   ],
   workflows: [
-    { id: "example-org/benchmarks/run.yaml", name: "Run benchmark" },
-    { id: "example-org/devnets/reset.yaml", name: "Reset devnet" },
+    {
+      id: "hive-tests",
+      description: "Conformance simulators against a client image",
+    },
+    {
+      id: "sync-tests",
+      description: "Syncs a client pair from scratch on a chosen network",
+    },
   ],
+  features: ["ethnode", "faucet", "uploads"],
 };
 
-const readPermission = {
-  id: "read" as const,
-  label: "Read data",
-  description: "Query ClickHouse, Prometheus and the explorers, and read docs and workflow status.",
-  default: true,
-  available: true,
-};
+const unverifiedAccess: Access = { ...access, workflows: [], features: ["ethnode"] };
 
-const triggerPermission = {
-  id: "trigger" as const,
-  label: "Start workflows",
-  description: "Start the GitHub workflows you are allowed to run.",
-  default: false,
-  available: true,
-};
+const defaults: Permissions = { all_data: true, datasources: [], workflows: [], features: [] };
 
 export function consentRequests(): Record<string, ConsentRequest> {
   return {
@@ -119,8 +147,8 @@ export function consentRequests(): Record<string, ConsentRequest> {
         verified: true,
       },
       expires_at: inMinutes(9),
-      permissions: [readPermission, triggerPermission],
       access,
+      defaults,
     },
     req_unverified: {
       id: "req_unverified",
@@ -133,15 +161,8 @@ export function consentRequests(): Record<string, ConsentRequest> {
         verified: false,
       },
       expires_at: inMinutes(9),
-      permissions: [
-        readPermission,
-        {
-          ...triggerPermission,
-          available: false,
-          unavailable_reason: "Not available to unverified agents.",
-        },
-      ],
-      access,
+      access: unverifiedAccess,
+      defaults,
     },
   };
 }
@@ -151,6 +172,7 @@ export function deviceRequests(): Record<string, ConsentRequest> {
     "WDJB-MJHT": {
       id: "dev_req_wdjb",
       flow: "device",
+      user_code: "WDJB-MJHT",
       agent: {
         client_id: "dev_91c2a7d4e8",
         name: "Shell Agent",
@@ -159,8 +181,8 @@ export function deviceRequests(): Record<string, ConsentRequest> {
         verified: false,
       },
       expires_at: inMinutes(14),
-      permissions: [readPermission, triggerPermission],
       access,
+      defaults,
     },
   };
 }

@@ -36,6 +36,7 @@ type FaucetJob struct {
 	Terminal    bool      `json:"terminal"`
 	StartedAt   time.Time `json:"started_at"`
 	ExpiresAt   time.Time `json:"expires_at"`
+	owner       string
 }
 
 type faucetJobEntry struct {
@@ -92,7 +93,7 @@ func (s *service) handleEVMFaucetStart(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *service) handleEVMFaucetStatus(w http.ResponseWriter, r *http.Request) {
-	if s.credentials == nil || !s.credentials.Status().Authenticated {
+	if !s.faucetAuthenticated() {
 		writeAPIError(w, http.StatusUnauthorized, "panda auth required: run 'panda auth login' first")
 		return
 	}
@@ -107,7 +108,7 @@ func (s *service) handleEVMFaucetStatus(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	job, ok := s.faucetJobStore().get(id)
-	if !ok {
+	if !ok || job.owner != requestOwner(r.Context()) {
 		writeAPIError(w, http.StatusNotFound, "faucet job unavailable or expired; check the original address balance and receipt before retrying (jobs do not survive server restart)")
 		return
 	}
@@ -159,7 +160,8 @@ func (j *faucetJobs) start(parent context.Context, network, address string, amou
 		amountString = amount.String()
 		amount = new(big.Int).Set(amount)
 	}
-	addressKey := network + ":" + strings.ToLower(address)
+	owner := requestOwner(parent)
+	addressKey := owner + "|" + network + ":" + strings.ToLower(address)
 	// Separate explicit request IDs from default recovery keys.
 	requestKey := addressKey + ":default:" + amountString
 	if requestID != "" {
@@ -192,7 +194,7 @@ func (j *faucetJobs) start(parent context.Context, network, address string, amou
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(parent), faucetClaimTimeout)
 	entry := &faucetJobEntry{FaucetJob: FaucetJob{
 		ID: uuid.NewString(), Network: network, Address: address, AmountWei: amountString,
-		State: "mining", StartedAt: started, ExpiresAt: started.Add(faucetClaimTimeout),
+		State: "mining", StartedAt: started, ExpiresAt: started.Add(faucetClaimTimeout), owner: owner,
 	}, requestKeys: []string{requestKey}, requestedAmount: amountString, addressKey: addressKey, cancel: cancel}
 	j.jobs[entry.ID] = entry
 	j.requests[requestKey] = entry.ID

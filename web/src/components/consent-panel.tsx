@@ -1,23 +1,15 @@
-import {
-  BadgeCheckIcon,
-  ChevronRightIcon,
-  DatabaseIcon,
-  Loader2Icon,
-  ShieldAlertIcon,
-  WorkflowIcon,
-} from "lucide-react";
-import { useId, useState } from "react";
+import { BadgeCheckIcon, Loader2Icon, ShieldAlertIcon } from "lucide-react";
+import { useState } from "react";
 import { AgentAvatar } from "@/components/agent-avatar";
+import { PermissionChecklist } from "@/components/permission-checklist";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { UserAvatar } from "@/components/user-avatar";
 import { PandaMark } from "@/components/wordmark";
 import { kindDescription } from "@/lib/agents";
-import type { ConsentRequest, Permission, Session } from "@/lib/api";
-import { plural, relativeTime } from "@/lib/format";
-import { cn } from "@/lib/utils";
+import type { ConsentRequest, Permissions, Session } from "@/lib/api";
+import { relativeTime } from "@/lib/format";
+import { hasAnyPermission, normalizePermissions } from "@/lib/permissions";
 
 export type Decision = "allow" | "deny";
 
@@ -30,17 +22,13 @@ export function ConsentPanel({
   request: ConsentRequest;
   session: Session;
   pending: Decision | null;
-  onDecide: (decision: Decision, permissions: Permission[]) => void;
+  onDecide: (decision: Decision, permissions: Permissions) => void;
 }) {
   const { agent } = request;
-  const [selected, setSelected] = useState<Permission[]>(() =>
-    request.permissions.filter((p) => p.available && p.default).map((p) => p.id),
-  );
+  const [selected, setSelected] = useState<Permissions>(request.defaults);
+  const permissions = normalizePermissions(selected, request.access);
+  const empty = !hasAnyPermission(permissions);
   const busy = pending !== null;
-
-  function toggle(id: Permission, on: boolean) {
-    setSelected((prev) => (on ? [...new Set([...prev, id])] : prev.filter((p) => p !== id)));
-  }
 
   return (
     <ConsentShell>
@@ -119,42 +107,33 @@ export function ConsentPanel({
         </Alert>
       ) : null}
 
-      <fieldset className="mt-7" disabled={busy}>
-        <legend className="text-sm font-medium">It will be able to</legend>
-        <div className="mt-3 divide-y rounded-lg border">
-          {request.permissions.map((p) => (
-            <PermissionRow
-              key={p.id}
-              label={p.label}
-              description={p.description}
-              checked={selected.includes(p.id)}
-              available={p.available}
-              reason={p.unavailable_reason}
-              onChange={(on) => toggle(p.id, on)}
-            />
-          ))}
-        </div>
-      </fieldset>
-
-      <AccessSummary access={request.access} />
+      <div className="mt-7">
+        <PermissionChecklist
+          access={request.access}
+          value={selected}
+          onChange={setSelected}
+          disabled={busy}
+        />
+      </div>
 
       <div className="sticky bottom-0 -mx-4 mt-8 grid grid-cols-2 gap-3 border-t bg-background/90 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur-md sm:static sm:mx-0 sm:border-0 sm:bg-transparent sm:p-0 sm:backdrop-blur-none">
-        <Button variant="outline" size="lg" disabled={busy} onClick={() => onDecide("deny", [])}>
+        <Button
+          variant="outline"
+          size="lg"
+          disabled={busy}
+          onClick={() => onDecide("deny", permissions)}
+        >
           {pending === "deny" ? <Loader2Icon className="animate-spin" /> : null}
           Deny
         </Button>
-        <Button
-          size="lg"
-          disabled={busy || selected.length === 0}
-          onClick={() => onDecide("allow", selected)}
-        >
+        <Button size="lg" disabled={busy || empty} onClick={() => onDecide("allow", permissions)}>
           {pending === "allow" ? <Loader2Icon className="animate-spin" /> : null}
           Allow
         </Button>
       </div>
       <p className="mt-4 text-center text-xs text-balance text-muted-foreground">
-        {selected.length === 0 ? (
-          "Select at least one permission to allow access."
+        {empty ? (
+          "Select at least one item to allow access."
         ) : (
           <>
             You can change or revoke access at any time in Connections. This request expires{" "}
@@ -170,139 +149,6 @@ export function ConsentShell({ children }: { children: React.ReactNode }) {
   return (
     <div className="mx-auto w-full max-w-[460px] sm:py-4">
       <div className="sm:rounded-lg sm:border sm:bg-card sm:p-8">{children}</div>
-    </div>
-  );
-}
-
-function PermissionRow({
-  label,
-  description,
-  checked,
-  available,
-  reason,
-  onChange,
-}: {
-  label: string;
-  description: string;
-  checked: boolean;
-  available: boolean;
-  reason?: string;
-  onChange: (on: boolean) => void;
-}) {
-  const id = useId();
-  return (
-    <label
-      htmlFor={id}
-      className={cn(
-        "flex items-start gap-3 px-4 py-3.5 transition-colors first:rounded-t-lg last:rounded-b-lg",
-        available ? "cursor-pointer hover:bg-muted/40" : "cursor-not-allowed",
-      )}
-    >
-      <Checkbox
-        id={id}
-        checked={available && checked}
-        disabled={!available}
-        onCheckedChange={(v) => onChange(v === true)}
-        className="mt-0.5 bg-background"
-        aria-describedby={`${id}-desc`}
-      />
-      <span className="min-w-0 flex-1">
-        <span
-          className={cn(
-            "block text-sm leading-5 font-medium",
-            !available && "text-muted-foreground",
-          )}
-        >
-          {label}
-        </span>
-        <span
-          id={`${id}-desc`}
-          className="mt-0.5 block text-[13px] leading-5 text-muted-foreground"
-        >
-          {available ? description : (reason ?? "Not available for your account.")}
-        </span>
-      </span>
-    </label>
-  );
-}
-
-function AccessSummary({ access }: { access: ConsentRequest["access"] }) {
-  const [open, setOpen] = useState(false);
-  const { datasources, workflows } = access;
-  if (datasources.length === 0 && workflows.length === 0) return null;
-
-  return (
-    <Collapsible open={open} onOpenChange={setOpen} className="mt-4">
-      <CollapsibleTrigger className="group flex h-11 w-full items-center gap-2 rounded-lg border px-4 text-left text-sm leading-5 outline-none hover:bg-muted/40 focus-visible:ring-[3px] focus-visible:ring-ring/50">
-        <span className="font-medium">Your access</span>
-        <span className="ml-auto text-muted-foreground">
-          {[
-            datasources.length ? plural(datasources.length, "datasource") : null,
-            workflows.length ? plural(workflows.length, "workflow") : null,
-          ]
-            .filter(Boolean)
-            .join(", ")}
-        </span>
-        <ChevronRightIcon className="size-4 text-muted-foreground transition-transform duration-200 group-data-[state=open]:rotate-90" />
-      </CollapsibleTrigger>
-      <CollapsibleContent className="overflow-hidden data-[state=closed]:animate-collapsible-up data-[state=open]:animate-collapsible-down">
-        <div className="space-y-4 px-1 pt-4 pb-1">
-          <p className="text-[13px] text-muted-foreground">
-            The agent gets the same access you have, limited by the permissions above.
-          </p>
-          {datasources.length ? (
-            <AccessList
-              icon={DatabaseIcon}
-              title="Datasources"
-              items={datasources.map((d) => ({
-                key: `${d.type}/${d.name}`,
-                name: d.name,
-                meta: d.type,
-                description: d.description,
-              }))}
-            />
-          ) : null}
-          {workflows.length ? (
-            <AccessList
-              icon={WorkflowIcon}
-              title="Workflows"
-              items={workflows.map((w) => ({ key: w.id, name: w.name, meta: w.id }))}
-            />
-          ) : null}
-        </div>
-      </CollapsibleContent>
-    </Collapsible>
-  );
-}
-
-function AccessList({
-  icon: Icon,
-  title,
-  items,
-}: {
-  icon: typeof DatabaseIcon;
-  title: string;
-  items: { key: string; name: string; meta: string; description?: string }[];
-}) {
-  return (
-    <div>
-      <h3 className="flex items-center gap-1.5 text-[13px] font-medium text-muted-foreground">
-        <Icon className="size-3.5" aria-hidden />
-        {title}
-      </h3>
-      <ul className="mt-2 space-y-1.5">
-        {items.map((item) => (
-          <li key={item.key} className="flex items-baseline gap-2 text-sm">
-            <span className="min-w-0 truncate font-medium">{item.name}</span>
-            {item.description ? (
-              <span className="min-w-0 truncate text-[13px] text-muted-foreground">
-                {item.description}
-              </span>
-            ) : null}
-            <span className="ml-auto shrink-0 text-[13px] text-muted-foreground">{item.meta}</span>
-          </li>
-        ))}
-      </ul>
     </div>
   );
 }

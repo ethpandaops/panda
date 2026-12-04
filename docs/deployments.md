@@ -87,8 +87,9 @@ every request default-deny against `allowed_orgs`:
   `org:team` groups); any other entry must exactly match one of the user's
   groups (`ethpandaops`, `ethpandaops:Core`, ...)
 - requests for unknown datasource names or unrecognised routes are denied
-- `/datasources` (filtered to what the caller may use) and the embedding routes
-  are open to every authenticated user
+- `/datasources` (filtered to what the caller may use), `/access` (see
+  [Agent delegation](#agent-delegation)) and the embedding routes are open to
+  every authenticated user
 
 ### Authorization policies
 
@@ -106,7 +107,14 @@ entity Datasource { kind: String, name: String, variant?: String };
 entity Feature;
 entity Workflow { repository: String, workflow: String };
 
-type RequestContext = { delegated: Bool, scopes: Set<String>, nodeRead: Bool };
+type RequestContext = {
+  delegated: Bool,
+  allData: Bool,
+  datasources: Set<Datasource>,
+  workflows: Set<Workflow>,
+  features: Set<Feature>,
+  nodeRead: Bool
+};
 
 action query appliesTo { principal: [User, ServiceAccount], resource: [Datasource], context: RequestContext };
 action use appliesTo { principal: [User, ServiceAccount], resource: [Feature], context: RequestContext };
@@ -198,7 +206,7 @@ With `auth.mode: none` (all-local mode) there is no user and neither
 Hosted panda calls the proxy as the person an agent works for. Give its
 upstream client a `delegation` block: tokens for that client are accepted only
 together with a delegation assertion signed by hosted panda, and the
-assertion's scopes cap every decision for the request.
+permissions in the assertion cap every decision for the request.
 
 ```yaml
 auth:
@@ -212,16 +220,67 @@ auth:
         audience: "panda-proxy"
 ```
 
-`panda:read` covers `query`, workflow `read` and read-only `ethnode`
-requests; `panda:trigger` covers `dispatch`. No scope covers the `faucet`,
-`github` and `uploads` features, so agents cannot use them. A node request is
-read-only (`context.nodeRead`) when it is a beacon `GET` or `HEAD`, or an
-execution JSON-RPC call or batch of only read methods (`eth_call`,
-`eth_getBlockByNumber`, `debug_traceTransaction`, ...; not
-`eth_sendRawTransaction` or `admin_addPeer`). Policies can use
-`context.delegated`, `context.scopes` and `context.nodeRead`, for example to
-keep agents off a datasource variant. Policy ids starting with `panda:` are
-reserved.
+The assertion's `perm` claim holds what the person granted the agent:
+
+```json
+{
+  "all_data": false,
+  "datasources": ["clickhouse/xatu", "prometheus/metrics"],
+  "workflows": ["integration-tests"],
+  "features": ["ethnode", "faucet", "uploads"]
+}
+```
+
+A built-in `forbid` (`@id("panda:delegation")`) denies every delegated request
+except:
+
+- `query` on a datasource listed in `datasources` (`<kind>/<name>`, covering
+  all of its variants), or on any datasource when `all_data` is true;
+- `read` and `dispatch` on a workflow listed in `workflows`;
+- `use` of `Feature::"ethnode"` for a read-only request when `all_data` is
+  true or `features` contains `ethnode`;
+- `use` of `Feature::"faucet"` or `Feature::"uploads"` when `features`
+  contains it.
+
+Nothing else, such as the `github` feature, can be delegated. Being a
+`forbid`, it only narrows what the person's own policies permit: an agent never
+gets access its person lacks. Entries that name no configured datasource,
+workflow or feature grant nothing, and an assertion whose `perm` is malformed
+is rejected. A node request is read-only (`context.nodeRead`) when it is a
+beacon `GET` or `HEAD`, or an execution JSON-RPC call or batch of only read
+methods (`eth_call`, `eth_getBlockByNumber`, `debug_traceTransaction`, ...;
+not `eth_sendRawTransaction` or `admin_addPeer`).
+
+Your own policies can refer to the delegation through the request context.
+`context.delegated` is true for agent requests; `context.allData`,
+`context.datasources` (`Datasource` entities, including the variants of each
+granted datasource), `context.workflows` and `context.features` hold what was
+granted, and are false or empty otherwise. For example, to keep agents off an
+internal variant unless they were granted all data:
+
+```cedar
+@id("agents-public-only")
+forbid (principal, action == Action::"query", resource == Datasource::"clickhouse/raw#internal")
+when { context.delegated && !context.allData };
+```
+
+Policy ids starting with `panda:` are reserved. Audit entries of delegated
+requests record `delegation_client`, `delegation_grant` and
+`delegation_permissions`.
+
+`GET /access` returns what the person behind the token could grant: the
+datasources they may query, the workflows they may dispatch and the features
+(`ethnode` for read-only node requests, `faucet`, `uploads`) they may use. It
+is computed from the person's own policies, so a delegated caller gets the same
+answer as its person, and it reads no data:
+
+```json
+{
+  "datasources": [{"id": "clickhouse/xatu", "type": "clickhouse", "name": "xatu", "description": "..."}],
+  "workflows": [{"id": "integration-tests", "name": "example-org/repo/tests.yaml", "description": "..."}],
+  "features": ["ethnode", "faucet", "uploads"]
+}
+```
 
 Each `issuer_url` and `client_id` pair may appear once. A token's `aud` must
 name the client, and its `azp` or `client_id` claim, when present, must be
@@ -270,15 +329,33 @@ hosted:
   remote address. Run the server where it sees the real client IP, for example
   behind a load balancer that preserves the source address.
 - Agents add `<base_url>/mcp`, or follow `<base_url>/connect.md` for the
-  device login and the HTTP API. Agents get a refresh token only when they
-  request the `offline_access` scope.
+  device login and the HTTP API. The only scopes are `panda` and
+  `offline_access`; agents get a refresh token only when they request
+  `offline_access`, and other scopes are ignored.
 - Agents register with a Client ID Metadata Document, dynamic registration, or
   the built-in `panda-agent` device client. Metadata documents and their keys
   are fetched only from public https addresses.
-- People choose each agent's permissions; agents cannot ask for them. Agent
-  access tokens are opaque and checked against the grant on every call, so a
-  revoke takes effect immediately. Refresh tokens rotate, and reusing one
-  revokes the connection.
+- People choose each agent's permissions on the consent page and can change
+  them later on their connections page; agents cannot ask for them. A
+  connection gets all data or chosen datasources, read-only Ethereum node
+  access (`ethnode`), workflows it may start and follow, and the `faucet` and
+  `uploads` features. Only what the proxy's `GET /access` says the person may
+  use is stored. Agent access tokens are opaque and checked against the grant
+  on every call, so a revoke or a change applies to the next call. Refresh
+  tokens rotate, and reusing one revokes the connection.
+- An agent's `search` lists only the operations its connection can use, with
+  datasource and workflow arguments limited to what was granted; `trigger` is
+  listed when the connection has a workflow, `faucet` or `uploads`. Calls
+  outside the grant fail with 403 before they reach the proxy, which still
+  enforces the grant.
+- Faucet claims (`evm.faucet_start`, `evm.faucet_status`) and upload previews
+  (`uploads.create`) run in the hosted server's memory, so a person's agent
+  calls and preview links must reach the same replica. An agent's upload stays
+  private until its person opens the preview link at `<base_url>/u/<id>`,
+  signed in, and publishes it; the publish runs through the agent's connection,
+  which must still have `uploads`. Claims wait for their receipt with node
+  reads, so a connection without `ethnode` or all data reports them
+  unconfirmed.
 - Agent calls go only to the first proxy, the one hosted panda delegates to.
   The embedded local proxy is off in hosted mode, and setting
   `local_proxy.enabled: true` alongside `hosted:` is a config error.

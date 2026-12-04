@@ -30,14 +30,15 @@ Request bodies are form-encoded unless marked JSON.
 
 1. Start a device login: POST {{BASE}}/device_authorization
    - client_id=panda-agent
-   - scope=offline_access
+   - scope=panda offline_access
    - agent_name=<your product name, shown to your person>
 
    The response has device_code, user_code, verification_uri_complete,
    expires_in (seconds) and interval.
 
 2. Send your person verification_uri_complete and ask them to approve it.
-   They choose what you may do.
+   They choose what you may do: which datasources you may query, which
+   workflows you may start, and whether you may use the faucet or uploads.
 
 3. Wait for their decision, with the first of these you can:
    - POST {{BASE}}/oauth/device/wait with device_code. It returns
@@ -57,7 +58,9 @@ Request bodies are form-encoded unless marked JSON.
    with client_id=panda-agent, grant_type=refresh_token and refresh_token.
 
 5. Call the API with the header Authorization: Bearer <access_token>.
-   Search first, then run the operation ids it returns:
+   Search first, then run the operation ids it returns. Search lists only
+   what your person allowed; if you need more, ask them to change your
+   permissions on their connections page.
    - GET {{BASE}}/api/v1/search?q=<what you need>
    - POST {{BASE}}/api/v1/operations/<operation id> with JSON
      {"args": {...}} using the arguments search lists.

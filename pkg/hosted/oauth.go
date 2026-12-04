@@ -18,6 +18,7 @@ const (
 	authCodeTTL    = 2 * time.Minute
 	deviceClientID = "panda-agent"
 	consentPath    = "/consent/"
+	pandaScope     = "panda"
 )
 
 const (
@@ -128,7 +129,7 @@ func (c opClient) RestrictAdditionalAccessTokenScopes() func([]string) []string 
 }
 
 func (c opClient) IsScopeAllowed(scope string) bool {
-	return strings.HasPrefix(scope, "panda:")
+	return scope == pandaScope
 }
 
 type opStorage struct {
@@ -202,7 +203,7 @@ func (s *opStorage) CreateAuthRequest(ctx context.Context, req *oidc.AuthRequest
 func requestedStandardScopes(requested []string) []string {
 	out := []string{}
 
-	for _, scope := range []string{oidc.ScopeOfflineAccess, oidc.ScopeOpenID} {
+	for _, scope := range []string{oidc.ScopeOfflineAccess, oidc.ScopeOpenID, pandaScope} {
 		if slices.Contains(requested, scope) {
 			out = append(out, scope)
 		}
@@ -266,7 +267,7 @@ func (s *opStorage) issue(ctx context.Context, request op.TokenRequest, withRefr
 		return "", "", time.Time{}, fmt.Errorf("unsupported token request %T", request)
 	}
 
-	t := tokenIssue{AccessID: randomToken(18), AccessExpires: time.Now().Add(s.tokenTTL), Scopes: request.GetScopes()}
+	t := tokenIssue{AccessID: randomToken(18), AccessExpires: time.Now().Add(s.tokenTTL)}
 
 	var refresh string
 	if withRefresh {
@@ -275,7 +276,7 @@ func (s *opStorage) issue(ctx context.Context, request op.TokenRequest, withRefr
 		t.Refresh = &rec
 	}
 
-	_, err := s.store.issueTokens(ctx, consume, t)
+	err := s.store.issueTokens(ctx, consume, t)
 
 	switch {
 	case err == nil:
@@ -321,12 +322,10 @@ func (s *opStorage) TokenRequestByRefreshToken(ctx context.Context, refreshToken
 		return nil, oidc.ErrInvalidGrant().WithDescription("the connection was revoked or expired")
 	}
 
-	return &refreshRequest{grant: grant, family: rec.Family, amr: rec.AMR, authTime: rec.AuthTime, scopes: tokenScopes(grant.Scopes)}, nil
+	return &refreshRequest{grant: grant, family: rec.Family, amr: rec.AMR, authTime: rec.AuthTime, scopes: slices.Clone(refreshScopes)}, nil
 }
 
-func tokenScopes(granted []string) []string {
-	return append([]string{oidc.ScopeOfflineAccess}, granted...)
-}
+var refreshScopes = []string{oidc.ScopeOfflineAccess, pandaScope}
 
 func (s *opStorage) TerminateSession(context.Context, string, string) error {
 	return nil
@@ -565,7 +564,7 @@ func (s *opStorage) GetDeviceAuthorizatonState(ctx context.Context, clientID, de
 
 	state.Done = true
 	state.Subject = grant.ID
-	state.Scopes = append(slices.Clone(d.Scopes), grant.Scopes...)
+	state.Scopes = slices.Clone(d.Scopes)
 	state.AMR = []string{"federated"}
 	state.AuthTime = time.Now()
 

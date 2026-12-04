@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -247,7 +248,7 @@ func (a *Authorizer) Middleware() func(http.Handler) http.Handler {
 			dsType := extractDatasourceType(r.URL.Path)
 			dsName := r.Header.Get(handlers.DatasourceHeader)
 
-			if _, hasUser := requestCaller(r.Context()); hasUser && dsType == "ethnode" {
+			if _, hasUser := a.requestCaller(r.Context()); hasUser && dsType == "ethnode" {
 				var nodeRead bool
 				if r, nodeRead = classifyNodeRequest(r); nodeRead {
 					r = r.WithContext(withNodeRead(r.Context()))
@@ -273,7 +274,7 @@ func (a *Authorizer) Middleware() func(http.Handler) http.Handler {
 // FilterDatasources returns a copy of the response with only the datasources
 // the authenticated user is allowed to access.
 func (a *Authorizer) FilterDatasources(ctx context.Context, resp DatasourcesResponse) DatasourcesResponse {
-	caller, hasUser := requestCaller(ctx)
+	caller, hasUser := a.requestCaller(ctx)
 	if !hasUser {
 		if a.authRequired {
 			return DatasourcesResponse{}
@@ -282,7 +283,7 @@ func (a *Authorizer) FilterDatasources(ctx context.Context, resp DatasourcesResp
 		return resp // no auth → return everything
 	}
 
-	nodeReader, _ := requestCaller(withNodeRead(ctx))
+	nodeReader, _ := a.requestCaller(withNodeRead(ctx))
 	_, ethNodeAllowed := a.matchingVariant(nodeReader, ruleKey("ethnode", ""), nil)
 
 	filtered := DatasourcesResponse{
@@ -318,6 +319,17 @@ func (a *Authorizer) filterDatasourceList(caller *cedarCaller, dsType string, in
 	return filtered
 }
 
+func (a *Authorizer) featureAllowed(ctx context.Context, feature string) bool {
+	caller, hasUser := a.requestCaller(ctx)
+	if !hasUser && a.authRequired {
+		return false
+	}
+
+	_, ok := a.matchingVariant(caller, ruleKey(feature, ""), nil)
+
+	return ok
+}
+
 // isAllowed checks if the request context is authorized to access the datasource.
 func (a *Authorizer) isAllowed(ctx context.Context, dsType, dsName string) bool {
 	_, ok := a.routeName(ctx, dsType, dsName)
@@ -326,7 +338,7 @@ func (a *Authorizer) isAllowed(ctx context.Context, dsType, dsName string) bool 
 }
 
 func (a *Authorizer) routeName(ctx context.Context, dsType, dsName string) (string, bool) {
-	caller, hasUser := requestCaller(ctx)
+	caller, hasUser := a.requestCaller(ctx)
 	if !hasUser && a.authRequired {
 		return "", false
 	}
@@ -334,8 +346,8 @@ func (a *Authorizer) routeName(ctx context.Context, dsType, dsName string) (stri
 	decision, _ := ctx.Value(authzDecisionKey{}).(*AuthzDecision)
 
 	switch dsType {
-	case "datasources", "embed", "workflows":
-		// No datasource data: the listing is filtered in its handler and
+	case "datasources", "access", "embed", "workflows":
+		// No datasource data: the listings are filtered in their handlers and
 		// embeddings are infrastructure. Open to any authenticated user.
 		// The workflows handler authorizes each workflow itself.
 		return "", true
@@ -435,7 +447,7 @@ func (a *Authorizer) authorize(caller cedarCaller, rule datasourceVariantRule, d
 // (dispatch or read) on the workflow with the given id. With audit set, the
 // decision is recorded in the request's audit entry.
 func (a *Authorizer) AuthorizeWorkflow(ctx context.Context, action, id string, audit bool) bool {
-	caller, hasUser := requestCaller(ctx)
+	caller, hasUser := a.requestCaller(ctx)
 	if !hasUser {
 		return !a.authRequired
 	}
@@ -463,14 +475,15 @@ type cedarCaller struct {
 }
 
 // requestCaller builds the Cedar principal and context for the authenticated
-// user in the request context. Works across both auth modes:
+// user in the request context, resolving a delegation's permissions to the
+// configured resources. Works across both auth modes:
 //   - OIDC mode: proxy.AuthUser
 //   - OAuth mode: auth.AuthUser, whose orgs are its groups and whose
 //     principal is User::"github:<GitHub user id>"
 //   - None mode: returns false (no restriction)
-func requestCaller(ctx context.Context) (*cedarCaller, bool) {
+func (a *Authorizer) requestCaller(ctx context.Context) (*cedarCaller, bool) {
 	if user := GetAuthUser(ctx); user != nil {
-		return &cedarCaller{principal: principalEntity(user), context: requestContext(user.Delegation, isNodeRead(ctx))}, true
+		return &cedarCaller{principal: principalEntity(user), context: requestContext(a.delegationContext(user.Delegation), isNodeRead(ctx))}, true
 	}
 
 	if user := auth.GetAuthUser(ctx); user != nil {
@@ -487,6 +500,52 @@ func requestCaller(ctx context.Context) (*cedarCaller, bool) {
 
 	return nil, false
 }
+
+func (a *Authorizer) delegationContext(delegation *Delegation) *delegationContext {
+	if delegation == nil {
+		return nil
+	}
+
+	perm := delegation.Permissions
+	resolved := &delegationContext{delegated: true, allData: perm.AllData}
+
+	for _, id := range perm.Datasources {
+		kind, name, ok := strings.Cut(id, "/")
+		if !ok || !slices.Contains(datasourceTypes, kind) {
+			continue
+		}
+
+		rules := a.rules[ruleKey(kind, name)]
+		if len(rules) == 0 {
+			continue
+		}
+
+		resolved.datasources = append(resolved.datasources, types.NewEntityUID(entityDatasource, types.String(id)))
+		for _, rule := range rules {
+			resolved.datasources = append(resolved.datasources, rule.resource)
+		}
+	}
+
+	for _, id := range perm.Workflows {
+		uid := types.NewEntityUID(entityWorkflow, types.String(id))
+		if _, ok := a.entities[uid]; ok {
+			resolved.workflows = append(resolved.workflows, uid)
+		}
+	}
+
+	for _, feature := range perm.Features {
+		if slices.Contains(delegableFeatures, feature) {
+			resolved.features = append(resolved.features, types.NewEntityUID(entityFeature, types.String(feature)))
+		}
+	}
+
+	return resolved
+}
+
+var (
+	datasourceTypes   = []string{"clickhouse", "prometheus", "loki", "benchmarkoor"}
+	delegableFeatures = []string{FeatureEthNode, FeatureFaucet, FeatureUploads}
+)
 
 // ruleKey builds the map key for an authorization rule.
 func ruleKey(dsType, dsName string) string {

@@ -121,6 +121,16 @@ func (s *service) callerClickHouseQuery(ctx context.Context, datasource, sql str
 	return body, nil
 }
 
+func requestOwner(ctx context.Context) string {
+	if conn, ok := hosted.CallerFrom(ctx); ok && conn != nil {
+		return conn.Principal
+	}
+
+	principal, _ := hosted.PersonFrom(ctx)
+
+	return principal
+}
+
 func (s *service) buildHostedMCP() http.Handler {
 	return mcpserver.NewStreamableHTTPServer(s.newAgentMCPServer(hostedAgentCaller),
 		mcpserver.WithStateLess(true),
@@ -218,6 +228,16 @@ func (s *service) buildHostedHandler() http.Handler {
 	})
 
 	s.mountHostedAgentRoutes(r, s.hosted.AgentMiddleware)
+
+	if s.cfg.UploadsEnabled() {
+		r.Group(func(r chi.Router) {
+			r.Use(limitRequestBody(hostedRequestBodyLimit), s.hosted.PersonMiddleware)
+			r.Get("/u/{id}", s.handleUploadPreviewPage)
+			r.Get("/u/{id}/raw", s.handleUploadServeRaw)
+			r.Post("/api/v1/uploads/publish", s.handleUploadPublish)
+		})
+	}
+
 	s.hosted.Routes(r)
 
 	return r

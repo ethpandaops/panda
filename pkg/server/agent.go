@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -16,6 +17,7 @@ import (
 	mcpserver "github.com/mark3labs/mcp-go/server"
 
 	"github.com/ethpandaops/panda/internal/version"
+	"github.com/ethpandaops/panda/modules/clickhouse"
 	"github.com/ethpandaops/panda/pkg/hosted"
 	"github.com/ethpandaops/panda/pkg/proxy"
 	"github.com/ethpandaops/panda/pkg/searchsvc"
@@ -27,18 +29,55 @@ const (
 )
 
 type operationArg struct {
-	Name        string `json:"name"`
-	Type        string `json:"type"`
-	Required    bool   `json:"required,omitempty"`
-	Description string `json:"description,omitempty"`
+	Name        string   `json:"name"`
+	Type        string   `json:"type"`
+	Required    bool     `json:"required,omitempty"`
+	Description string   `json:"description,omitempty"`
+	Enum        []string `json:"enum,omitempty"`
 }
 
+type resourceKind int
+
+const (
+	resourcePublic resourceKind = iota
+	resourceDatasource
+	resourceNode
+	resourceWorkflow
+	resourceFeature
+)
+
 type catalogOperation struct {
-	ID      string         `json:"id"`
-	Summary string         `json:"summary"`
-	Args    []operationArg `json:"args,omitempty"`
-	Trigger bool           `json:"-"`
-	run     func(s *service, r *http.Request, args map[string]any) (*httptest.ResponseRecorder, error)
+	ID           string         `json:"id"`
+	Summary      string         `json:"summary"`
+	Args         []operationArg `json:"args,omitempty"`
+	Trigger      bool           `json:"-"`
+	run          func(s *service, r *http.Request, args map[string]any) (*httptest.ResponseRecorder, error)
+	resource     resourceKind
+	resourceName string
+}
+
+func datasourceOp(typ string, op catalogOperation) catalogOperation {
+	op.resource, op.resourceName = resourceDatasource, typ
+
+	return op
+}
+
+func nodeOp(op catalogOperation) catalogOperation {
+	op.resource = resourceNode
+
+	return op
+}
+
+func workflowOp(op catalogOperation) catalogOperation {
+	op.resource = resourceWorkflow
+
+	return op
+}
+
+func featureOp(feature string, op catalogOperation) catalogOperation {
+	op.resource, op.resourceName = resourceFeature, feature
+
+	return op
 }
 
 func arg(name, typ, description string) operationArg {
@@ -55,18 +94,19 @@ var (
 	argNodeNet    = required("network", "string", "Network name from ethnode.list_networks")
 	argInstance   = required("instance", "string", "Node instance name from ethnode.list_networks")
 	argFork       = arg("fork", "string", "Fork name; defaults to the latest")
+	argWorkflow   = required("workflow", "string", "Workflow id from workflows.list")
 )
 
 var operationCatalog = []catalogOperation{
 	{ID: "datasources.list", Summary: "List the datasources you can query, with descriptions", run: runDatasourceList},
 	{ID: "resources.list", Summary: "List readable docs: datasets, table schemas, guides and runbooks", run: runResourceList},
 	{ID: "resources.read", Summary: "Read a doc by URI; ClickHouse tables are listed at clickhouse://tables/<datasource> and described at clickhouse://tables/<datasource>/<database>/<table>", Args: []operationArg{required("uri", "string", "Resource URI from resources.list")}, run: runResourceRead},
-	{ID: "clickhouse.query", Summary: "Run a read-only ClickHouse SQL query; returns tab-separated rows with a header", Args: []operationArg{argDatasource, required("sql", "string", "SQL; filter by partition keys and add LIMIT"), arg("parameters", "object", "Query parameters, referenced as {name:Type} in the SQL")}},
-	{ID: "prometheus.query", Summary: "Run an instant PromQL query", Args: []operationArg{argDatasource, required("query", "string", "PromQL"), arg("time", "string", "RFC3339 or unix time; defaults to now")}},
-	{ID: "prometheus.query_range", Summary: "Run a PromQL range query", Args: []operationArg{argDatasource, required("query", "string", "PromQL"), required("start", "string", "RFC3339, unix time or relative like now-1h"), required("end", "string", "RFC3339, unix time or now"), required("step", "string", "Resolution, e.g. 30s or 5m")}},
-	{ID: "prometheus.get_labels", Summary: "List Prometheus label names", Args: []operationArg{argDatasource}},
-	{ID: "prometheus.get_label_values", Summary: "List values of a Prometheus label", Args: []operationArg{argDatasource, required("label", "string", "Label name")}},
-	{ID: "loki.query", Summary: "Run a LogQL range query", Args: []operationArg{argDatasource, required("query", "string", "LogQL"), arg("start", "string", "Start time"), arg("end", "string", "End time"), arg("limit", "integer", "Max lines"), arg("direction", "string", "forward or backward")}},
+	datasourceOp("clickhouse", catalogOperation{ID: "clickhouse.query", Summary: "Run a read-only ClickHouse SQL query; returns tab-separated rows with a header", Args: []operationArg{argDatasource, required("sql", "string", "SQL; filter by partition keys and add LIMIT"), arg("parameters", "object", "Query parameters, referenced as {name:Type} in the SQL")}}),
+	datasourceOp("prometheus", catalogOperation{ID: "prometheus.query", Summary: "Run an instant PromQL query", Args: []operationArg{argDatasource, required("query", "string", "PromQL"), arg("time", "string", "RFC3339 or unix time; defaults to now")}}),
+	datasourceOp("prometheus", catalogOperation{ID: "prometheus.query_range", Summary: "Run a PromQL range query", Args: []operationArg{argDatasource, required("query", "string", "PromQL"), required("start", "string", "RFC3339, unix time or relative like now-1h"), required("end", "string", "RFC3339, unix time or now"), required("step", "string", "Resolution, e.g. 30s or 5m")}}),
+	datasourceOp("prometheus", catalogOperation{ID: "prometheus.get_labels", Summary: "List Prometheus label names", Args: []operationArg{argDatasource}}),
+	datasourceOp("prometheus", catalogOperation{ID: "prometheus.get_label_values", Summary: "List values of a Prometheus label", Args: []operationArg{argDatasource, required("label", "string", "Label name")}}),
+	datasourceOp("loki", catalogOperation{ID: "loki.query", Summary: "Run a LogQL range query", Args: []operationArg{argDatasource, required("query", "string", "LogQL"), arg("start", "string", "Start time"), arg("end", "string", "End time"), arg("limit", "integer", "Max lines"), arg("direction", "string", "forward or backward")}}),
 	{ID: "network.list", Summary: "List Ethereum networks and devnets", Args: []operationArg{arg("active", "boolean", "Only active networks"), arg("devnets_only", "boolean", "Only devnets")}},
 	{ID: "network.get", Summary: "Get a network's endpoints, forks and links", Args: []operationArg{argNetwork}},
 	{ID: "dora.list_networks", Summary: "List networks with a Dora explorer"},
@@ -77,16 +117,19 @@ var operationCatalog = []catalogOperation{
 	{ID: "specs.get_constant", Summary: "Get a consensus-spec constant or preset value", Args: []operationArg{required("name", "string", "Constant name, e.g. SLOTS_PER_EPOCH"), argFork}},
 	{ID: "specs.list_constants", Summary: "List consensus-spec constants", Args: []operationArg{arg("prefix", "string", "Name prefix filter"), argFork}},
 	{ID: "specs.get_spec", Summary: "Read a consensus-spec document", Args: []operationArg{required("topic", "string", "Spec topic, e.g. beacon-chain or fork-choice"), argFork}},
-	{ID: "ethnode.list_networks", Summary: "List networks and node instances you can read"},
-	{ID: "ethnode.get_node_syncing", Summary: "Get a beacon node's sync status", Args: []operationArg{argNodeNet, argInstance}},
-	{ID: "ethnode.get_finality_checkpoints", Summary: "Get finality checkpoints from a beacon node", Args: []operationArg{argNodeNet, argInstance, arg("state_id", "string", "State id; defaults to head")}},
-	{ID: "ethnode.get_peer_count", Summary: "Get a beacon node's peer count", Args: []operationArg{argNodeNet, argInstance}},
-	{ID: "ethnode.eth_block_number", Summary: "Get an execution node's latest block number", Args: []operationArg{argNodeNet, argInstance}},
+	nodeOp(catalogOperation{ID: "ethnode.list_networks", Summary: "List networks and node instances you can read"}),
+	nodeOp(catalogOperation{ID: "ethnode.get_node_syncing", Summary: "Get a beacon node's sync status", Args: []operationArg{argNodeNet, argInstance}}),
+	nodeOp(catalogOperation{ID: "ethnode.get_finality_checkpoints", Summary: "Get finality checkpoints from a beacon node", Args: []operationArg{argNodeNet, argInstance, arg("state_id", "string", "State id; defaults to head")}}),
+	nodeOp(catalogOperation{ID: "ethnode.get_peer_count", Summary: "Get a beacon node's peer count", Args: []operationArg{argNodeNet, argInstance}}),
+	nodeOp(catalogOperation{ID: "ethnode.eth_block_number", Summary: "Get an execution node's latest block number", Args: []operationArg{argNodeNet, argInstance}}),
 	{ID: "cbt.list_networks", Summary: "List networks with CBT transformations"},
 	{ID: "cbt.list_models", Summary: "List CBT models for a network", Args: []operationArg{argNetwork}},
-	{ID: "workflows.list", Summary: "List the GitHub workflows you may start, with their inputs", run: runWorkflowList},
-	{ID: "workflows.run_status", Summary: "Get the status of a workflow run", Args: []operationArg{required("workflow", "string", "Workflow id"), required("run_id", "integer", "Run id from workflows.dispatch")}, run: runWorkflowStatus},
-	{ID: "workflows.dispatch", Summary: "Start an allowlisted GitHub workflow", Args: []operationArg{required("workflow", "string", "Workflow id from workflows.list"), arg("inputs", "object", "Workflow inputs as listed by workflows.list")}, Trigger: true, run: runWorkflowDispatch},
+	workflowOp(catalogOperation{ID: "workflows.list", Summary: "List the GitHub workflows you may start, with their inputs", run: runWorkflowList}),
+	workflowOp(catalogOperation{ID: "workflows.run_status", Summary: "Get the status of a workflow run", Args: []operationArg{argWorkflow, required("run_id", "integer", "Run id from workflows.dispatch")}, run: runWorkflowStatus}),
+	workflowOp(catalogOperation{ID: "workflows.dispatch", Summary: "Start an allowlisted GitHub workflow", Args: []operationArg{argWorkflow, arg("inputs", "object", "Workflow inputs as listed by workflows.list")}, Trigger: true, run: runWorkflowDispatch}),
+	featureOp(proxy.FeatureFaucet, catalogOperation{ID: "evm.faucet_start", Summary: "Start a faucet claim of test ETH to an address on a testnet or devnet; returns a job to follow with evm.faucet_status", Args: []operationArg{argNetwork, required("address", "string", "0x-prefixed address to fund"), arg("amount_wei", "string", "Exact payout as decimal wei; defaults to the faucet minimum"), arg("request_id", "string", "Your id for this claim; retrying with it returns the same job instead of starting another")}, Trigger: true}),
+	featureOp(proxy.FeatureFaucet, catalogOperation{ID: "evm.faucet_status", Summary: "Get a faucet claim's progress, claim transaction and receipt", Args: []operationArg{required("job_id", "string", "Job id from evm.faucet_start")}}),
+	featureOp(proxy.FeatureUploads, catalogOperation{ID: "uploads.create", Summary: "Upload a file (report, chart, notes) as a private preview; your person makes it public from the preview page", Args: []operationArg{required("name", "string", "File name with extension, e.g. report.html or notes.md; markdown is rendered to HTML"), required("content", "string", "The file's content"), arg("encoding", "string", "base64 when content is base64-encoded binary, e.g. an image")}, Trigger: true, run: runUploadCreate}),
 }
 
 func catalogOperationByID(id string) (catalogOperation, bool) {
@@ -227,8 +270,106 @@ func localAgentCaller(context.Context) (agentCaller, bool) {
 	return agentCaller{}, true
 }
 
-func (c agentCaller) can(scope string) bool {
-	return c.conn == nil || c.conn.Can(scope)
+func (c agentCaller) offered(op catalogOperation) bool {
+	if c.conn == nil {
+		return true
+	}
+
+	p := c.conn.Permissions
+
+	switch op.resource {
+	case resourceDatasource:
+		return p.DatasourceOfType(op.resourceName)
+	case resourceNode:
+		return p.NodeRead()
+	case resourceWorkflow:
+		return len(p.Workflows) > 0
+	case resourceFeature:
+		return p.Feature(op.resourceName)
+	default:
+		return true
+	}
+}
+
+func (c agentCaller) canTrigger() bool {
+	return c.conn == nil || c.conn.Permissions.Actions()
+}
+
+const askYourPerson = "ask your person to allow it on their connections page"
+
+func (c agentCaller) refusal(op catalogOperation, args map[string]any) string {
+	if c.conn == nil {
+		return ""
+	}
+
+	p := c.conn.Permissions
+
+	if !c.offered(op) {
+		switch op.resource {
+		case resourceDatasource:
+			return fmt.Sprintf("this connection may not query %s datasources; %s", op.resourceName, askYourPerson)
+		case resourceNode:
+			return "this connection may not read Ethereum nodes; " + askYourPerson
+		case resourceWorkflow:
+			return "this connection may not use workflows; " + askYourPerson
+		default:
+			return fmt.Sprintf("this connection may not use %s; %s", op.resourceName, askYourPerson)
+		}
+	}
+
+	typ, name := op.resourceName, stringArg(args, "datasource")
+	if op.ID == "resources.read" {
+		typ = "clickhouse"
+		name, _ = clickhouse.SchemaDatasource(strings.TrimSpace(stringArg(args, "uri")))
+	} else if op.resource != resourceDatasource {
+		name = ""
+	}
+
+	if name != "" && !p.Datasource(typ+"/"+name) {
+		return fmt.Sprintf("this connection may not query %s datasource %q; it may query %s. To use another, %s",
+			typ, name, orNone(p.DatasourcesOfType(typ)), askYourPerson)
+	}
+
+	if workflow := stringArg(args, "workflow"); op.resource == resourceWorkflow && workflow != "" && !p.Workflow(workflow) {
+		return fmt.Sprintf("this connection may not use workflow %q; it may use %s. To use another, %s",
+			workflow, orNone(p.Workflows), askYourPerson)
+	}
+
+	return ""
+}
+
+func (c agentCaller) narrowed(op catalogOperation) catalogOperation {
+	if c.conn == nil {
+		return op
+	}
+
+	p := c.conn.Permissions
+	op.Args = slices.Clone(op.Args)
+
+	for i, a := range op.Args {
+		switch {
+		case a.Name == "datasource" && op.resource == resourceDatasource && !p.AllData:
+			op.Args[i].Enum = p.DatasourcesOfType(op.resourceName)
+		case a.Name == "workflow" && op.resource == resourceWorkflow:
+			op.Args[i].Enum = slices.Clone(p.Workflows)
+		}
+	}
+
+	return op
+}
+
+func stringArg(args map[string]any, name string) string {
+	v, _ := args[name].(string)
+
+	return v
+}
+
+func orNone(names []string) string {
+	if len(names) == 0 {
+		return "none"
+	}
+
+	return strings.Join(names, ", ")
 }
 
 func (c agentCaller) recordUse(ctx context.Context, failed, denied bool) {
@@ -247,14 +388,12 @@ func (s *service) callOperation(ctx context.Context, caller agentCaller, id stri
 		return http.StatusBadRequest, "", fmt.Errorf("%s has no side effects; use the query tool", id)
 	case op.Trigger != trigger:
 		return http.StatusBadRequest, "", fmt.Errorf("%s has side effects; use the trigger tool", id)
-	case op.Trigger && !caller.can(proxy.ScopeTrigger):
+	}
+
+	if reason := caller.refusal(op, args); reason != "" {
 		caller.recordUse(ctx, false, true)
 
-		return http.StatusForbidden, "", fmt.Errorf("this connection may not start workflows; ask your person to allow it on their connections page")
-	case !op.Trigger && !caller.can(proxy.ScopeRead):
-		caller.recordUse(ctx, false, true)
-
-		return http.StatusForbidden, "", fmt.Errorf("this connection may not read data; ask your person to allow it on their connections page")
+		return http.StatusForbidden, "", errors.New(reason)
 	}
 
 	rec, err := s.runCatalogOperation(ctx, op, args)
@@ -357,7 +496,7 @@ func searchOperations(caller agentCaller, query string) []agentSearchOperation {
 	var matches []scored
 
 	for _, op := range operationCatalog {
-		if op.Trigger && !caller.can(proxy.ScopeTrigger) {
+		if !caller.offered(op) {
 			continue
 		}
 
@@ -389,7 +528,7 @@ func searchOperations(caller agentCaller, query string) []agentSearchOperation {
 			tool = "trigger"
 		}
 
-		operations = append(operations, agentSearchOperation{catalogOperation: m.op, Tool: tool})
+		operations = append(operations, agentSearchOperation{catalogOperation: caller.narrowed(m.op), Tool: tool})
 	}
 
 	return operations
@@ -445,7 +584,7 @@ func (s *service) newAgentMCPServer(callerFrom agentCallerFunc, opts ...mcpserve
 		mcpserver.WithToolCapabilities(false),
 		mcpserver.WithInstructions(agentInstructions),
 		mcpserver.WithToolFilter(func(ctx context.Context, tools []mcp.Tool) []mcp.Tool {
-			if caller, ok := callerFrom(ctx); ok && caller.can(proxy.ScopeTrigger) {
+			if caller, ok := callerFrom(ctx); ok && caller.canTrigger() {
 				return tools
 			}
 
@@ -524,7 +663,7 @@ func (s *service) newAgentMCPServer(callerFrom agentCallerFunc, opts ...mcpserve
 	}
 
 	operationTool("query", "Run a read operation", "Run a read-only panda operation found with search.", false)
-	operationTool("trigger", "Run an action", "Run a panda operation with side effects, such as starting a workflow.", true)
+	operationTool("trigger", "Run an action", "Run a panda operation with side effects, such as starting a workflow, claiming from a faucet or preparing an upload.", true)
 
 	return srv
 }

@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/coreos/go-oidc/v3/oidc"
@@ -29,10 +28,10 @@ const (
 // (base64url of its SHA-256, as in RFC 9449's ath).
 type DelegationClaims struct {
 	jwt.RegisteredClaims
-	TokenHash string `json:"ath"`
-	ClientID  string `json:"client_id"`
-	GrantID   string `json:"grant_id"`
-	Scope     string `json:"scope"`
+	TokenHash   string               `json:"ath"`
+	ClientID    string               `json:"client_id"`
+	GrantID     string               `json:"grant_id"`
+	Permissions DelegatedPermissions `json:"perm"`
 }
 
 type delegationVerifier struct {
@@ -88,5 +87,5 @@ func (v *delegationVerifier) verify(ctx context.Context, assertion, rawToken, su
 		return nil, errors.New("client_id and grant_id are required")
 	}
 
-	return &Delegation{Client: claims.ClientID, Grant: claims.GrantID, Scopes: strings.Fields(claims.Scope)}, nil
+	return &Delegation{Client: claims.ClientID, Grant: claims.GrantID, Permissions: claims.Permissions}, nil
 }

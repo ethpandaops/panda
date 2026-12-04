@@ -131,11 +131,11 @@ MCP tools are exactly these three in every mode, with the same names, schemas, a
 - `query` — run a read operation from the catalog
 - `trigger` — run an operation with side effects, such as starting a workflow
 
-Do not add MCP tools. A new agent capability is a new entry in `operationCatalog` (`pkg/server/agent.go`) backed by a server operation, marked `Trigger` when it has side effects; agents find it with `search` and run it with `query` or `trigger`. The catalog leaves some CLI features out on purpose (faucet claims, uploads); those stay in the `panda` CLI.
+Do not add MCP tools. A new agent capability is a new entry in `operationCatalog` (`pkg/server/agent.go`) backed by a server operation, marked `Trigger` when it has side effects and with the resource a hosted connection needs (a datasource type, Ethereum nodes, workflows, or the `faucet` or `uploads` feature); agents find it with `search` and run it with `query` or `trigger`. Deleting published uploads stays in the `panda` CLI, where it is confirmed interactively.
 
 Who an agent acts for depends on the mode:
 - local (no `hosted:` config): the person running the server. Read and trigger are allowed, `trigger` is always listed, nothing is recorded, and operations run with the server's own proxy credentials. The local server also serves MCP resources.
-- hosted (`hosted:` config): the agent's connection. Operations run as the person, capped by the connection's scopes; `trigger` is listed only for connections with `panda:trigger`; every call is recorded on the connection; requests without a connection fail. The same operations are on `/api/v1/search` and `/api/v1/operations/{id}`.
+- hosted (`hosted:` config): the agent's connection. Operations run as the person, capped by the permissions the person granted the connection (all data or chosen datasources, workflows, and the `ethnode`, `faucet` and `uploads` features); `search` offers only operations the connection can use, calls outside them fail with 403 before reaching the proxy, and `trigger` is listed only for connections with a workflow, `faucet` or `uploads`; every call is recorded on the connection; requests without a connection fail. The same operations are on `/api/v1/search` and `/api/v1/operations/{id}`.
 
 Module behavior is exposed through server operations, CLI commands, examples, resources, and search, and rendered content tells the reader which `panda` command to run. There are no per-module MCP tools.
 

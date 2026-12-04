@@ -161,7 +161,7 @@ func TestAuthorizationCodeIsRedeemedOnce(t *testing.T) {
 	clientID := env.register(testRedirectURI)
 
 	p := newPKCE()
-	code := env.authCode(session, clientID, p, "offline_access", "read")
+	code := env.authCode(session, clientID, p, "offline_access")
 
 	var (
 		wg      sync.WaitGroup
@@ -191,7 +191,7 @@ func TestDeviceCodeIsRedeemedOnceAndExpires(t *testing.T) {
 	session := env.login("alice")
 
 	d := env.startDevice()
-	require.Equal(t, http.StatusOK, env.web(http.MethodPost, "/device/"+d.UserCode, session, map[string]any{"decision": "allow", "permissions": []string{"read"}}).Code)
+	require.Equal(t, http.StatusOK, env.web(http.MethodPost, "/device/"+d.UserCode, session, map[string]any{"decision": "allow", "permissions": allData}).Code)
 
 	var (
 		wg      sync.WaitGroup
@@ -212,7 +212,7 @@ func TestDeviceCodeIsRedeemedOnceAndExpires(t *testing.T) {
 	assert.Equal(t, 1, env.count(`SELECT COUNT(DISTINCT family) FROM hosted_refresh_tokens`))
 
 	expired := env.startDevice()
-	require.Equal(t, http.StatusOK, env.web(http.MethodPost, "/device/"+expired.UserCode, session, map[string]any{"decision": "allow", "permissions": []string{"read"}}).Code)
+	require.Equal(t, http.StatusOK, env.web(http.MethodPost, "/device/"+expired.UserCode, session, map[string]any{"decision": "allow", "permissions": allData}).Code)
 	env.exec(`UPDATE hosted_device_codes SET expires_at = now() - interval '1 second' WHERE device_hash = $1`, deviceCodeHash(expired.DeviceCode))
 
 	rec := env.deviceToken(expired.DeviceCode)
@@ -239,7 +239,7 @@ func TestConsentIsDecidedOnce(t *testing.T) {
 		decision := []string{"allow", "deny"}[i%2]
 
 		wg.Go(func() {
-			if env.decideConsent(session, id, decision, "read").Code == http.StatusOK {
+			if env.decideConsent(session, id, decision).Code == http.StatusOK {
 				success.Add(1)
 			}
 		})
@@ -254,7 +254,7 @@ func TestConsentIsDecidedOnce(t *testing.T) {
 
 	for range 2 {
 		wg.Go(func() {
-			env.web(http.MethodPost, "/device/"+d.UserCode, session, map[string]any{"decision": "allow", "permissions": []string{"read"}})
+			env.web(http.MethodPost, "/device/"+d.UserCode, session, map[string]any{"decision": "allow", "permissions": allData})
 		})
 	}
 
@@ -383,9 +383,9 @@ func TestExpiredRowsAreCollected(t *testing.T) {
 	env.idp.addUser("alice")
 	session := env.login("alice")
 	clientID := env.register(testRedirectURI)
-	live := env.codeTokens(session, clientID, "offline_access", "read")
+	live := env.codeTokens(session, clientID, "offline_access")
 
-	old := env.codeTokens(session, clientID, "offline_access", "read")
+	old := env.codeTokens(session, clientID, "offline_access")
 	oldGrant := decodeJSON[Caller](t, env.whoami(old.AccessToken)).GrantID
 	require.NoError(t, env.svc.store.revokeGrantByID(context.Background(), oldGrant, "test"))
 	env.exec(`UPDATE hosted_grants SET revoked_at = now() - interval '40 days' WHERE id = $1`, oldGrant)
@@ -421,7 +421,7 @@ func TestUpstreamRevocationEndsEveryGrantAndSession(t *testing.T) {
 	env := newTestEnv(t, func(c *Config) { c.UpstreamRefreshInterval = time.Nanosecond })
 	env.idp.addUser("alice")
 	session := env.login("alice")
-	tokens := env.deviceTokens(session, "read")
+	tokens := env.deviceTokens(session, allData)
 
 	require.Equal(t, http.StatusOK, env.whoami(tokens.AccessToken).Code)
 	require.Equal(t, http.StatusOK, env.web(http.MethodGet, "/session", session, nil).Code)
@@ -465,7 +465,7 @@ func TestTokenRevocationAndUserinfoAreAuthoritative(t *testing.T) {
 	clientA := env.register(testRedirectURI)
 	clientB := env.register(testRedirectURI)
 
-	a := env.codeTokens(session, clientA, "offline_access", "read")
+	a := env.codeTokens(session, clientA, "offline_access")
 
 	userinfo := func(token string) int {
 		return env.do(testRequest{method: http.MethodGet, target: "/userinfo", headers: map[string]string{"Authorization": "Bearer " + token}}).Code
@@ -505,7 +505,7 @@ func TestLegacyCFBTokensAreRejected(t *testing.T) {
 	env := newTestEnv(t)
 	env.idp.addUser("alice")
 	session := env.login("alice")
-	tokens := env.deviceTokens(session, "read")
+	tokens := env.deviceTokens(session, allData)
 
 	plain, err := env.svc.provider.Crypto().Decrypt(tokens.AccessToken)
 	require.NoError(t, err)
@@ -566,33 +566,9 @@ func TestRefreshTokensOnlyWithOfflineAccess(t *testing.T) {
 	session := env.login("alice")
 	clientID := env.register(testRedirectURI)
 
-	assert.Empty(t, env.codeTokens(session, clientID, "", "read").RefreshToken)
-	assert.Empty(t, env.codeTokens(session, clientID, "openid", "read").RefreshToken)
-	assert.NotEmpty(t, env.codeTokens(session, clientID, "offline_access", "read").RefreshToken)
-}
-
-func TestRefreshScopeNarrowsTheAccessToken(t *testing.T) {
-	t.Parallel()
-
-	env := newTestEnv(t)
-	env.idp.addUser("alice")
-	session := env.login("alice")
-	clientID := env.register(testRedirectURI)
-
-	tokens := env.codeTokens(session, clientID, "offline_access", "read", "trigger")
-	assert.ElementsMatch(t, []string{"panda:read", "panda:trigger"}, decodeJSON[Caller](t, env.whoami(tokens.AccessToken)).Scopes)
-
-	rec := env.refresh(clientID, tokens.RefreshToken, url.Values{"scope": {"panda:read"}})
-	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-
-	narrowed := decodeJSON[tokenResponse](t, rec)
-	caller := decodeJSON[Caller](t, env.whoami(narrowed.AccessToken))
-	assert.Equal(t, []string{"panda:read"}, caller.Scopes)
-	assert.False(t, caller.Can("panda:trigger"))
-
-	grantID := caller.GrantID
-	require.NoError(t, env.svc.store.updateGrantScopes(context.Background(), "alice", grantID, []string{"panda:trigger"}))
-	assert.Empty(t, decodeJSON[Caller](t, env.whoami(narrowed.AccessToken)).Scopes)
+	assert.Empty(t, env.codeTokens(session, clientID, "").RefreshToken)
+	assert.Empty(t, env.codeTokens(session, clientID, "openid").RefreshToken)
+	assert.NotEmpty(t, env.codeTokens(session, clientID, "offline_access").RefreshToken)
 }
 
 func TestFrameAncestorsDenied(t *testing.T) {

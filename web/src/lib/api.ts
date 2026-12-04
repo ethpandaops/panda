@@ -1,7 +1,26 @@
 import { z } from "zod";
 
-export const permissionSchema = z.enum(["read", "trigger"]);
-export type Permission = z.infer<typeof permissionSchema>;
+export const permissionsSchema = z.object({
+  all_data: z.boolean(),
+  datasources: z.array(z.string()),
+  workflows: z.array(z.string()),
+  features: z.array(z.string()),
+});
+export type Permissions = z.infer<typeof permissionsSchema>;
+
+export const accessSchema = z.object({
+  datasources: z.array(
+    z.object({
+      id: z.string(),
+      type: z.string(),
+      name: z.string(),
+      description: z.string().optional(),
+    }),
+  ),
+  workflows: z.array(z.object({ id: z.string(), description: z.string().optional() })),
+  features: z.array(z.string()),
+});
+export type Access = z.infer<typeof accessSchema>;
 
 export const infoSchema = z.object({
   mcp_url: z.string(),
@@ -32,7 +51,7 @@ export type Agent = z.infer<typeof agentSchema>;
 export const connectionSchema = z.object({
   id: z.string(),
   agent: agentSchema,
-  permissions: z.array(permissionSchema),
+  permissions: permissionsSchema,
   created_at: z.string(),
   last_used_at: z.string().nullable(),
   expires_at: z.string(),
@@ -42,29 +61,14 @@ export type Connection = z.infer<typeof connectionSchema>;
 
 export const connectionsSchema = z.object({ connections: z.array(connectionSchema) });
 
-export const consentPermissionSchema = z.object({
-  id: permissionSchema,
-  label: z.string(),
-  description: z.string(),
-  default: z.boolean(),
-  available: z.boolean(),
-  unavailable_reason: z.string().optional(),
-});
-export type ConsentPermission = z.infer<typeof consentPermissionSchema>;
-
 export const consentRequestSchema = z.object({
   id: z.string(),
   flow: z.enum(["authorization_code", "device"]),
   user_code: z.string().optional(),
   agent: agentSchema,
   expires_at: z.string(),
-  permissions: z.array(consentPermissionSchema),
-  access: z.object({
-    datasources: z.array(
-      z.object({ type: z.string(), name: z.string(), description: z.string().optional() }),
-    ),
-    workflows: z.array(z.object({ id: z.string(), name: z.string() })),
-  }),
+  access: accessSchema,
+  defaults: permissionsSchema,
 });
 export type ConsentRequest = z.infer<typeof consentRequestSchema>;
 
@@ -168,21 +172,22 @@ export const api = {
     }
   },
   connections: () => request("GET", "/connections", connectionsSchema),
-  updateConnection: (id: string, permissions: Permission[]) =>
+  access: () => request("GET", "/access", accessSchema),
+  updateConnection: (id: string, permissions: Permissions) =>
     request("PATCH", `/connections/${encodeURIComponent(id)}`, connectionSchema, { permissions }),
   revokeConnection: (id: string) =>
     request("DELETE", `/connections/${encodeURIComponent(id)}`, null),
   revokeAllConnections: () => request("DELETE", "/connections", null),
   consent: (id: string) =>
     request("GET", `/consent/${encodeURIComponent(id)}`, consentRequestSchema),
-  decideConsent: (id: string, decision: "allow" | "deny", permissions: Permission[]) =>
+  decideConsent: (id: string, decision: "allow" | "deny", permissions: Permissions) =>
     request("POST", `/consent/${encodeURIComponent(id)}`, consentResultSchema, {
       decision,
       permissions,
     }),
   device: (userCode: string) =>
     request("GET", `/device/${encodeURIComponent(userCode)}`, consentRequestSchema),
-  decideDevice: (userCode: string, decision: "allow" | "deny", permissions: Permission[]) =>
+  decideDevice: (userCode: string, decision: "allow" | "deny", permissions: Permissions) =>
     request("POST", `/device/${encodeURIComponent(userCode)}`, deviceResultSchema, {
       decision,
       permissions,
@@ -204,6 +209,7 @@ export const queryKeys = {
   info: ["info"] as const,
   session: ["session"] as const,
   connections: ["connections"] as const,
+  access: ["access"] as const,
   consent: (id: string) => ["consent", id] as const,
   device: (code: string) => ["device", code] as const,
   usage: ["admin", "usage"] as const,

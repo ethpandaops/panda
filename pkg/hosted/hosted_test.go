@@ -113,15 +113,3 @@ func TestSafeReturnTo(t *testing.T) {
 		assert.Equal(t, want, safeReturnTo(in), in)
 	}
 }
-
-func TestScopesFromPermissions(t *testing.T) {
-	t.Parallel()
-
-	scopes, ok := scopesFromPermissions([]string{"trigger", "read", "read"})
-	require.True(t, ok)
-	assert.Equal(t, []string{"panda:trigger", "panda:read"}, scopes)
-	assert.Equal(t, []string{"read", "trigger"}, permissionsFromScopes(scopes))
-
-	_, ok = scopesFromPermissions([]string{"admin"})
-	assert.False(t, ok)
-}
