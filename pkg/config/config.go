@@ -117,6 +117,11 @@ type ProxyConfig struct {
 	// Auth configures authentication for the proxy.
 	// Optional - if not set, the proxy must allow unauthenticated access.
 	Auth *ProxyAuthConfig `yaml:"auth,omitempty"`
+
+	// DelegationAudience is the audience this proxy's delegation config
+	// expects. In hosted mode agents reach only proxies that set it, and each
+	// gets assertions for its own audience.
+	DelegationAudience string `yaml:"delegation_audience,omitempty"`
 }
 
 // ProxyAuthConfig configures authentication for the proxy.
@@ -557,6 +562,10 @@ func (c *Config) Validate() error {
 				return fmt.Errorf("proxies[%d].auth.password is required for mode client_credentials", i)
 			}
 		}
+	}
+
+	if c.Hosted != nil && (len(c.Proxies) == 0 || strings.TrimSpace(c.Proxies[0].DelegationAudience) == "") {
+		return fmt.Errorf("proxies[0].delegation_audience is required with hosted: people's access is read from the first proxy")
 	}
 
 	if c.Hosted != nil && c.LocalProxy.IsEnabled() {

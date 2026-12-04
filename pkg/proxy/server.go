@@ -1238,11 +1238,6 @@ func (s *server) EthNodeAvailable() bool {
 	return s.ethNodeHandler != nil
 }
 
-// EthNodeDatasourceInfo returns the ethnode datasource info when configured.
-func (s *server) EthNodeDatasourceInfo() []types.DatasourceInfo {
-	return ethNodeDatasourceInfo(s.EthNodeAvailable())
-}
-
 // EmbeddingAvailable returns true if either embedding service is configured.
 func (s *server) EmbeddingAvailable() bool {
 	return s.embeddingService != nil || s.embeddingServiceV2 != nil

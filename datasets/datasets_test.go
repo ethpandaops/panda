@@ -3,9 +3,11 @@ package datasets
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 
+	"github.com/ethpandaops/panda/pkg/module"
 	"github.com/ethpandaops/panda/pkg/types"
 )
 
@@ -18,6 +20,41 @@ func newLoaded(t *testing.T) *Module {
 	}
 
 	return m
+}
+
+func newWithDatasources(t *testing.T, datasources ...types.DatasourceInfo) *Module {
+	t.Helper()
+
+	m := newLoaded(t)
+	m.SetCaller(module.Caller{
+		Datasources: func(context.Context) ([]types.DatasourceInfo, error) { return datasources, nil },
+	})
+
+	return m
+}
+
+func listDatasets(t *testing.T, m *Module, ctx context.Context) (map[string]datasetSummary, string) {
+	t.Helper()
+
+	out, err := m.handleDatasetsList(ctx, "datasets://list")
+	if err != nil {
+		t.Fatalf("handleDatasetsList() error = %v", err)
+	}
+
+	var parsed struct {
+		Datasets []datasetSummary `json:"datasets"`
+		Usage    string           `json:"usage"`
+	}
+	if err := json.Unmarshal([]byte(out), &parsed); err != nil {
+		t.Fatalf("parsing datasets list: %v", err)
+	}
+
+	byName := make(map[string]datasetSummary, len(parsed.Datasets))
+	for _, d := range parsed.Datasets {
+		byName[d.Name] = d
+	}
+
+	return byName, parsed.Usage
 }
 
 func TestExamplesPreserveTotalCount(t *testing.T) {
@@ -60,94 +97,28 @@ func TestExamplesMergeSplitCategories(t *testing.T) {
 	}
 }
 
-func TestInitFromDiscoveryScopesToDeclaredDatasets(t *testing.T) {
-	m := New()
-
-	// A deployment that only declares otel-logs should only surface otel-logs packs.
-	err := m.InitFromDiscovery([]types.DatasourceInfo{
-		{
-			Type: "clickhouse",
-			Name: "clickhouse-raw",
-			Contents: []types.DatasetBinding{
-				{Dataset: "otel-logs", Params: map[string]string{"database": "external"}},
-			},
+func TestResourcesScopeToDeclaredDatasets(t *testing.T) {
+	m := newWithDatasources(t, types.DatasourceInfo{
+		Type: "clickhouse",
+		Name: "clickhouse-raw",
+		Contents: []types.DatasetBinding{
+			{Dataset: "otel-logs", Params: map[string]string{"database": "external"}},
 		},
 	})
-	if err != nil {
-		t.Fatalf("InitFromDiscovery() error = %v", err)
+
+	datasets, usage := listDatasets(t, m, context.Background())
+	if len(datasets) != 3 {
+		t.Fatalf("datasets list has %d entries, want 3", len(datasets))
 	}
 
-	ex := m.Examples()
-
-	total := 0
-	for _, cat := range ex {
-		total += len(cat.Examples)
-	}
-
-	if total != 10 {
-		t.Fatalf("scoped to otel-logs: total examples = %d, want 10", total)
-	}
-
-	if _, ok := ex["block_timing"]; ok {
-		t.Error("scoped to otel-logs but xatu-cbt category block_timing present")
-	}
-
-	list, err := m.handleDatasetsList(context.Background(), "datasets://list")
-	if err != nil {
-		t.Fatalf("handleDatasetsList() error = %v", err)
-	}
-
-	var parsed struct {
-		Datasets []datasetSummary `json:"datasets"`
-	}
-	if err := json.Unmarshal([]byte(list), &parsed); err != nil {
-		t.Fatalf("parsing datasets list: %v", err)
-	}
-
-	for _, d := range parsed.Datasets {
-		if want := d.Name == "otel-logs"; d.Active != want {
-			t.Errorf("dataset %q active = %v, want %v", d.Name, d.Active, want)
+	for name, d := range datasets {
+		if want := name == "otel-logs"; d.Active != want {
+			t.Errorf("dataset %q active = %v, want %v", name, d.Active, want)
 		}
 	}
-}
 
-func TestInitFromDiscoveryUnknownDatasetsShowNothing(t *testing.T) {
-	m := New()
-
-	// The deployment declares only a dataset this release has no pack for
-	// (typo, or a dataset newer than this release). The declaration is
-	// authoritative: surfacing other packs would be guidance known to be wrong
-	// for this deployment.
-	err := m.InitFromDiscovery([]types.DatasourceInfo{
-		{
-			Type: "clickhouse",
-			Name: "clickhouse-raw",
-			Contents: []types.DatasetBinding{
-				{Dataset: "xatu_raw"},
-			},
-		},
-	})
-	if err != nil {
-		t.Fatalf("InitFromDiscovery() error = %v", err)
-	}
-
-	if ex := m.Examples(); len(ex) != 0 {
-		t.Fatalf("unknown-only declaration: got %d example categories, want 0", len(ex))
-	}
-
-	if packs := m.activePacks(); len(packs) != 0 {
-		t.Fatalf("unknown-only declaration: %d packs exposed, want 0", len(packs))
-	}
-}
-
-func TestInitFromDiscoveryNoBindingsShowsAll(t *testing.T) {
-	m := New()
-
-	// Discovery with datasources but no `contains` declarations (legacy) shows all packs.
-	if err := m.InitFromDiscovery([]types.DatasourceInfo{
-		{Type: "clickhouse", Name: "clickhouse-raw"},
-	}); err != nil {
-		t.Fatalf("InitFromDiscovery() error = %v", err)
+	if strings.Contains(usage, "has not advertised") {
+		t.Errorf("usage = %q, want the placement-aware wording", usage)
 	}
 
 	total := 0
@@ -156,7 +127,51 @@ func TestInitFromDiscoveryNoBindingsShowsAll(t *testing.T) {
 	}
 
 	if total != 169 {
-		t.Fatalf("no bindings: total examples = %d, want 169 (all packs)", total)
+		t.Fatalf("Examples() total = %d, want 169 regardless of the caller", total)
+	}
+}
+
+func TestUnknownDatasetsShowNothing(t *testing.T) {
+	// The deployment declares only a dataset this release has no pack for
+	// (typo, or a dataset newer than this release). The declaration is
+	// authoritative: surfacing other packs would be guidance known to be wrong
+	// for this deployment.
+	m := newWithDatasources(t, types.DatasourceInfo{
+		Type:     "clickhouse",
+		Name:     "clickhouse-raw",
+		Contents: []types.DatasetBinding{{Dataset: "xatu_raw"}},
+	})
+
+	datasets, _ := listDatasets(t, m, context.Background())
+	for name, d := range datasets {
+		if d.Active {
+			t.Errorf("unknown-only declaration: dataset %q active", name)
+		}
+	}
+
+	out, err := m.handleDatasetDetail(context.Background(), "datasets://xatu-raw")
+	if err != nil {
+		t.Fatalf("handleDatasetDetail() error = %v", err)
+	}
+
+	if !strings.Contains(out, "No discovered datasource declares this dataset") {
+		t.Errorf("guide should say no datasource declares the dataset, got:\n%s", out)
+	}
+}
+
+func TestNoBindingsShowsAll(t *testing.T) {
+	// Datasources without `contains` declarations (legacy) show all packs.
+	m := newWithDatasources(t, types.DatasourceInfo{Type: "clickhouse", Name: "clickhouse-raw"})
+
+	datasets, usage := listDatasets(t, m, context.Background())
+	for name, d := range datasets {
+		if !d.Active {
+			t.Errorf("no bindings: dataset %q inactive, want all active", name)
+		}
+	}
+
+	if !strings.Contains(usage, "has not advertised dataset placement metadata") {
+		t.Errorf("usage = %q, want the compatibility-mode wording", usage)
 	}
 }
 
@@ -173,19 +188,13 @@ func TestExamplesStampedWithDataset(t *testing.T) {
 }
 
 func TestDatasetDetailResource(t *testing.T) {
-	m := newLoaded(t)
-
-	if err := m.InitFromDiscovery([]types.DatasourceInfo{
-		{
-			Type: "clickhouse",
-			Name: "clickhouse-raw",
-			Contents: []types.DatasetBinding{
-				{Dataset: "otel-logs", Params: map[string]string{"database": "external"}, Notes: "hosted logs"},
-			},
+	m := newWithDatasources(t, types.DatasourceInfo{
+		Type: "clickhouse",
+		Name: "clickhouse-raw",
+		Contents: []types.DatasetBinding{
+			{Dataset: "otel-logs", Params: map[string]string{"database": "external"}, Notes: "hosted logs"},
 		},
-	}); err != nil {
-		t.Fatalf("InitFromDiscovery() error = %v", err)
-	}
+	})
 
 	out, err := m.handleDatasetDetail(context.Background(), "datasets://otel-logs")
 	if err != nil {
@@ -236,7 +245,7 @@ func TestDatasetDetailResourceWithoutPlacement(t *testing.T) {
 }
 
 func TestDatasetsListResource(t *testing.T) {
-	m := newLoaded(t)
+	m := newWithDatasources(t, types.DatasourceInfo{Type: "clickhouse", Name: "legacy"})
 
 	out, err := m.handleDatasetsList(context.Background(), "datasets://list")
 	if err != nil {
@@ -254,26 +263,95 @@ func TestDatasetsListResource(t *testing.T) {
 	}
 }
 
-func TestDatasetResourcesShowOnlyReadablePlacements(t *testing.T) {
-	m := New()
+type callerKey struct{}
 
-	if err := m.InitFromDiscovery([]types.DatasourceInfo{
-		{Type: "clickhouse", Name: "public", Contents: []types.DatasetBinding{{Dataset: "otel-logs", Notes: "public logs"}}},
-		{Type: "clickhouse", Name: "restricted", Contents: []types.DatasetBinding{{Dataset: "otel-logs", Notes: "restricted logs"}}},
-	}); err != nil {
-		t.Fatalf("InitFromDiscovery() error = %v", err)
+func TestCallersSeeTheirOwnPlacements(t *testing.T) {
+	visible := map[string][]types.DatasourceInfo{
+		"alice": {
+			{Type: "clickhouse", Name: "public", Contents: []types.DatasetBinding{{Dataset: "otel-logs", Notes: "public logs"}}},
+		},
+		"bob": {
+			{Type: "clickhouse", Name: "public", Contents: []types.DatasetBinding{{Dataset: "otel-logs", Notes: "public logs"}}},
+			{Type: "clickhouse", Name: "restricted", Contents: []types.DatasetBinding{
+				{Dataset: "otel-logs", Notes: "restricted logs"},
+				{Dataset: "xatu-raw", Params: map[string]string{"database": "default"}},
+			}},
+		},
 	}
 
-	ctx := WithReadableDatasources(context.Background(), []string{"public"})
+	m := newLoaded(t)
+	m.SetCaller(module.Caller{
+		Datasources: func(ctx context.Context) ([]types.DatasourceInfo, error) {
+			return visible[ctx.Value(callerKey{}).(string)], nil
+		},
+	})
+
+	alice := context.WithValue(context.Background(), callerKey{}, "alice")
+	bob := context.WithValue(context.Background(), callerKey{}, "bob")
+
+	aliceList, _ := listDatasets(t, m, alice)
+	if got := aliceList["otel-logs"].Placements; len(got) != 1 || got[0].Datasource != "public" {
+		t.Errorf("alice otel-logs placements = %+v, want only public", got)
+	}
+
+	if aliceList["xatu-raw"].Active {
+		t.Error("alice sees xatu-raw active, but none of her datasources declares it")
+	}
+
+	bobList, _ := listDatasets(t, m, bob)
+	if got := bobList["otel-logs"].Placements; len(got) != 2 || got[0].Datasource != "public" || got[1].Datasource != "restricted" {
+		t.Errorf("bob otel-logs placements = %+v, want public and restricted", got)
+	}
+
+	if got := bobList["xatu-raw"].Placements; !bobList["xatu-raw"].Active || len(got) != 1 || got[0].Datasource != "restricted" || got[0].Params["database"] != "default" {
+		t.Errorf("bob xatu-raw = %+v, want active on restricted with database=default", bobList["xatu-raw"])
+	}
+
+	aliceGuide, err := m.handleDatasetDetail(alice, "datasets://otel-logs")
+	if err != nil {
+		t.Fatalf("alice guide: %v", err)
+	}
+
+	if !strings.Contains(aliceGuide, "public logs") || strings.Contains(aliceGuide, "restricted") {
+		t.Errorf("alice guide should show only the public placement, got:\n%s", aliceGuide)
+	}
+
+	bobGuide, err := m.handleDatasetDetail(bob, "datasets://otel-logs")
+	if err != nil {
+		t.Fatalf("bob guide: %v", err)
+	}
+
+	if !strings.Contains(bobGuide, "public logs") || !strings.Contains(bobGuide, "restricted logs") {
+		t.Errorf("bob guide should show both placements, got:\n%s", bobGuide)
+	}
+}
+
+func TestDatasourcesErrorIsReturned(t *testing.T) {
+	errDenied := errors.New("proxy said no")
+
+	m := newLoaded(t)
+	m.SetCaller(module.Caller{
+		Datasources: func(context.Context) ([]types.DatasourceInfo, error) { return nil, errDenied },
+	})
 
 	for _, uri := range []string{"datasets://list", "datasets://otel-logs"} {
-		body, err := m.handleDatasetDetail(ctx, uri)
-		if err != nil {
-			t.Fatalf("%s: %v", uri, err)
+		if _, err := m.handleDatasetDetail(context.Background(), uri); !errors.Is(err, errDenied) {
+			t.Errorf("%s error = %v, want %v", uri, err, errDenied)
 		}
+	}
+}
 
-		if !strings.Contains(body, "public logs") || strings.Contains(body, "restricted") {
-			t.Fatalf("%s = %q, want only the public placement", uri, body)
+func TestCallerWithoutClickHouseSeesNoActiveDatasets(t *testing.T) {
+	m := newWithDatasources(t, types.DatasourceInfo{Type: "prometheus", Name: "metrics"})
+
+	summaries, _ := listDatasets(t, m, context.Background())
+	if len(summaries) == 0 {
+		t.Fatal("datasets list is empty, want every pack listed")
+	}
+
+	for name, d := range summaries {
+		if d.Active {
+			t.Errorf("dataset %q is active for a caller with no ClickHouse datasource", name)
 		}
 	}
 }

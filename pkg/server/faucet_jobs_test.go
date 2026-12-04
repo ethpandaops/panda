@@ -146,11 +146,9 @@ func TestFaucetJobsExplicitRejection(t *testing.T) {
 }
 
 func TestFaucetStatusRecoversReceiptAfterBackgroundDeadline(t *testing.T) {
-	s := newEthNodeOperationService(true)
-	s.credentials = authedService(t).credentials
-	s.proxyService.(*ethNodeOperationProxy).url = "https://proxy.example"
 	transport := &recordingTransport{body: `{"jsonrpc":"2.0","id":1,"result":null}`, contentType: "application/json"}
-	s.httpClient = &http.Client{Transport: transport}
+	s := newEthNodeOperationService(t, true, transport)
+	s.credentials = authedService(t).credentials
 	result := &faucet.Result{Session: "session", Target: "0x1111111111111111111111111111111111111111", ClaimHash: "0xdelayed", AmountWei: "1"}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
 	defer cancel()

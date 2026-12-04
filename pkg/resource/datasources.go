@@ -8,7 +8,6 @@ import (
 	"github.com/mark3labs/mcp-go/mcp"
 	"github.com/sirupsen/logrus"
 
-	"github.com/ethpandaops/panda/pkg/module"
 	"github.com/ethpandaops/panda/pkg/types"
 )
 
@@ -17,47 +16,25 @@ type DatasourcesJSONResponse struct {
 	Datasources []types.DatasourceInfo `json:"datasources"`
 }
 
-// DatasourceProvider provides datasource information from the module registry.
-type DatasourceProvider struct {
-	moduleReg *module.Registry
-}
-
-// NewDatasourceProvider creates a new datasource provider.
-func NewDatasourceProvider(moduleReg *module.Registry) *DatasourceProvider {
-	return &DatasourceProvider{
-		moduleReg: moduleReg,
-	}
-}
-
-// DatasourceInfo returns aggregated datasource info from all initialized modules.
-func (p *DatasourceProvider) DatasourceInfo() []types.DatasourceInfo {
-	if p.moduleReg == nil {
-		return nil
-	}
-
-	return p.moduleReg.DatasourceInfo()
-}
-
 // RegisterDatasourcesResources registers the datasources:// resources
 // with the registry.
 func RegisterDatasourcesResources(
 	log logrus.FieldLogger,
 	reg Registry,
-	moduleReg *module.Registry,
+	datasources func(ctx context.Context) ([]types.DatasourceInfo, error),
 ) {
 	log = log.WithField("resource", "datasources")
-	provider := NewDatasourceProvider(moduleReg)
 
 	// datasources://list - all datasources
 	reg.RegisterStatic(StaticResource{
 		Resource: mcp.NewResource(
 			"datasources://list",
 			"All Datasources",
-			mcp.WithResourceDescription("List of all discovered datasources exposed by initialized modules"),
+			mcp.WithResourceDescription("Every datasource you can query"),
 			mcp.WithMIMEType("application/json"),
 			mcp.WithAnnotations([]mcp.Role{mcp.RoleAssistant}, 0.8, ""),
 		),
-		Handler: createDatasourcesHandler(provider, ""),
+		Handler: createDatasourcesHandler(datasources, ""),
 	})
 
 	// datasources://clickhouse
@@ -65,11 +42,11 @@ func RegisterDatasourcesResources(
 		Resource: mcp.NewResource(
 			"datasources://clickhouse",
 			"ClickHouse Datasources",
-			mcp.WithResourceDescription("Discovered ClickHouse datasources for blockchain data queries"),
+			mcp.WithResourceDescription("ClickHouse datasources you can query for blockchain data"),
 			mcp.WithMIMEType("application/json"),
 			mcp.WithAnnotations([]mcp.Role{mcp.RoleAssistant}, 0.7, ""),
 		),
-		Handler: createDatasourcesHandler(provider, "clickhouse"),
+		Handler: createDatasourcesHandler(datasources, "clickhouse"),
 	})
 
 	// datasources://prometheus
@@ -77,19 +54,22 @@ func RegisterDatasourcesResources(
 		Resource: mcp.NewResource(
 			"datasources://prometheus",
 			"Prometheus Datasources",
-			mcp.WithResourceDescription("Discovered Prometheus datasources for metrics queries"),
+			mcp.WithResourceDescription("Prometheus datasources you can query for metrics"),
 			mcp.WithMIMEType("application/json"),
 			mcp.WithAnnotations([]mcp.Role{mcp.RoleAssistant}, 0.7, ""),
 		),
-		Handler: createDatasourcesHandler(provider, "prometheus"),
+		Handler: createDatasourcesHandler(datasources, "prometheus"),
 	})
 
 	log.Debug("Registered datasources resources")
 }
 
-func createDatasourcesHandler(provider *DatasourceProvider, filterType string) ReadHandler {
-	return func(_ context.Context, _ string) (string, error) {
-		allInfos := provider.DatasourceInfo()
+func createDatasourcesHandler(datasources func(ctx context.Context) ([]types.DatasourceInfo, error), filterType string) ReadHandler {
+	return func(ctx context.Context, _ string) (string, error) {
+		allInfos, err := datasources(ctx)
+		if err != nil {
+			return "", fmt.Errorf("listing your datasources: %w", err)
+		}
 
 		var filtered []types.DatasourceInfo
 		if filterType == "" {

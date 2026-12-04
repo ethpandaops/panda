@@ -37,7 +37,7 @@ func main() {
 		log.WithError(err).Fatal("start failed")
 	}
 
-	fmt.Println("clickhouse datasources:", c.ClickHouseDatasources())
+	fmt.Println("discovered:", c.Ready())
 
 	// Token mint + cache: two RegisterTokens should reuse the cached token.
 	t1 := c.RegisterToken()
@@ -45,11 +45,4 @@ func main() {
 	t2 := c.RegisterToken()
 	c.RevokeToken()
 	fmt.Println("token minted:", len(t1) > 0, "| cached reuse:", t1 == t2)
-
-	// Real query through the proxy as the service account.
-	out, err := c.ClickHouseQuery(ctx, "clickhouse-raw", "SELECT 1", nil)
-	if err != nil {
-		log.WithError(err).Fatal("query failed")
-	}
-	fmt.Printf("clickhouse SELECT 1 -> %q\n", string(out))
 }

@@ -34,11 +34,12 @@ import (
 )
 
 const (
-	testDatabaseEnv = "PANDA_HOSTED_TEST_DATABASE_URL"
-	testBaseURL     = "http://localhost:2480"
-	testRedirectURI = "http://127.0.0.1:9999/cb"
-	upstreamClient  = "panda-hosted"
-	adminGroup      = "admins"
+	testDatabaseEnv   = "PANDA_HOSTED_TEST_DATABASE_URL"
+	testBaseURL       = "http://localhost:2480"
+	testRedirectURI   = "http://127.0.0.1:9999/cb"
+	upstreamClient    = "panda-hosted"
+	adminGroup        = "admins"
+	testProxyAudience = "panda-proxy"
 )
 
 func TestMain(m *testing.M) {
@@ -419,7 +420,7 @@ func newTestEnv(t *testing.T, configure ...func(*Config)) *testEnv {
 	log := logrus.New()
 	log.SetOutput(io.Discard)
 
-	svc, err := New(context.Background(), cfg, Options{Log: log, ProxyURL: proxySrv.URL})
+	svc, err := New(context.Background(), cfg, Options{Log: log, ProxyURL: proxySrv.URL, ProxyAudience: testProxyAudience})
 	require.NoError(t, err)
 	t.Cleanup(svc.Close)
 
@@ -430,7 +431,7 @@ func newTestEnv(t *testing.T, configure ...func(*Config)) *testEnv {
 		writeJSON(w, http.StatusOK, caller)
 	})
 	r.With(svc.AgentMiddleware).Get("/test/proxy", func(w http.ResponseWriter, r *http.Request) {
-		headers, err := ProxyHeaders(r.Context())
+		headers, err := ProxyHeaders(r.Context(), testProxyAudience)
 		if err != nil {
 			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": err.Error()})
 			return
@@ -451,7 +452,7 @@ func newTestEnv(t *testing.T, configure ...func(*Config)) *testEnv {
 			return
 		}
 
-		headers, err := ProxyHeaders(ctx)
+		headers, err := ProxyHeaders(ctx, testProxyAudience)
 		if err != nil {
 			writeJSON(w, http.StatusForbidden, map[string]string{"error": err.Error()})
 			return

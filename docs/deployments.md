@@ -297,12 +297,13 @@ Run `panda-server` with a `hosted:` block to serve agents and the web app:
 proxies:
   - name: hosted
     url: "https://proxy.example.com"
+    delegation_audience: "panda-proxy"   # this proxy's delegation.audience
     auth:
-      mode: client_credentials   # a service account used only for discovery
+      mode: client_credentials   # hosted panda's own account; needs no data access
       issuer_url: "https://idp.example.com"
-      client_id: "panda-discovery"
-      username: "panda-discovery"
-      password: "${PANDA_DISCOVERY_PASSWORD}"
+      client_id: "panda-server"
+      username: "panda-server"
+      password: "${PANDA_SERVER_PASSWORD}"
 
 hosted:
   base_url: "https://panda.example.com"
@@ -370,13 +371,15 @@ hosted:
   which must still have `uploads`. Claims wait for their receipt with node
   reads, so a connection without `ethnode` or all data reports them
   unconfirmed.
-- Agent calls go only to the first proxy, the one hosted panda delegates to.
-  The embedded local proxy is off in hosted mode, and setting
+- Hosted panda's own proxy account only checks each proxy is reachable and
+  embeds the search corpus, so grant it no data. Everything an agent sees or
+  runs is asked of the proxies as its person, and only of proxies that set
+  `delegation_audience`: each gets the person's token with an assertion for
+  its own audience, so give every proxy a distinct `delegation.audience`.
+  The first proxy must set it; people's access is read from it. A datasource
+  that more than one proxy lists is unavailable until only one does. The
+  embedded local proxy is off in hosted mode, and setting
   `local_proxy.enabled: true` alongside `hosted:` is a config error.
-- `datasources://` and `clickhouse://tables/...` reads are answered as the
-  person: agents see only datasources the person can read, and live schema
-  lookups run with the person's delegated credentials, not the discovery
-  account.
 - Agent request bodies are limited to 1 MiB. Proxy responses over 4 MiB fail
   with "result too large".
 - The web app is embedded from `web/dist`; build it with `make build-web`

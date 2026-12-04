@@ -127,7 +127,7 @@ func defaultPermissions(access proxy.AccessResponse) Permissions {
 func (s *Service) accessFor(ctx context.Context, principal string) (proxy.AccessResponse, error) {
 	var access proxy.AccessResponse
 
-	headers, err := s.proxyHeaders(ctx, principal, accessClientID, accessGrantID, Permissions{})
+	headers, err := s.proxyHeaders(ctx, s.proxyAud, principal, accessClientID, accessGrantID, Permissions{})
 	if err != nil {
 		return access, err
 	}

@@ -1,100 +1,14 @@
 package proxy
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"io"
 	"net/http"
-	"net/url"
-	"strings"
 	"testing"
 
 	"github.com/sirupsen/logrus"
-
-	"github.com/ethpandaops/panda/pkg/types"
 )
-
-func TestRouterMergesDatasourcesFirstWinsAndWarnsOnCollision(t *testing.T) {
-	t.Parallel()
-
-	var logBuf bytes.Buffer
-	log := logrus.New()
-	log.SetOutput(&logBuf)
-	log.SetLevel(logrus.WarnLevel)
-	log.SetFormatter(&logrus.TextFormatter{DisableTimestamp: true})
-
-	hosted := &fakeRouterClient{
-		url:        "https://hosted.example",
-		token:      "hosted-token",
-		clickhouse: []types.DatasourceInfo{{Name: "xatu"}},
-		prometheus: []types.DatasourceInfo{{Name: "shared"}},
-	}
-	local := &fakeRouterClient{
-		url:          "http://local.example",
-		token:        "local-token",
-		clickhouse:   []types.DatasourceInfo{{Name: "xatu"}, {Name: "local-kurtosis"}},
-		benchmarkoor: []types.DatasourceInfo{{Name: "shared"}},
-	}
-
-	router := NewRouter(log, []ClientRoute{
-		{Name: "hosted", Client: hosted},
-		{Name: "local", Client: local, Local: true},
-	})
-
-	clickhouse := router.ClickHouseDatasourceInfo()
-	if got, want := namesFromInfo(clickhouse), []string{"xatu", "local-kurtosis"}; strings.Join(got, ",") != strings.Join(want, ",") {
-		t.Fatalf("ClickHouseDatasourceInfo names = %v, want %v", got, want)
-	}
-
-	if clickhouse[0].ProxyName != "hosted" {
-		t.Fatalf("xatu ProxyName = %q, want hosted", clickhouse[0].ProxyName)
-	}
-	if clickhouse[1].ProxyName != "local" {
-		t.Fatalf("local-kurtosis ProxyName = %q, want local", clickhouse[1].ProxyName)
-	}
-
-	prometheus := router.PrometheusDatasourceInfo()
-	if len(prometheus) != 1 || prometheus[0].Name != "shared" || prometheus[0].ProxyName != "hosted" {
-		t.Fatalf("PrometheusDatasourceInfo() = %#v, want hosted shared datasource", prometheus)
-	}
-
-	benchmarkoor := router.BenchmarkoorDatasourceInfo()
-	if len(benchmarkoor) != 1 || benchmarkoor[0].Name != "shared" || benchmarkoor[0].ProxyName != "local" {
-		t.Fatalf("BenchmarkoorDatasourceInfo() = %#v, want local shared datasource", benchmarkoor)
-	}
-
-	owner, ok := router.OwnerForDatasource("clickhouse", "xatu")
-	if !ok {
-		t.Fatalf("OwnerForDatasource(clickhouse, xatu) not found")
-	}
-	if owner.ProxyName != "hosted" || owner.URL != "https://hosted.example" {
-		t.Fatalf("OwnerForDatasource(clickhouse, xatu) = %#v, want hosted", owner)
-	}
-
-	client, ok := router.ClientForDatasource("clickhouse", "local-kurtosis")
-	if !ok {
-		t.Fatalf("ClientForDatasource(clickhouse, local-kurtosis) not found")
-	}
-	if got := client.RegisterToken(); got != "local-token" {
-		t.Fatalf("local-kurtosis owner token = %q, want local-token", got)
-	}
-
-	if _, err := router.ClickHouseQuery(context.Background(), "local-kurtosis", "SELECT 1", nil); err != nil {
-		t.Fatalf("ClickHouseQuery(local-kurtosis) error = %v", err)
-	}
-	if hosted.queries != 0 || local.queries != 1 {
-		t.Fatalf("query counts = hosted:%d local:%d, want hosted:0 local:1", hosted.queries, local.queries)
-	}
-
-	logOutput := logBuf.String()
-	if !strings.Contains(logOutput, "Datasource collision across proxies; keeping first") {
-		t.Fatalf("collision warning missing from log output: %q", logOutput)
-	}
-	if !strings.Contains(logOutput, "winner_proxy=hosted") || !strings.Contains(logOutput, "ignored_proxy=local") {
-		t.Fatalf("collision warning fields missing from log output: %q", logOutput)
-	}
-}
 
 func TestRouterPrimaryIsFirstExternalProxy(t *testing.T) {
 	t.Parallel()
@@ -107,14 +21,12 @@ func TestRouterPrimaryIsFirstExternalProxy(t *testing.T) {
 		token:     "local-token",
 		embedding: true,
 		model:     "local-model",
-		ethnode:   true,
 	}
 	hosted := &fakeRouterClient{
 		url:       "https://hosted.example",
 		token:     "hosted-token",
 		embedding: true,
 		model:     "hosted-model",
-		ethnode:   true,
 	}
 
 	router := NewRouter(log, []ClientRoute{
@@ -134,9 +46,6 @@ func TestRouterPrimaryIsFirstExternalProxy(t *testing.T) {
 	if !router.EmbeddingAvailable() {
 		t.Fatalf("EmbeddingAvailable() = false, want true from hosted primary")
 	}
-	if !router.EthNodeAvailable() {
-		t.Fatalf("EthNodeAvailable() = false, want true from hosted primary")
-	}
 }
 
 func TestRouterWithOnlyLocalProxyHasNoPrimary(t *testing.T) {
@@ -150,7 +59,6 @@ func TestRouterWithOnlyLocalProxyHasNoPrimary(t *testing.T) {
 		token:     "local-token",
 		embedding: true,
 		model:     "local-model",
-		ethnode:   true,
 	}
 
 	router := NewRouter(log, []ClientRoute{
@@ -168,9 +76,6 @@ func TestRouterWithOnlyLocalProxyHasNoPrimary(t *testing.T) {
 	}
 	if router.EmbeddingAvailable() {
 		t.Fatalf("EmbeddingAvailable() = true, want false without external primary")
-	}
-	if router.EthNodeAvailable() {
-		t.Fatalf("EthNodeAvailable() = true, want false without external primary")
 	}
 	if err := router.EnsureAuthenticated(context.Background()); err != nil {
 		t.Fatalf("EnsureAuthenticated() error = %v, want nil without external primary", err)
@@ -274,12 +179,7 @@ func TestRouterStartContinuesAfterInitialDiscoveryFailure(t *testing.T) {
 	unreachable.cfg.DiscoveryInterval = 0
 	unreachable.httpClient = &http.Client{Transport: failingRoundTripper{}}
 
-	reachable := &fakeRouterClient{
-		clickhouse: []types.DatasourceInfo{{
-			Name:        "local-kurtosis",
-			Description: "Local datasource",
-		}},
-	}
+	reachable := &fakeRouterClient{}
 
 	router := NewRouter(log, []ClientRoute{
 		{Name: "hosted", Client: unreachable},
@@ -291,15 +191,8 @@ func TestRouterStartContinuesAfterInitialDiscoveryFailure(t *testing.T) {
 	}
 	defer func() { _ = router.Stop(context.Background()) }()
 
-	clickhouse := router.ClickHouseDatasourceInfo()
-	if len(clickhouse) != 1 {
-		t.Fatalf("ClickHouseDatasourceInfo() length = %d, want 1", len(clickhouse))
-	}
-	if clickhouse[0].Name != "local-kurtosis" || clickhouse[0].ProxyName != "local" {
-		t.Fatalf("ClickHouseDatasourceInfo()[0] = %#v, want local local-kurtosis", clickhouse[0])
-	}
-	if clickhouse[0].Description != "Local datasource" {
-		t.Fatalf("ClickHouseDatasourceInfo()[0].Description = %q, want Local datasource", clickhouse[0].Description)
+	if reachable.starts != 1 {
+		t.Fatalf("local proxy started %d times, want 1 even though the hosted proxy failed", reachable.starts)
 	}
 }
 
@@ -307,12 +200,6 @@ type fakeRouterClient struct {
 	url   string
 	token string
 
-	clickhouse []types.DatasourceInfo
-	prometheus []types.DatasourceInfo
-
-	benchmarkoor []types.DatasourceInfo
-
-	ethnode   bool
 	embedding bool
 	model     string
 	ready     bool
@@ -320,7 +207,6 @@ type fakeRouterClient struct {
 	starts    int
 	stops     int
 	discovers int
-	queries   int
 }
 
 func (f *fakeRouterClient) Start(_ context.Context) error {
@@ -342,38 +228,6 @@ func (f *fakeRouterClient) RegisterToken() string { return f.token }
 func (f *fakeRouterClient) Ready() bool  { return f.ready }
 func (f *fakeRouterClient) Invalidate()  {}
 func (f *fakeRouterClient) RevokeToken() {}
-
-func (f *fakeRouterClient) ClickHouseDatasources() []string {
-	return namesFromInfo(f.ClickHouseDatasourceInfo())
-}
-
-func (f *fakeRouterClient) ClickHouseDatasourceInfo() []types.DatasourceInfo {
-	return append([]types.DatasourceInfo(nil), f.clickhouse...)
-}
-
-func (f *fakeRouterClient) ClickHouseQuery(_ context.Context, _, _ string, _ url.Values) ([]byte, error) {
-	f.queries++
-
-	return nil, nil
-}
-
-func (f *fakeRouterClient) PrometheusDatasources() []string {
-	return namesFromInfo(f.PrometheusDatasourceInfo())
-}
-
-func (f *fakeRouterClient) PrometheusDatasourceInfo() []types.DatasourceInfo {
-	return append([]types.DatasourceInfo(nil), f.prometheus...)
-}
-
-func (f *fakeRouterClient) BenchmarkoorDatasourceInfo() []types.DatasourceInfo {
-	return append([]types.DatasourceInfo(nil), f.benchmarkoor...)
-}
-
-func (f *fakeRouterClient) EthNodeAvailable() bool { return f.ethnode }
-
-func (f *fakeRouterClient) EthNodeDatasourceInfo() []types.DatasourceInfo {
-	return ethNodeDatasourceInfo(f.ethnode)
-}
 
 func (f *fakeRouterClient) EmbeddingAvailable() bool { return f.embedding }
 func (f *fakeRouterClient) EmbeddingModel() string   { return "" }

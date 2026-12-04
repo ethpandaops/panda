@@ -14,10 +14,8 @@ import (
 
 // Compile-time interface checks.
 var (
-	_ module.Module                 = (*Module)(nil)
-	_ module.DefaultEnabled         = (*Module)(nil)
-	_ module.DatasourceInfoProvider = (*Module)(nil)
-	_ module.ExamplesProvider       = (*Module)(nil)
+	_ module.Module           = (*Module)(nil)
+	_ module.ExamplesProvider = (*Module)(nil)
 )
 
 // Module implements the module.Module interface for the Block Archive module.
@@ -31,10 +29,6 @@ func New() *Module {
 }
 
 func (m *Module) Name() string { return "block_archive" }
-
-// DefaultEnabled implements module.DefaultEnabled.
-// Block Archive is enabled by default since it requires no configuration.
-func (m *Module) DefaultEnabled() bool { return true }
 
 func (m *Module) Init(rawConfig []byte) error {
 	if len(rawConfig) == 0 {
@@ -76,12 +70,6 @@ func (m *Module) Validate() error {
 // URL returns the configured block-archiver base URL.
 func (m *Module) URL() string {
 	return m.cfg.baseURL()
-}
-
-// DatasourceInfo returns empty since the block archive is a single hosted
-// service, not a per-network datasource.
-func (m *Module) DatasourceInfo() []types.DatasourceInfo {
-	return nil
 }
 
 func (m *Module) Examples() map[string]types.ExampleCategory {

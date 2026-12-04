@@ -143,19 +143,7 @@ func catalogOperationByID(id string) (catalogOperation, bool) {
 
 func runDatasourceList(s *service, r *http.Request, _ map[string]any) (*httptest.ResponseRecorder, error) {
 	rec := httptest.NewRecorder()
-
-	if s.delegatedHeaders == nil {
-		s.handleAPIDatasources(rec, r)
-
-		return rec, nil
-	}
-
-	data, status, headers, err := s.proxyRequest(r.Context(), http.MethodGet, "/datasources", nil, nil)
-	if err != nil {
-		return nil, err
-	}
-
-	writePassthroughResponse(rec, status, headers.Get("Content-Type"), data)
+	s.handleAPIDatasources(rec, r)
 
 	return rec, nil
 }
@@ -201,17 +189,9 @@ func runResourceList(s *service, r *http.Request, _ map[string]any) (*httptest.R
 func runResourceRead(s *service, r *http.Request, args map[string]any) (*httptest.ResponseRecorder, error) {
 	uri, _ := args["uri"].(string)
 	uri = strings.TrimSpace(uri)
-	ctx := r.Context()
 	rec := httptest.NewRecorder()
 
-	if s.delegatedHeaders != nil {
-		var handled bool
-		if ctx, handled = s.callerResourceContext(ctx, rec, uri); handled {
-			return rec, nil
-		}
-	}
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "/?uri="+url.QueryEscape(uri), nil)
+	req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, "/?uri="+url.QueryEscape(uri), nil)
 	if err != nil {
 		return nil, err
 	}

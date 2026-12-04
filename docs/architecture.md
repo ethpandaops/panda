@@ -127,11 +127,9 @@ Base contract:
 
 Optional capabilities are declared explicitly in `pkg/module/module.go`, for example:
 
-- datasource metadata
 - examples
 - custom resources
-- proxy-aware startup
-- proxy-discoverable
+- acting for the caller (`CallerAware`)
 - cartographoor-aware startup
 
 Modules are server-side integrations. They expose behavior through server operations, CLI commands, examples, resources, and search; they do not define new MCP tools. To give agents a module capability, add the server operation to the operation catalog.
@@ -140,9 +138,10 @@ Modules are server-side integrations. They expose behavior through server operat
 
 Datasource identity (name, description, metadata) is owned by whichever proxy advertised it.
 The server builds a proxy router from every configured `proxies:` entry and, when enabled, an embedded loopback `local_proxy` route.
-Queries are routed to the proxy that owns the requested datasource.
-Modules that implement `ProxyDiscoverable` initialize from discovered datasources.
-The proxy client refreshes datasource info every 60 seconds by default (the embedded local proxy polls every 5 seconds).
+
+The server has no datasource view of its own. What exists is what the caller of a request can see: locally the person whose login the server uses, and in hosted mode the person behind the agent. For each caller the server asks every proxy's `GET /datasources` as that caller and caches the answer for 15 seconds. Queries go to the proxy that lists the datasource for that caller (a datasource more than one proxy lists is unavailable), and modules read datasources and run schema queries through `module.Caller`.
+
+The server's own proxy credentials are used only to check that each proxy is reachable and to embed the search corpus; they need no access to any data.
 
 ## Guardrails
 

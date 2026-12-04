@@ -14,7 +14,7 @@ import (
 func (s *service) handleClickHouseOperation(operationID string, w http.ResponseWriter, r *http.Request) bool {
 	switch operationID {
 	case "clickhouse.list_datasources":
-		s.handleClickHouseListDatasources(w)
+		s.handleClickHouseListDatasources(w, r)
 	case "clickhouse.query", "clickhouse.query_raw":
 		s.handleClickHouseQuery(w, r)
 	default:
@@ -24,9 +24,15 @@ func (s *service) handleClickHouseOperation(operationID string, w http.ResponseW
 	return true
 }
 
-func (s *service) handleClickHouseListDatasources(w http.ResponseWriter) {
+func (s *service) handleClickHouseListDatasources(w http.ResponseWriter, r *http.Request) {
+	view, err := s.view(r.Context())
+	if err != nil {
+		writeAPIError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+
 	items := make([]listItem, 0)
-	for _, info := range s.proxyService.ClickHouseDatasourceInfo() {
+	for _, info := range view.ofType("clickhouse") {
 		item := listItem{
 			Name:        info.Name,
 			Description: info.Description,

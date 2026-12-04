@@ -20,7 +20,7 @@ See `docs/architecture.md` for the canonical boundary definition.
 - `server` is the product API boundary for `panda` and MCP clients
 - `proxy` is a thin credentialed upstream gateway, not a product operations API
 - module behavior is exposed through server operations, CLI commands, examples, resources, and search; agents reach it through the operation catalog, never through new MCP tools
-- datasource identity is owned by the proxy route that advertised it; modules initialize from proxy discovery
+- datasource identity is owned by the proxy route that advertised it; the server has no datasource view of its own and reads every datasource as the caller of the request
 - rendered content (resources, examples, getting-started, error hints) is written in CLI voice: it tells the reader which `panda` command to run
 
 ## Supported Deployment Modes
@@ -103,25 +103,21 @@ Eleven compiled-in modules are registered in `pkg/app/app.go`:
 - `datasets` (dataset knowledge packs, lives in `datasets/` at the repo root)
 
 Each module implements `module.Module` in `pkg/module/module.go`. Optional capability interfaces live alongside it in `pkg/module/module.go`.
-- `ProxyAware` — receives proxy client for proxy-backed operations
-- `ProxyDiscoverable` — initializes from discovered datasources
+- `CallerAware` — receives `module.Caller`, which lists the caller's datasources and runs ClickHouse queries as the caller
 - `CartographoorAware` — receives network discovery client
-- `DefaultEnabled` — activates without explicit config (e.g., dora)
-- provider interfaces such as datasource info, examples, and resources are optional and capability-based
+- provider interfaces such as examples and resources are optional and capability-based
 
-Datasource identity is owned by the proxy that advertised it. Modules that implement `ProxyDiscoverable` initialize from discovered datasources. The proxy client refreshes datasource info every 60 seconds by default (the embedded local proxy polls every 5 seconds).
+Every compiled-in module is initialized. Datasource identity is owned by the proxy that advertised it. The server asks each proxy's `GET /datasources` as the caller of a request, caches the answer per caller for 15 seconds, and routes each datasource request to the proxy that lists it for that caller; a datasource more than one proxy lists is unavailable.
 
 ### Server Startup Order
 
 1. Module registry (register all compiled-in modules, no init yet)
-2. Proxy client/router (initial datasource discovery + background refresh every 60s by default; embedded local proxy every 5s)
-3. Module initialization (proxy discovery or DefaultEnabled)
-4. Inject proxy into `ProxyAware` modules and start modules
-5. Cartographoor client
-6. Semantic search runtime
-7. MCP resource registry
-8. Background discovery refresh armed (module activation/resource registration for datasources that appear later; inert during build)
-9. Product HTTP API and the agent MCP surface (`search`, `query`, `trigger`)
+2. Proxy client/router (reachability and embedding discovery with the server's own credentials, refreshed every 60s by default; embedded local proxy every 5s)
+3. Module initialization (every compiled-in module) and start
+4. Cartographoor client
+5. Semantic search runtime
+6. `module.Caller` wired into `CallerAware` modules, then the MCP resource registry
+7. Product HTTP API and the agent MCP surface (`search`, `query`, `trigger`)
 
 ### Public Surfaces
 
