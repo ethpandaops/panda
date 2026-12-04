@@ -346,14 +346,16 @@ func (s *service) buildLocalHandler() http.Handler {
 	// Create streamable-http server.
 	s.streamableHTTPServer = mcpserver.NewStreamableHTTPServer(s.mcpServer)
 
+	streamable := serveSkills(agentSkills, s.streamableHTTPServer)
+
 	// Mount both transports on the same handler.
 	return s.buildHTTPHandler(map[string]http.Handler{
 		"/sse":       s.sseServer,
 		"/sse/*":     s.sseServer,
 		"/message":   s.sseServer,
 		"/message/*": s.sseServer,
-		"/mcp":       s.streamableHTTPServer,
-		"/mcp/*":     s.streamableHTTPServer,
+		"/mcp":       streamable,
+		"/mcp/*":     streamable,
 	})
 }
 

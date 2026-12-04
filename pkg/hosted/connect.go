@@ -65,6 +65,10 @@ Request bodies are form-encoded unless marked JSON.
    - POST {{BASE}}/api/v1/operations/<operation id> with JSON
      {"args": {...}} using the arguments search lists.
 
+6. Before your first query, read {{BASE}}/skills/panda/SKILL.md. It says how
+   to find the right table and write queries that finish. Keep it as a skill
+   if you can.
+
 ## 4. None of these
 
 Tell your person you can't connect to panda.

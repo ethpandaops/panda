@@ -572,7 +572,8 @@ func (s *service) searchKnowledge(result *agentSearchResult, req agentSearchRequ
 const agentInstructions = `panda gives you Ethereum data with the access of the person you work for.
 Call search first: it returns operation ids with their arguments, plus example queries, runbooks, EIPs and consensus specs.
 Run read operations with query and, when allowed, operations with side effects with trigger.
-Before writing SQL, read the table schema with resources.read.`
+Before writing SQL, read the table schema with resources.read.
+How to use panda well: skill://panda/SKILL.md`
 
 const searchDescription = `Find operations and their arguments for a task, plus example queries, runbooks, EIPs and consensus specs.
 Run the operations it returns with the tool it names (query or trigger). Long documents come back as refs; read one with the resources.read operation.
@@ -581,6 +582,8 @@ Set type to search one kind of knowledge and to use its filters: category and da
 func (s *service) newAgentMCPServer(callerFrom agentCallerFunc, opts ...mcpserver.ServerOption) *mcpserver.MCPServer {
 	srv := mcpserver.NewMCPServer("panda", version.Version, append([]mcpserver.ServerOption{
 		mcpserver.WithToolCapabilities(false),
+		mcpserver.WithResourceCapabilities(false, false),
+		mcpserver.WithExtensions(map[string]any{skillsExtension: map[string]any{}}),
 		mcpserver.WithInstructions(agentInstructions),
 		mcpserver.WithToolFilter(func(ctx context.Context, tools []mcp.Tool) []mcp.Tool {
 			if caller, ok := callerFrom(ctx); ok && caller.canTrigger() {
@@ -663,6 +666,8 @@ func (s *service) newAgentMCPServer(callerFrom agentCallerFunc, opts ...mcpserve
 
 	operationTool("query", "Run a read operation", "Run a read-only panda operation found with search.", false)
 	operationTool("trigger", "Run an action", "Run a panda operation with side effects, such as starting a workflow, claiming from a faucet or preparing an upload.", true)
+
+	addSkillResources(srv, agentSkills)
 
 	return srv
 }

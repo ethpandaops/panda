@@ -2,6 +2,8 @@ package server
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"io"
 	"maps"
@@ -396,6 +398,73 @@ func TestLocalSearchOffersEveryOperation(t *testing.T) {
 			if len(a.Enum) > 0 {
 				t.Fatalf("local %s limits %s to %v", id, a.Name, a.Enum)
 			}
+		}
+	}
+}
+
+func TestAgentMCPServesThePandaSkill(t *testing.T) {
+	t.Parallel()
+
+	for name, handler := range map[string]http.Handler{
+		"local":  localMCPHandler(localAgentService(t, &recordingTransport{})),
+		"hosted": hostedMCPHandler(hostedTestService(t, &recordingTransport{}, nil)),
+	} {
+		srv := httptest.NewServer(handler)
+		t.Cleanup(srv.Close)
+
+		rpc := func(method string, params map[string]any) map[string]any {
+			body, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 7, "method": method, "params": params})
+
+			resp, err := http.Post(srv.URL+"/mcp", "application/json", strings.NewReader(string(body)))
+			if err != nil {
+				t.Fatalf("%s %s: %v", name, method, err)
+			}
+			defer resp.Body.Close()
+
+			var out map[string]any
+			if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+				t.Fatalf("%s %s: decoding: %v", name, method, err)
+			}
+
+			return out
+		}
+
+		listed := rpc("skills/list", nil)
+		skills, _ := listed["result"].(map[string]any)["skills"].([]any)
+		if len(skills) != 1 {
+			t.Fatalf("%s skills/list = %v, want one skill", name, listed)
+		}
+
+		entry, _ := skills[0].(map[string]any)
+		if entry["uri"] != "skill://panda/SKILL.md" || entry["frontmatter"].(map[string]any)["name"] != "panda" {
+			t.Fatalf("%s skill entry = %v", name, entry)
+		}
+
+		got := rpc("skills/get", map[string]any{"uri": "skill://panda/SKILL.md"})
+		if fetched, _ := got["result"].(map[string]any)["skill"].(map[string]any); fetched["uri"] != entry["uri"] {
+			t.Fatalf("%s skills/get = %v", name, got)
+		}
+
+		if code := rpc("skills/get", map[string]any{"uri": "skill://other/SKILL.md"})["error"].(map[string]any)["code"]; code != float64(mcp.INVALID_PARAMS) {
+			t.Fatalf("%s skills/get of an unknown skill: code %v, want %d", name, code, mcp.INVALID_PARAMS)
+		}
+
+		c, init := connectMCP(t, handler)
+		if _, ok := init.Capabilities.Extensions[skillsExtension]; !ok || init.Capabilities.Resources == nil {
+			t.Fatalf("%s capabilities = %+v, want resources and the skills extension", name, init.Capabilities)
+		}
+
+		read, err := c.ReadResource(context.Background(), mcp.ReadResourceRequest{Params: mcp.ReadResourceParams{URI: "skill://panda/SKILL.md"}})
+		if err != nil || len(read.Contents) != 1 {
+			t.Fatalf("%s resources/read: %v %v", name, read, err)
+		}
+
+		text := read.Contents[0].(mcp.TextResourceContents).Text
+		sum := sha256.Sum256([]byte(text))
+		file, _ := entry["resources"].([]any)[0].(map[string]any)
+
+		if file["digest"] != "sha256:"+hex.EncodeToString(sum[:]) || file["size"] != float64(len(text)) {
+			t.Fatalf("%s SKILL.md does not match its manifest entry %v", name, file)
 		}
 	}
 }

@@ -353,6 +353,10 @@ hosted:
   use is stored. Agent access tokens are opaque and checked against the grant
   on every call, so a revoke or a change applies to the next call. Refresh
   tokens rotate, and reusing one revokes the connection.
+- The MCP server publishes a `panda` skill through the MCP skills extension
+  (`io.modelcontextprotocol/skills`): `skills/list`, `skills/get`, and
+  `resources/read` of `skill://panda/SKILL.md`. The server instructions point
+  to it too, and HTTP agents read it at `<base_url>/skills/panda/SKILL.md`.
 - An agent's `search` lists only the operations its connection can use, with
   datasource and workflow arguments limited to what was granted; `trigger` is
   listed when the connection has a workflow, `faucet` or `uploads`. Calls

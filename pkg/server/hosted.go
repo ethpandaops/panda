@@ -132,12 +132,12 @@ func requestOwner(ctx context.Context) string {
 }
 
 func (s *service) buildHostedMCP() http.Handler {
-	return mcpserver.NewStreamableHTTPServer(s.newAgentMCPServer(hostedAgentCaller),
+	return serveSkills(agentSkills, mcpserver.NewStreamableHTTPServer(s.newAgentMCPServer(hostedAgentCaller),
 		mcpserver.WithStateLess(true),
 		mcpserver.WithHTTPContextFunc(func(ctx context.Context, r *http.Request) context.Context {
 			return hosted.CarryCaller(ctx, r.Context())
 		}),
-	)
+	))
 }
 
 func (s *service) handleHostedSearch(w http.ResponseWriter, r *http.Request) {
@@ -226,6 +226,8 @@ func (s *service) buildHostedHandler() http.Handler {
 
 		_, _ = w.Write([]byte("ready"))
 	})
+
+	r.Get("/skills/*", handleSkillFile)
 
 	s.mountHostedAgentRoutes(r, s.hosted.AgentMiddleware)
 
