@@ -146,6 +146,9 @@ func (b *Builder) Build(ctx context.Context) (Service, error) {
 	// on-disk credential file — as the proxy client's token source.
 	proxyAuthMeta := buildProxyAuthMetadata(b.cfg)
 	credentials := newCredentialController(b.log, proxyAuthMeta)
+	if credentials != nil && application.ProxyClient != nil {
+		credentials.discover = application.ProxyClient.Discover
+	}
 
 	// Create and return the server service.
 	return NewService(
