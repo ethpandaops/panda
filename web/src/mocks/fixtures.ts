@@ -100,12 +100,14 @@ export const access: Access = {
       type: "clickhouse",
       name: "xatu",
       description: "Raw network data from mainnet and testnets",
+      datasets: ["xatu-raw", "otel-logs"],
     },
     {
       id: "clickhouse/xatu-cbt",
       type: "clickhouse",
       name: "xatu-cbt",
       description: "Aggregated tables built from xatu",
+      datasets: ["xatu-cbt"],
     },
     {
       id: "prometheus/metrics",

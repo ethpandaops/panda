@@ -15,6 +15,7 @@ export const accessSchema = z.object({
       type: z.string(),
       name: z.string(),
       description: z.string().optional(),
+      datasets: z.array(z.string()).optional(),
     }),
   ),
   workflows: z.array(z.object({ id: z.string(), description: z.string().optional() })),

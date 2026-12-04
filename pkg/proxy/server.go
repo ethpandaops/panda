@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -579,10 +580,11 @@ type AccessResponse struct {
 // AccessDatasource is a datasource the person may query. ID is the
 // "<type>/<name>" used in DelegatedPermissions.Datasources.
 type AccessDatasource struct {
-	ID          string `json:"id"`
-	Type        string `json:"type"`
-	Name        string `json:"name"`
-	Description string `json:"description,omitempty"`
+	ID          string   `json:"id"`
+	Type        string   `json:"type"`
+	Name        string   `json:"name"`
+	Description string   `json:"description,omitempty"`
+	Datasets    []string `json:"datasets,omitempty"`
 }
 
 // AccessWorkflow is a workflow the person may dispatch.
@@ -616,6 +618,7 @@ func (s *server) handleAccess(w http.ResponseWriter, r *http.Request) {
 				Type:        ds.Type,
 				Name:        ds.Name,
 				Description: ds.Description,
+				Datasets:    datasetNames(ds.Contents),
 			})
 		}
 	}
@@ -1291,4 +1294,16 @@ func urlFromListenerAddr(addr net.Addr, fallback string) string {
 	}
 
 	return "http://" + net.JoinHostPort(host, port)
+}
+
+func datasetNames(contents []types.DatasetBinding) []string {
+	var names []string
+
+	for _, binding := range contents {
+		if !slices.Contains(names, binding.Dataset) {
+			names = append(names, binding.Dataset)
+		}
+	}
+
+	return names
 }

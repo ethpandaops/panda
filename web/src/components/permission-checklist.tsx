@@ -44,7 +44,7 @@ export function PermissionChecklist({
             nested
             label={d.name}
             meta={d.type}
-            description={d.description}
+            description={datasourceSummary(d)}
             covered={value.all_data}
             checked={value.datasources.includes(d.id)}
             onChange={(on) =>
@@ -179,4 +179,10 @@ function Row({
       </span>
     </label>
   );
+}
+
+function datasourceSummary(d: { description?: string; datasets?: string[] }) {
+  if (d.datasets?.length) return d.datasets.join(", ");
+  const first = d.description?.split(/(?<=\.)\s|\n|:\s/)[0]?.trim();
+  return first ? first.replace(/\.$/, "") : undefined;
 }

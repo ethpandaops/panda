@@ -739,6 +739,9 @@ func TestAccessListsWhatThePersonMayGrant(t *testing.T) {
 		}
 	}
 
+	xatu := clickhouse("xatu", "Xatu data", everyone)
+	xatu.Contains = []DatasetBindingConfig{{Dataset: "xatu-raw"}, {Dataset: "otel-logs"}, {Dataset: "xatu-raw"}}
+
 	cfg := ServerConfig{
 		Auth: AuthConfig{Mode: AuthModeOIDC, Issuers: []OIDCIssuerConfig{
 			{IssuerURL: idp.URL, ClientID: "panda-proxy"},
@@ -746,7 +749,7 @@ func TestAccessListsWhatThePersonMayGrant(t *testing.T) {
 				Issuer: "https://hosted.example", JWKSURL: signer.server.URL, Audience: "panda-proxy",
 			}},
 		}},
-		ClickHouse: []ClickHouseClusterConfig{clickhouse("xatu", "Xatu data", everyone), clickhouse("raw", "Raw data", core)},
+		ClickHouse: []ClickHouseClusterConfig{xatu, clickhouse("raw", "Raw data", core)},
 		Prometheus: []PrometheusInstanceConfig{{BaseDatasourceConfig: BaseDatasourceConfig{Name: "metrics", AllowedOrgs: members}, URL: "http://example.com"}},
 		EthNode:    &EthNodeInstanceConfig{BaseDatasourceConfig: BaseDatasourceConfig{AllowedOrgs: everyone}, Username: "u", Password: "p"},
 		Faucet:     &FaucetInstanceConfig{Username: "u", Password: "p", AllowedOrgs: core},
@@ -775,7 +778,7 @@ func TestAccessListsWhatThePersonMayGrant(t *testing.T) {
 
 	want := AccessResponse{
 		Datasources: []AccessDatasource{
-			{ID: "clickhouse/xatu", Type: "clickhouse", Name: "xatu", Description: "Xatu data"},
+			{ID: "clickhouse/xatu", Type: "clickhouse", Name: "xatu", Description: "Xatu data", Datasets: []string{"xatu-raw", "otel-logs"}},
 			{ID: "prometheus/metrics", Type: "prometheus", Name: "metrics"},
 		},
 		Workflows: []AccessWorkflow{
