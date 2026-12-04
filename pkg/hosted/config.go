@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"net/netip"
 	"net/url"
 	"slices"
 	"strings"
@@ -43,6 +44,17 @@ type Config struct {
 	// token is reused before it is refreshed, so a revoked upstream session
 	// stops agents within this interval.
 	UpstreamRefreshInterval time.Duration `yaml:"upstream_refresh_interval,omitempty"`
+	// ClientIP says where rate limits read a client's address from when the
+	// server runs behind a reverse proxy.
+	ClientIP ClientIPConfig `yaml:"client_ip,omitempty"`
+}
+
+// ClientIPConfig trusts a header that a reverse proxy sets to the client's
+// address. The header must carry exactly one address, such as X-Real-Ip, and
+// is read only on connections from TrustedProxies.
+type ClientIPConfig struct {
+	Header         string   `yaml:"header,omitempty"`
+	TrustedProxies []string `yaml:"trusted_proxies,omitempty"`
 }
 
 // UpstreamConfig is the OIDC client hosted panda signs people in with.
@@ -115,6 +127,16 @@ func (c *Config) Validate() error {
 
 	if key, err := base64.StdEncoding.DecodeString(c.EncryptionKey); err != nil || len(key) != 32 {
 		errs = append(errs, fmt.Errorf("hosted.encryption_key must be 32 bytes, base64-encoded"))
+	}
+
+	if (c.ClientIP.Header == "") != (len(c.ClientIP.TrustedProxies) == 0) {
+		errs = append(errs, errors.New("hosted.client_ip needs both header and trusted_proxies"))
+	}
+
+	for _, p := range c.ClientIP.TrustedProxies {
+		if _, err := netip.ParsePrefix(p); err != nil {
+			errs = append(errs, fmt.Errorf("hosted.client_ip.trusted_proxies: %q is not a CIDR", p))
+		}
 	}
 
 	return errors.Join(errs...)

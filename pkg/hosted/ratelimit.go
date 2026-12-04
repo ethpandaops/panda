@@ -4,7 +4,9 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -16,9 +18,46 @@ const (
 	rateLimiterMaxClients = 100_000
 )
 
+type clientIP struct {
+	header  string
+	trusted []netip.Prefix
+}
+
+func newClientIP(cfg ClientIPConfig) clientIP {
+	c := clientIP{header: cfg.Header}
+	for _, p := range cfg.TrustedProxies {
+		c.trusted = append(c.trusted, netip.MustParsePrefix(p).Masked())
+	}
+
+	return c
+}
+
+func (c clientIP) of(r *http.Request) string {
+	if c.header == "" {
+		return r.RemoteAddr
+	}
+
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		host = r.RemoteAddr
+	}
+
+	peer, err := netip.ParseAddr(host)
+	if err != nil || !slices.ContainsFunc(c.trusted, func(p netip.Prefix) bool { return p.Contains(peer.Unmap()) }) {
+		return r.RemoteAddr
+	}
+
+	if ip, err := netip.ParseAddr(strings.TrimSpace(r.Header.Get(c.header))); err == nil {
+		return ip.String()
+	}
+
+	return r.RemoteAddr
+}
+
 type ipRateLimiter struct {
-	limit rate.Limit
-	burst int
+	limit    rate.Limit
+	burst    int
+	clientIP clientIP
 
 	mu        sync.Mutex
 	clients   map[netip.Prefix]*ipRateEntry
@@ -30,11 +69,12 @@ type ipRateEntry struct {
 	seen    time.Time
 }
 
-func newIPRateLimiter(perMinute float64, burst int) *ipRateLimiter {
+func newIPRateLimiter(perMinute float64, burst int, ip clientIP) *ipRateLimiter {
 	return &ipRateLimiter{
-		limit:   rate.Limit(perMinute / 60),
-		burst:   burst,
-		clients: map[netip.Prefix]*ipRateEntry{},
+		limit:    rate.Limit(perMinute / 60),
+		burst:    burst,
+		clientIP: ip,
+		clients:  map[netip.Prefix]*ipRateEntry{},
 	}
 }
 
@@ -104,7 +144,7 @@ func (l *ipRateLimiter) allow(remoteAddr string) (bool, time.Duration) {
 
 func (l *ipRateLimiter) middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		ok, retry := l.allow(r.RemoteAddr)
+		ok, retry := l.allow(l.clientIP.of(r))
 		if !ok {
 			w.Header().Set("Retry-After", strconv.Itoa(int(retry.Seconds())+1))
 			writeOAuthError(w, http.StatusTooManyRequests, "slow_down", "too many requests; try again later")

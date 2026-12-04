@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -374,6 +375,35 @@ func TestPublicEndpointsAreRateLimited(t *testing.T) {
 
 		assert.Equal(t, http.StatusTooManyRequests, last, path)
 	}
+}
+
+func TestRateLimitsTrustTheClientIPHeaderOnlyFromProxies(t *testing.T) {
+	t.Parallel()
+
+	env := newTestEnv(t, func(c *Config) {
+		c.ClientIP = ClientIPConfig{Header: "X-Real-Ip", TrustedProxies: []string{"10.0.0.0/8"}}
+	})
+
+	register := func(remote, client string) int {
+		return env.do(testRequest{
+			method: http.MethodPost, target: "/oauth/register", remote: remote,
+			headers: map[string]string{"X-Real-Ip": client},
+			json:    map[string]any{"redirect_uris": []string{testRedirectURI}},
+		}).Code
+	}
+
+	for range 10 {
+		require.Equal(t, http.StatusCreated, register("10.1.2.3:1000", "203.0.113.1"))
+	}
+
+	assert.Equal(t, http.StatusTooManyRequests, register("10.9.9.9:1000", "203.0.113.1"))
+	assert.Equal(t, http.StatusCreated, register("10.1.2.3:1000", "203.0.113.2"))
+
+	for i := range 10 {
+		require.Equal(t, http.StatusCreated, register("198.51.100.7:1000", fmt.Sprintf("203.0.113.%d", 100+i)))
+	}
+
+	assert.Equal(t, http.StatusTooManyRequests, register("198.51.100.7:1000", "203.0.113.200"))
 }
 
 func TestExpiredRowsAreCollected(t *testing.T) {

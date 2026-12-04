@@ -50,13 +50,13 @@ type rateLimits struct {
 	token     *ipRateLimiter
 }
 
-func newRateLimits() rateLimits {
+func newRateLimits(ip clientIP) rateLimits {
 	return rateLimits{
-		register:  newIPRateLimiter(10, 10),
-		authorize: newIPRateLimiter(60, 30),
-		device:    newIPRateLimiter(10, 10),
-		wait:      newIPRateLimiter(30, 10),
-		token:     newIPRateLimiter(120, 60),
+		register:  newIPRateLimiter(10, 10, ip),
+		authorize: newIPRateLimiter(60, 30, ip),
+		device:    newIPRateLimiter(10, 10, ip),
+		wait:      newIPRateLimiter(30, 10, ip),
+		token:     newIPRateLimiter(120, 60, ip),
 	}
 }
 
@@ -189,7 +189,7 @@ func New(ctx context.Context, cfg Config, opts Options) (*Service, error) {
 		web:      web,
 		http:     &http.Client{Timeout: 30 * time.Second},
 		waits:    newDeviceWaits(runCtx, st.deviceDecided),
-		limits:   newRateLimits(),
+		limits:   newRateLimits(newClientIP(cfg.ClientIP)),
 		stop:     stop,
 	}
 

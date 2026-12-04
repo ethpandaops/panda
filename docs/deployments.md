@@ -326,8 +326,18 @@ hosted:
   `id_token` on refresh or expose a userinfo endpoint. When it can't
   revalidate, that person's requests fail with 503.
 - Public endpoints are rate limited per client IP, read from the connection's
-  remote address. Run the server where it sees the real client IP, for example
-  behind a load balancer that preserves the source address.
+  remote address. Behind a reverse proxy, set `client_ip` to read it from a
+  header the proxy sets to exactly one address, on connections from the
+  proxy's addresses only:
+
+  ```yaml
+  hosted:
+    client_ip:
+      header: X-Real-Ip
+      trusted_proxies: ["10.0.0.0/8"]
+  ```
+
+  Without it, every client behind the proxy shares one limit.
 - Agents add `<base_url>/mcp`, or follow `<base_url>/connect.md` for the
   device login and the HTTP API. The only scopes are `panda` and
   `offline_access`; agents get a refresh token only when they request
