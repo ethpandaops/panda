@@ -251,15 +251,21 @@ func (c *cachedSchema) GetTableInCluster(cluster, database, table string) (*clic
 	return schema, ok
 }
 
-func (c *cachedSchema) FetchTablesInCluster(context.Context, string, string) (*clickhouse.ClusterTables, error) {
-	return nil, clickhouse.ErrSchemaClusterNotConfigured
+func (c *cachedSchema) FetchTablesInCluster(_ context.Context, name, _ string) (*clickhouse.ClusterTables, error) {
+	if _, ok := c.clusters[name]; !ok {
+		return nil, clickhouse.ErrSchemaClusterNotConfigured
+	}
+
+	return &clickhouse.ClusterTables{ClusterName: name, Tables: map[string]*clickhouse.TableSchema{
+		"default.live_table": {Database: "default", Name: "live_table"},
+	}}, nil
 }
 
 func (c *cachedSchema) FetchTableInCluster(context.Context, string, string, string) (*clickhouse.TableSchema, error) {
 	return nil, clickhouse.ErrSchemaClusterNotConfigured
 }
 
-func TestHostedSchemaReadServesCacheOnlyForReadableDatasources(t *testing.T) {
+func TestHostedSchemaReadIgnoresTheDiscoveryCache(t *testing.T) {
 	t.Parallel()
 
 	cluster := func(name string) *clickhouse.ClusterTables {
@@ -267,6 +273,7 @@ func TestHostedSchemaReadServesCacheOnlyForReadableDatasources(t *testing.T) {
 			ClusterName: name,
 			Tables: map[string]*clickhouse.TableSchema{
 				"default." + name + "_table": {Database: "default", Name: name + "_table"},
+				"internal.discovery_only":    {Database: "internal", Name: "discovery_only"},
 			},
 		}
 	}
@@ -278,9 +285,20 @@ func TestHostedSchemaReadServesCacheOnlyForReadableDatasources(t *testing.T) {
 
 	svc := schemaTestService(t, personProxy(t, "xatu", "fresh"), schema)
 
-	rec := readHostedResource(t, svc, "clickhouse://tables/xatu/default")
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "xatu_table") {
-		t.Fatalf("readable datasource: status = %d, body = %q", rec.Code, rec.Body.String())
+	for _, uri := range []string{"clickhouse://tables/xatu", "clickhouse://tables/xatu?include=tables", "clickhouse://tables/xatu/default"} {
+		rec := readHostedResource(t, svc, uri)
+		if rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), "xatu_table") || strings.Contains(rec.Body.String(), "internal") {
+			t.Fatalf("%s: status = %d, body = %q, want only the live listing", uri, rec.Code, rec.Body.String())
+		}
+
+		if strings.Contains(uri, "tables") && uri != "clickhouse://tables/xatu" && !strings.Contains(rec.Body.String(), "live_table") {
+			t.Fatalf("%s: body = %q, want the live table", uri, rec.Body.String())
+		}
+	}
+
+	rec := readHostedResource(t, svc, "clickhouse://tables/xatu/internal/discovery_only")
+	if rec.Code < 400 || strings.Contains(rec.Body.String(), "discovery_only\"") {
+		t.Fatalf("table only in the cache: status = %d, body = %q, want an error", rec.Code, rec.Body.String())
 	}
 
 	rec = readHostedResource(t, svc, "clickhouse://tables/secret/default")

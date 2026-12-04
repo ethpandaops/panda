@@ -13,6 +13,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	mcpserver "github.com/mark3labs/mcp-go/server"
 
+	"github.com/ethpandaops/panda/datasets"
 	"github.com/ethpandaops/panda/modules/clickhouse"
 	"github.com/ethpandaops/panda/pkg/hosted"
 	"github.com/ethpandaops/panda/pkg/proxy"
@@ -54,6 +55,20 @@ func (s *service) callerResourceContext(ctx context.Context, w http.ResponseWrit
 		}
 
 		return clickhouse.WithSchemaQuery(ctx, s.callerClickHouseQuery), false
+	case strings.HasPrefix(uri, "datasets://"):
+		datasources, status, err := s.callerDatasources(ctx)
+		if err != nil {
+			writeAPIError(w, status, err.Error())
+
+			return ctx, true
+		}
+
+		names := make([]string, 0, len(datasources.ClickHouseInfo))
+		for _, info := range datasources.ClickHouseInfo {
+			names = append(names, info.Name)
+		}
+
+		return datasets.WithReadableDatasources(ctx, names), false
 	}
 
 	return ctx, false

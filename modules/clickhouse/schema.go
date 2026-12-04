@@ -447,7 +447,7 @@ func (c *clickhouseSchemaClient) FetchTablesInCluster(
 // FetchTableInCluster fetches one exact table schema on demand. This keeps the
 // schema resource useful while the background all-table cache is still warming.
 func (c *clickhouseSchemaClient) FetchTableInCluster(ctx context.Context, clusterName, database, tableName string) (*TableSchema, error) {
-	if schema, ok := c.GetTableInCluster(clusterName, database, tableName); ok {
+	if schema, ok := cachedTable(ctx, c, clusterName, database, tableName); ok {
 		return schema, nil
 	}
 

@@ -110,7 +110,7 @@ func createClusterTablesHandler(client SchemaClient) types.ReadHandler {
 
 		clusterName := parts[0]
 
-		cluster, ok := client.GetClusterTables(clusterName)
+		cluster, ok := cachedClusterTables(ctx, client, clusterName)
 		if !ok {
 			var fetchErr error
 			cluster, fetchErr = client.FetchTablesInCluster(ctx, clusterName, "")
@@ -148,7 +148,7 @@ func createDatabaseTablesHandler(client SchemaClient) types.ReadHandler {
 
 		clusterName, database := parts[0], parts[1]
 
-		cluster, ok := client.GetClusterTables(clusterName)
+		cluster, ok := cachedClusterTables(ctx, client, clusterName)
 		if !ok {
 			var fetchErr error
 			cluster, fetchErr = client.FetchTablesInCluster(ctx, clusterName, database)
@@ -180,7 +180,7 @@ func createTableDetailHandler(log logrus.FieldLogger, client SchemaClient) types
 
 		clusterName, database, tableName := parts[0], parts[1], parts[2]
 
-		schema, ok := client.GetTableInCluster(clusterName, database, tableName)
+		schema, ok := cachedTable(ctx, client, clusterName, database, tableName)
 		if !ok {
 			var fetchErr error
 			schema, fetchErr = client.FetchTableInCluster(ctx, clusterName, database, tableName)
@@ -292,6 +292,24 @@ func buildClusterDatabaseSummary(cluster *ClusterTables) *ClusterTablesSummary {
 	}
 
 	return summary
+}
+
+// The schema cache is filled with the module's own proxy credentials, so a
+// read that runs as someone else must not be answered from it.
+func cachedClusterTables(ctx context.Context, client SchemaClient, clusterName string) (*ClusterTables, bool) {
+	if schemaQueryFrom(ctx) != nil {
+		return nil, false
+	}
+
+	return client.GetClusterTables(clusterName)
+}
+
+func cachedTable(ctx context.Context, client SchemaClient, clusterName, database, tableName string) (*TableSchema, bool) {
+	if schemaQueryFrom(ctx) != nil {
+		return nil, false
+	}
+
+	return client.GetTableInCluster(clusterName, database, tableName)
 }
 
 // clusterNotFoundError builds an error that names the clusters that do exist.
