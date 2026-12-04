@@ -156,3 +156,40 @@ func TestClickHouseHandlerConcurrentMutationAndServe(t *testing.T) {
 
 	wg.Wait()
 }
+
+func TestClickHouseHandlerForcesReadOnly(t *testing.T) {
+	t.Parallel()
+
+	var got url.Values
+
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = r.URL.Query()
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer backend.Close()
+
+	u, err := url.Parse(backend.URL)
+	require.NoError(t, err)
+
+	port, err := strconv.Atoi(u.Port())
+	require.NoError(t, err)
+
+	h := NewClickHouseHandler(logrus.New(), []ClickHouseConfig{{Name: "raw", Host: u.Hostname(), Port: port}})
+
+	for _, query := range []string{
+		"",
+		"?default_format=JSON",
+		"?readonly=0",
+		"?readonly=0&readonly=1&default_format=JSON",
+		"?read%6Fnly=0",
+	} {
+		req := httptest.NewRequest(http.MethodPost, "/clickhouse/"+query, strings.NewReader("INSERT INTO t VALUES (1)"))
+		req.Header.Set(DatasourceHeader, "raw")
+
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+
+		require.Equal(t, http.StatusOK, rec.Code, query)
+		assert.Equal(t, []string{"2"}, got["readonly"], query)
+	}
+}

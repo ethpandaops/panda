@@ -452,6 +452,8 @@ func (s *server) buildMiddlewareChain() func(http.Handler) http.Handler {
 			h = s.auditor.Middleware()(h)
 		}
 
+		h = stripCallerCredentials(h)
+
 		// Authentication (outermost).
 		h = s.authenticator.Middleware()(h)
 

@@ -16,6 +16,8 @@ import (
 	"time"
 
 	"github.com/sirupsen/logrus"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/ethpandaops/panda/pkg/auth"
 	"github.com/ethpandaops/panda/pkg/proxy/handlers"
@@ -1063,5 +1065,60 @@ func TestServerClickHouseQueryRoutesInNoAuthMode(t *testing.T) {
 	}
 	if string(body) != "ok" {
 		t.Fatalf("ClickHouseQuery body = %q, want ok", body)
+	}
+}
+
+func TestServerStripsCallerCredentialsBeforeBackends(t *testing.T) {
+	t.Parallel()
+
+	var mu sync.Mutex
+	seen := map[string]http.Header{}
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		seen[r.URL.Path] = r.Header.Clone()
+		mu.Unlock()
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(backend.Close)
+
+	backendURL, err := url.Parse(backend.URL)
+	require.NoError(t, err)
+
+	port, err := strconv.Atoi(backendURL.Port())
+	require.NoError(t, err)
+
+	cfg := ServerConfig{
+		Auth:       AuthConfig{Mode: AuthModeNone},
+		ClickHouse: []ClickHouseClusterConfig{{BaseDatasourceConfig: BaseDatasourceConfig{Name: "xatu"}, Host: backendURL.Hostname(), Port: port}},
+		Prometheus: []PrometheusInstanceConfig{{BaseDatasourceConfig: BaseDatasourceConfig{Name: "metrics"}, URL: backend.URL}},
+		Loki:       []LokiInstanceConfig{{BaseDatasourceConfig: BaseDatasourceConfig{Name: "logs"}, URL: backend.URL}},
+	}
+	cfg.ApplyDefaults()
+
+	srv, err := newServer(logrus.New(), cfg, "http://proxy.test", "18081")
+	require.NoError(t, err)
+
+	for path, datasource := range map[string]string{
+		"/clickhouse/":                     "xatu",
+		"/prometheus/api/v1/query?query=1": "metrics",
+		"/loki/loki/api/v1/labels":         "logs",
+	} {
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		req.Header.Set(handlers.DatasourceHeader, datasource)
+		req.Header.Set("Authorization", "Bearer caller-token")
+		req.Header.Set(DelegationHeader, "caller-assertion")
+
+		rec := httptest.NewRecorder()
+		srv.mux.ServeHTTP(rec, req)
+		require.Equal(t, http.StatusOK, rec.Code, path)
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+
+	require.Len(t, seen, 3)
+	for path, header := range seen {
+		assert.Empty(t, header.Values(DelegationHeader), path)
+		assert.Empty(t, header.Values("Authorization"), path)
 	}
 }

@@ -247,6 +247,13 @@ func (a *Authorizer) Middleware() func(http.Handler) http.Handler {
 			dsType := extractDatasourceType(r.URL.Path)
 			dsName := r.Header.Get(handlers.DatasourceHeader)
 
+			if _, hasUser := requestCaller(r.Context()); hasUser && dsType == "ethnode" {
+				var nodeRead bool
+				if r, nodeRead = classifyNodeRequest(r); nodeRead {
+					r = r.WithContext(withNodeRead(r.Context()))
+				}
+			}
+
 			routeName, ok := a.routeName(r.Context(), dsType, dsName)
 			if !ok {
 				http.Error(w, "forbidden: insufficient org membership for this datasource", http.StatusForbidden)
@@ -275,7 +282,8 @@ func (a *Authorizer) FilterDatasources(ctx context.Context, resp DatasourcesResp
 		return resp // no auth → return everything
 	}
 
-	_, ethNodeAllowed := a.matchingVariant(caller, ruleKey("ethnode", ""), nil)
+	nodeReader, _ := requestCaller(withNodeRead(ctx))
+	_, ethNodeAllowed := a.matchingVariant(nodeReader, ruleKey("ethnode", ""), nil)
 
 	filtered := DatasourcesResponse{
 		EthNodeAvailable:   resp.EthNodeAvailable && ethNodeAllowed,
@@ -462,7 +470,7 @@ type cedarCaller struct {
 //   - None mode: returns false (no restriction)
 func requestCaller(ctx context.Context) (*cedarCaller, bool) {
 	if user := GetAuthUser(ctx); user != nil {
-		return &cedarCaller{principal: principalEntity(user), context: requestContext(user.Delegation)}, true
+		return &cedarCaller{principal: principalEntity(user), context: requestContext(user.Delegation, isNodeRead(ctx))}, true
 	}
 
 	if user := auth.GetAuthUser(ctx); user != nil {
@@ -474,7 +482,7 @@ func requestCaller(ctx context.Context) (*cedarCaller, bool) {
 			PrincipalID:   "github:" + strconv.FormatInt(user.GitHubID, 10),
 		})
 
-		return &cedarCaller{principal: principal, context: requestContext(nil)}, true
+		return &cedarCaller{principal: principal, context: requestContext(nil, isNodeRead(ctx))}, true
 	}
 
 	return nil, false

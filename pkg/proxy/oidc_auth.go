@@ -72,6 +72,7 @@ type oidcIssuer struct {
 
 type oidcVerifier struct {
 	verifier        *oidc.IDTokenVerifier
+	clientID        string
 	principalClaims string
 	delegation      *delegationVerifier
 }
@@ -104,6 +105,7 @@ func NewOIDCAuthenticator(log logrus.FieldLogger, cfg OIDCAuthenticatorConfig) (
 	}
 
 	issuers := make([]oidcIssuer, 0, len(cfg.Issuers))
+	profiles := make(map[[2]string]struct{}, len(cfg.Issuers))
 	for i, candidate := range cfg.Issuers {
 		// Pass the issuer through as-is (no trailing-slash trimming): go-oidc
 		// requires the configured issuer to match the IdP's advertised issuer
@@ -117,6 +119,10 @@ func NewOIDCAuthenticator(log logrus.FieldLogger, cfg OIDCAuthenticatorConfig) (
 		if clientID == "" {
 			return nil, fmt.Errorf("client ID is required for issuer %q", issuerURL)
 		}
+		if _, duplicate := profiles[[2]string{issuerURL, clientID}]; duplicate {
+			return nil, fmt.Errorf("issuer %q with client ID %q is configured more than once", issuerURL, clientID)
+		}
+		profiles[[2]string{issuerURL, clientID}] = struct{}{}
 		switch candidate.PrincipalClaims {
 		case "", PrincipalClaimsOptional, PrincipalClaimsRequired:
 		default:
@@ -170,6 +176,7 @@ func (a *oidcAuthenticator) Start(ctx context.Context) error {
 
 		verifier := oidcVerifier{
 			verifier:        provider.Verifier(&oidc.Config{ClientID: issuer.clientID}),
+			clientID:        issuer.clientID,
 			principalClaims: issuer.principalClaims,
 		}
 
@@ -238,20 +245,36 @@ func (a *oidcAuthenticator) Middleware() func(http.Handler) http.Handler {
 			verifyCtx := oidc.ClientContext(r.Context(), a.httpClient)
 			var token *oidc.IDToken
 			var verifyErr error
-			var principalClaims string
-			var delegation *delegationVerifier
-			for _, candidate := range issuerVerifiers {
-				if token, verifyErr = candidate.verifier.Verify(verifyCtx, rawToken); verifyErr == nil {
-					principalClaims = candidate.principalClaims
-					delegation = candidate.delegation
-					break
+			var match *oidcVerifier
+			for i := range issuerVerifiers {
+				candidate := &issuerVerifiers[i]
+
+				verified, err := candidate.verifier.Verify(verifyCtx, rawToken)
+				if err == nil {
+					err = checkIssuingClient(verified, candidate.clientID)
 				}
+				if err != nil {
+					verifyErr = err
+					continue
+				}
+
+				if match != nil && !match.sameProfile(candidate) {
+					a.log.WithField("client_ids", []string{match.clientID, candidate.clientID}).
+						Debug("OIDC token matches more than one client profile")
+					writeBearerError(w, http.StatusUnauthorized, "token audience matches more than one client")
+					return
+				}
+
+				match, token = candidate, verified
 			}
-			if verifyErr != nil {
+			if match == nil {
 				a.log.WithError(verifyErr).Debug("OIDC token verification failed")
 				writeBearerError(w, http.StatusUnauthorized, "invalid token")
 				return
 			}
+
+			principalClaims := match.principalClaims
+			delegation := match.delegation
 
 			var claims oidcTokenClaims
 			if err := token.Claims(&claims); err != nil {
@@ -317,6 +340,35 @@ func (a *oidcAuthenticator) Middleware() func(http.Handler) http.Handler {
 			next.ServeHTTP(w, r.WithContext(ctx))
 		})
 	}
+}
+
+func (v *oidcVerifier) sameProfile(other *oidcVerifier) bool {
+	if v.principalClaims != other.principalClaims || (v.delegation == nil) != (other.delegation == nil) {
+		return false
+	}
+
+	return v.delegation == nil || v.delegation.cfg == other.delegation.cfg
+}
+
+// OpenID Connect Core 3.1.3.7 (azp) and RFC 9068 (client_id).
+func checkIssuingClient(token *oidc.IDToken, clientID string) error {
+	var claims struct {
+		AuthorizedParty *string `json:"azp"`
+		ClientID        *string `json:"client_id"`
+	}
+	if err := token.Claims(&claims); err != nil {
+		return fmt.Errorf("decoding client claims: %w", err)
+	}
+
+	if claims.AuthorizedParty != nil && *claims.AuthorizedParty != clientID {
+		return fmt.Errorf("token was issued to client %q, not %q", *claims.AuthorizedParty, clientID)
+	}
+
+	if claims.ClientID != nil && *claims.ClientID != clientID {
+		return fmt.Errorf("token was issued to client %q, not %q", *claims.ClientID, clientID)
+	}
+
+	return nil
 }
 
 func issuerURLs(issuers []oidcIssuer) []string {

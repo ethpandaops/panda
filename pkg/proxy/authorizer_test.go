@@ -559,7 +559,7 @@ func TestDatasourceVariantMiddlewareRoutesToSelectedBackend(t *testing.T) {
 		},
 		{
 			name:       "prometheus",
-			path:       "/prometheus",
+			path:       "/prometheus/api/v1/query",
 			datasource: "prometheus-main",
 			config: func(internal, external *httptest.Server) ServerConfig {
 				return ServerConfig{
@@ -578,7 +578,7 @@ func TestDatasourceVariantMiddlewareRoutesToSelectedBackend(t *testing.T) {
 		},
 		{
 			name:       "loki",
-			path:       "/loki",
+			path:       "/loki/loki/api/v1/query",
 			datasource: "loki-main",
 			config: func(internal, external *httptest.Server) ServerConfig {
 				return ServerConfig{

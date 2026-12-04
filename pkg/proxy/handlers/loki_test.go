@@ -18,7 +18,7 @@ import (
 // rewrites auth + X-Forwarded.
 func TestLokiHandlerProxiesViaRewrite(t *testing.T) {
 	var got struct {
-		host, path, rawQuery, auth, xff string
+		host, path, rawQuery, auth, xff, tenant string
 	}
 
 	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -27,6 +27,7 @@ func TestLokiHandlerProxiesViaRewrite(t *testing.T) {
 		got.rawQuery = r.URL.RawQuery
 		got.auth = r.Header.Get("Authorization")
 		got.xff = r.Header.Get("X-Forwarded-For")
+		got.tenant = r.Header.Get("X-Scope-OrgID")
 
 		w.WriteHeader(http.StatusOK)
 		_, _ = io.WriteString(w, "ok")
@@ -46,6 +47,7 @@ func TestLokiHandlerProxiesViaRewrite(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/loki/loki/api/v1/query?query=up", nil)
 	req.Header.Set(DatasourceHeader, "primary")
 	req.Header.Set("Authorization", "Bearer sandbox-token")
+	req.Header.Set("X-Scope-OrgID", "other-tenant")
 	req.RemoteAddr = "203.0.113.10:6666"
 
 	rec := httptest.NewRecorder()
@@ -61,4 +63,37 @@ func TestLokiHandlerProxiesViaRewrite(t *testing.T) {
 	assert.NotEqual(t, "Bearer sandbox-token", got.auth)
 	assert.True(t, strings.HasPrefix(got.auth, "Basic "), "expected basic auth, got %q", got.auth)
 	assert.Equal(t, "203.0.113.10", got.xff) // SetXForwarded
+	assert.Empty(t, got.tenant)
+}
+
+func TestLokiHandlerForwardsOnlyReadEndpoints(t *testing.T) {
+	t.Parallel()
+
+	assertReadEndpoints(t, func(url string) http.Handler {
+		return NewLokiHandler(logrus.New(), []LokiConfig{{Name: "ds", URL: url}})
+	}, "/loki", []readEndpointCase{
+		{method: http.MethodGet, path: "/loki/api/v1/query?query=%7Bjob%3D%22x%22%7D", forward: true},
+		{method: http.MethodPost, path: "/loki/api/v1/query", body: "query=x", forward: true},
+		{method: http.MethodGet, path: "/loki/api/v1/query_range?query=x", forward: true},
+		{method: http.MethodPost, path: "/loki/api/v1/query_range", body: "query=x", forward: true},
+		{method: http.MethodGet, path: "/loki/api/v1/labels", forward: true},
+		{method: http.MethodGet, path: "/loki/api/v1/label/job/values", forward: true},
+		{method: http.MethodPost, path: "/loki/api/v1/label/job/values", body: "start=0", forward: true},
+		{method: http.MethodGet, path: "/loki/api/v1/series?match[]=x", forward: true},
+		{method: http.MethodPost, path: "/loki/api/v1/series", body: "match[]=x", forward: true},
+		{method: http.MethodGet, path: "/loki/api/v1/index/stats?query=x", forward: true},
+		{method: http.MethodPost, path: "/loki/api/v1/push", body: "x"},
+		{method: http.MethodPost, path: "/api/prom/push", body: "x"},
+		{method: http.MethodPost, path: "/otlp/v1/logs", body: "x"},
+		{method: http.MethodPost, path: "/loki/api/v1/delete?query=x"},
+		{method: http.MethodDelete, path: "/loki/api/v1/delete"},
+		{method: http.MethodGet, path: "/flush"},
+		{method: http.MethodGet, path: "/ingester/shutdown"},
+		{method: http.MethodGet, path: "/loki/api/v1/tail?query=x"},
+		{method: http.MethodPost, path: "/loki/api/v1/rules/ns"},
+		{method: http.MethodGet, path: "/config"},
+		{method: http.MethodPut, path: "/loki/api/v1/query"},
+		{method: http.MethodGet, path: "/loki/api/v1/label/../values"},
+		{method: http.MethodGet, path: "/"},
+	})
 }

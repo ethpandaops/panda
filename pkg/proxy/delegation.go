@@ -19,7 +19,10 @@ import (
 // user's token when an agent acts for them.
 const DelegationHeader = "X-Panda-Delegation"
 
-const maxDelegationLifetime = 5 * time.Minute
+const (
+	maxDelegationLifetime  = 5 * time.Minute
+	maxDelegationClockSkew = 30 * time.Second
+)
 
 // DelegationClaims are the claims of a delegation assertion. Subject is the
 // user's token subject and TokenHash binds the assertion to that exact token
@@ -60,6 +63,7 @@ func (v *delegationVerifier) verify(ctx context.Context, assertion, rawToken, su
 	}
 
 	now := time.Now()
+	latestStart := now.Add(maxDelegationClockSkew)
 
 	switch {
 	case claims.Issuer != v.cfg.Issuer:
@@ -68,7 +72,13 @@ func (v *delegationVerifier) verify(ctx context.Context, assertion, rawToken, su
 		return nil, errors.New("unexpected audience")
 	case claims.ExpiresAt == nil || !now.Before(claims.ExpiresAt.Time):
 		return nil, errors.New("expired")
-	case claims.IssuedAt == nil || claims.ExpiresAt.Sub(claims.IssuedAt.Time) > maxDelegationLifetime:
+	case claims.IssuedAt == nil || claims.IssuedAt.After(latestStart):
+		return nil, errors.New("issued in the future")
+	case claims.NotBefore != nil && claims.NotBefore.After(latestStart):
+		return nil, errors.New("not yet valid")
+	case !claims.ExpiresAt.After(claims.IssuedAt.Time):
+		return nil, errors.New("expires before it is issued")
+	case claims.ExpiresAt.Sub(claims.IssuedAt.Time) > maxDelegationLifetime:
 		return nil, errors.New("lifetime too long")
 	case claims.Subject == "" || claims.Subject != subject:
 		return nil, errors.New("subject does not match the token")

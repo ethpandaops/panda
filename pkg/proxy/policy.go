@@ -21,7 +21,8 @@ import (
 // with variants expose one resource per variant, with id
 // "<kind>/<name>#<variant name, or index when unnamed>". Workflows are keyed
 // by their github.workflows id. The context says whether the request is
-// delegated to an agent and which delegation scopes the person granted it.
+// delegated to an agent, which delegation scopes the person granted it, and
+// whether it is an Ethereum node request that only reads (nodeRead).
 const PolicySchema = `
 entity Group;
 entity User in [Group] { username: String };
@@ -30,7 +31,7 @@ entity Datasource { kind: String, name: String, variant?: String };
 entity Feature;
 entity Workflow { repository: String, workflow: String };
 
-type RequestContext = { delegated: Bool, scopes: Set<String> };
+type RequestContext = { delegated: Bool, scopes: Set<String>, nodeRead: Bool };
 
 action query appliesTo { principal: [User, ServiceAccount], resource: [Datasource], context: RequestContext };
 action use appliesTo { principal: [User, ServiceAccount], resource: [Feature], context: RequestContext };
@@ -39,8 +40,8 @@ action read appliesTo { principal: [User, ServiceAccount], resource: [Workflow],
 `
 
 // Delegation scopes an agent can hold. ScopeRead covers queries, workflow
-// status and node reads; ScopeTrigger covers workflow dispatch and the other
-// features.
+// status and read-only node requests; ScopeTrigger covers workflow dispatch.
+// No scope covers the other features.
 const (
 	ScopeRead    = "panda:read"
 	ScopeTrigger = "panda:trigger"
@@ -55,9 +56,8 @@ when { context.delegated }
 unless {
   (context.scopes.contains("panda:read") &&
     (action == Action::"query" || action == Action::"read" ||
-      (action == Action::"use" && resource == Feature::"ethnode"))) ||
-  (context.scopes.contains("panda:trigger") &&
-    (action == Action::"dispatch" || (action == Action::"use" && resource != Feature::"ethnode")))
+      (action == Action::"use" && resource == Feature::"ethnode" && context.nodeRead))) ||
+  (context.scopes.contains("panda:trigger") && action == Action::"dispatch")
 };
 `
 
@@ -148,9 +148,9 @@ func addDelegationPolicies(policies *cedar.PolicySet) {
 	}
 }
 
-func requestContext(delegation *Delegation) types.Record {
+func requestContext(delegation *Delegation, nodeRead bool) types.Record {
 	if delegation == nil {
-		return types.NewRecord(types.RecordMap{"delegated": types.False, "scopes": types.NewSet()})
+		return types.NewRecord(types.RecordMap{"delegated": types.False, "scopes": types.NewSet(), "nodeRead": types.Boolean(nodeRead)})
 	}
 
 	scopes := make([]types.Value, 0, len(delegation.Scopes))
@@ -158,7 +158,7 @@ func requestContext(delegation *Delegation) types.Record {
 		scopes = append(scopes, types.String(scope))
 	}
 
-	return types.NewRecord(types.RecordMap{"delegated": types.True, "scopes": types.NewSet(scopes...)})
+	return types.NewRecord(types.RecordMap{"delegated": types.True, "scopes": types.NewSet(scopes...), "nodeRead": types.Boolean(nodeRead)})
 }
 
 func principalEntity(user *AuthUser) types.Entity {

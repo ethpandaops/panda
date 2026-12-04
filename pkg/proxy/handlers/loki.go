@@ -3,6 +3,7 @@ package handlers
 import (
 	"net/http/httputil"
 	"net/url"
+	"regexp"
 
 	"github.com/sirupsen/logrus"
 )
@@ -17,6 +18,18 @@ type LokiConfig struct {
 	Password    string
 }
 
+var lokiReadEndpoints = &readEndpoints{
+	acceptsPost: map[string]bool{
+		"/loki/api/v1/query":       true,
+		"/loki/api/v1/query_range": true,
+		"/loki/api/v1/labels":      true,
+		"/loki/api/v1/series":      true,
+		"/loki/api/v1/index/stats": true,
+	},
+	labelValues:     regexp.MustCompile(`^/loki/api/v1/label/([^/]+)/values$`),
+	labelValuesPost: true,
+}
+
 // LokiHandler handles requests to Loki datasources.
 // The datasource is specified via the X-Datasource header.
 type LokiHandler struct {
@@ -28,6 +41,8 @@ func NewLokiHandler(log logrus.FieldLogger, configs []LokiConfig) *LokiHandler {
 	h := &LokiHandler{
 		datasourceHandler: newDatasourceHandler(log, "loki", "/loki"),
 	}
+	h.endpoints = lokiReadEndpoints
+	h.dropHeaders = []string{"X-Scope-OrgID"}
 
 	for _, cfg := range configs {
 		h.datasources[handlerRouteName(cfg.Name, cfg.RouteName)] = h.createDatasource(cfg)

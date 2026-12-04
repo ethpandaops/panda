@@ -5,6 +5,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httputil"
+	"regexp"
 	"strings"
 	"time"
 
@@ -36,6 +37,28 @@ type datasourceHandler struct {
 	kind        string
 	pathPrefix  string
 	datasources map[string]*datasourceProxy
+	endpoints   *readEndpoints
+	dropHeaders []string
+}
+
+type readEndpoints struct {
+	acceptsPost     map[string]bool
+	labelValues     *regexp.Regexp
+	labelValuesPost bool
+}
+
+func (e *readEndpoints) allows(method, path string) bool {
+	post, ok := e.acceptsPost[path]
+	if !ok {
+		match := e.labelValues.FindStringSubmatch(path)
+		if match == nil || match[1] == "." || match[1] == ".." {
+			return false
+		}
+
+		post = e.labelValuesPost
+	}
+
+	return method == http.MethodGet || (post && method == http.MethodPost)
 }
 
 // newDatasourceHandler creates a generic datasource handler. kind labels logs and
@@ -76,7 +99,17 @@ func (h *datasourceHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		path = "/"
 	}
 
+	if h.endpoints != nil && !h.endpoints.allows(r.Method, path) {
+		writeError(w, http.StatusForbidden, "%s %s is not a %s read endpoint", r.Method, path, h.kind)
+
+		return
+	}
+
 	r.URL.Path = path
+
+	for _, header := range h.dropHeaders {
+		r.Header.Del(header)
+	}
 
 	if datasource.timeout > 0 {
 		timeoutCtx, cancel := context.WithTimeout(r.Context(), datasource.timeout)
