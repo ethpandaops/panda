@@ -262,18 +262,6 @@ func (r *routerClient) PrometheusDatasourceInfo() []types.DatasourceInfo {
 	return infos
 }
 
-// LokiDatasources returns merged Loki datasource names.
-func (r *routerClient) LokiDatasources() []string {
-	return namesFromInfo(r.LokiDatasourceInfo())
-}
-
-// LokiDatasourceInfo returns merged Loki datasource info.
-func (r *routerClient) LokiDatasourceInfo() []types.DatasourceInfo {
-	infos, _ := r.mergeDatasourceInfo("loki")
-
-	return infos
-}
-
 // BenchmarkoorDatasourceInfo returns merged benchmarkoor datasource info.
 func (r *routerClient) BenchmarkoorDatasourceInfo() []types.DatasourceInfo {
 	infos, _ := r.mergeDatasourceInfo("benchmarkoor")
@@ -398,8 +386,6 @@ func routeDatasourceInfo(client Client, datasourceType string) []types.Datasourc
 		return client.ClickHouseDatasourceInfo()
 	case "prometheus":
 		return client.PrometheusDatasourceInfo()
-	case "loki":
-		return client.LokiDatasourceInfo()
 	case "benchmarkoor":
 		return client.BenchmarkoorDatasourceInfo()
 	default:

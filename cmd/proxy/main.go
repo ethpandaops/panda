@@ -34,7 +34,7 @@ var rootCmd = &cobra.Command{
 	Use:   "panda-proxy",
 	Short: "panda credential proxy for Ethereum network analytics",
 	Long: `A standalone credential proxy that securely proxies requests to ClickHouse,
-Prometheus, and Loki backends. This is designed for centralized deployment where
+Prometheus, and Ethereum node backends. This is designed for centralized deployment where
 the proxy holds upstream credentials and can optionally issue proxy-scoped tokens
 after GitHub authentication.`,
 	PersistentPreRunE: func(_ *cobra.Command, _ []string) error {

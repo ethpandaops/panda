@@ -56,9 +56,6 @@ type Service interface {
 	// PrometheusDatasourceInfo returns detailed Prometheus datasource info.
 	PrometheusDatasourceInfo() []types.DatasourceInfo
 
-	// LokiDatasourceInfo returns detailed Loki datasource info.
-	LokiDatasourceInfo() []types.DatasourceInfo
-
 	// BenchmarkoorDatasourceInfo returns detailed benchmarkoor datasource info.
 	BenchmarkoorDatasourceInfo() []types.DatasourceInfo
 

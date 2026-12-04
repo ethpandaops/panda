@@ -127,9 +127,6 @@ func (p *ethNodeOperationProxy) ClickHouseQuery(_ context.Context, _, _ string, 
 func (p *ethNodeOperationProxy) PrometheusDatasourceInfo() []types.DatasourceInfo {
 	return nil
 }
-func (p *ethNodeOperationProxy) LokiDatasourceInfo() []types.DatasourceInfo {
-	return nil
-}
 func (p *ethNodeOperationProxy) BenchmarkoorDatasourceInfo() []types.DatasourceInfo {
 	return nil
 }

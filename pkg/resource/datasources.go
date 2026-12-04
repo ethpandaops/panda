@@ -84,18 +84,6 @@ func RegisterDatasourcesResources(
 		Handler: createDatasourcesHandler(provider, "prometheus"),
 	})
 
-	// datasources://loki
-	reg.RegisterStatic(StaticResource{
-		Resource: mcp.NewResource(
-			"datasources://loki",
-			"Loki Datasources",
-			mcp.WithResourceDescription("Discovered Loki datasources for log queries"),
-			mcp.WithMIMEType("application/json"),
-			mcp.WithAnnotations([]mcp.Role{mcp.RoleAssistant}, 0.7, ""),
-		),
-		Handler: createDatasourcesHandler(provider, "loki"),
-	})
-
 	log.Debug("Registered datasources resources")
 }
 

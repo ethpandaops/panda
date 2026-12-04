@@ -86,21 +86,21 @@ func TestDatasourceProxyRequestRoutesByTypeAndName(t *testing.T) {
 			Name:  "local",
 			Local: true,
 			Client: &routingProxyClient{
-				url:   "https://local.proxy",
-				token: "local-token",
-				loki:  []types.DatasourceInfo{{Name: "logs"}},
+				url:          "https://local.proxy",
+				token:        "local-token",
+				benchmarkoor: []types.DatasourceInfo{{Name: "bench"}},
 			},
 		},
 	})
 
 	_, status, _, err := svc.proxyDatasourceRequest(
 		context.Background(),
-		"loki",
-		"logs",
+		"benchmarkoor",
+		"bench",
 		http.MethodGet,
-		"/loki/loki/api/v1/query?query=up",
+		benchmarkoorAPIPrefix+"/index/query/runs",
 		nil,
-		http.Header{handlers.DatasourceHeader: []string{"logs"}},
+		http.Header{handlers.DatasourceHeader: []string{"bench"}},
 	)
 	if err != nil {
 		t.Fatalf("proxyDatasourceRequest error = %v", err)
@@ -242,7 +242,6 @@ type routingProxyClient struct {
 
 	clickhouse   []types.DatasourceInfo
 	prometheus   []types.DatasourceInfo
-	loki         []types.DatasourceInfo
 	benchmarkoor []types.DatasourceInfo
 }
 
@@ -264,12 +263,6 @@ func (c *routingProxyClient) PrometheusDatasources() []string {
 }
 func (c *routingProxyClient) PrometheusDatasourceInfo() []types.DatasourceInfo {
 	return append([]types.DatasourceInfo(nil), c.prometheus...)
-}
-func (c *routingProxyClient) LokiDatasources() []string {
-	return datasourceNames(c.LokiDatasourceInfo())
-}
-func (c *routingProxyClient) LokiDatasourceInfo() []types.DatasourceInfo {
-	return append([]types.DatasourceInfo(nil), c.loki...)
 }
 func (c *routingProxyClient) BenchmarkoorDatasourceInfo() []types.DatasourceInfo {
 	return append([]types.DatasourceInfo(nil), c.benchmarkoor...)

@@ -12,7 +12,6 @@ func (s *service) dispatchOperation(operationID string, w http.ResponseWriter, r
 	for _, handler := range []func(string, http.ResponseWriter, *http.Request) bool{
 		s.handleClickHouseOperation,
 		s.handlePrometheusOperation,
-		s.handleLokiOperation,
 		s.handleDoraOperation,
 		s.handleForkyOperation,
 		s.handleEthNodeOperation,

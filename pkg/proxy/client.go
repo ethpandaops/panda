@@ -438,22 +438,6 @@ func (c *proxyClient) PrometheusDatasourceInfo() []types.DatasourceInfo {
 	return normalizeInfo("prometheus", c.datasources.PrometheusInfo, c.cfg.Name)
 }
 
-// LokiDatasources returns the discovered Loki datasource names.
-func (c *proxyClient) LokiDatasources() []string {
-	c.mu.RLock()
-	defer c.mu.RUnlock()
-
-	return datasourceNames(c.datasources.LokiInfo)
-}
-
-// LokiDatasourceInfo returns detailed Loki datasource info.
-func (c *proxyClient) LokiDatasourceInfo() []types.DatasourceInfo {
-	c.mu.RLock()
-	defer c.mu.RUnlock()
-
-	return normalizeInfo("loki", c.datasources.LokiInfo, c.cfg.Name)
-}
-
 // BenchmarkoorDatasourceInfo returns detailed benchmarkoor datasource info.
 func (c *proxyClient) BenchmarkoorDatasourceInfo() []types.DatasourceInfo {
 	c.mu.RLock()
@@ -578,7 +562,6 @@ func (c *proxyClient) discoverOnce(ctx context.Context) error {
 	c.log.WithFields(logrus.Fields{
 		"clickhouse": len(datasources.ClickHouseInfo),
 		"prometheus": len(datasources.PrometheusInfo),
-		"loki":       len(datasources.LokiInfo),
 	}).Debug("Discovered datasources from proxy")
 
 	return nil

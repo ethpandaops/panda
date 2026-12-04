@@ -31,10 +31,10 @@ func TestRouterMergesDatasourcesFirstWinsAndWarnsOnCollision(t *testing.T) {
 		prometheus: []types.DatasourceInfo{{Name: "shared"}},
 	}
 	local := &fakeRouterClient{
-		url:        "http://local.example",
-		token:      "local-token",
-		clickhouse: []types.DatasourceInfo{{Name: "xatu"}, {Name: "local-kurtosis"}},
-		loki:       []types.DatasourceInfo{{Name: "shared"}},
+		url:          "http://local.example",
+		token:        "local-token",
+		clickhouse:   []types.DatasourceInfo{{Name: "xatu"}, {Name: "local-kurtosis"}},
+		benchmarkoor: []types.DatasourceInfo{{Name: "shared"}},
 	}
 
 	router := NewRouter(log, []ClientRoute{
@@ -59,9 +59,9 @@ func TestRouterMergesDatasourcesFirstWinsAndWarnsOnCollision(t *testing.T) {
 		t.Fatalf("PrometheusDatasourceInfo() = %#v, want hosted shared datasource", prometheus)
 	}
 
-	loki := router.LokiDatasourceInfo()
-	if len(loki) != 1 || loki[0].Name != "shared" || loki[0].ProxyName != "local" {
-		t.Fatalf("LokiDatasourceInfo() = %#v, want local shared datasource", loki)
+	benchmarkoor := router.BenchmarkoorDatasourceInfo()
+	if len(benchmarkoor) != 1 || benchmarkoor[0].Name != "shared" || benchmarkoor[0].ProxyName != "local" {
+		t.Fatalf("BenchmarkoorDatasourceInfo() = %#v, want local shared datasource", benchmarkoor)
 	}
 
 	owner, ok := router.OwnerForDatasource("clickhouse", "xatu")
@@ -309,7 +309,6 @@ type fakeRouterClient struct {
 
 	clickhouse []types.DatasourceInfo
 	prometheus []types.DatasourceInfo
-	loki       []types.DatasourceInfo
 
 	benchmarkoor []types.DatasourceInfo
 
@@ -364,14 +363,6 @@ func (f *fakeRouterClient) PrometheusDatasources() []string {
 
 func (f *fakeRouterClient) PrometheusDatasourceInfo() []types.DatasourceInfo {
 	return append([]types.DatasourceInfo(nil), f.prometheus...)
-}
-
-func (f *fakeRouterClient) LokiDatasources() []string {
-	return namesFromInfo(f.LokiDatasourceInfo())
-}
-
-func (f *fakeRouterClient) LokiDatasourceInfo() []types.DatasourceInfo {
-	return append([]types.DatasourceInfo(nil), f.loki...)
 }
 
 func (f *fakeRouterClient) BenchmarkoorDatasourceInfo() []types.DatasourceInfo {
