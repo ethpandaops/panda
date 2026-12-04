@@ -65,6 +65,14 @@ auth:
   #     # identity policies name (docs/deployments.md). "optional" falls back
   #     # to the subject for tokens without them; "required" rejects those.
   #     principal_claims: optional
+  #     # Tokens for this client must carry a delegation assertion from hosted
+  #     # panda; its permissions cap every decision (docs/deployments.md). A
+  #     # token whose audiences also match a client without delegation is
+  #     # rejected.
+  #     # delegation:
+  #     #   issuer: "https://panda.example.com"
+  #     #   jwks_url: "https://panda.example.com/keys"
+  #     #   audience: "panda-proxy"
 
   # GitHub OAuth app config (required when mode is "oauth")
   # github:
@@ -105,7 +113,9 @@ auth:
   #   default:
   #     tagline: "You can close this window and return to your terminal."
 
-# ClickHouse clusters
+# ClickHouse clusters. Every request is sent with readonly=2 (reads and
+# settings changes only), which ClickHouse refuses for a user whose profile
+# has readonly=1: use a user with readonly=0 or readonly=2.
 clickhouse:
   - name: clickhouse-raw
     description: "Raw ClickHouse cluster with raw Ethereum event data"
@@ -172,7 +182,8 @@ clickhouse:
   #       params: { database: otel }
   #       notes: "Local Kurtosis devnet logs."
 
-# Prometheus instances
+# Prometheus instances. Only the query and metadata read APIs are forwarded
+# (docs/deployments.md).
 prometheus:
   - name: platform
     description: "Platform Prometheus/VictoriaMetrics instance"

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -355,6 +356,7 @@ func (s *server) registerRoutes() {
 	}
 
 	s.mux.Handle("/datasources", s.metricsMiddleware(chain(http.HandlerFunc(s.handleDatasources))))
+	s.mux.Method(http.MethodGet, "/access", s.metricsMiddleware(chain(http.HandlerFunc(s.handleAccess))))
 
 	if s.embeddingService != nil {
 		s.mux.Method(http.MethodPost, "/embed", s.metricsMiddleware(chain(http.HandlerFunc(s.handleEmbed))))
@@ -443,6 +445,8 @@ func (s *server) buildMiddlewareChain() func(http.Handler) http.Handler {
 		if s.auditor != nil {
 			h = s.auditor.Middleware()(h)
 		}
+
+		h = stripCallerCredentials(h)
 
 		// Authentication (outermost).
 		h = s.authenticator.Middleware()(h)
@@ -560,6 +564,93 @@ func (s *server) handleDatasources(w http.ResponseWriter, r *http.Request) {
 
 	if err := json.NewEncoder(w).Encode(info); err != nil {
 		s.log.WithError(err).Error("Failed to encode datasources response")
+	}
+}
+
+// AccessResponse is the body of GET /access: what the authenticated person
+// may grant an agent. A delegated caller gets its person's access, not the
+// delegation's.
+type AccessResponse struct {
+	Datasources []AccessDatasource `json:"datasources"`
+	Workflows   []AccessWorkflow   `json:"workflows"`
+	// Features lists FeatureEthNode, FeatureFaucet and FeatureUploads.
+	Features []string `json:"features"`
+}
+
+// AccessDatasource is a datasource the person may query. ID is the
+// "<type>/<name>" used in DelegatedPermissions.Datasources.
+type AccessDatasource struct {
+	ID          string   `json:"id"`
+	Type        string   `json:"type"`
+	Name        string   `json:"name"`
+	Description string   `json:"description,omitempty"`
+	Datasets    []string `json:"datasets,omitempty"`
+}
+
+// AccessWorkflow is a workflow the person may dispatch.
+type AccessWorkflow struct {
+	ID          string `json:"id"`
+	Description string `json:"description,omitempty"`
+}
+
+func (s *server) handleAccess(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	if user := GetAuthUser(ctx); user != nil && user.Delegation != nil {
+		person := *user
+		person.Delegation = nil
+		ctx = withAuthUser(ctx, &person)
+	}
+
+	info := DatasourcesResponse{
+		ClickHouseInfo:   s.ClickHouseDatasourceInfo(),
+		PrometheusInfo:   s.PrometheusDatasourceInfo(),
+		BenchmarkoorInfo: s.BenchmarkoorDatasourceInfo(),
+		EthNodeAvailable: s.EthNodeAvailable(),
+	}
+	info = s.authorizer.FilterDatasources(ctx, info)
+
+	resp := AccessResponse{Datasources: []AccessDatasource{}, Workflows: []AccessWorkflow{}, Features: []string{}}
+
+	for _, list := range [][]types.DatasourceInfo{info.ClickHouseInfo, info.PrometheusInfo, info.BenchmarkoorInfo} {
+		for _, ds := range list {
+			resp.Datasources = append(resp.Datasources, AccessDatasource{
+				ID:          ds.Type + "/" + ds.Name,
+				Type:        ds.Type,
+				Name:        ds.Name,
+				Description: ds.Description,
+				Datasets:    datasetNames(ds.Contents),
+			})
+		}
+	}
+
+	if s.workflowsHandler != nil {
+		for _, workflow := range s.cfg.GitHub.Workflows {
+			if s.authorizer.AuthorizeWorkflow(ctx, handlers.WorkflowActionDispatch, workflow.ID, false) {
+				resp.Workflows = append(resp.Workflows, AccessWorkflow{
+					ID:          workflow.ID,
+					Description: workflow.Description,
+				})
+			}
+		}
+	}
+
+	if info.EthNodeAvailable {
+		resp.Features = append(resp.Features, FeatureEthNode)
+	}
+
+	if s.faucetHandler != nil && s.authorizer.featureAllowed(ctx, FeatureFaucet) {
+		resp.Features = append(resp.Features, FeatureFaucet)
+	}
+
+	if s.uploadsHandler != nil && s.authorizer.featureAllowed(ctx, FeatureUploads) {
+		resp.Features = append(resp.Features, FeatureUploads)
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+
+	if err := json.NewEncoder(w).Encode(resp); err != nil {
+		s.log.WithError(err).Error("Failed to encode access response")
 	}
 }
 
@@ -1203,4 +1294,16 @@ func urlFromListenerAddr(addr net.Addr, fallback string) string {
 	}
 
 	return "http://" + net.JoinHostPort(host, port)
+}
+
+func datasetNames(contents []types.DatasetBinding) []string {
+	var names []string
+
+	for _, binding := range contents {
+		if !slices.Contains(names, binding.Dataset) {
+			names = append(names, binding.Dataset)
+		}
+	}
+
+	return names
 }

@@ -510,6 +510,13 @@ func (s *service) proxyRequestWithService(
 		return nil, http.StatusServiceUnavailable, nil, fmt.Errorf("proxy URL is unavailable")
 	}
 
+	delegated := s.delegatedHeaders != nil
+	if delegated {
+		if status, err := s.checkDelegatedRoute(baseURL); err != nil {
+			return nil, status, nil, err
+		}
+	}
+
 	targetURL := baseURL + requestPath
 
 	// Buffer the body so the request can be replayed on an auth retry.
@@ -525,13 +532,19 @@ func (s *service) proxyRequestWithService(
 
 	defer proxySvc.RevokeToken()
 
+	client := *s.httpClient
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+
 	send := func() ([]byte, int, http.Header, error) {
 		var reqBody io.Reader
 		if bodyBytes != nil {
 			reqBody = bytes.NewReader(bodyBytes)
 		}
 
-		req, err := http.NewRequestWithContext(ctx, method, targetURL, reqBody)
+		reqCtx, cancel := context.WithCancel(ctx)
+		defer cancel()
+
+		req, err := http.NewRequestWithContext(reqCtx, method, targetURL, reqBody)
 		if err != nil {
 			return nil, http.StatusInternalServerError, nil, fmt.Errorf("creating proxy request: %w", err)
 		}
@@ -542,24 +555,47 @@ func (s *service) proxyRequestWithService(
 			}
 		}
 		req.Header.Del("Authorization")
+		req.Header.Del(proxy.DelegationHeader)
 
 		if v := attribution.FromContext(ctx); v != "" {
 			req.Header.Set(attribution.Header, v)
 		}
 
-		if token := proxySvc.RegisterToken(); token != "" && token != proxy.NoAuthToken {
+		if delegated {
+			headers, err := s.delegatedHeaders(ctx)
+			if err != nil {
+				return nil, http.StatusUnauthorized, nil, err
+			}
+
+			for key, values := range headers {
+				req.Header[key] = values
+			}
+		} else if token := proxySvc.RegisterToken(); token != "" && token != proxy.NoAuthToken {
 			req.Header.Set("Authorization", "Bearer "+token)
 		}
 
-		resp, err := s.httpClient.Do(req)
+		resp, err := client.Do(req)
 		if err != nil {
 			return nil, http.StatusBadGateway, nil, err
 		}
 		defer func() { _ = resp.Body.Close() }()
 
-		data, err := io.ReadAll(resp.Body)
+		if resp.StatusCode >= 300 && resp.StatusCode < 400 && resp.StatusCode != http.StatusNotModified {
+			return nil, http.StatusBadGateway, nil, fmt.Errorf("proxy answered with redirect %d; redirects are not followed", resp.StatusCode)
+		}
+
+		var respBody io.Reader = resp.Body
+		if delegated {
+			respBody = io.LimitReader(resp.Body, hostedProxyResponseLimit+1)
+		}
+
+		data, err := io.ReadAll(respBody)
 		if err != nil {
 			return nil, resp.StatusCode, resp.Header.Clone(), fmt.Errorf("reading proxy response: %w", err)
+		}
+
+		if delegated && len(data) > hostedProxyResponseLimit {
+			return nil, http.StatusBadGateway, nil, fmt.Errorf("result too large: more than %d bytes; narrow the query or add LIMIT", hostedProxyResponseLimit)
 		}
 
 		return data, resp.StatusCode, resp.Header.Clone(), nil
@@ -572,13 +608,26 @@ func (s *service) proxyRequestWithService(
 
 	// One invalidate-and-retry on auth rejection covers a token revoked
 	// server-side before the local refresh buffer kicks in.
-	if status == http.StatusUnauthorized || status == http.StatusForbidden {
+	if !delegated && (status == http.StatusUnauthorized || status == http.StatusForbidden) {
 		proxySvc.Invalidate()
 
 		return send()
 	}
 
 	return data, status, header, nil
+}
+
+func (s *service) checkDelegatedRoute(baseURL string) (int, error) {
+	primary, err := s.primaryProxyService()
+	if err != nil {
+		return http.StatusServiceUnavailable, err
+	}
+
+	if strings.TrimRight(primary.URL(), "/") != baseURL {
+		return http.StatusBadGateway, fmt.Errorf("this datasource is not served by the proxy agents are delegated to")
+	}
+
+	return http.StatusOK, nil
 }
 
 func (s *service) primaryProxyService() (proxy.Service, error) {

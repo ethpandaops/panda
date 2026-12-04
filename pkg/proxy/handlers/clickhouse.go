@@ -13,6 +13,8 @@ import (
 	"github.com/sirupsen/logrus"
 )
 
+const clickHouseReadOnly = "2"
+
 // ClickHouseConfig holds ClickHouse proxy configuration for a single datasource.
 type ClickHouseConfig struct {
 	Name        string
@@ -89,6 +91,11 @@ func (h *ClickHouseHandler) createCluster(cfg ClickHouseConfig) *clickhouseClust
 		if q.Get("database") == "" && cfg.Database != "" {
 			q.Set("database", cfg.Database)
 		}
+
+		// ClickHouse readonly=2 rejects writes and lets a query change every
+		// setting except readonly itself; readonly=1 would also reject the
+		// SETTINGS clauses and settings URL parameters that clients send.
+		q.Set("readonly", clickHouseReadOnly)
 
 		pr.Out.URL.RawQuery = q.Encode()
 

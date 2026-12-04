@@ -253,3 +253,27 @@ func TestDatasetsListResource(t *testing.T) {
 		t.Errorf("datasets list should explain missing placement metadata, got:\n%s", out)
 	}
 }
+
+func TestDatasetResourcesShowOnlyReadablePlacements(t *testing.T) {
+	m := New()
+
+	if err := m.InitFromDiscovery([]types.DatasourceInfo{
+		{Type: "clickhouse", Name: "public", Contents: []types.DatasetBinding{{Dataset: "otel-logs", Notes: "public logs"}}},
+		{Type: "clickhouse", Name: "restricted", Contents: []types.DatasetBinding{{Dataset: "otel-logs", Notes: "restricted logs"}}},
+	}); err != nil {
+		t.Fatalf("InitFromDiscovery() error = %v", err)
+	}
+
+	ctx := WithReadableDatasources(context.Background(), []string{"public"})
+
+	for _, uri := range []string{"datasets://list", "datasets://otel-logs"} {
+		body, err := m.handleDatasetDetail(ctx, uri)
+		if err != nil {
+			t.Fatalf("%s: %v", uri, err)
+		}
+
+		if !strings.Contains(body, "public logs") || strings.Contains(body, "restricted") {
+			t.Fatalf("%s = %q, want only the public placement", uri, body)
+		}
+	}
+}

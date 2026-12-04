@@ -9,6 +9,7 @@ import (
 	"context"
 	"embed"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -279,11 +280,27 @@ func (m *Module) activePacks() []pack {
 }
 
 // packPlacements returns where the named dataset lives in this deployment.
-func (m *Module) packPlacements(name string) []placement {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
+type readableDatasourcesKey struct{}
 
-	return m.placements[name]
+// WithReadableDatasources returns a context under which dataset resources show
+// only placements on the named datasources.
+func WithReadableDatasources(ctx context.Context, names []string) context.Context {
+	return context.WithValue(ctx, readableDatasourcesKey{}, names)
+}
+
+func (m *Module) packPlacements(ctx context.Context, name string) []placement {
+	m.mu.RLock()
+	placements := m.placements[name]
+	m.mu.RUnlock()
+
+	readable, ok := ctx.Value(readableDatasourcesKey{}).([]string)
+	if !ok {
+		return placements
+	}
+
+	return slices.DeleteFunc(slices.Clone(placements), func(pl placement) bool {
+		return !slices.Contains(readable, pl.Datasource)
+	})
 }
 
 // Examples aggregates query examples across the active packs. Categories that

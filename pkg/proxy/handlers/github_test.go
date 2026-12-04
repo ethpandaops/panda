@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/sirupsen/logrus"
@@ -100,4 +101,46 @@ type errRoundTripper struct{}
 
 func (errRoundTripper) RoundTrip(_ *http.Request) (*http.Response, error) {
 	return nil, errors.New("dispatch unreachable")
+}
+
+func TestGitHubHandlerDoesNotFollowRedirectsToOtherOrigins(t *testing.T) {
+	t.Parallel()
+
+	var leaked atomic.Bool
+	elsewhere := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		leaked.Store(true)
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer elsewhere.Close()
+
+	var sameOriginAuth string
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/repos/" + defaultAllowedRepository + "/actions/runs/1":
+			http.Redirect(w, r, elsewhere.URL+r.URL.Path, http.StatusFound)
+		case "/repos/" + defaultAllowedRepository + "/actions/runs/2":
+			http.Redirect(w, r, "/moved/2", http.StatusMovedPermanently)
+		case "/moved/2":
+			sameOriginAuth = r.Header.Get("Authorization")
+			_, _ = io.WriteString(w, `{"id":2,"status":"completed"}`)
+		}
+	}))
+	defer api.Close()
+
+	h := newTestGitHubHandler(t, nil)
+	h.apiBase = api.URL
+
+	status := func(runID string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/github/actions/run-status",
+			strings.NewReader(`{"repository":"`+defaultAllowedRepository+`","run_id":`+runID+`}`)))
+
+		return rec
+	}
+
+	assert.Equal(t, http.StatusBadGateway, status("1").Code)
+	assert.False(t, leaked.Load(), "redirect to another origin was followed")
+
+	assert.Equal(t, http.StatusOK, status("2").Code)
+	assert.Equal(t, "Bearer test-token", sameOriginAuth)
 }

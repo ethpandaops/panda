@@ -110,13 +110,13 @@ func createClusterTablesHandler(client SchemaClient) types.ReadHandler {
 
 		clusterName := parts[0]
 
-		cluster, ok := client.GetClusterTables(clusterName)
+		cluster, ok := cachedClusterTables(ctx, client, clusterName)
 		if !ok {
 			var fetchErr error
 			cluster, fetchErr = client.FetchTablesInCluster(ctx, clusterName, "")
 			if fetchErr != nil {
 				if errors.Is(fetchErr, ErrSchemaClusterNotConfigured) {
-					return "", clusterNotFoundError(client, clusterName)
+					return "", clusterNotFoundError(ctx, client, clusterName)
 				}
 
 				return "", fmt.Errorf("listing live tables in cluster %q: %w", clusterName, fetchErr)
@@ -148,13 +148,13 @@ func createDatabaseTablesHandler(client SchemaClient) types.ReadHandler {
 
 		clusterName, database := parts[0], parts[1]
 
-		cluster, ok := client.GetClusterTables(clusterName)
+		cluster, ok := cachedClusterTables(ctx, client, clusterName)
 		if !ok {
 			var fetchErr error
 			cluster, fetchErr = client.FetchTablesInCluster(ctx, clusterName, database)
 			if fetchErr != nil {
 				if errors.Is(fetchErr, ErrSchemaClusterNotConfigured) {
-					return "", clusterNotFoundError(client, clusterName)
+					return "", clusterNotFoundError(ctx, client, clusterName)
 				}
 
 				return "", fmt.Errorf("listing live tables in database %q of cluster %q: %w", database, clusterName, fetchErr)
@@ -180,7 +180,7 @@ func createTableDetailHandler(log logrus.FieldLogger, client SchemaClient) types
 
 		clusterName, database, tableName := parts[0], parts[1], parts[2]
 
-		schema, ok := client.GetTableInCluster(clusterName, database, tableName)
+		schema, ok := cachedTable(ctx, client, clusterName, database, tableName)
 		if !ok {
 			var fetchErr error
 			schema, fetchErr = client.FetchTableInCluster(ctx, clusterName, database, tableName)
@@ -201,7 +201,7 @@ func createTableDetailHandler(log logrus.FieldLogger, client SchemaClient) types
 
 			if _, clusterOK := client.GetClusterTables(clusterName); !clusterOK {
 				if errors.Is(fetchErr, ErrSchemaClusterNotConfigured) {
-					return "", clusterNotFoundError(client, clusterName)
+					return "", clusterNotFoundError(ctx, client, clusterName)
 				}
 			}
 
@@ -294,8 +294,30 @@ func buildClusterDatabaseSummary(cluster *ClusterTables) *ClusterTablesSummary {
 	return summary
 }
 
+// The schema cache is filled with the module's own proxy credentials, so a
+// read that runs as someone else must not be answered from it.
+func cachedClusterTables(ctx context.Context, client SchemaClient, clusterName string) (*ClusterTables, bool) {
+	if schemaQueryFrom(ctx) != nil {
+		return nil, false
+	}
+
+	return client.GetClusterTables(clusterName)
+}
+
+func cachedTable(ctx context.Context, client SchemaClient, clusterName, database, tableName string) (*TableSchema, bool) {
+	if schemaQueryFrom(ctx) != nil {
+		return nil, false
+	}
+
+	return client.GetTableInCluster(clusterName, database, tableName)
+}
+
 // clusterNotFoundError builds an error that names the clusters that do exist.
-func clusterNotFoundError(client SchemaClient, clusterName string) error {
+func clusterNotFoundError(ctx context.Context, client SchemaClient, clusterName string) error {
+	if schemaQueryFrom(ctx) != nil {
+		return fmt.Errorf("cluster %q not found", clusterName)
+	}
+
 	available := make([]string, 0, len(client.GetAllTables()))
 	for name := range client.GetAllTables() {
 		available = append(available, name)
@@ -317,6 +339,17 @@ func marshalResource(payload any, what string) (string, error) {
 	}
 
 	return string(data), nil
+}
+
+// SchemaDatasource returns the cluster a clickhouse://tables/ URI reads.
+// Clusters discovered from the proxy are named after their datasource.
+func SchemaDatasource(uri string) (string, bool) {
+	parts := tableURISegments(uri)
+	if len(parts) == 0 {
+		return "", false
+	}
+
+	return parts[0], true
 }
 
 // tableURISegments returns the path segments after the clickhouse://tables/

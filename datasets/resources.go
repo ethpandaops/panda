@@ -63,7 +63,7 @@ func (m *Module) RegisterResources(log logrus.FieldLogger, reg module.ResourceRe
 	return nil
 }
 
-func (m *Module) handleDatasetsList(_ context.Context, _ string) (string, error) {
+func (m *Module) handleDatasetsList(ctx context.Context, _ string) (string, error) {
 	exposed := make(map[string]bool, len(m.packs))
 	for _, p := range m.activePacks() {
 		exposed[p.name] = true
@@ -75,7 +75,7 @@ func (m *Module) handleDatasetsList(_ context.Context, _ string) (string, error)
 			Name:        p.name,
 			Description: p.description,
 			Active:      exposed[p.name],
-			Placements:  m.packPlacements(p.name),
+			Placements:  m.packPlacements(ctx, p.name),
 		})
 	}
 
@@ -111,7 +111,7 @@ func (m *Module) handleDatasetDetail(ctx context.Context, uri string) (string, e
 			continue
 		}
 
-		return m.renderDatasetGuide(p), nil
+		return m.renderDatasetGuide(ctx, p), nil
 	}
 
 	names := make([]string, 0, len(m.packs))
@@ -129,14 +129,14 @@ func (m *Module) handleDatasetDetail(ctx context.Context, uri string) (string, e
 // renderDatasetGuide assembles the full per-dataset guide: identity, where the
 // dataset lives in this deployment, the pack's guidance, and its example
 // categories.
-func (m *Module) renderDatasetGuide(p pack) string {
+func (m *Module) renderDatasetGuide(ctx context.Context, p pack) string {
 	var b strings.Builder
 
 	fmt.Fprintf(&b, "# %s — %s\n\n", p.name, p.description)
 
 	b.WriteString("## Placement in this deployment\n\n")
 
-	placements := m.packPlacements(p.name)
+	placements := m.packPlacements(ctx, p.name)
 	if len(placements) == 0 {
 		if m.hasAnyDatasetDeclarations() {
 			fmt.Fprintf(&b,

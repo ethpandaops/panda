@@ -104,7 +104,7 @@ func (s *service) handleEVMFaucet(w http.ResponseWriter, r *http.Request) {
 
 // decodeFaucetRequest validates both synchronous and asynchronous claims.
 func (s *service) decodeFaucetRequest(w http.ResponseWriter, r *http.Request) (string, string, *big.Int, map[string]any, bool) {
-	if s.credentials == nil || !s.credentials.Status().Authenticated {
+	if !s.faucetAuthenticated() {
 		writeAPIError(w, http.StatusUnauthorized,
 			"panda auth required to use the faucet: run 'panda auth login' first")
 
@@ -164,6 +164,10 @@ func (s *service) decodeFaucetRequest(w http.ResponseWriter, r *http.Request) (s
 	}
 
 	return network, address, amountWei, req.Args, true
+}
+
+func (s *service) faucetAuthenticated() bool {
+	return s.delegatedHeaders != nil || (s.credentials != nil && s.credentials.Status().Authenticated)
 }
 
 // awaitFaucetReceipt polls the network's load-balanced execution RPC until the

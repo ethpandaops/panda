@@ -1,0 +1,470 @@
+package server
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"io"
+	"maps"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/mark3labs/mcp-go/client"
+	"github.com/mark3labs/mcp-go/mcp"
+	mcpserver "github.com/mark3labs/mcp-go/server"
+	"github.com/sirupsen/logrus"
+
+	"github.com/ethpandaops/panda/pkg/hosted"
+	"github.com/ethpandaops/panda/pkg/module"
+	"github.com/ethpandaops/panda/pkg/proxy"
+	"github.com/ethpandaops/panda/pkg/resource"
+	"github.com/ethpandaops/panda/pkg/searchsvc"
+	"github.com/ethpandaops/panda/pkg/types"
+)
+
+func localAgentService(t *testing.T, transport http.RoundTripper) *service {
+	t.Helper()
+
+	log := logrus.New()
+	log.SetOutput(io.Discard)
+
+	svc := testRoutingService(t, transport, []proxy.ClientRoute{{
+		Name:   "local",
+		Local:  true,
+		Client: &routingProxyClient{url: "https://local.proxy", token: "local-token", clickhouse: []types.DatasourceInfo{{Name: "local-kurtosis"}}},
+	}})
+	svc.resourceRegistry = resource.NewRegistry(log)
+
+	return svc
+}
+
+func localMCPHandler(svc *service) http.Handler {
+	svc.buildLocalMCP()
+
+	return svc.buildLocalHandler()
+}
+
+func hostedMCPHandler(svc *service) http.Handler {
+	r := chi.NewRouter()
+	svc.mountHostedAgentRoutes(r, func(next http.Handler) http.Handler { return next })
+
+	return r
+}
+
+func connectMCP(t *testing.T, handler http.Handler) (*client.Client, *mcp.InitializeResult) {
+	t.Helper()
+
+	srv := httptest.NewServer(handler)
+	t.Cleanup(srv.Close)
+
+	c, err := client.NewStreamableHttpClient(srv.URL + "/mcp")
+	if err != nil {
+		t.Fatalf("creating MCP client: %v", err)
+	}
+
+	t.Cleanup(func() { _ = c.Close() })
+
+	if err := c.Start(context.Background()); err != nil {
+		t.Fatalf("starting MCP client: %v", err)
+	}
+
+	init, err := c.Initialize(context.Background(), mcp.InitializeRequest{Params: mcp.InitializeParams{
+		ProtocolVersion: mcp.LATEST_PROTOCOL_VERSION,
+		ClientInfo:      mcp.Implementation{Name: "test", Version: "1"},
+	}})
+	if err != nil {
+		t.Fatalf("initializing MCP session: %v", err)
+	}
+
+	return c, init
+}
+
+func listTools(t *testing.T, c *client.Client) map[string]mcp.Tool {
+	t.Helper()
+
+	res, err := c.ListTools(context.Background(), mcp.ListToolsRequest{})
+	if err != nil {
+		t.Fatalf("tools/list: %v", err)
+	}
+
+	tools := make(map[string]mcp.Tool, len(res.Tools))
+	for _, tool := range res.Tools {
+		tools[tool.Name] = tool
+	}
+
+	return tools
+}
+
+func callTool(t *testing.T, c *client.Client, name string, args map[string]any) (string, bool) {
+	t.Helper()
+
+	res, err := c.CallTool(context.Background(), mcp.CallToolRequest{Params: mcp.CallToolParams{Name: name, Arguments: args}})
+	if err != nil {
+		t.Fatalf("tools/call %s: %v", name, err)
+	}
+
+	var text strings.Builder
+
+	for _, content := range res.Content {
+		if tc, ok := content.(mcp.TextContent); ok {
+			text.WriteString(tc.Text)
+		}
+	}
+
+	return text.String(), res.IsError
+}
+
+func TestAgentMCPIsTheSameLocallyAndHosted(t *testing.T) {
+	t.Parallel()
+
+	localClient, localInit := connectMCP(t, localMCPHandler(localAgentService(t, &recordingTransport{})))
+	hostedTransport := &recordingTransport{}
+	hostedClient, hostedInit := connectMCP(t, hostedMCPHandler(hostedTestService(t, hostedTransport, nil)))
+
+	local := listTools(t, localClient)
+	if names := slices.Sorted(maps.Keys(local)); !slices.Equal(names, []string{"query", "search", "trigger"}) {
+		t.Fatalf("local tools = %v, want query, search, trigger", names)
+	}
+
+	hosted := listTools(t, hostedClient)
+	if _, ok := hosted["trigger"]; ok || len(hosted) != 2 {
+		t.Fatalf("hosted tools without a connection = %v, want search and query", hosted)
+	}
+
+	for name, tool := range hosted {
+		localJSON, _ := json.Marshal(local[name])
+		hostedJSON, _ := json.Marshal(tool)
+
+		if string(localJSON) != string(hostedJSON) {
+			t.Fatalf("%s differs:\nlocal  %s\nhosted %s", name, localJSON, hostedJSON)
+		}
+	}
+
+	if localInit.Instructions == "" || localInit.Instructions != hostedInit.Instructions {
+		t.Fatalf("instructions differ: local %q, hosted %q", localInit.Instructions, hostedInit.Instructions)
+	}
+
+	for _, tool := range []string{"search", "query"} {
+		text, isErr := callTool(t, hostedClient, tool, map[string]any{"query": "network", "operation": "network.list"})
+		if !isErr || !strings.Contains(text, "not authenticated") {
+			t.Fatalf("hosted %s without a caller = %q (error %v), want not authenticated", tool, text, isErr)
+		}
+	}
+
+	if hostedTransport.last != nil {
+		t.Fatalf("hosted call without a caller reached the proxy at %s", hostedTransport.last.URL)
+	}
+}
+
+func TestLocalQueryRunsThroughTheLocalProxyWithTheServersCredentials(t *testing.T) {
+	t.Parallel()
+
+	transport := &recordingTransport{body: "x\n1\n", contentType: "text/tab-separated-values"}
+	c, _ := connectMCP(t, localMCPHandler(localAgentService(t, transport)))
+
+	text, isErr := callTool(t, c, "query", map[string]any{
+		"operation": "clickhouse.query",
+		"args":      map[string]any{"datasource": "local-kurtosis", "sql": "SELECT 1 AS x"},
+	})
+	if isErr || text != "x\n1\n" {
+		t.Fatalf("query = %q (error %v), want the proxy's rows", text, isErr)
+	}
+
+	if got := transport.last.URL.Host; got != "local.proxy" {
+		t.Fatalf("proxied host = %q, want local.proxy", got)
+	}
+
+	if got := transport.last.Header.Get("Authorization"); got != "Bearer local-token" {
+		t.Fatalf("Authorization = %q, want the server's own token", got)
+	}
+
+	if got := transport.last.Header.Get(proxy.DelegationHeader); got != "" {
+		t.Fatalf("%s = %q, want none locally", proxy.DelegationHeader, got)
+	}
+}
+
+type stubExamples []resource.SearchResult
+
+func (s stubExamples) Search(string, int) ([]resource.SearchResult, error) { return s, nil }
+
+type stubRunbooks []resource.RunbookSearchResult
+
+func (s stubRunbooks) Search(string, int) ([]resource.RunbookSearchResult, error) { return s, nil }
+
+func (s stubRunbooks) Tags() []string { return []string{"finality"} }
+
+func TestSearchReturnsOperationsAndKnowledge(t *testing.T) {
+	t.Parallel()
+
+	log := logrus.New()
+	log.SetOutput(io.Discard)
+
+	runbooks := stubRunbooks{{Runbook: types.Runbook{Name: "Investigate finality delay", Tags: []string{"finality"}}, Score: 0.9}}
+
+	svc := localAgentService(t, &recordingTransport{})
+	svc.searchService = searchsvc.New(
+		stubExamples{{CategoryKey: "blocks", Example: types.Example{Name: "Blocks per client", Query: "SELECT 1", Target: "xatu"}, Score: 0.9}},
+		module.NewRegistry(log),
+		runbooks, runbooks,
+		nil, nil, nil, nil,
+	)
+
+	c, _ := connectMCP(t, localMCPHandler(svc))
+
+	text, isErr := callTool(t, c, "search", map[string]any{"query": "clickhouse query blocks"})
+	if isErr {
+		t.Fatalf("search failed: %s", text)
+	}
+
+	var result agentSearchResult
+	if err := json.Unmarshal([]byte(text), &result); err != nil {
+		t.Fatalf("decoding %q: %v", text, err)
+	}
+
+	if len(result.Operations) == 0 || result.Operations[0].ID != "clickhouse.query" || result.Operations[0].Tool != "query" || len(result.Operations[0].Args) == 0 {
+		t.Fatalf("operations = %+v, want clickhouse.query with its args first", result.Operations)
+	}
+
+	if result.Examples == nil || len(result.Examples.Results) != 1 || result.Runbooks == nil || len(result.Runbooks.Results) != 1 {
+		t.Fatalf("knowledge = examples %+v, runbooks %+v, want one of each", result.Examples, result.Runbooks)
+	}
+
+	text, isErr = callTool(t, c, "search", map[string]any{"query": "finality", "type": "runbooks", "tag": "finality"})
+	if isErr {
+		t.Fatalf("filtered search failed: %s", text)
+	}
+
+	result = agentSearchResult{}
+	if err := json.Unmarshal([]byte(text), &result); err != nil {
+		t.Fatalf("decoding %q: %v", text, err)
+	}
+
+	if result.Examples != nil || result.Runbooks == nil || result.Runbooks.TagFilter != "finality" {
+		t.Fatalf("type=runbooks tag=finality: examples %+v, runbooks %+v, want only tagged runbooks", result.Examples, result.Runbooks)
+	}
+
+	if text, isErr := callTool(t, c, "search", map[string]any{"query": "x", "tag": "finality"}); !isErr {
+		t.Fatalf("tag without type=runbooks = %q, want an error", text)
+	}
+}
+
+func connectionMCPHandler(svc *service, perms hosted.Permissions) http.Handler {
+	caller := agentCaller{conn: &hosted.Caller{Principal: "alice", GrantID: "grt_test", Permissions: perms}}
+
+	r := chi.NewRouter()
+	r.Handle("/mcp", mcpserver.NewStreamableHTTPServer(
+		svc.newAgentMCPServer(func(context.Context) (agentCaller, bool) { return caller, true }),
+		mcpserver.WithStateLess(true),
+	))
+
+	return r
+}
+
+func searchOps(t *testing.T, c *client.Client, query string) map[string]agentSearchOperation {
+	t.Helper()
+
+	text, isErr := callTool(t, c, "search", map[string]any{"query": query})
+	if isErr {
+		t.Fatalf("search %q failed: %s", query, text)
+	}
+
+	var result agentSearchResult
+	if err := json.Unmarshal([]byte(text), &result); err != nil {
+		t.Fatalf("decoding %q: %v", text, err)
+	}
+
+	ops := make(map[string]agentSearchOperation, len(result.Operations))
+	for _, op := range result.Operations {
+		ops[op.ID] = op
+	}
+
+	return ops
+}
+
+func argEnum(op agentSearchOperation, name string) []string {
+	for _, a := range op.Args {
+		if a.Name == name {
+			return a.Enum
+		}
+	}
+
+	return nil
+}
+
+func TestHostedConnectionOnlyQueriesGrantedDatasources(t *testing.T) {
+	t.Parallel()
+
+	transport := &recordingTransport{body: "x\n1\n", contentType: "text/tab-separated-values"}
+	svc := hostedTestService(t, transport, []proxy.ClientRoute{{
+		Name:   "hosted",
+		Client: &routingProxyClient{url: "https://hosted.proxy", clickhouse: []types.DatasourceInfo{{Name: "xatu"}, {Name: "secret"}}},
+	}})
+
+	c, _ := connectMCP(t, connectionMCPHandler(svc, hosted.Permissions{Datasources: []string{"clickhouse/xatu"}}))
+
+	if _, ok := listTools(t, c)["trigger"]; ok {
+		t.Fatal("trigger is listed for a connection without actions")
+	}
+
+	ops := searchOps(t, c, "query clickhouse prometheus node workflow")
+	if enum := argEnum(ops["clickhouse.query"], "datasource"); !slices.Equal(enum, []string{"xatu"}) {
+		t.Fatalf("clickhouse.query datasources = %v, want [xatu]", enum)
+	}
+
+	for id := range ops {
+		if strings.HasPrefix(id, "prometheus.") || strings.HasPrefix(id, "ethnode.") || strings.HasPrefix(id, "workflows.") {
+			t.Fatalf("search offered %s to a connection without it", id)
+		}
+	}
+
+	text, isErr := callTool(t, c, "query", map[string]any{
+		"operation": "clickhouse.query",
+		"args":      map[string]any{"datasource": "secret", "sql": "SELECT 1"},
+	})
+	if !isErr || !strings.Contains(text, `may not query clickhouse datasource "secret"`) || !strings.Contains(text, "xatu") {
+		t.Fatalf("query on secret = %q (error %v), want a refusal naming xatu", text, isErr)
+	}
+
+	if transport.last != nil {
+		t.Fatalf("a refused query reached the proxy at %s", transport.last.URL)
+	}
+
+	text, isErr = callTool(t, c, "query", map[string]any{
+		"operation": "clickhouse.query",
+		"args":      map[string]any{"datasource": "xatu", "sql": "SELECT 1"},
+	})
+	if isErr || text != "x\n1\n" {
+		t.Fatalf("query on xatu = %q (error %v), want the proxy's rows", text, isErr)
+	}
+}
+
+func TestHostedConnectionOnlyDispatchesGrantedWorkflows(t *testing.T) {
+	t.Parallel()
+
+	transport := &recordingTransport{body: `{"workflow_url":"https://example.com/run"}`, contentType: "application/json"}
+	svc := hostedTestService(t, transport, []proxy.ClientRoute{{
+		Name:   "hosted",
+		Client: &routingProxyClient{url: "https://hosted.proxy"},
+	}})
+
+	c, _ := connectMCP(t, connectionMCPHandler(svc, hosted.Permissions{Workflows: []string{"deploy"}}))
+
+	if _, ok := listTools(t, c)["trigger"]; !ok {
+		t.Fatal("trigger is not listed for a connection with a workflow")
+	}
+
+	ops := searchOps(t, c, "workflow clickhouse faucet upload")
+
+	dispatch, ok := ops["workflows.dispatch"]
+	if !ok || dispatch.Tool != "trigger" || !slices.Equal(argEnum(dispatch, "workflow"), []string{"deploy"}) {
+		t.Fatalf("workflows.dispatch = %+v (found %v), want the trigger tool limited to deploy", dispatch, ok)
+	}
+
+	for _, id := range []string{"clickhouse.query", "evm.faucet_start", "uploads.create"} {
+		if _, ok := ops[id]; ok {
+			t.Fatalf("search offered %s to a connection with only a workflow", id)
+		}
+	}
+
+	text, isErr := callTool(t, c, "trigger", map[string]any{"operation": "workflows.dispatch", "args": map[string]any{"workflow": "release"}})
+	if !isErr || !strings.Contains(text, `may not use workflow "release"`) || transport.last != nil {
+		t.Fatalf("dispatching release = %q (error %v), want a refusal before the proxy", text, isErr)
+	}
+
+	text, isErr = callTool(t, c, "trigger", map[string]any{"operation": "workflows.dispatch", "args": map[string]any{"workflow": "deploy"}})
+	if isErr || transport.last == nil || transport.last.URL.Path != "/workflows/dispatch" {
+		t.Fatalf("dispatching deploy = %q (error %v), want it sent to the proxy", text, isErr)
+	}
+}
+
+func TestLocalSearchOffersEveryOperation(t *testing.T) {
+	t.Parallel()
+
+	c, _ := connectMCP(t, localMCPHandler(localAgentService(t, &recordingTransport{})))
+
+	ops := searchOps(t, c, "faucet upload dispatch ethnode")
+	for id, tool := range map[string]string{"evm.faucet_start": "trigger", "uploads.create": "trigger", "workflows.dispatch": "trigger", "ethnode.list_networks": "query"} {
+		op, ok := ops[id]
+		if !ok || op.Tool != tool {
+			t.Fatalf("local search %s = %+v (found %v), want it on %s", id, op, ok, tool)
+		}
+
+		for _, a := range op.Args {
+			if len(a.Enum) > 0 {
+				t.Fatalf("local %s limits %s to %v", id, a.Name, a.Enum)
+			}
+		}
+	}
+}
+
+func TestAgentMCPServesThePandaSkill(t *testing.T) {
+	t.Parallel()
+
+	for name, handler := range map[string]http.Handler{
+		"local":  localMCPHandler(localAgentService(t, &recordingTransport{})),
+		"hosted": hostedMCPHandler(hostedTestService(t, &recordingTransport{}, nil)),
+	} {
+		srv := httptest.NewServer(handler)
+		t.Cleanup(srv.Close)
+
+		rpc := func(method string, params map[string]any) map[string]any {
+			body, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 7, "method": method, "params": params})
+
+			resp, err := http.Post(srv.URL+"/mcp", "application/json", strings.NewReader(string(body)))
+			if err != nil {
+				t.Fatalf("%s %s: %v", name, method, err)
+			}
+			defer func() { _ = resp.Body.Close() }()
+
+			var out map[string]any
+			if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+				t.Fatalf("%s %s: decoding: %v", name, method, err)
+			}
+
+			return out
+		}
+
+		listed := rpc("skills/list", nil)
+		skills, _ := listed["result"].(map[string]any)["skills"].([]any)
+		if len(skills) != 1 {
+			t.Fatalf("%s skills/list = %v, want one skill", name, listed)
+		}
+
+		entry, _ := skills[0].(map[string]any)
+		if entry["uri"] != "skill://panda/SKILL.md" || entry["frontmatter"].(map[string]any)["name"] != "panda" {
+			t.Fatalf("%s skill entry = %v", name, entry)
+		}
+
+		got := rpc("skills/get", map[string]any{"uri": "skill://panda/SKILL.md"})
+		if fetched, _ := got["result"].(map[string]any)["skill"].(map[string]any); fetched["uri"] != entry["uri"] {
+			t.Fatalf("%s skills/get = %v", name, got)
+		}
+
+		if code := rpc("skills/get", map[string]any{"uri": "skill://other/SKILL.md"})["error"].(map[string]any)["code"]; code != float64(mcp.INVALID_PARAMS) {
+			t.Fatalf("%s skills/get of an unknown skill: code %v, want %d", name, code, mcp.INVALID_PARAMS)
+		}
+
+		c, init := connectMCP(t, handler)
+		if _, ok := init.Capabilities.Extensions[skillsExtension]; !ok || init.Capabilities.Resources == nil {
+			t.Fatalf("%s capabilities = %+v, want resources and the skills extension", name, init.Capabilities)
+		}
+
+		read, err := c.ReadResource(context.Background(), mcp.ReadResourceRequest{Params: mcp.ReadResourceParams{URI: "skill://panda/SKILL.md"}})
+		if err != nil || len(read.Contents) != 1 {
+			t.Fatalf("%s resources/read: %v %v", name, read, err)
+		}
+
+		text := read.Contents[0].(mcp.TextResourceContents).Text
+		sum := sha256.Sum256([]byte(text))
+		file, _ := entry["resources"].([]any)[0].(map[string]any)
+
+		if file["digest"] != "sha256:"+hex.EncodeToString(sum[:]) || file["size"] != float64(len(text)) {
+			t.Fatalf("%s SKILL.md does not match its manifest entry %v", name, file)
+		}
+	}
+}

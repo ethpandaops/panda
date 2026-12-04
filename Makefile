@@ -1,4 +1,4 @@
-.PHONY: build build-server build-panda build-proxy install install-server install-panda install-proxy test lint clean docker docker-push run studio help setup-hooks govulncheck
+.PHONY: build build-web check-web build-server build-panda build-proxy install install-server install-panda install-proxy test lint clean docker docker-push run studio help setup-hooks govulncheck
 
 # Build variables
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo "dev")
@@ -26,6 +26,12 @@ build-server: ## Build the server binary
 
 build-panda: ## Build the CLI binary
 	go build -ldflags "$(LDFLAGS)" -o panda ./cmd/panda
+
+build-web: ## Build the hosted web app into web/dist (embedded by the server)
+	cd web && pnpm install --frozen-lockfile && pnpm build
+
+check-web: ## Fail unless the web app is built into web/dist
+	@test -f web/dist/index.html || { echo "web/dist is missing, run make build-web first" >&2; exit 1; }
 
 build-proxy: ## Build the standalone proxy binary
 	go build -ldflags "$(LDFLAGS)" -o panda-proxy ./cmd/proxy

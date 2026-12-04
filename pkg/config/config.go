@@ -2,6 +2,8 @@
 package config
 
 import (
+	"github.com/ethpandaops/panda/pkg/hosted"
+
 	"bytes"
 	"fmt"
 	"os"
@@ -40,6 +42,9 @@ type Config struct {
 	Storage        StorageConfig        `yaml:"storage"`
 	Observability  ObservabilityConfig  `yaml:"observability"`
 	ConsensusSpecs ConsensusSpecsConfig `yaml:"consensus_specs,omitempty"`
+	// Hosted runs the server as hosted panda for personal agents. See
+	// docs/deployments.md.
+	Hosted *hosted.Config `yaml:"hosted,omitempty"`
 
 	path string `yaml:"-"`
 }
@@ -389,6 +394,12 @@ func applyDefaults(cfg *Config) {
 	}
 
 	normalizeProxyConfigs(&cfg.Proxy, &cfg.Proxies, defaultProxyURL)
+
+	if cfg.Hosted != nil && cfg.LocalProxy.Enabled == nil {
+		disabled := false
+		cfg.LocalProxy.Enabled = &disabled
+	}
+
 	applyLocalProxyDefaults(&cfg.LocalProxy)
 
 	// Consensus specs defaults.
@@ -546,6 +557,10 @@ func (c *Config) Validate() error {
 				return fmt.Errorf("proxies[%d].auth.password is required for mode client_credentials", i)
 			}
 		}
+	}
+
+	if c.Hosted != nil && c.LocalProxy.IsEnabled() {
+		return fmt.Errorf("local_proxy cannot be enabled together with hosted: agents may only reach datasources through the delegated proxy")
 	}
 
 	for i, clickhouse := range c.LocalProxy.ClickHouse {

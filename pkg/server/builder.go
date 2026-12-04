@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"strings"
 
 	"github.com/sirupsen/logrus"
@@ -13,20 +14,20 @@ import (
 	"github.com/ethpandaops/panda/pkg/config"
 	"github.com/ethpandaops/panda/pkg/consensusspecs"
 	"github.com/ethpandaops/panda/pkg/eips"
+	"github.com/ethpandaops/panda/pkg/hosted"
 	"github.com/ethpandaops/panda/pkg/module"
 	"github.com/ethpandaops/panda/pkg/resource"
 	"github.com/ethpandaops/panda/pkg/searchruntime"
 	"github.com/ethpandaops/panda/pkg/searchsvc"
 	"github.com/ethpandaops/panda/pkg/serverapi"
-	"github.com/ethpandaops/panda/pkg/tool"
 	"github.com/ethpandaops/panda/runbooks"
+	"github.com/ethpandaops/panda/web"
 )
 
 // Dependencies contains all the services required to run the MCP server.
 type Dependencies struct {
 	Logger           logrus.FieldLogger
 	Config           *config.Config
-	ToolRegistry     tool.Registry
 	ResourceRegistry resource.Registry
 	ProxyAuth        *serverapi.ProxyAuthMetadataResponse
 }
@@ -93,9 +94,6 @@ func (b *Builder) Build(ctx context.Context) (Service, error) {
 		searchRuntime.SpecsRegistry,
 	)
 
-	// Create tool registry and register tools (MCP-server-specific).
-	toolReg := b.buildToolRegistry(searchSvc)
-
 	// Create resource registry and register resources (MCP-server-specific).
 	resourceReg := b.buildResourceRegistry(
 		application.Cartographoor,
@@ -150,11 +148,34 @@ func (b *Builder) Build(ctx context.Context) (Service, error) {
 		credentials.discover = application.ProxyClient.Discover
 	}
 
-	// Create and return the server service.
-	return NewService(
+	var hostedSvc *hosted.Service
+
+	if b.cfg.Hosted != nil {
+		dist, err := fs.Sub(web.Dist, "dist")
+		if err != nil {
+			_ = cleanup(ctx)
+
+			return nil, err
+		}
+
+		hostedSvc, err = hosted.New(ctx, *b.cfg.Hosted, hosted.Options{Log: b.log, ProxyURL: b.cfg.Proxy.URL, Web: dist})
+		if err != nil {
+			_ = cleanup(ctx)
+
+			return nil, fmt.Errorf("starting hosted mode: %w", err)
+		}
+
+		stopDeps := cleanup
+		cleanup = func(stopCtx context.Context) error {
+			hostedSvc.Close()
+
+			return stopDeps(stopCtx)
+		}
+	}
+
+	svc := NewService(
 		b.log,
 		b.cfg.Server,
-		toolReg,
 		resourceReg,
 		searchSvc,
 		application.ProxyClient,
@@ -165,18 +186,14 @@ func (b *Builder) Build(ctx context.Context) (Service, error) {
 		proxyAuthMeta,
 		credentials,
 		cleanup,
-	), nil
-}
+	)
 
-// buildToolRegistry creates and populates the tool registry.
-func (b *Builder) buildToolRegistry(searchSvc *searchsvc.Service) tool.Registry {
-	reg := tool.NewRegistry(b.log)
+	if hostedSvc != nil {
+		svc.(*service).hosted = hostedSvc
+		svc.(*service).delegatedHeaders = hosted.ProxyHeaders
+	}
 
-	reg.Register(tool.NewSearchTool(b.log, searchSvc))
-
-	b.log.WithField("tool_count", len(reg.List())).Info("Tool registry built")
-
-	return reg
+	return svc, nil
 }
 
 func buildProxyAuthMetadata(cfg *config.Config) *serverapi.ProxyAuthMetadataResponse {

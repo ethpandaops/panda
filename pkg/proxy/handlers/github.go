@@ -127,7 +127,7 @@ func newGitHubHandler(log logrus.FieldLogger, cfg GitHubConfig, repositories []s
 		log:           log,
 		apiBase:       githubAPIBase,
 		token:         cfg.Token,
-		httpClient:    &http.Client{},
+		httpClient:    &http.Client{CheckRedirect: sameOriginRedirects},
 		globalLimiter: globalLimiter,
 		repositories:  make(map[string]struct{}, len(repositories)),
 		lastTrigger:   make(map[string]time.Time),

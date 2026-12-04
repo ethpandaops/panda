@@ -3,6 +3,10 @@ version: 2
 snapshot:
   version_template: "{{ .Tag }}-SNAPSHOT-{{ .ShortCommit }}"
 
+before:
+  hooks:
+    - make check-web
+
 builds:
   - id: panda-server
     main: ./cmd/server

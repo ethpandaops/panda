@@ -13,7 +13,7 @@ panda / MCP client -> server -> proxy router -> proxy/proxies -> upstream dataso
 - `panda` and MCP clients are the only user or agent entry points.
 - `server` is the only product API boundary.
 - `proxy` is not a product API. It is an internal credentialed gateway, and the server may route across multiple configured proxies plus an embedded local proxy.
-- MCP clients get resources and the `search` tool; querying data goes through the `panda` CLI.
+- MCP clients get the same three tools in every mode: `search`, `query` and `trigger`, over one catalog of server operations.
 
 ## Responsibilities
 
@@ -22,7 +22,7 @@ panda / MCP client -> server -> proxy router -> proxy/proxies -> upstream dataso
 `server` owns all product behavior:
 
 - MCP transports and HTTP API
-- the `search` MCP tool
+- the agent MCP surface: `search`, `query` and `trigger` over the operation catalog
 - server-owned operation semantics and response shaping
 - module lifecycle, docs, examples, resources, and availability
 - semantic search runtime and indices
@@ -55,7 +55,7 @@ If a change affects product semantics, defaults, validation, output shape, or th
 
 ## Deployment Modes
 
-Only two deployment modes are supported.
+Three deployment modes are supported.
 
 ### 1. All local
 
@@ -76,7 +76,41 @@ panda -> local server -> hosted proxy -> upstreams
 - hosted proxy keeps credentials remote
 - `panda auth login` bootstraps access to the hosted proxy
 
-There is no supported hosted-server product topology in this repo.
+### 3. Hosted panda for agents
+
+```text
+agent (MCP or HTTP) -> hosted server -> proxy -> upstreams
+person (browser)    -> hosted server web app
+```
+
+- the server runs as a shared service with a `hosted:` config block
+- it is an OAuth 2.1 authorization server for agents; people sign in through
+  an upstream OIDC identity provider and approve each agent on a consent page
+- every agent request is authenticated by the agent's access token, and the
+  server calls the proxy with the person's own upstream token plus a short
+  delegation assertion carrying the agent's grant and the permissions the
+  person chose for it: all data or specific datasources, workflows, and the
+  `ethnode`, `faucet` and `uploads` features
+- the person can only grant what the proxy's `GET /access` says they may use,
+  and the proxy authorizes with the person's grants capped by the delegated
+  permissions, so an agent never exceeds what the person may do or allowed
+- MCP exposes the same `search`, `query` and `trigger` tools as a local server;
+  `search` offers only operations the connection can use, `trigger` is listed
+  only for connections with a workflow, `faucet` or `uploads`, and the same
+  operations are on `/api/v1`
+- `pkg/hosted` owns sign-in, grants and tokens; `web/` is the web app
+
+## Agent MCP Surface
+
+Every server, local or hosted, exposes the same MCP tools with the same schemas and instructions, built by one function over one operation catalog (`pkg/server/agent.go`):
+
+- `search` finds catalog operations with their arguments, plus examples, runbooks, EIPs and consensus specs
+- `query` runs a read operation
+- `trigger` runs an operation with side effects, such as starting a workflow, claiming from a faucet or preparing an upload
+
+Who an agent acts for depends on the mode. Locally it is the person running the server: everything is allowed, `trigger` is always listed, and operations use the server's own proxy credentials. Hosted, it is the agent's connection: operations run as the person within the connection's permissions, each call is recorded on the connection, and a request without a connection is refused. Each catalog operation names the resource it needs: a datasource (from its `datasource` argument), Ethereum nodes, a workflow (from its `workflow` argument), or the `faucet` or `uploads` feature. The server checks it to filter `search` and to refuse calls early with a clear message; the proxy is still the enforcement point. A local server also serves MCP resources.
+
+Uploads from agents keep the CLI's private preview: `uploads.create` returns a preview link, and nothing is published until the person opens it and clicks "Make public" (hosted, signed in, through the connection that prepared it). Deleting published uploads stays in the `panda` CLI, where it is confirmed interactively.
 
 ## Module Model
 
@@ -100,7 +134,7 @@ Optional capabilities are declared explicitly in `pkg/module/module.go`, for exa
 - proxy-discoverable
 - cartographoor-aware startup
 
-Modules are server-side integrations. They expose behavior through server operations, CLI commands, examples, resources, and search; they do not define new MCP tools.
+Modules are server-side integrations. They expose behavior through server operations, CLI commands, examples, resources, and search; they do not define new MCP tools. To give agents a module capability, add the server operation to the operation catalog.
 
 ### Datasource Discovery
 
@@ -112,7 +146,7 @@ The proxy client refreshes datasource info every 60 seconds by default (the embe
 
 ## Guardrails
 
-- do not add new MCP tools for modules
+- do not add MCP tools; agent capabilities are entries in the operation catalog
 - do not move product semantics back into `proxy`
 - do not make `panda` reconstruct server state locally
 - datasource identity belongs to the proxy route that advertised it; modules must not define their own datasource config

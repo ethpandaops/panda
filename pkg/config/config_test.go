@@ -320,6 +320,34 @@ proxy:
 	assert.Empty(t, clean.IgnoredKeys())
 }
 
+func TestLoadHostedDisablesLocalProxyByDefault(t *testing.T) {
+	t.Parallel()
+
+	cfg, err := Load(writeConfig(t, `
+proxy:
+  url: "https://proxy.example.com"
+hosted:
+  base_url: "https://panda.example.com"
+`))
+	require.NoError(t, err)
+
+	assert.False(t, cfg.LocalProxy.IsEnabled())
+}
+
+func TestLoadRejectsLocalProxyInHostedMode(t *testing.T) {
+	t.Parallel()
+
+	_, err := Load(writeConfig(t, `
+proxy:
+  url: "https://proxy.example.com"
+local_proxy:
+  enabled: true
+hosted:
+  base_url: "https://panda.example.com"
+`))
+	require.ErrorContains(t, err, "local_proxy cannot be enabled together with hosted")
+}
+
 func writeConfig(t *testing.T, content string) string {
 	t.Helper()
 

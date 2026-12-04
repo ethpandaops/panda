@@ -447,7 +447,7 @@ func (c *clickhouseSchemaClient) FetchTablesInCluster(
 // FetchTableInCluster fetches one exact table schema on demand. This keeps the
 // schema resource useful while the background all-table cache is still warming.
 func (c *clickhouseSchemaClient) FetchTableInCluster(ctx context.Context, clusterName, database, tableName string) (*TableSchema, error) {
-	if schema, ok := c.GetTableInCluster(clusterName, database, tableName); ok {
+	if schema, ok := cachedTable(ctx, c, clusterName, database, tableName); ok {
 		return schema, nil
 	}
 
@@ -779,13 +779,37 @@ func asString(value any) string {
 	}
 }
 
+// QueryFunc runs SQL against a ClickHouse datasource and returns the raw
+// response body.
+type QueryFunc func(ctx context.Context, datasource, sql string, params url.Values) ([]byte, error)
+
+type schemaQueryKey struct{}
+
+// WithSchemaQuery returns a context under which on-demand schema reads run
+// their queries through query instead of the module's proxy client, and
+// errors do not name other cached clusters.
+func WithSchemaQuery(ctx context.Context, query QueryFunc) context.Context {
+	return context.WithValue(ctx, schemaQueryKey{}, query)
+}
+
+func schemaQueryFrom(ctx context.Context) QueryFunc {
+	query, _ := ctx.Value(schemaQueryKey{}).(QueryFunc)
+
+	return query
+}
+
 func (c *clickhouseSchemaClient) queryJSON(ctx context.Context, datasourceName, sql string) (*clickhouseJSONResponse, error) {
 	if datasourceName == "" {
 		return nil, fmt.Errorf("datasource name is required")
 	}
 
-	if c.proxySvc == nil {
-		return nil, fmt.Errorf("proxy service is required")
+	query := schemaQueryFrom(ctx)
+	if query == nil {
+		if c.proxySvc == nil {
+			return nil, fmt.Errorf("proxy service is required")
+		}
+
+		query = c.proxySvc.ClickHouseQuery
 	}
 
 	reqCtx, cancel := context.WithTimeout(ctx, c.cfg.QueryTimeout)
@@ -793,7 +817,7 @@ func (c *clickhouseSchemaClient) queryJSON(ctx context.Context, datasourceName, 
 
 	params := url.Values{"default_format": {"JSON"}}
 
-	body, err := c.proxySvc.ClickHouseQuery(reqCtx, datasourceName, sql, params)
+	body, err := query(reqCtx, datasourceName, sql, params)
 	if err != nil {
 		return nil, err
 	}
