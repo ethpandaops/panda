@@ -59,6 +59,7 @@ This command runs the full setup:
 Use --skip-docker to skip the Docker check and image pulls.
 Use --skip-auth to skip the authentication step.
 Use --skip-start to skip starting the server.`,
+	Args: noArgs,
 	RunE: runInit,
 }
 
@@ -290,44 +291,53 @@ proxy:
 // discoverProxyAuth fetches auth metadata from the proxy's /auth/metadata
 // endpoint. Falls back to using the proxy URL as the issuer if discovery fails.
 func discoverProxyAuth(ctx context.Context, proxyURL string) initAuthConfig {
-	fallback := initAuthConfig{
-		IssuerURL: proxyURL,
-		ClientID:  defaultProxyAuthClientID,
+	auth, err := fetchProxyAuth(ctx, proxyURL)
+	if err != nil {
+		return initAuthConfig{
+			IssuerURL: proxyURL,
+			ClientID:  defaultProxyAuthClientID,
+		}
 	}
 
+	return auth
+}
+
+// fetchProxyAuth reads the interactive login the proxy advertises at its
+// /auth/metadata endpoint.
+func fetchProxyAuth(ctx context.Context, proxyURL string) (initAuthConfig, error) {
 	metadataURL := strings.TrimRight(proxyURL, "/") + "/auth/metadata"
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, metadataURL, nil)
 	if err != nil {
-		return fallback
+		return initAuthConfig{}, err
 	}
 
 	httpClient := &http.Client{Timeout: 10 * time.Second}
 
 	resp, err := httpClient.Do(req)
 	if err != nil {
-		return fallback
+		return initAuthConfig{}, err
 	}
 	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
-		return fallback
+		return initAuthConfig{}, fmt.Errorf("HTTP %d from %s", resp.StatusCode, metadataURL)
 	}
 
 	var meta proxy.AuthMetadataResponse
 	if err := json.NewDecoder(resp.Body).Decode(&meta); err != nil {
-		return fallback
+		return initAuthConfig{}, fmt.Errorf("decoding %s: %w", metadataURL, err)
 	}
 
 	if meta.IssuerURL == "" || meta.ClientID == "" {
-		return fallback
+		return initAuthConfig{}, fmt.Errorf("%s advertises no login", metadataURL)
 	}
 
 	return initAuthConfig{
 		Mode:      meta.Mode,
 		IssuerURL: meta.IssuerURL,
 		ClientID:  meta.ClientID,
-	}
+	}, nil
 }
 
 func buildComposeTemplate(serverImage, configDir string) string {

@@ -299,3 +299,20 @@ func TestEnsureConfigDirs(t *testing.T) {
 		assert.True(t, credInfo.IsDir())
 	})
 }
+
+func TestInitRejectsPositionalArguments(t *testing.T) {
+	t.Parallel()
+
+	require.NoError(t, initCmd.Args(initCmd, nil))
+
+	for _, arg := range []string{"\u2014force", "\u2013force", "\u2014\u2014force"} {
+		err := initCmd.Args(initCmd, []string{"extra", arg})
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "did you mean --force?")
+	}
+
+	err := initCmd.Args(initCmd, []string{"force"})
+	require.Error(t, err)
+	assert.NotContains(t, err.Error(), "did you mean")
+	assert.Contains(t, err.Error(), "takes no arguments")
+}
