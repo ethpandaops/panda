@@ -5,7 +5,7 @@ snapshot:
 
 before:
   hooks:
-    - make build-web
+    - make check-web
 
 builds:
   - id: panda-server
