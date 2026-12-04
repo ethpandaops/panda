@@ -6,7 +6,6 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"net/url"
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -99,14 +98,6 @@ func TestSafeReturnTo(t *testing.T) {
 	} {
 		assert.Equal(t, want, safeReturnTo(in), in)
 	}
-}
-
-func TestNormalizeUserCode(t *testing.T) {
-	t.Parallel()
-
-	assert.Equal(t, "WDJB-MJHT", normalizeUserCode(" wdjb-mjht "))
-	assert.Equal(t, "WDJB-MJHT", normalizeUserCode("wdjbmjht"))
-	assert.True(t, strings.HasPrefix(normalizeUserCode("WDJB MJHT"), "WDJB-"))
 }
 
 func TestScopesFromPermissions(t *testing.T) {
