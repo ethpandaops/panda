@@ -297,6 +297,7 @@ Run `panda-server` with a `hosted:` block to serve agents and the web app:
 proxies:
   - name: hosted
     url: "https://proxy.example.com"
+    delegation_audience: "panda-proxy"   # this proxy's delegation.audience
     auth:
       mode: client_credentials   # hosted panda's own account; needs no data access
       issuer_url: "https://idp.example.com"
@@ -372,10 +373,13 @@ hosted:
   unconfirmed.
 - Hosted panda's own proxy account only checks each proxy is reachable and
   embeds the search corpus, so grant it no data. Everything an agent sees or
-  runs is asked of the proxies as its person: hosted panda sends the person's
-  delegated credentials to every configured proxy and uses the first that
-  lists a datasource. The embedded local proxy is off in hosted mode, and
-  setting `local_proxy.enabled: true` alongside `hosted:` is a config error.
+  runs is asked of the proxies as its person, and only of proxies that set
+  `delegation_audience`: each gets the person's token with an assertion for
+  its own audience, so give every proxy a distinct `delegation.audience`.
+  The first proxy must set it; people's access is read from it. A datasource
+  that more than one proxy lists is unavailable until only one does. The
+  embedded local proxy is off in hosted mode, and setting
+  `local_proxy.enabled: true` alongside `hosted:` is a config error.
 - Agent request bodies are limited to 1 MiB. Proxy responses over 4 MiB fail
   with "result too large".
 - The web app is embedded from `web/dist`; build it with `make build-web`

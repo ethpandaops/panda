@@ -139,7 +139,7 @@ Modules are server-side integrations. They expose behavior through server operat
 Datasource identity (name, description, metadata) is owned by whichever proxy advertised it.
 The server builds a proxy router from every configured `proxies:` entry and, when enabled, an embedded loopback `local_proxy` route.
 
-The server has no datasource view of its own. What exists is what the caller of a request can see: locally the person whose login the server uses, and in hosted mode the person behind the agent. For each caller the server asks every proxy's `GET /datasources` as that caller and caches the answer for 15 seconds. Queries go to the first proxy that lists the datasource for that caller, and modules read datasources and run schema queries through `module.Caller`.
+The server has no datasource view of its own. What exists is what the caller of a request can see: locally the person whose login the server uses, and in hosted mode the person behind the agent. For each caller the server asks every proxy's `GET /datasources` as that caller and caches the answer for 15 seconds. Queries go to the proxy that lists the datasource for that caller (a datasource more than one proxy lists is unavailable), and modules read datasources and run schema queries through `module.Caller`.
 
 The server's own proxy credentials are used only to check that each proxy is reachable and to embed the search corpus; they need no access to any data.
 

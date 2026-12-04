@@ -107,7 +107,7 @@ Each module implements `module.Module` in `pkg/module/module.go`. Optional capab
 - `CartographoorAware` — receives network discovery client
 - provider interfaces such as examples and resources are optional and capability-based
 
-Every compiled-in module is initialized. Datasource identity is owned by the proxy that advertised it. The server asks each proxy's `GET /datasources` as the caller of a request, caches the answer per caller for 15 seconds, and routes each datasource request to the first proxy that lists it for that caller.
+Every compiled-in module is initialized. Datasource identity is owned by the proxy that advertised it. The server asks each proxy's `GET /datasources` as the caller of a request, caches the answer per caller for 15 seconds, and routes each datasource request to the proxy that lists it for that caller; a datasource more than one proxy lists is unavailable.
 
 ### Server Startup Order
 

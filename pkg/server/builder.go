@@ -160,7 +160,7 @@ func (b *Builder) Build(ctx context.Context) (Service, error) {
 			return nil, err
 		}
 
-		hostedSvc, err = hosted.New(ctx, *b.cfg.Hosted, hosted.Options{Log: b.log, ProxyURL: b.cfg.Proxy.URL, Web: dist})
+		hostedSvc, err = hosted.New(ctx, *b.cfg.Hosted, hosted.Options{Log: b.log, ProxyURL: b.cfg.Proxy.URL, ProxyAudience: b.cfg.Proxy.DelegationAudience, Web: dist})
 		if err != nil {
 			_ = cleanup(ctx)
 
@@ -195,6 +195,13 @@ func (b *Builder) Build(ctx context.Context) (Service, error) {
 	if hostedSvc != nil {
 		built.hosted = hostedSvc
 		built.delegatedHeaders = hosted.ProxyHeaders
+		built.delegationAudiences = make(map[string]string, len(b.cfg.Proxies))
+
+		for _, p := range b.cfg.Proxies {
+			if aud := strings.TrimSpace(p.DelegationAudience); aud != "" {
+				built.delegationAudiences[strings.TrimRight(p.URL, "/")] = aud
+			}
+		}
 	}
 
 	return svc, nil

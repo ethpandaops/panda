@@ -326,6 +326,7 @@ func TestLoadHostedDisablesLocalProxyByDefault(t *testing.T) {
 	cfg, err := Load(writeConfig(t, `
 proxy:
   url: "https://proxy.example.com"
+  delegation_audience: "panda-proxy"
 hosted:
   base_url: "https://panda.example.com"
 `))
@@ -340,12 +341,29 @@ func TestLoadRejectsLocalProxyInHostedMode(t *testing.T) {
 	_, err := Load(writeConfig(t, `
 proxy:
   url: "https://proxy.example.com"
+  delegation_audience: "panda-proxy"
 local_proxy:
   enabled: true
 hosted:
   base_url: "https://panda.example.com"
 `))
 	require.ErrorContains(t, err, "local_proxy cannot be enabled together with hosted")
+}
+
+func TestLoadHostedRequiresTheFirstProxysDelegationAudience(t *testing.T) {
+	t.Parallel()
+
+	_, err := Load(writeConfig(t, `
+proxies:
+  - name: plain
+    url: "https://plain.example.com"
+  - name: delegated
+    url: "https://proxy.example.com"
+    delegation_audience: "panda-proxy"
+hosted:
+  base_url: "https://panda.example.com"
+`))
+	require.ErrorContains(t, err, "proxies[0].delegation_audience is required with hosted")
 }
 
 func writeConfig(t *testing.T, content string) string {

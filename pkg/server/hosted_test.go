@@ -60,11 +60,18 @@ func hostedTestService(t *testing.T, transport http.RoundTripper, routes []proxy
 	t.Helper()
 
 	svc := testRoutingService(t, transport, routes)
-	svc.delegatedHeaders = func(context.Context) (http.Header, error) {
+	svc.delegatedHeaders = func(_ context.Context, audience string) (http.Header, error) {
 		return http.Header{
 			"Authorization":        []string{"Bearer " + personToken},
-			proxy.DelegationHeader: []string{"assertion"},
+			proxy.DelegationHeader: []string{"assertion-for-" + audience},
 		}, nil
+	}
+
+	svc.delegationAudiences = make(map[string]string, len(routes))
+	for _, route := range routes {
+		if !route.Local {
+			svc.delegationAudiences[route.Client.URL()] = route.Name
+		}
 	}
 
 	return svc
@@ -224,11 +231,11 @@ func TestHostedRequestsGoToTheProxyListingTheDatasource(t *testing.T) {
 	svc := hostedTestService(t, transport, []proxy.ClientRoute{
 		{
 			Name:   "hosted",
-			Client: &routingProxyClient{url: "https://hosted.proxy", clickhouse: []types.DatasourceInfo{{Name: "xatu"}}},
+			Client: &routingProxyClient{url: "https://hosted.proxy", clickhouse: []types.DatasourceInfo{{Name: "xatu"}, {Name: "shared"}}},
 		},
 		{
 			Name:   "other",
-			Client: &routingProxyClient{url: "https://other.proxy", clickhouse: []types.DatasourceInfo{{Name: "elsewhere"}}},
+			Client: &routingProxyClient{url: "https://other.proxy", clickhouse: []types.DatasourceInfo{{Name: "elsewhere"}, {Name: "shared"}}},
 		},
 	})
 
@@ -240,25 +247,57 @@ func TestHostedRequestsGoToTheProxyListingTheDatasource(t *testing.T) {
 		return status, err
 	}
 
-	if status, err := request("unlisted"); err == nil || status != http.StatusNotFound || transport.last != nil {
-		t.Fatalf("unlisted datasource: status = %d, err = %v, reached proxy = %v", status, err, transport.last != nil)
+	for _, datasource := range []string{"unlisted", "shared"} {
+		if status, err := request(datasource); err == nil || status != http.StatusNotFound || transport.last != nil {
+			t.Fatalf("%s: status = %d, err = %v, reached proxy = %v", datasource, status, err, transport.last != nil)
+		}
 	}
 
-	for datasource, host := range map[string]string{"xatu": "hosted.proxy", "elsewhere": "other.proxy"} {
+	for datasource, proxyName := range map[string]string{"xatu": "hosted", "elsewhere": "other"} {
 		if status, err := request(datasource); err != nil || status != http.StatusOK {
 			t.Fatalf("request to %s: status = %d, err = %v", datasource, status, err)
 		}
 
-		if transport.last.URL.Host != host {
-			t.Fatalf("request to %s reached %s, want %s", datasource, transport.last.URL.Host, host)
+		if want := proxyName + ".proxy"; transport.last.URL.Host != want {
+			t.Fatalf("request to %s reached %s, want %s", datasource, transport.last.URL.Host, want)
 		}
 
 		if got := transport.last.Header.Get("Authorization"); got != "Bearer "+personToken {
 			t.Fatalf("Authorization = %q, want the person's token", got)
 		}
 
-		if got := transport.last.Header.Get(proxy.DelegationHeader); got != "assertion" {
-			t.Fatalf("%s = %q, want the assertion", proxy.DelegationHeader, got)
+		if got, want := transport.last.Header.Get(proxy.DelegationHeader), "assertion-for-"+proxyName; got != want {
+			t.Fatalf("%s = %q, want %q: each proxy gets an assertion for its own audience", proxy.DelegationHeader, got, want)
+		}
+	}
+}
+
+func TestHostedCredentialsOnlyGoToProxiesThatAcceptAgents(t *testing.T) {
+	t.Parallel()
+
+	transport := &handlerTransport{handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"clickhouse_info": []types.DatasourceInfo{{Name: "xatu"}}})
+	})}
+
+	svc := hostedTestService(t, transport, []proxy.ClientRoute{
+		{Name: "hosted", Client: &routingProxyClient{url: "https://hosted.proxy"}},
+		{Name: "third-party", Client: &routingProxyClient{url: "https://third.proxy"}},
+	})
+	delete(svc.delegationAudiences, "https://third.proxy")
+
+	datasources, err := svc.callerDatasources(context.Background())
+	if err != nil || len(datasources) != 1 || datasources[0].ProxyName != "hosted" {
+		t.Fatalf("datasources = %+v, err = %v, want only hosted's xatu", datasources, err)
+	}
+
+	_, status, _, err := svc.proxyRequestWithService(context.Background(), svc.proxyRoutes()[1].Client, http.MethodGet, "/datasources", nil, nil)
+	if err == nil || status != http.StatusForbidden {
+		t.Fatalf("direct request to third-party proxy: status = %d, err = %v, want 403", status, err)
+	}
+
+	for _, path := range transport.paths() {
+		if strings.HasPrefix(path, "third.proxy") {
+			t.Fatalf("a request reached the proxy that does not accept agents: %s", path)
 		}
 	}
 }

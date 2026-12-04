@@ -31,9 +31,6 @@ type Config struct {
 	// EncryptionKey is a base64-encoded 32-byte key that encrypts stored
 	// upstream refresh tokens and opaque access tokens.
 	EncryptionKey string `yaml:"encryption_key"`
-	// ProxyAudience is the aud of delegation assertions. It must match the
-	// proxy's delegation audience.
-	ProxyAudience string `yaml:"proxy_audience,omitempty"`
 	// Admins can see usage across all people.
 	Admins AdminsConfig `yaml:"admins,omitempty"`
 	// IdleExpiry ends a connection that has not been used for this long.
@@ -75,10 +72,9 @@ const (
 	defaultIdleExpiry              = 90 * 24 * time.Hour
 	defaultAccessTokenTTL          = 15 * time.Minute
 	defaultUpstreamRefreshInterval = 15 * time.Minute
-	defaultProxyAudience           = "panda-proxy"
 )
 
-// ApplyDefaults fills unset durations and the proxy audience.
+// ApplyDefaults fills unset durations.
 func (c *Config) ApplyDefaults() {
 	c.BaseURL = strings.TrimRight(strings.TrimSpace(c.BaseURL), "/")
 
@@ -92,10 +88,6 @@ func (c *Config) ApplyDefaults() {
 
 	if c.UpstreamRefreshInterval <= 0 {
 		c.UpstreamRefreshInterval = defaultUpstreamRefreshInterval
-	}
-
-	if c.ProxyAudience == "" {
-		c.ProxyAudience = defaultProxyAudience
 	}
 
 	if len(c.Upstream.Scopes) == 0 {

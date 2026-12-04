@@ -65,6 +65,9 @@ type Options struct {
 	Log logrus.FieldLogger
 	// ProxyURL is the proxy the person's access summary is read from.
 	ProxyURL string
+	// ProxyAudience is the audience that proxy expects in delegation
+	// assertions.
+	ProxyAudience string
 	// Web holds the built web app, with index.html at its root.
 	Web fs.FS
 }
@@ -81,6 +84,7 @@ type Service struct {
 	sealer   *sealer
 	key      *signingKey
 	proxyURL string
+	proxyAud string
 	web      fs.FS
 	http     *http.Client
 	waits    *deviceWaits
@@ -186,6 +190,7 @@ func New(ctx context.Context, cfg Config, opts Options) (*Service, error) {
 		sealer:   seal,
 		key:      key,
 		proxyURL: strings.TrimRight(opts.ProxyURL, "/"),
+		proxyAud: opts.ProxyAudience,
 		web:      web,
 		http:     &http.Client{Timeout: 30 * time.Second},
 		waits:    newDeviceWaits(runCtx, st.deviceDecided),
@@ -568,9 +573,10 @@ func CarryCaller(dst, src context.Context) context.Context {
 
 // ProxyHeaders returns the headers that authenticate a proxy request as the
 // person, delegated to the agent: their current upstream token and a short
-// assertion that binds the connection and its current permissions to that
-// token. It fails once the connection is revoked or expired.
-func ProxyHeaders(ctx context.Context) (http.Header, error) {
+// assertion, for the proxy that expects audience, that binds the connection
+// and its current permissions to that token. It fails once the connection is
+// revoked or expired.
+func ProxyHeaders(ctx context.Context, audience string) (http.Header, error) {
 	c, ok := ctx.Value(callerKey{}).(*callerContext)
 	if !ok {
 		return nil, errors.New("no agent connection on this request")
@@ -585,7 +591,7 @@ func ProxyHeaders(ctx context.Context) (http.Header, error) {
 		return nil, errGrantInactive
 	}
 
-	return c.service.proxyHeaders(ctx, grant.Principal, grant.ClientID, grant.ID, grant.Permissions)
+	return c.service.proxyHeaders(ctx, audience, grant.Principal, grant.ClientID, grant.ID, grant.Permissions)
 }
 
 // WithConnection returns ctx acting through the person's connection grantID,
@@ -628,7 +634,11 @@ func RecordUse(ctx context.Context, failed, denied bool) {
 	}
 }
 
-func (s *Service) proxyHeaders(ctx context.Context, principal, clientID, grantID string, perms Permissions) (http.Header, error) {
+func (s *Service) proxyHeaders(ctx context.Context, audience, principal, clientID, grantID string, perms Permissions) (http.Header, error) {
+	if audience == "" {
+		return nil, errors.New("no delegation audience for this proxy")
+	}
+
 	tok, err := s.upstream.token(ctx, principal)
 	if err != nil {
 		return nil, err
@@ -640,7 +650,7 @@ func (s *Service) proxyHeaders(ctx context.Context, principal, clientID, grantID
 		RegisteredClaims: jwt.RegisteredClaims{
 			Issuer:    s.cfg.BaseURL,
 			Subject:   tok.subject,
-			Audience:  jwt.ClaimStrings{s.cfg.ProxyAudience},
+			Audience:  jwt.ClaimStrings{audience},
 			IssuedAt:  jwt.NewNumericDate(now),
 			ExpiresAt: jwt.NewNumericDate(now.Add(delegationLifetime)),
 			ID:        randomToken(12),

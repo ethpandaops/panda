@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/sirupsen/logrus"
 	"golang.org/x/sync/singleflight"
 
 	"github.com/ethpandaops/panda/pkg/hosted"
@@ -24,9 +25,10 @@ const (
 	callerViewMaxEntries = 10_000
 )
 
-// callerView is what one caller can reach: every datasource each proxy lists
-// for them, and which proxy owns it. The first proxy listing a datasource
-// owns it.
+// callerView is what one caller can reach: every datasource the proxies list
+// for them, and which proxy owns it. A datasource that more than one proxy
+// lists is left out, so a new or changed proxy can never take over a name
+// another proxy serves.
 type callerView struct {
 	datasources []types.DatasourceInfo
 	owners      map[string]proxy.Service
@@ -112,43 +114,80 @@ func (s *service) view(ctx context.Context) (*callerView, error) {
 }
 
 func (s *service) fetchView(ctx context.Context) (*callerView, error) {
-	view := &callerView{owners: make(map[string]proxy.Service)}
+	listed := make(map[string][]proxy.Service)
+	infos := make(map[string]types.DatasourceInfo)
 
-	var errs []error
+	var (
+		order []string
+		errs  []error
+	)
 
 	for _, route := range s.proxyRoutes() {
-		data, status, _, err := s.proxyRequestWithService(ctx, route.Client, http.MethodGet, "/datasources", nil, nil)
-		if err == nil && status != http.StatusOK {
-			err = fmt.Errorf("listing datasources failed (%d): %s", status, strings.TrimSpace(string(data)))
+		if s.delegatedHeaders != nil && s.delegationAudiences[strings.TrimRight(route.Client.URL(), "/")] == "" {
+			continue
 		}
 
-		var listed proxy.DatasourcesResponse
-		if err == nil {
-			err = json.Unmarshal(data, &listed)
-		}
-
+		datasources, err := s.listDatasources(ctx, route)
 		if err != nil {
-			errs = append(errs, fmt.Errorf("proxy %q: %w", route.Name, err))
+			errs = append(errs, err)
 
 			continue
 		}
 
-		for _, info := range listed.All(route.Name) {
+		for _, info := range datasources {
 			key := info.Type + "/" + info.Name
-			if _, taken := view.owners[key]; taken {
-				continue
+			if _, seen := listed[key]; !seen {
+				order = append(order, key)
+				infos[key] = info
 			}
 
-			view.owners[key] = route.Client
-			view.datasources = append(view.datasources, info)
+			listed[key] = append(listed[key], route.Client)
 		}
 	}
 
-	if len(view.datasources) == 0 && len(errs) > 0 {
+	view := &callerView{owners: make(map[string]proxy.Service, len(order))}
+
+	for _, key := range order {
+		if len(listed[key]) > 1 {
+			s.log.WithField("datasource", key).Warn("More than one proxy lists this datasource; it is unavailable until only one does")
+
+			continue
+		}
+
+		view.owners[key] = listed[key][0]
+		view.datasources = append(view.datasources, infos[key])
+	}
+
+	if len(order) == 0 && len(errs) > 0 {
 		return nil, errors.Join(errs...)
 	}
 
 	return view, nil
+}
+
+// listDatasources asks one proxy what the caller of ctx can see. A failure
+// names only the proxy; its response body stays in the server log.
+func (s *service) listDatasources(ctx context.Context, route proxy.ClientRoute) ([]types.DatasourceInfo, error) {
+	data, status, _, err := s.proxyRequestWithService(ctx, route.Client, http.MethodGet, "/datasources", nil, nil)
+	if err == nil && status != http.StatusOK {
+		s.log.WithFields(logrus.Fields{"proxy": route.Name, "status": status}).
+			Debugf("Listing datasources failed: %.200s", data)
+
+		return nil, fmt.Errorf("proxy %q could not list your datasources (%d)", route.Name, status)
+	}
+
+	var listed proxy.DatasourcesResponse
+	if err == nil {
+		err = json.Unmarshal(data, &listed)
+	}
+
+	if err != nil {
+		s.log.WithError(err).WithField("proxy", route.Name).Debug("Listing datasources failed")
+
+		return nil, fmt.Errorf("proxy %q could not list your datasources", route.Name)
+	}
+
+	return listed.All(route.Name), nil
 }
 
 func (s *service) proxyRoutes() []proxy.ClientRoute {

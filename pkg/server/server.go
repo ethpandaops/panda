@@ -68,7 +68,10 @@ type service struct {
 	blockArchiveNetworksCacheInst *blockArchiveNetworksCache
 
 	hosted           *hosted.Service
-	delegatedHeaders func(context.Context) (http.Header, error)
+	delegatedHeaders func(ctx context.Context, audience string) (http.Header, error)
+	// delegationAudiences maps the URL of each proxy that accepts agents to
+	// the audience its delegation assertions carry.
+	delegationAudiences map[string]string
 
 	views callerViews
 }

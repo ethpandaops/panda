@@ -508,6 +508,11 @@ func (s *service) proxyRequestWithService(
 
 	delegated := s.delegatedHeaders != nil
 
+	audience, accepts := s.delegationAudiences[baseURL]
+	if delegated && !accepts {
+		return nil, http.StatusForbidden, nil, fmt.Errorf("this proxy does not accept agents")
+	}
+
 	targetURL := baseURL + requestPath
 
 	// Buffer the body so the request can be replayed on an auth retry.
@@ -553,7 +558,7 @@ func (s *service) proxyRequestWithService(
 		}
 
 		if delegated {
-			headers, err := s.delegatedHeaders(ctx)
+			headers, err := s.delegatedHeaders(ctx, audience)
 			if err != nil {
 				return nil, http.StatusUnauthorized, nil, err
 			}
