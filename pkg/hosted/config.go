@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 )
@@ -96,6 +97,8 @@ func (c *Config) Validate() error {
 
 	if u, err := url.Parse(c.BaseURL); err != nil || u.Scheme == "" || u.Host == "" {
 		errs = append(errs, errors.New("hosted.base_url must be an absolute URL"))
+	} else if u.Scheme != "https" && (u.Scheme != "http" || !slices.Contains(loopbackHosts, u.Hostname())) {
+		errs = append(errs, errors.New("hosted.base_url must use https; http is only allowed on localhost, 127.0.0.1 or [::1]"))
 	}
 
 	if c.DatabaseURL == "" {

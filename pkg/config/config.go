@@ -394,6 +394,12 @@ func applyDefaults(cfg *Config) {
 	}
 
 	normalizeProxyConfigs(&cfg.Proxy, &cfg.Proxies, defaultProxyURL)
+
+	if cfg.Hosted != nil && cfg.LocalProxy.Enabled == nil {
+		disabled := false
+		cfg.LocalProxy.Enabled = &disabled
+	}
+
 	applyLocalProxyDefaults(&cfg.LocalProxy)
 
 	// Consensus specs defaults.
@@ -551,6 +557,10 @@ func (c *Config) Validate() error {
 				return fmt.Errorf("proxies[%d].auth.password is required for mode client_credentials", i)
 			}
 		}
+	}
+
+	if c.Hosted != nil && c.LocalProxy.IsEnabled() {
+		return fmt.Errorf("local_proxy cannot be enabled together with hosted: agents may only reach datasources through the delegated proxy")
 	}
 
 	for i, clickhouse := range c.LocalProxy.ClickHouse {

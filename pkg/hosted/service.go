@@ -11,9 +11,9 @@ import (
 	"io/fs"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -35,7 +35,29 @@ const (
 	webClientID          = "panda-hosted-web"
 	webGrantID           = "self"
 	wwwAuthenticateRealm = "panda"
+	gcInterval           = 10 * time.Minute
+	gcRetention          = 35 * 24 * time.Hour
 )
+
+var deviceCodePattern = regexp.MustCompile(`^[A-Za-z0-9_-]{22}$`)
+
+type rateLimits struct {
+	register  *ipRateLimiter
+	authorize *ipRateLimiter
+	device    *ipRateLimiter
+	wait      *ipRateLimiter
+	token     *ipRateLimiter
+}
+
+func newRateLimits() rateLimits {
+	return rateLimits{
+		register:  newIPRateLimiter(10, 10),
+		authorize: newIPRateLimiter(60, 30),
+		device:    newIPRateLimiter(10, 10),
+		wait:      newIPRateLimiter(30, 10),
+		token:     newIPRateLimiter(120, 60),
+	}
+}
 
 // Options are the inputs New needs besides the hosted config.
 type Options struct {
@@ -60,7 +82,10 @@ type Service struct {
 	proxyURL string
 	web      fs.FS
 	http     *http.Client
-	waiting  sync.Map
+	waits    *deviceWaits
+	limits   rateLimits
+	stop     context.CancelFunc
+	stopped  sync.WaitGroup
 }
 
 // New connects to the database, applies its schema and builds the OAuth
@@ -102,19 +127,21 @@ func New(ctx context.Context, cfg Config, opts Options) (*Service, error) {
 		return nil, err
 	}
 
-	storage := &opStorage{
-		store:        st,
-		key:          key,
-		clients:      clients,
-		idleExpiry:   cfg.IdleExpiry,
-		tokenTTL:     cfg.AccessTokenTTL,
-		deviceGrants: map[*op.DeviceAuthorizationState]deviceGrant{},
-	}
-
 	var cryptoKey [32]byte
 	copy(cryptoKey[:], encKey)
 
-	providerOpts := []op.Option{}
+	crypto := op.NewAES256GCMCrypto(cryptoKey, "")
+
+	storage := &opStorage{
+		store:      st,
+		key:        key,
+		clients:    clients,
+		crypto:     crypto,
+		idleExpiry: cfg.IdleExpiry,
+		tokenTTL:   cfg.AccessTokenTTL,
+	}
+
+	providerOpts := []op.Option{op.WithCrypto(crypto)}
 	if strings.HasPrefix(cfg.BaseURL, "http://") {
 		providerOpts = append(providerOpts, op.WithAllowInsecure())
 	}
@@ -146,7 +173,9 @@ func New(ctx context.Context, cfg Config, opts Options) (*Service, error) {
 		}
 	}
 
-	return &Service{
+	runCtx, stop := context.WithCancel(context.WithoutCancel(ctx))
+
+	s := &Service{
 		cfg:      cfg,
 		log:      opts.Log.WithField("component", "hosted"),
 		store:    st,
@@ -158,12 +187,42 @@ func New(ctx context.Context, cfg Config, opts Options) (*Service, error) {
 		proxyURL: strings.TrimRight(opts.ProxyURL, "/"),
 		web:      web,
 		http:     &http.Client{Timeout: 30 * time.Second},
-	}, nil
+		waits:    newDeviceWaits(runCtx, st.deviceDecided),
+		limits:   newRateLimits(),
+		stop:     stop,
+	}
+
+	s.stopped.Add(1)
+
+	go s.collectGarbage(runCtx)
+
+	return s, nil
 }
 
-// Close releases the database pool.
+// Close stops background work and releases the database pool.
 func (s *Service) Close() {
+	s.stop()
+	s.stopped.Wait()
 	s.store.close()
+}
+
+func (s *Service) collectGarbage(ctx context.Context) {
+	defer s.stopped.Done()
+
+	ticker := time.NewTicker(gcInterval)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+
+		if err := s.store.gc(ctx, s.cfg.IdleExpiry, gcRetention); err != nil && ctx.Err() == nil {
+			s.log.WithError(err).Warn("Hosted garbage collection failed")
+		}
+	}
 }
 
 // MCPURL is the URL agents add as an MCP server.
@@ -173,28 +232,27 @@ func (s *Service) MCPURL() string {
 
 // Routes mounts the OAuth endpoints, sign-in, the web API and the web app.
 func (s *Service) Routes(r chi.Router) {
-	r.Group(func(r chi.Router) {
-		r.Use(s.addIssuerToRedirects, s.defaultScope, s.captureDeviceAgentName)
+	r.With(s.limits.authorize.middleware, s.addIssuerToRedirects, s.authorizeParams).Handle("/authorize", s.provider)
+	r.With(s.addIssuerToRedirects).Handle("/authorize/callback", http.HandlerFunc(s.handleAuthorizeCallback))
+	r.With(s.limits.token.middleware, s.tokenScratch).Handle("/oauth/token", s.provider)
+	r.With(s.limits.token.middleware).Handle("/revoke", s.provider)
+	r.With(s.limits.device.middleware, s.captureDeviceAgentName).Handle("/device_authorization", s.provider)
 
-		for _, path := range []string{
-			"/authorize", "/authorize/callback", "/oauth/token", "/oauth/introspect", "/userinfo",
-			"/revoke", "/end_session", "/keys", "/device_authorization",
-		} {
-			r.Handle(path, s.provider)
-		}
-	})
+	for _, path := range []string{"/userinfo", "/end_session", "/keys"} {
+		r.Handle(path, s.provider)
+	}
 
 	r.Get("/.well-known/oauth-protected-resource", s.handleResourceMetadata)
 	r.Get("/.well-known/oauth-protected-resource"+mcpPath, s.handleResourceMetadata)
 	r.Get("/.well-known/oauth-authorization-server", s.handleServerMetadata)
 	r.Get("/.well-known/openid-configuration", s.handleServerMetadata)
-	r.Post("/oauth/register", s.handleRegister)
-	r.Post("/oauth/device/wait", s.handleDeviceWait)
+	r.With(s.limits.register.middleware).Post("/oauth/register", s.handleRegister)
+	r.With(s.limits.wait.middleware).Post("/oauth/device/wait", s.handleDeviceWait)
 	r.Get("/connect.md", s.handleConnectDoc)
 
-	r.Get("/auth/login", s.handleLogin)
-	r.Get("/auth/callback", s.handleLoginCallback)
-	r.Post("/auth/logout", s.handleLogout)
+	r.With(frameDenied).Get("/auth/login", s.handleLogin)
+	r.With(frameDenied).Get("/auth/callback", s.handleLoginCallback)
+	r.With(frameDenied).Post("/auth/logout", s.handleLogout)
 
 	r.Route("/api/hosted/v1", s.webAPI)
 
@@ -219,6 +277,11 @@ func (s *Service) handleServerMetadata(w http.ResponseWriter, r *http.Request) {
 	cfg.ClientIDMetadataDocumentSupported = true
 	cfg.CodeChallengeMethodsSupported = []oidc.CodeChallengeMethod{oidc.CodeChallengeMethodS256}
 	cfg.ScopesSupported = []string{oidc.ScopeOpenID, oidc.ScopeOfflineAccess}
+	cfg.ResponseTypesSupported = []string{string(oidc.ResponseTypeCode)}
+	cfg.ResponseModesSupported = []string{string(oidc.ResponseModeQuery)}
+	cfg.IntrospectionEndpoint = ""
+	cfg.IntrospectionEndpointAuthMethodsSupported = nil
+	cfg.IntrospectionEndpointAuthSigningAlgValuesSupported = nil
 
 	data, _ := json.Marshal(cfg)
 
@@ -238,7 +301,9 @@ func (s *Service) handleRegister(w http.ResponseWriter, r *http.Request) {
 
 	resp, err := s.storage.clients.register(r.Context(), req)
 	if err != nil {
+		s.log.WithError(err).Debug("Client registration refused")
 		writeOAuthError(w, http.StatusBadRequest, "invalid_redirect_uri", err.Error())
+
 		return
 	}
 
@@ -246,40 +311,92 @@ func (s *Service) handleRegister(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Service) handleDeviceWait(w http.ResponseWriter, r *http.Request) {
-	deviceCode := r.FormValue("device_code")
-
-	counter, _ := s.waiting.LoadOrStore(deviceCode, &atomic.Int32{})
-	counter.(*atomic.Int32).Add(1)
-	defer counter.(*atomic.Int32).Add(-1)
-
-	deadline := time.Now().Add(deviceWaitMax)
-	ticker := time.NewTicker(time.Second)
-	defer ticker.Stop()
-
-	for {
-		d, err := s.store.deviceByDeviceCode(r.Context(), deviceCode)
-		switch {
-		case errors.Is(err, errNotFound):
-			writeJSON(w, http.StatusNotFound, map[string]string{"status": "unknown"})
-			return
-		case err != nil:
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"status": "error"})
-			return
-		case d.Decided:
-			s.waiting.Delete(deviceCode)
-			writeJSON(w, http.StatusOK, map[string]string{"status": "decided"})
-			return
-		case time.Now().After(deadline) || time.Now().After(d.ExpiresAt):
-			writeJSON(w, http.StatusOK, map[string]string{"status": "pending"})
-			return
-		}
-
-		select {
-		case <-r.Context().Done():
-			return
-		case <-ticker.C:
-		}
+	deviceCode := r.PostFormValue("device_code")
+	if !deviceCodePattern.MatchString(deviceCode) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"status": "invalid"})
+		return
 	}
+
+	d, err := s.store.deviceByDeviceHash(r.Context(), deviceCodeHash(deviceCode))
+
+	switch {
+	case errors.Is(err, errNotFound) || (err == nil && !time.Now().Before(d.ExpiresAt)):
+		writeJSON(w, http.StatusNotFound, map[string]string{"status": "unknown"})
+		return
+	case err != nil:
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"status": "error"})
+		return
+	case d.Decided:
+		writeJSON(w, http.StatusOK, map[string]string{"status": "decided"})
+		return
+	}
+
+	waiter, err := s.waits.join(d.WaitID)
+	if err != nil {
+		w.Header().Set("Retry-After", "5")
+		writeJSON(w, http.StatusTooManyRequests, map[string]string{"status": "busy"})
+
+		return
+	}
+	defer s.waits.leave(d.WaitID, waiter)
+
+	timer := time.NewTimer(min(deviceWaitMax, time.Until(d.ExpiresAt)))
+	defer timer.Stop()
+
+	select {
+	case <-waiter.done:
+		writeJSON(w, http.StatusOK, map[string]string{"status": "decided"})
+	case <-timer.C:
+		writeJSON(w, http.StatusOK, map[string]string{"status": "pending"})
+	case <-r.Context().Done():
+	}
+}
+
+func (s *Service) handleAuthorizeCallback(w http.ResponseWriter, r *http.Request) {
+	req, err := s.store.getAuthRequest(r.Context(), r.FormValue("id"))
+	if errors.Is(err, errNotFound) {
+		http.Error(w, "this request has expired or was already answered", http.StatusBadRequest)
+		return
+	}
+
+	if err != nil {
+		s.serverError(w, err)
+		return
+	}
+
+	client, err := s.store.getClient(r.Context(), req.ClientID)
+	if err != nil && !errors.Is(err, errNotFound) {
+		s.serverError(w, err)
+		return
+	}
+
+	if err != nil || !redirectAllowed(client.RedirectURIs, req.RedirectURI) {
+		http.Error(w, "the agent's redirect URI is not allowed", http.StatusBadRequest)
+		return
+	}
+
+	if req.Status != authDenied {
+		s.provider.ServeHTTP(w, r)
+		return
+	}
+
+	if _, err := s.store.takeDeniedAuthRequest(r.Context(), req.ID); err != nil {
+		http.Error(w, "this request has expired or was already answered", http.StatusBadRequest)
+		return
+	}
+
+	redirect, _ := url.Parse(req.RedirectURI)
+	q := redirect.Query()
+	q.Set("error", "access_denied")
+	q.Set("error_description", "the person declined")
+	q.Set("iss", s.cfg.BaseURL)
+
+	if req.State != "" {
+		q.Set("state", req.State)
+	}
+
+	redirect.RawQuery = q.Encode()
+	http.Redirect(w, r, redirect.String(), http.StatusFound)
 }
 
 // addIssuerToRedirects adds RFC 9207's iss parameter to authorization
@@ -297,8 +414,8 @@ type issuerWriter struct {
 
 func (i *issuerWriter) WriteHeader(code int) {
 	if code == http.StatusFound || code == http.StatusSeeOther {
-		if loc := i.Header().Get("Location"); loc != "" && !strings.HasPrefix(loc, i.issuer) {
-			if u, err := url.Parse(loc); err == nil {
+		if loc := i.Header().Get("Location"); loc != "" {
+			if u, err := url.Parse(loc); err == nil && u.IsAbs() {
 				q := u.Query()
 				if (q.Has("code") || q.Has("error")) && !q.Has("iss") {
 					q.Set("iss", i.issuer)
@@ -312,21 +429,40 @@ func (i *issuerWriter) WriteHeader(code int) {
 	i.ResponseWriter.WriteHeader(code)
 }
 
-func (s *Service) defaultScope(next http.Handler) http.Handler {
+func (s *Service) authorizeParams(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/authorize" && r.Method == http.MethodGet && strings.TrimSpace(r.URL.Query().Get("scope")) == "" {
-			q := r.URL.Query()
-			q.Set("scope", oidc.ScopeOfflineAccess)
-			r.URL.RawQuery = q.Encode()
+		if err := r.ParseForm(); err != nil {
+			http.Error(w, "cannot parse the authorization request", http.StatusBadRequest)
+			return
+		}
+
+		if mode := r.Form.Get("response_mode"); mode != "" && mode != string(oidc.ResponseModeQuery) {
+			http.Error(w, "only response_mode query is supported", http.StatusBadRequest)
+			return
+		}
+
+		if rt := r.Form.Get("response_type"); rt != string(oidc.ResponseTypeCode) {
+			http.Error(w, "only response_type code is supported", http.StatusBadRequest)
+			return
+		}
+
+		if strings.TrimSpace(r.Form.Get("scope")) == "" {
+			r.Form.Set("scope", proxy.ScopeRead)
 		}
 
 		next.ServeHTTP(w, r)
 	})
 }
 
+func (s *Service) tokenScratch(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		next.ServeHTTP(w, r.WithContext(withTokenScratch(r.Context())))
+	})
+}
+
 func (s *Service) captureDeviceAgentName(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/device_authorization" || r.Method != http.MethodPost {
+		if r.Method != http.MethodPost {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -346,7 +482,7 @@ func (s *Service) captureDeviceAgentName(next http.Handler) http.Handler {
 				name = name[:64]
 			}
 
-			_ = s.store.setDeviceAgentName(context.WithoutCancel(r.Context()), resp.DeviceCode, name)
+			_ = s.store.setDeviceAgentName(context.WithoutCancel(r.Context()), deviceCodeHash(resp.DeviceCode), name)
 		}
 	})
 }
@@ -479,6 +615,13 @@ func (s *Service) proxyHeaders(ctx context.Context, principal, clientID, grantID
 func (s *Service) AgentMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		caller, err := s.authenticateAgent(r)
+		if errors.Is(err, errIdentityUnavailable) {
+			s.log.WithError(err).Warn("Could not revalidate an agent's person")
+			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "unavailable", "message": errIdentityUnavailable.Error()})
+
+			return
+		}
+
 		if err != nil {
 			s.unauthorized(w, err)
 			return
@@ -490,7 +633,10 @@ func (s *Service) AgentMiddleware(next http.Handler) http.Handler {
 	})
 }
 
-var errNoToken = errors.New("missing bearer token")
+var (
+	errNoToken             = errors.New("missing bearer token")
+	errIdentityUnavailable = errors.New("the identity provider could not be reached; try again shortly")
+)
 
 func (s *Service) authenticateAgent(r *http.Request) (*Caller, error) {
 	header := r.Header.Get("Authorization")
@@ -508,23 +654,23 @@ func (s *Service) authenticateAgent(r *http.Request) (*Caller, error) {
 		return nil, errors.New("invalid token")
 	}
 
-	grantID, err := s.store.accessTokenGrant(r.Context(), tokenID)
+	access, err := s.store.accessToken(r.Context(), tokenID)
 	if err != nil {
 		return nil, errors.New("invalid or expired token")
 	}
 
-	grant, err := s.store.getGrant(r.Context(), grantID)
+	grant, err := s.store.getGrant(r.Context(), access.GrantID)
 	if err != nil || grant.Principal != principal || !grant.active(time.Now(), s.cfg.IdleExpiry) {
 		return nil, errors.New("the connection was revoked or expired")
+	}
+
+	if err := s.revalidate(r.Context(), principal); err != nil {
+		return nil, err
 	}
 
 	u, err := s.store.getUser(r.Context(), principal)
 	if err != nil {
 		return nil, errors.New("unknown person")
-	}
-
-	if u.UpstreamRevoked {
-		return nil, errUpstreamSessionEnded
 	}
 
 	return &Caller{
@@ -534,8 +680,20 @@ func (s *Service) authenticateAgent(r *http.Request) (*Caller, error) {
 		ClientID:  grant.ClientID,
 		AgentName: grant.AgentName,
 		Product:   grant.Product,
-		Scopes:    grant.Scopes,
+		Scopes:    intersectScopes(access.Scopes, grant.Scopes),
 	}, nil
+}
+
+func (s *Service) revalidate(ctx context.Context, principal string) error {
+	if _, err := s.upstream.token(ctx, principal); err != nil {
+		if errors.Is(err, errUpstreamSessionEnded) {
+			return errUpstreamSessionEnded
+		}
+
+		return fmt.Errorf("%w: %w", errIdentityUnavailable, err)
+	}
+
+	return nil
 }
 
 func (s *Service) unauthorized(w http.ResponseWriter, err error) {
@@ -564,10 +722,4 @@ func sessionHash(id string) []byte {
 	sum := sha256.Sum256([]byte("session:" + id))
 
 	return sum[:]
-}
-
-func (s *Service) agentWaiting(deviceCode string) bool {
-	counter, ok := s.waiting.Load(deviceCode)
-
-	return ok && counter.(*atomic.Int32).Load() > 0
 }

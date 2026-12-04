@@ -191,7 +191,10 @@ func (b *Builder) Build(ctx context.Context) (Service, error) {
 		cleanup,
 	)
 
-	svc.(*service).hosted = hostedSvc
+	if hostedSvc != nil {
+		svc.(*service).hosted = hostedSvc
+		svc.(*service).delegatedHeaders = hosted.ProxyHeaders
+	}
 
 	return svc, nil
 }

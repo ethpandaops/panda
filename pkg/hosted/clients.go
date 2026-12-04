@@ -11,27 +11,37 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
 
 	jose "github.com/go-jose/go-jose/v4"
 	"github.com/zitadel/oidc/v3/pkg/oidc"
+	"golang.org/x/sync/singleflight"
+	"golang.org/x/time/rate"
 )
 
 const (
-	clientMetadataTTL     = 24 * time.Hour
-	maxClientMetadataSize = 64 << 10
-	maxRegisteredURIs     = 10
+	clientMetadataTTL      = 24 * time.Hour
+	clientMetadataMaxStale = 7 * 24 * time.Hour
+	maxClientMetadataSize  = 64 << 10
+	maxRegisteredURIs      = 10
+	metadataFetchRate      = rate.Limit(5)
+	metadataFetchBurst     = 20
 )
 
+var errMetadataInvalid = errors.New("invalid client metadata")
+
 type clientResolver struct {
-	store *store
-	http  *http.Client
+	store      *store
+	http       *http.Client
+	fetches    singleflight.Group
+	fetchLimit *rate.Limiter
 }
 
 func newClientResolver(s *store) *clientResolver {
-	return &clientResolver{store: s, http: publicOnlyHTTPClient()}
+	return &clientResolver{store: s, http: publicOnlyHTTPClient(), fetchLimit: rate.NewLimiter(metadataFetchRate, metadataFetchBurst)}
 }
 
 func (r *clientResolver) ensureDeviceClient(ctx context.Context) error {
@@ -45,7 +55,12 @@ func (r *clientResolver) ensureDeviceClient(ctx context.Context) error {
 
 func (r *clientResolver) resolve(ctx context.Context, clientID string) (clientRecord, error) {
 	rec, err := r.store.getClient(ctx, clientID)
-	if err == nil && (rec.Kind != clientKindMetadata || time.Since(rec.FetchedAt) < clientMetadataTTL) {
+	if err != nil && !errors.Is(err, errNotFound) {
+		return clientRecord{}, err
+	}
+
+	cached := err == nil
+	if cached && (rec.Kind != clientKindMetadata || time.Since(rec.FetchedAt) < clientMetadataTTL) {
 		return rec, nil
 	}
 
@@ -53,16 +68,23 @@ func (r *clientResolver) resolve(ctx context.Context, clientID string) (clientRe
 		return clientRecord{}, oidc.ErrInvalidClient().WithDescription("unknown client")
 	}
 
-	fetched, fetchErr := r.fetchMetadata(ctx, clientID)
+	v, fetchErr, _ := r.fetches.Do(clientID, func() (any, error) {
+		fetched, err := r.fetchMetadata(context.WithoutCancel(ctx), clientID)
+		if err != nil {
+			return clientRecord{}, err
+		}
+
+		return fetched, r.store.putClient(context.WithoutCancel(ctx), fetched)
+	})
 	if fetchErr != nil {
-		if err == nil {
+		if cached && !errors.Is(fetchErr, errMetadataInvalid) && time.Since(rec.FetchedAt) < clientMetadataMaxStale {
 			return rec, nil
 		}
 
 		return clientRecord{}, oidc.ErrInvalidClient().WithDescription("client metadata document: %s", fetchErr.Error())
 	}
 
-	return fetched, r.store.putClient(ctx, fetched)
+	return v.(clientRecord), nil
 }
 
 type clientMetadata struct {
@@ -77,7 +99,7 @@ type clientMetadata struct {
 func (r *clientResolver) fetchMetadata(ctx context.Context, clientID string) (clientRecord, error) {
 	u, err := url.Parse(clientID)
 	if err != nil || u.Scheme != "https" || u.Path == "" || u.Path == "/" || u.Fragment != "" || u.User != nil {
-		return clientRecord{}, errors.New("client_id must be an https URL with a path")
+		return clientRecord{}, fmt.Errorf("%w: client_id must be an https URL with a path", errMetadataInvalid)
 	}
 
 	var doc clientMetadata
@@ -85,26 +107,36 @@ func (r *clientResolver) fetchMetadata(ctx context.Context, clientID string) (cl
 		return clientRecord{}, err
 	}
 
-	if doc.ClientID != clientID {
-		return clientRecord{}, errors.New("client_id in the document does not match its URL")
+	return metadataRecord(clientID, doc)
+}
+
+func metadataRecord(clientID string, doc clientMetadata) (clientRecord, error) {
+	clientURL, err := url.Parse(clientID)
+	if err != nil {
+		return clientRecord{}, fmt.Errorf("%w: client_id does not parse", errMetadataInvalid)
 	}
 
-	if len(doc.RedirectURIs) == 0 {
-		return clientRecord{}, errors.New("redirect_uris is required")
+	if doc.ClientID != clientID {
+		return clientRecord{}, fmt.Errorf("%w: client_id in the document does not match its URL", errMetadataInvalid)
+	}
+
+	uris, err := validRedirectURIs(doc.RedirectURIs)
+	if err != nil {
+		return clientRecord{}, fmt.Errorf("%w: %s", errMetadataInvalid, err.Error())
 	}
 
 	rec := clientRecord{
 		ID:           clientID,
 		Kind:         clientKindMetadata,
-		Name:         firstNonEmpty(doc.ClientName, u.Host),
-		Host:         u.Hostname(),
-		RedirectURIs: doc.RedirectURIs,
+		Name:         firstNonEmpty(strings.TrimSpace(doc.ClientName), clientURL.Host),
+		Host:         clientURL.Hostname(),
+		RedirectURIs: uris,
 		AuthMethod:   string(oidc.AuthMethodNone),
 	}
 
 	if doc.TokenEndpointAuthMethod == string(oidc.AuthMethodPrivateKeyJWT) {
-		if doc.JWKSURI == "" {
-			return clientRecord{}, errors.New("private_key_jwt needs jwks_uri")
+		if !strings.HasPrefix(doc.JWKSURI, "https://") {
+			return clientRecord{}, fmt.Errorf("%w: private_key_jwt needs an https jwks_uri", errMetadataInvalid)
 		}
 
 		rec.AuthMethod = string(oidc.AuthMethodPrivateKeyJWT)
@@ -112,6 +144,87 @@ func (r *clientResolver) fetchMetadata(ctx context.Context, clientID string) (cl
 	}
 
 	return rec, nil
+}
+
+var loopbackHosts = []string{"127.0.0.1", "::1", "localhost"}
+
+func validRedirectURI(raw string) (*url.URL, error) {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return nil, fmt.Errorf("redirect URI %q does not parse", raw)
+	}
+
+	switch {
+	case u.Scheme == "" || u.Host == "" || u.Opaque != "":
+		return nil, fmt.Errorf("redirect URI %q must be absolute", raw)
+	case u.User != nil:
+		return nil, fmt.Errorf("redirect URI %q must not contain userinfo", raw)
+	case strings.Contains(raw, "#"):
+		return nil, fmt.Errorf("redirect URI %q must not contain a fragment", raw)
+	case u.Scheme == "https":
+		return u, nil
+	case u.Scheme == "http" && slices.Contains(loopbackHosts, u.Hostname()):
+		return u, nil
+	default:
+		return nil, fmt.Errorf("redirect URI %q must be https, or http on 127.0.0.1, [::1] or localhost", raw)
+	}
+}
+
+func validRedirectURIs(uris []string) ([]string, error) {
+	if len(uris) == 0 || len(uris) > maxRegisteredURIs {
+		return nil, fmt.Errorf("redirect_uris must contain 1 to %d URIs", maxRegisteredURIs)
+	}
+
+	out := make([]string, 0, len(uris))
+
+	for _, uri := range uris {
+		if _, err := validRedirectURI(uri); err != nil {
+			return nil, err
+		}
+
+		if !slices.Contains(out, uri) {
+			out = append(out, uri)
+		}
+	}
+
+	return out, nil
+}
+
+func registeredRedirectURIs(uris []string) []string {
+	out := []string{}
+
+	for _, uri := range uris {
+		if _, err := validRedirectURI(uri); err == nil {
+			out = append(out, uri)
+		}
+	}
+
+	return out
+}
+
+func redirectAllowed(registered []string, uri string) bool {
+	requested, err := validRedirectURI(uri)
+	if err != nil {
+		return false
+	}
+
+	for _, r := range registered {
+		reg, err := validRedirectURI(r)
+		if err != nil {
+			continue
+		}
+
+		if r == uri {
+			return true
+		}
+
+		if requested.Scheme == "http" && reg.Scheme == "http" && requested.Hostname() == reg.Hostname() &&
+			requested.EscapedPath() == reg.EscapedPath() && requested.RawQuery == reg.RawQuery {
+			return true
+		}
+	}
+
+	return false
 }
 
 func (r *clientResolver) clientKey(ctx context.Context, jwksURI, keyID string) (*jose.JSONWebKey, error) {
@@ -130,7 +243,11 @@ func (r *clientResolver) clientKey(ctx context.Context, jwksURI, keyID string) (
 
 func (r *clientResolver) getJSON(ctx context.Context, target string, v any) error {
 	if !strings.HasPrefix(target, "https://") {
-		return errors.New("only https URLs are fetched")
+		return fmt.Errorf("%w: only https URLs are fetched", errMetadataInvalid)
+	}
+
+	if r.fetchLimit != nil && !r.fetchLimit.Allow() {
+		return errors.New("too many client metadata fetches; try again shortly")
 	}
 
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
@@ -138,7 +255,7 @@ func (r *clientResolver) getJSON(ctx context.Context, target string, v any) erro
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
 	if err != nil {
-		return err
+		return fmt.Errorf("%w: %s", errMetadataInvalid, err.Error())
 	}
 
 	req.Header.Set("Accept", "application/json")
@@ -149,11 +266,19 @@ func (r *clientResolver) getJSON(ctx context.Context, target string, v any) erro
 	}
 	defer func() { _ = resp.Body.Close() }()
 
-	if resp.StatusCode != http.StatusOK {
+	switch {
+	case resp.StatusCode == http.StatusOK:
+	case resp.StatusCode >= 400 && resp.StatusCode < 500 && resp.StatusCode != http.StatusTooManyRequests:
+		return fmt.Errorf("%w: fetching %s: status %d", errMetadataInvalid, target, resp.StatusCode)
+	default:
 		return fmt.Errorf("fetching %s: status %d", target, resp.StatusCode)
 	}
 
-	return json.NewDecoder(io.LimitReader(resp.Body, maxClientMetadataSize)).Decode(v)
+	if err := json.NewDecoder(io.LimitReader(resp.Body, maxClientMetadataSize)).Decode(v); err != nil {
+		return fmt.Errorf("%w: %s", errMetadataInvalid, err.Error())
+	}
+
+	return nil
 }
 
 type registrationRequest struct {
@@ -163,23 +288,20 @@ type registrationRequest struct {
 }
 
 func (r *clientResolver) register(ctx context.Context, req registrationRequest) (map[string]any, error) {
-	var uris []string
-
-	for _, uri := range req.RedirectURIs {
-		if strings.HasPrefix(uri, "https://") || strings.HasPrefix(uri, "http://127.0.0.1") ||
-			strings.HasPrefix(uri, "http://localhost") || strings.HasPrefix(uri, "http://[::1]") {
-			uris = append(uris, uri)
-		}
+	uris, err := validRedirectURIs(req.RedirectURIs)
+	if err != nil {
+		return nil, err
 	}
 
-	if len(uris) == 0 || len(uris) > maxRegisteredURIs {
-		return nil, errors.New("redirect_uris must contain 1 to 10 https or loopback URIs")
+	name := strings.TrimSpace(req.ClientName)
+	if len(name) > 64 {
+		name = name[:64]
 	}
 
 	rec := clientRecord{
 		ID:           "dcr_" + randomToken(12),
 		Kind:         clientKindRegistered,
-		Name:         firstNonEmpty(strings.TrimSpace(req.ClientName), "Unnamed agent"),
+		Name:         firstNonEmpty(name, "Unnamed agent"),
 		RedirectURIs: uris,
 		AuthMethod:   string(oidc.AuthMethodNone),
 	}

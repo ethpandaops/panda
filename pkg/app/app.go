@@ -304,7 +304,7 @@ func (a *App) proxyClientConfig(proxyCfg config.ProxyConfig, onDiscover func()) 
 }
 
 func (a *App) startLocalProxyRoute(ctx context.Context, onDiscover func()) (*proxy.ClientRoute, error) {
-	if !a.cfg.LocalProxy.IsEnabled() {
+	if a.cfg.Hosted != nil || !a.cfg.LocalProxy.IsEnabled() {
 		a.log.Debug("Embedded local proxy disabled")
 
 		return nil, nil

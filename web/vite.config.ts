@@ -64,6 +64,7 @@ export default defineConfig({
       : {
           "/api": backend,
           "/auth": backend,
+          "/authorize": backend,
           "/mcp": backend,
           "/.well-known": backend,
         },

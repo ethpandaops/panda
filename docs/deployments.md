@@ -106,10 +106,12 @@ entity Datasource { kind: String, name: String, variant?: String };
 entity Feature;
 entity Workflow { repository: String, workflow: String };
 
-action query appliesTo { principal: [User, ServiceAccount], resource: [Datasource], context: {} };
-action use appliesTo { principal: [User, ServiceAccount], resource: [Feature], context: {} };
-action dispatch appliesTo { principal: [User, ServiceAccount], resource: [Workflow], context: {} };
-action read appliesTo { principal: [User, ServiceAccount], resource: [Workflow], context: {} };
+type RequestContext = { delegated: Bool, scopes: Set<String>, nodeRead: Bool };
+
+action query appliesTo { principal: [User, ServiceAccount], resource: [Datasource], context: RequestContext };
+action use appliesTo { principal: [User, ServiceAccount], resource: [Feature], context: RequestContext };
+action dispatch appliesTo { principal: [User, ServiceAccount], resource: [Workflow], context: RequestContext };
+action read appliesTo { principal: [User, ServiceAccount], resource: [Workflow], context: RequestContext };
 ```
 
 - The principal is the identity the token's issuer asserts. An issuer with
@@ -210,10 +212,23 @@ auth:
         audience: "panda-proxy"
 ```
 
-`panda:read` covers `query`, workflow `read` and the `ethnode` feature;
-`panda:trigger` covers `dispatch` and the other features. Policies can use
-`context.delegated` and `context.scopes`, for example to keep agents off a
-datasource variant. Policy ids starting with `panda:` are reserved.
+`panda:read` covers `query`, workflow `read` and read-only `ethnode`
+requests; `panda:trigger` covers `dispatch`. No scope covers the `faucet`,
+`github` and `uploads` features, so agents cannot use them. A node request is
+read-only (`context.nodeRead`) when it is a beacon `GET` or `HEAD`, or an
+execution JSON-RPC call or batch of only read methods (`eth_call`,
+`eth_getBlockByNumber`, `debug_traceTransaction`, ...; not
+`eth_sendRawTransaction` or `admin_addPeer`). Policies can use
+`context.delegated`, `context.scopes` and `context.nodeRead`, for example to
+keep agents off a datasource variant. Policy ids starting with `panda:` are
+reserved.
+
+Each `issuer_url` and `client_id` pair may appear once. A token's `aud` must
+name the client, and its `azp` or `client_id` claim, when present, must be
+that client. A token whose audiences match clients configured differently
+(for example one with `delegation` and one without) is rejected. Delegation
+assertions must be issued no later than 30 seconds from now and live at most
+five minutes.
 
 ## Hosted Panda for Agents
 
@@ -245,8 +260,18 @@ hosted:
   # upstream_refresh_interval: 15m    # how fast a revoked upstream session stops agents
 ```
 
+- `base_url` must be https; plain http is only accepted when the host is
+  exactly `localhost`, `127.0.0.1` or `[::1]`.
+- Hosted panda revalidates each person's upstream identity every
+  `upstream_refresh_interval`, so the identity provider must return an
+  `id_token` on refresh or expose a userinfo endpoint. When it can't
+  revalidate, that person's requests fail with 503.
+- Public endpoints are rate limited per client IP, read from the connection's
+  remote address. Run the server where it sees the real client IP, for example
+  behind a load balancer that preserves the source address.
 - Agents add `<base_url>/mcp`, or follow `<base_url>/connect.md` for the
-  device login and the HTTP API.
+  device login and the HTTP API. Agents get a refresh token only when they
+  request the `offline_access` scope.
 - Agents register with a Client ID Metadata Document, dynamic registration, or
   the built-in `panda-agent` device client. Metadata documents and their keys
   are fetched only from public https addresses.
@@ -254,11 +279,32 @@ hosted:
   access tokens are opaque and checked against the grant on every call, so a
   revoke takes effect immediately. Refresh tokens rotate, and reusing one
   revokes the connection.
+- Agent calls go only to the first proxy, the one hosted panda delegates to.
+  The embedded local proxy is off in hosted mode, and setting
+  `local_proxy.enabled: true` alongside `hosted:` is a config error.
+- `datasources://` and `clickhouse://tables/...` reads are answered as the
+  person: agents see only datasources the person can read, and live schema
+  lookups run with the person's delegated credentials, not the discovery
+  account.
+- Agent request bodies are limited to 1 MiB. Proxy responses over 4 MiB fail
+  with "result too large".
 - The web app is embedded from `web/dist`; build it with `make build-web`
   before building the server.
 
 ## Notes
 
+- the proxy sends every ClickHouse request with `readonly=2`: queries can read
+  and change settings (`SETTINGS`, `default_format`) but cannot write or lower
+  `readonly`. ClickHouse refuses that change for a user whose profile has
+  `readonly=1`, failing every query, so give the proxy's ClickHouse users
+  `readonly=0` or `readonly=2`
+- the proxy forwards only the Prometheus and Loki read APIs, for every caller;
+  anything else (remote write, push, delete, admin, lifecycle and status
+  endpoints) gets a 403. Prometheus: `GET` or `POST` `/api/v1/query`,
+  `query_range`, `series` and `labels`; `GET` `/api/v1/label/<name>/values`,
+  `/api/v1/metadata` and `/api/v1/status/buildinfo`. Loki: `GET` or `POST`
+  `/loki/api/v1/query`, `query_range`, `labels`, `label/<name>/values`,
+  `series` and `index/stats`
 - there is no client-side `proxy.mode`
 - `panda` does not embed the proxy
 - if the server is not running, `panda` cannot query anything

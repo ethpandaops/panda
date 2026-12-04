@@ -98,6 +98,14 @@ export function ConsentPanel({
             </dd>
           </>
         ) : null}
+        {request.user_code ? (
+          <>
+            <dt className="text-muted-foreground">Code</dt>
+            <dd className="text-right font-mono text-[13px] leading-5 font-medium">
+              {request.user_code}
+            </dd>
+          </>
+        ) : null}
       </dl>
 
       {!agent.verified ? (
@@ -105,7 +113,8 @@ export function ConsentPanel({
           <ShieldAlertIcon />
           <AlertTitle>panda can't confirm who runs this agent</AlertTitle>
           <AlertDescription>
-            {kindDescription[agent.kind]} Only allow it if you started this connection yourself.
+            {kindDescription[agent.kind]} Only allow it if you started this connection yourself
+            {request.user_code ? " and the code above matches the one your agent shows" : null}.
           </AlertDescription>
         </Alert>
       ) : null}

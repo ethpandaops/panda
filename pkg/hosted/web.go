@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/zitadel/oidc/v3/pkg/op"
 
 	"github.com/ethpandaops/panda/pkg/proxy"
 )
@@ -77,7 +76,21 @@ type webUser struct {
 
 type webUserKey struct{}
 
+func setFrameHeaders(h http.Header) {
+	h.Set("Content-Security-Policy", "frame-ancestors 'none'")
+	h.Set("X-Frame-Options", "DENY")
+	h.Set("X-Content-Type-Options", "nosniff")
+}
+
+func frameDenied(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		setFrameHeaders(w.Header())
+		next.ServeHTTP(w, r)
+	})
+}
+
 func (s *Service) webAPI(r chi.Router) {
+	r.Use(frameDenied)
 	r.Get("/info", s.handleInfo)
 
 	r.Group(func(r chi.Router) {
@@ -117,13 +130,31 @@ func (s *Service) requireSession(next http.Handler) http.Handler {
 		}
 
 		principal, err := s.store.sessionPrincipal(r.Context(), sessionHash(cookie.Value))
-		if err != nil {
+		if errors.Is(err, errNotFound) {
 			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthenticated", "message": "sign in first"})
 			return
 		}
 
+		if err != nil {
+			s.serverError(w, err)
+			return
+		}
+
+		if err := s.revalidate(r.Context(), principal); err != nil {
+			if errors.Is(err, errIdentityUnavailable) {
+				s.log.WithError(err).Warn("Could not revalidate a signed-in person")
+				writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "unavailable", "message": errIdentityUnavailable.Error()})
+
+				return
+			}
+
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthenticated", "message": "sign in again"})
+
+			return
+		}
+
 		u, err := s.store.getUser(r.Context(), principal)
-		if err != nil || u.UpstreamRevoked {
+		if err != nil {
 			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthenticated", "message": "sign in again"})
 			return
 		}
@@ -288,6 +319,7 @@ func (s *Service) handleRevokeAll(w http.ResponseWriter, r *http.Request) {
 type consentView struct {
 	ID          string           `json:"id"`
 	Flow        string           `json:"flow"`
+	UserCode    string           `json:"user_code,omitempty"`
 	Agent       agentInfo        `json:"agent"`
 	ExpiresAt   time.Time        `json:"expires_at"`
 	Permissions []permissionInfo `json:"permissions"`
@@ -296,7 +328,7 @@ type consentView struct {
 
 func (s *Service) handleGetConsent(w http.ResponseWriter, r *http.Request) {
 	req, err := s.store.getAuthRequest(r.Context(), chi.URLParam(r, "id"))
-	if err != nil || req.Approved {
+	if err != nil || req.Status != authPending {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "not_found", "message": "this request has expired or was already answered"})
 		return
 	}
@@ -351,7 +383,7 @@ func (s *Service) handleDecideConsent(w http.ResponseWriter, r *http.Request) {
 	u := currentUser(r)
 
 	req, err := s.store.getAuthRequest(r.Context(), chi.URLParam(r, "id"))
-	if err != nil || req.Approved {
+	if err != nil || req.Status != authPending {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "not_found", "message": "this request has expired or was already answered"})
 		return
 	}
@@ -362,6 +394,11 @@ func (s *Service) handleDecideConsent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if !redirectAllowed(client.RedirectURIs, req.RedirectURI) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "bad_request", "message": "the agent's redirect URI is not allowed"})
+		return
+	}
+
 	_, perms := s.accessFor(r.Context(), u.Principal)
 
 	allow, scopes, ok := s.readDecision(w, r, perms)
@@ -369,49 +406,41 @@ func (s *Service) handleDecideConsent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !allow {
-		_ = s.store.deleteAuthRequest(r.Context(), req.ID)
-
-		redirect, _ := url.Parse(req.RedirectURI)
-		q := redirect.Query()
-		q.Set("error", "access_denied")
-		q.Set("error_description", "the person declined")
-		q.Set("iss", s.cfg.BaseURL)
-
-		if req.State != "" {
-			q.Set("state", req.State)
+	if allow {
+		agent := agentFromClient(client, "")
+		grant := grantRecord{
+			ID: "grt_" + randomToken(12), Principal: u.Principal, ClientID: client.ID,
+			AgentName: agent.Name, Product: agent.Product, Scopes: scopes,
 		}
 
-		redirect.RawQuery = q.Encode()
-		writeJSON(w, http.StatusOK, map[string]string{"redirect_url": redirect.String()})
-
-		return
+		req.AuthTime = time.Now()
+		req.Scopes = append(req.Scopes, scopes...)
+		err = s.store.approveAuthRequest(r.Context(), req, grant)
+	} else {
+		err = s.store.denyAuthRequest(r.Context(), req.ID)
 	}
 
-	agent := agentFromClient(client, "")
-	grant := grantRecord{
-		ID: "grt_" + randomToken(12), Principal: u.Principal, ClientID: client.ID,
-		AgentName: agent.Name, Product: agent.Product, Scopes: scopes,
-	}
+	if err != nil {
+		if errors.Is(err, errNotFound) {
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": "not_found", "message": "this request has expired or was already answered"})
+			return
+		}
 
-	if err := s.store.createGrant(r.Context(), grant); err != nil {
 		s.serverError(w, err)
+
 		return
 	}
 
-	req.Approved = true
-	req.Principal = u.Principal
-	req.GrantID = grant.ID
-	req.AuthTime = time.Now()
-	req.Scopes = append(req.Scopes, scopes...)
+	writeJSON(w, http.StatusOK, map[string]string{"redirect_url": s.basePath() + "/authorize/callback?id=" + url.QueryEscape(req.ID)})
+}
 
-	if err := s.store.putAuthRequest(r.Context(), req); err != nil {
-		s.serverError(w, err)
-		return
+func (s *Service) basePath() string {
+	u, err := url.Parse(s.cfg.BaseURL)
+	if err != nil {
+		return ""
 	}
 
-	ctx := op.ContextWithIssuer(r.Context(), s.cfg.BaseURL)
-	writeJSON(w, http.StatusOK, map[string]string{"redirect_url": op.AuthCallbackURL(s.provider)(ctx, req.ID)})
+	return strings.TrimRight(u.Path, "/")
 }
 
 func normalizeUserCode(code string) string {
@@ -426,18 +455,23 @@ func normalizeUserCode(code string) string {
 }
 
 func (s *Service) pendingDevice(ctx context.Context, code string) (deviceRecord, clientRecord, error) {
-	d, err := s.store.deviceByUserCode(ctx, normalizeUserCode(code))
-	if err != nil || d.Decided || time.Now().After(d.ExpiresAt) {
+	d, err := s.store.deviceByUserCodeHash(ctx, userCodeHash(code))
+	if err != nil || d.Decided || !time.Now().Before(d.ExpiresAt) {
 		return d, clientRecord{}, errNotFound
 	}
 
 	c, err := s.store.getClient(ctx, d.ClientID)
+	if err == nil && c.Kind != clientKindDevice {
+		return d, c, errNotFound
+	}
 
 	return d, c, err
 }
 
 func (s *Service) handleGetDevice(w http.ResponseWriter, r *http.Request) {
-	d, client, err := s.pendingDevice(r.Context(), chi.URLParam(r, "code"))
+	code := chi.URLParam(r, "code")
+
+	d, client, err := s.pendingDevice(r.Context(), code)
 	if err != nil {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "not_found", "message": "this code is wrong, expired, or was already used"})
 		return
@@ -446,14 +480,17 @@ func (s *Service) handleGetDevice(w http.ResponseWriter, r *http.Request) {
 	access, perms := s.accessFor(r.Context(), currentUser(r).Principal)
 
 	writeJSON(w, http.StatusOK, consentView{
-		ID: d.UserCode, Flow: "device", Agent: deviceAgent(client, d),
+		ID: normalizeUserCode(code), Flow: "device", UserCode: normalizeUserCode(code), Agent: deviceAgent(client, d),
 		ExpiresAt: d.ExpiresAt, Permissions: perms, Access: access,
 	})
 }
 
 func deviceAgent(c clientRecord, d deviceRecord) agentInfo {
 	a := agentFromClient(c, d.AgentName)
-	if c.Kind == clientKindDevice && d.AgentName == "" {
+	a.Host = ""
+	a.Verified = false
+
+	if d.AgentName == "" {
 		a.Name = "Unnamed agent"
 		a.Product = a.Name
 	}
@@ -477,29 +514,24 @@ func (s *Service) handleDecideDevice(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	grantID := ""
+	var grant *grantRecord
 
 	if allow {
 		agent := deviceAgent(client, d)
-		grant := grantRecord{
+		grant = &grantRecord{
 			ID: "grt_" + randomToken(12), Principal: u.Principal, ClientID: client.ID,
 			AgentName: agent.Name, Product: agent.Product, Scopes: scopes,
 		}
-
-		if err := s.store.createGrant(r.Context(), grant); err != nil {
-			s.serverError(w, err)
-			return
-		}
-
-		grantID = grant.ID
 	}
 
-	if err := s.store.decideDevice(r.Context(), d.UserCode, u.Principal, grantID, !allow); err != nil {
+	if err := s.store.decideDevice(r.Context(), d.UserCodeHash, u.Principal, grant); err != nil {
 		s.notFoundOr(w, err)
 		return
 	}
 
-	writeJSON(w, http.StatusOK, map[string]bool{"agent_waiting": s.agentWaiting(d.DeviceCode)})
+	s.waits.notify(d.WaitID)
+
+	writeJSON(w, http.StatusOK, map[string]bool{"agent_waiting": s.waits.waiting(d.WaitID)})
 }
 
 func (s *Service) handleAdminUsage(w http.ResponseWriter, r *http.Request) {
@@ -664,13 +696,14 @@ func (s *Service) handleLogout(w http.ResponseWriter, r *http.Request) {
 func (s *Service) mountWebApp(r chi.Router) {
 	if s.web == nil {
 		r.Get("/", func(w http.ResponseWriter, _ *http.Request) {
+			setFrameHeaders(w.Header())
 			http.Error(w, "the web app is not built into this binary", http.StatusNotFound)
 		})
 
 		return
 	}
 
-	files := http.FileServer(http.FS(s.web))
+	files := frameDenied(http.FileServer(http.FS(s.web)))
 
 	index := func(w http.ResponseWriter, _ *http.Request) {
 		data, err := fs.ReadFile(s.web, "index.html")
@@ -681,6 +714,7 @@ func (s *Service) mountWebApp(r chi.Router) {
 
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-cache")
+		setFrameHeaders(w.Header())
 		_, _ = w.Write(data)
 	}
 

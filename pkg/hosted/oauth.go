@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	jose "github.com/go-jose/go-jose/v4"
@@ -16,6 +15,7 @@ import (
 
 const (
 	authRequestTTL = 10 * time.Minute
+	authCodeTTL    = 2 * time.Minute
 	deviceClientID = "panda-agent"
 	consentPath    = "/consent/"
 )
@@ -37,10 +37,11 @@ type authRequest struct {
 	ResponseMode  oidc.ResponseMode   `json:"response_mode"`
 	CodeChallenge *oidc.CodeChallenge `json:"code_challenge,omitempty"`
 	ExpiresAt     time.Time           `json:"expires_at"`
-	Principal     string              `json:"principal,omitempty"`
-	GrantID       string              `json:"grant_id,omitempty"`
 	AuthTime      time.Time           `json:"auth_time"`
-	Approved      bool                `json:"approved"`
+	Status        string              `json:"-"`
+	Principal     string              `json:"-"`
+	GrantID       string              `json:"-"`
+	codeHash      []byte
 }
 
 func (r *authRequest) GetID() string                         { return r.ID }
@@ -57,7 +58,7 @@ func (r *authRequest) GetResponseMode() oidc.ResponseMode    { return r.Response
 func (r *authRequest) GetScopes() []string                   { return r.Scopes }
 func (r *authRequest) GetState() string                      { return r.State }
 func (r *authRequest) GetSubject() string                    { return r.Principal }
-func (r *authRequest) Done() bool                            { return r.Approved }
+func (r *authRequest) Done() bool                            { return r.Status == authApproved }
 
 type refreshRequest struct {
 	grant    grantRecord
@@ -80,7 +81,7 @@ type opClient struct {
 }
 
 func (c opClient) GetID() string                    { return c.rec.ID }
-func (c opClient) RedirectURIs() []string           { return c.rec.RedirectURIs }
+func (c opClient) RedirectURIs() []string           { return registeredRedirectURIs(c.rec.RedirectURIs) }
 func (c opClient) PostLogoutRedirectURIs() []string { return nil }
 func (c opClient) AuthMethod() oidc.AuthMethod      { return oidc.AuthMethod(c.rec.AuthMethod) }
 func (c opClient) LoginURL(id string) string        { return consentPath + id }
@@ -107,7 +108,11 @@ func (c opClient) ResponseTypes() []oidc.ResponseType {
 }
 
 func (c opClient) GrantTypes() []oidc.GrantType {
-	return []oidc.GrantType{oidc.GrantTypeCode, oidc.GrantTypeRefreshToken, oidc.GrantTypeDeviceCode}
+	if c.rec.Kind == clientKindDevice {
+		return []oidc.GrantType{oidc.GrantTypeDeviceCode, oidc.GrantTypeRefreshToken}
+	}
+
+	return []oidc.GrantType{oidc.GrantTypeCode, oidc.GrantTypeRefreshToken}
 }
 
 func (c opClient) RestrictAdditionalIdTokenScopes() func([]string) []string {
@@ -126,21 +131,49 @@ type opStorage struct {
 	store      *store
 	key        *signingKey
 	clients    *clientResolver
+	crypto     op.Crypto
 	idleExpiry time.Duration
 	tokenTTL   time.Duration
-
-	mu           sync.Mutex
-	deviceGrants map[*op.DeviceAuthorizationState]deviceGrant
-}
-
-type deviceGrant struct {
-	grantID    string
-	deviceCode string
 }
 
 var _ op.Storage = (*opStorage)(nil)
 
+// zitadel/oidc hands the token endpoint a DeviceAuthorizationState it
+// defines, so the device code being redeemed travels on the request context.
+type tokenScratchKey struct{}
+
+type tokenScratch struct {
+	deviceHash []byte
+}
+
+func withTokenScratch(ctx context.Context) context.Context {
+	return context.WithValue(ctx, tokenScratchKey{}, &tokenScratch{})
+}
+
+func scratchFrom(ctx context.Context) *tokenScratch {
+	s, _ := ctx.Value(tokenScratchKey{}).(*tokenScratch)
+
+	return s
+}
+
 func (s *opStorage) CreateAuthRequest(ctx context.Context, req *oidc.AuthRequest, _ string) (op.AuthRequest, error) {
+	client, err := s.clients.resolve(ctx, req.ClientID)
+	if err != nil {
+		return nil, oidc.ErrInvalidRequestRedirectURI().WithDescription("unknown client").WithParent(err)
+	}
+
+	if !redirectAllowed(client.RedirectURIs, req.RedirectURI) {
+		return nil, oidc.ErrInvalidRequestRedirectURI().WithDescription("redirect_uri is not registered for this client")
+	}
+
+	if req.ResponseType != oidc.ResponseTypeCode || (req.ResponseMode != "" && req.ResponseMode != oidc.ResponseModeQuery) {
+		return nil, oidc.ErrInvalidRequest().WithDescription("only response_type code with response_mode query is supported")
+	}
+
+	if req.CodeChallenge == "" || req.CodeChallengeMethod != oidc.CodeChallengeMethodS256 {
+		return nil, oidc.ErrInvalidRequest().WithDescription("PKCE with code_challenge_method S256 is required")
+	}
+
 	if slices.Contains(req.Prompt, oidc.PromptNone) {
 		return nil, oidc.ErrLoginRequired()
 	}
@@ -156,19 +189,19 @@ func (s *opStorage) CreateAuthRequest(ctx context.Context, req *oidc.AuthRequest
 		ExpiresAt:     time.Now().Add(authRequestTTL),
 		Scopes:        requestedStandardScopes(req.Scopes),
 		CodeChallenge: &oidc.CodeChallenge{Challenge: req.CodeChallenge, Method: req.CodeChallengeMethod},
-	}
-
-	if req.CodeChallenge == "" {
-		r.CodeChallenge = nil
+		Status:        authPending,
 	}
 
 	return r, s.store.putAuthRequest(ctx, r)
 }
 
 func requestedStandardScopes(requested []string) []string {
-	out := []string{oidc.ScopeOfflineAccess}
-	if slices.Contains(requested, oidc.ScopeOpenID) {
-		out = append(out, oidc.ScopeOpenID)
+	out := []string{}
+
+	for _, scope := range []string{oidc.ScopeOfflineAccess, oidc.ScopeOpenID} {
+		if slices.Contains(requested, scope) {
+			out = append(out, scope)
+		}
 	}
 
 	return out
@@ -179,115 +212,93 @@ func (s *opStorage) AuthRequestByID(ctx context.Context, id string) (op.AuthRequ
 }
 
 func (s *opStorage) AuthRequestByCode(ctx context.Context, code string) (op.AuthRequest, error) {
-	return s.store.authRequestByCode(ctx, code)
+	return s.store.authRequestByCode(ctx, authCodeHash(code))
 }
 
 func (s *opStorage) SaveAuthCode(ctx context.Context, id, code string) error {
-	return s.store.saveAuthCode(ctx, id, code)
+	return s.store.saveAuthCode(ctx, id, authCodeHash(code), time.Now().Add(authCodeTTL))
 }
 
 func (s *opStorage) DeleteAuthRequest(ctx context.Context, id string) error {
 	return s.store.deleteAuthRequest(ctx, id)
 }
 
-func (s *opStorage) grantFor(request op.TokenRequest) (string, error) {
-	switch r := request.(type) {
-	case *authRequest:
-		return r.GrantID, nil
-	case *refreshRequest:
-		return r.grant.ID, nil
-	case *op.DeviceAuthorizationState:
-		s.mu.Lock()
-		defer s.mu.Unlock()
-
-		g, ok := s.deviceGrants[r]
-		if !ok {
-			return "", errors.New("device authorization has no grant")
-		}
-
-		delete(s.deviceGrants, r)
-
-		return g.grantID, nil
-	default:
-		return "", fmt.Errorf("unsupported token request %T", request)
-	}
-}
-
 func (s *opStorage) CreateAccessToken(ctx context.Context, request op.TokenRequest) (string, time.Time, error) {
-	grantID, err := s.grantFor(request)
-	if err != nil {
-		return "", time.Time{}, err
-	}
+	id, _, expires, err := s.issue(ctx, request, false, "")
 
-	return s.newAccessToken(ctx, grantID)
-}
-
-func (s *opStorage) newAccessToken(ctx context.Context, grantID string) (string, time.Time, error) {
-	if grantID == "" {
-		return "", time.Time{}, oidc.ErrAccessDenied().WithDescription("the request was not approved")
-	}
-
-	id := randomToken(18)
-	expires := time.Now().Add(s.tokenTTL)
-
-	return id, expires, s.store.putAccessToken(ctx, id, grantID, expires)
+	return id, expires, err
 }
 
 func (s *opStorage) CreateAccessAndRefreshTokens(ctx context.Context, request op.TokenRequest, currentRefreshToken string) (string, string, time.Time, error) {
+	return s.issue(ctx, request, true, currentRefreshToken)
+}
+
+func (s *opStorage) issue(ctx context.Context, request op.TokenRequest, withRefresh bool, currentRefreshToken string) (string, string, time.Time, error) {
 	var (
-		grantID  string
-		family   string
-		amr      []string
-		authTime time.Time
+		consume consumeFunc
+		rec     refreshRecord
 	)
 
 	switch r := request.(type) {
+	case *authRequest:
+		if r.codeHash == nil {
+			return "", "", time.Time{}, oidc.ErrInvalidGrant().WithDescription("the request was not approved")
+		}
+
+		consume = consumeAuthCode(r.codeHash)
+		rec = refreshRecord{Family: randomToken(12), AMR: r.GetAMR(), AuthTime: r.AuthTime}
+	case *op.DeviceAuthorizationState:
+		scratch := scratchFrom(ctx)
+		if scratch == nil || scratch.deviceHash == nil {
+			return "", "", time.Time{}, oidc.ErrInvalidGrant().WithDescription("device authorization has no grant")
+		}
+
+		consume = consumeDeviceCode(scratch.deviceHash, r.ClientID)
+		rec = refreshRecord{Family: randomToken(12), AMR: r.AMR, AuthTime: r.AuthTime}
 	case *refreshRequest:
-		reused, err := s.store.markRefreshUsed(ctx, hashToken(currentRefreshToken))
-		if err != nil {
-			return "", "", time.Time{}, err
-		}
-
-		if reused {
-			_ = s.store.revokeRefreshFamily(ctx, r.family)
-			_ = s.store.revokeGrantByID(ctx, r.grant.ID, "refresh_token_reuse")
-
-			return "", "", time.Time{}, oidc.ErrInvalidGrant().WithDescription("refresh token was already used")
-		}
-
-		grantID, family, amr, authTime = r.grant.ID, r.family, r.amr, r.authTime
+		consume = consumeRefreshToken(hashToken(currentRefreshToken), r.grant.ID)
+		rec = refreshRecord{Family: r.family, AMR: r.amr, AuthTime: r.authTime}
 	default:
-		id, err := s.grantFor(request)
-		if err != nil {
-			return "", "", time.Time{}, err
-		}
-
-		if d, ok := request.(*op.DeviceAuthorizationState); ok {
-			amr, authTime = d.AMR, d.AuthTime
-		} else if a, ok := request.(*authRequest); ok {
-			amr, authTime = a.GetAMR(), a.AuthTime
-		}
-
-		grantID, family = id, randomToken(12)
+		return "", "", time.Time{}, fmt.Errorf("unsupported token request %T", request)
 	}
 
-	accessID, expires, err := s.newAccessToken(ctx, grantID)
-	if err != nil {
+	t := tokenIssue{AccessID: randomToken(18), AccessExpires: time.Now().Add(s.tokenTTL), Scopes: request.GetScopes()}
+
+	var refresh string
+	if withRefresh {
+		refresh = randomToken(32)
+		rec.Hash = hashToken(refresh)
+		t.Refresh = &rec
+	}
+
+	_, err := s.store.issueTokens(ctx, consume, t)
+
+	switch {
+	case err == nil:
+		return t.AccessID, refresh, t.AccessExpires, nil
+	case errors.Is(err, errRefreshReused):
+		r, _ := request.(*refreshRequest)
+		_ = s.store.revokeRefreshFamily(context.WithoutCancel(ctx), r.family)
+		_ = s.store.revokeGrantByID(context.WithoutCancel(ctx), r.grant.ID, "refresh_token_reuse")
+
+		return "", "", time.Time{}, oidc.ErrInvalidGrant().WithDescription("refresh token was already used")
+	case errors.Is(err, errNotFound):
+		return "", "", time.Time{}, oidc.ErrInvalidGrant().WithDescription("the code was already used or has expired")
+	case errors.Is(err, errGrantInactive):
+		return "", "", time.Time{}, oidc.ErrInvalidGrant().WithDescription("the connection was revoked or expired")
+	default:
 		return "", "", time.Time{}, err
 	}
-
-	refresh := randomToken(32)
-	if err := s.store.putRefreshToken(ctx, hashToken(refresh), refreshRecord{GrantID: grantID, Family: family, AMR: amr, AuthTime: authTime}); err != nil {
-		return "", "", time.Time{}, err
-	}
-
-	return accessID, refresh, expires, nil
 }
 
 func (s *opStorage) TokenRequestByRefreshToken(ctx context.Context, refreshToken string) (op.RefreshTokenRequest, error) {
 	rec, err := s.store.getRefreshToken(ctx, hashToken(refreshToken))
-	if err != nil {
+	if errors.Is(err, errNotFound) {
 		return nil, oidc.ErrInvalidGrant().WithDescription("unknown refresh token")
+	}
+
+	if err != nil {
+		return nil, err
 	}
 
 	if rec.Used {
@@ -298,6 +309,10 @@ func (s *opStorage) TokenRequestByRefreshToken(ctx context.Context, refreshToken
 	}
 
 	grant, err := s.store.getGrant(ctx, rec.GrantID)
+	if err != nil && !errors.Is(err, errNotFound) {
+		return nil, err
+	}
+
 	if err != nil || !grant.active(time.Now(), s.idleExpiry) {
 		return nil, oidc.ErrInvalidGrant().WithDescription("the connection was revoked or expired")
 	}
@@ -315,22 +330,77 @@ func (s *opStorage) TerminateSession(context.Context, string, string) error {
 
 func (s *opStorage) GetRefreshTokenInfo(ctx context.Context, _ string, token string) (string, string, error) {
 	rec, err := s.store.getRefreshToken(ctx, hashToken(token))
-	if err != nil {
+	if errors.Is(err, errNotFound) {
 		return "", "", op.ErrInvalidRefreshToken
 	}
 
-	grant, err := s.store.getGrant(ctx, rec.GrantID)
 	if err != nil {
+		return "", "", err
+	}
+
+	grant, err := s.store.getGrant(ctx, rec.GrantID)
+	if errors.Is(err, errNotFound) {
 		return "", "", op.ErrInvalidRefreshToken
+	}
+
+	if err != nil {
+		return "", "", err
 	}
 
 	return grant.Principal, token, nil
 }
 
-func (s *opStorage) RevokeToken(ctx context.Context, tokenOrID, _, _ string) *oidc.Error {
-	if rec, err := s.store.getRefreshToken(ctx, hashToken(tokenOrID)); err == nil {
-		_ = s.store.revokeRefreshFamily(ctx, rec.Family)
-		_ = s.store.revokeGrantByID(ctx, rec.GrantID, "revoked_by_agent")
+func (s *opStorage) RevokeToken(ctx context.Context, tokenOrID, _, clientID string) *oidc.Error {
+	rec, err := s.store.getRefreshToken(ctx, hashToken(tokenOrID))
+
+	switch {
+	case err == nil:
+		return s.revokeGrantToken(ctx, rec.GrantID, clientID, func() error {
+			if err := s.store.revokeRefreshFamily(ctx, rec.Family); err != nil {
+				return err
+			}
+
+			return s.store.revokeGrantByID(ctx, rec.GrantID, "revoked_by_agent")
+		})
+	case !errors.Is(err, errNotFound):
+		return oidc.ErrServerError().WithParent(err)
+	}
+
+	tokenID := tokenOrID
+	if plain, err := s.crypto.Decrypt(tokenOrID); err == nil {
+		tokenID, _, _ = strings.Cut(plain, ":")
+	}
+
+	access, err := s.store.accessToken(ctx, tokenID)
+	if errors.Is(err, errNotFound) {
+		return nil
+	}
+
+	if err != nil {
+		return oidc.ErrServerError().WithParent(err)
+	}
+
+	return s.revokeGrantToken(ctx, access.GrantID, clientID, func() error {
+		return s.store.deleteAccessToken(ctx, tokenID)
+	})
+}
+
+func (s *opStorage) revokeGrantToken(ctx context.Context, grantID, clientID string, revoke func() error) *oidc.Error {
+	grant, err := s.store.getGrant(ctx, grantID)
+	if errors.Is(err, errNotFound) {
+		return nil
+	}
+
+	if err != nil {
+		return oidc.ErrServerError().WithParent(err)
+	}
+
+	if grant.ClientID != clientID {
+		return oidc.ErrUnauthorizedClient().WithDescription("the token was not issued to this client")
+	}
+
+	if err := revoke(); err != nil {
+		return oidc.ErrServerError().WithParent(err)
 	}
 
 	return nil
@@ -374,7 +444,25 @@ func (s *opStorage) SetUserinfoFromRequest(ctx context.Context, info *oidc.UserI
 	return s.setUserinfo(ctx, info, request.GetSubject())
 }
 
-func (s *opStorage) SetUserinfoFromToken(ctx context.Context, info *oidc.UserInfo, _, subject, _ string) error {
+func (s *opStorage) SetUserinfoFromToken(ctx context.Context, info *oidc.UserInfo, tokenID, subject, _ string) error {
+	access, err := s.store.accessToken(ctx, tokenID)
+	if errors.Is(err, errNotFound) {
+		return oidc.ErrAccessDenied().WithDescription("the access token is invalid or expired")
+	}
+
+	if err != nil {
+		return err
+	}
+
+	grant, err := s.store.getGrant(ctx, access.GrantID)
+	if err != nil && !errors.Is(err, errNotFound) {
+		return err
+	}
+
+	if err != nil || grant.Principal != subject || !grant.active(time.Now(), s.idleExpiry) {
+		return oidc.ErrAccessDenied().WithDescription("the connection was revoked or expired")
+	}
+
 	return s.setUserinfo(ctx, info, subject)
 }
 
@@ -391,12 +479,8 @@ func (s *opStorage) setUserinfo(ctx context.Context, info *oidc.UserInfo, princi
 	return nil
 }
 
-func (s *opStorage) SetIntrospectionFromToken(ctx context.Context, resp *oidc.IntrospectionResponse, _, subject, clientID string) error {
-	resp.Active = true
-	resp.Subject = subject
-	resp.ClientID = clientID
-
-	return nil
+func (s *opStorage) SetIntrospectionFromToken(context.Context, *oidc.IntrospectionResponse, string, string, string) error {
+	return errors.New("token introspection is not supported")
 }
 
 func (s *opStorage) GetPrivateClaimsFromScopes(context.Context, string, string, []string) (map[string]any, error) {
@@ -421,46 +505,64 @@ func (s *opStorage) Health(ctx context.Context) error {
 }
 
 func (s *opStorage) StoreDeviceAuthorization(ctx context.Context, clientID, deviceCode, userCode string, expires time.Time, scopes []string) error {
+	if clientID != deviceClientID {
+		return oidc.ErrUnauthorizedClient().WithDescription("only the device client may use device login")
+	}
+
 	return s.store.putDevice(ctx, deviceRecord{
-		DeviceCode: deviceCode,
-		UserCode:   userCode,
-		ClientID:   clientID,
-		Scopes:     requestedStandardScopes(scopes),
-		ExpiresAt:  expires,
+		DeviceHash:   deviceCodeHash(deviceCode),
+		UserCodeHash: userCodeHash(userCode),
+		WaitID:       randomToken(16),
+		ClientID:     clientID,
+		Scopes:       requestedStandardScopes(scopes),
+		ExpiresAt:    expires,
 	})
 }
 
 func (s *opStorage) GetDeviceAuthorizatonState(ctx context.Context, clientID, deviceCode string) (*op.DeviceAuthorizationState, error) {
-	d, err := s.store.deviceByDeviceCode(ctx, deviceCode)
-	if err != nil || d.ClientID != clientID {
+	hash := deviceCodeHash(deviceCode)
+
+	d, err := s.store.deviceByDeviceHash(ctx, hash)
+	if errors.Is(err, errNotFound) || (err == nil && d.ClientID != clientID) {
 		return nil, errors.New("unknown device code")
 	}
 
+	if err != nil {
+		return nil, err
+	}
+
 	state := &op.DeviceAuthorizationState{ClientID: clientID, Expires: d.ExpiresAt, Denied: d.Denied}
-	if !d.Decided || d.Denied {
+	if !d.Decided || d.Denied || !time.Now().Before(d.ExpiresAt) {
 		return state, nil
 	}
 
 	grant, err := s.store.getGrant(ctx, d.GrantID)
+	if err != nil && !errors.Is(err, errNotFound) {
+		return nil, err
+	}
+
 	if err != nil || !grant.active(time.Now(), s.idleExpiry) {
 		state.Denied = true
 
 		return state, nil
 	}
 
-	if err := s.store.consumeDevice(ctx, deviceCode); err != nil {
-		return nil, err
+	scratch := scratchFrom(ctx)
+	if scratch == nil {
+		return nil, errors.New("device token request without scratch space")
 	}
+
+	scratch.deviceHash = hash
 
 	state.Done = true
 	state.Subject = grant.Principal
-	state.Scopes = tokenScopes(grant.Scopes)
+	state.Scopes = append(slices.Clone(d.Scopes), grant.Scopes...)
 	state.AMR = []string{"federated"}
 	state.AuthTime = time.Now()
 
-	s.mu.Lock()
-	s.deviceGrants[state] = deviceGrant{grantID: grant.ID, deviceCode: deviceCode}
-	s.mu.Unlock()
-
 	return state, nil
 }
+
+func authCodeHash(code string) []byte   { return hashToken("code:" + code) }
+func deviceCodeHash(code string) []byte { return hashToken("device:" + code) }
+func userCodeHash(code string) []byte   { return hashToken("user:" + normalizeUserCode(code)) }

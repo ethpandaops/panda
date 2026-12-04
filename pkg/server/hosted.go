@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -17,13 +18,19 @@ import (
 	mcpserver "github.com/mark3labs/mcp-go/server"
 
 	"github.com/ethpandaops/panda/internal/version"
+	"github.com/ethpandaops/panda/modules/clickhouse"
 	"github.com/ethpandaops/panda/pkg/hosted"
 	"github.com/ethpandaops/panda/pkg/proxy"
+	"github.com/ethpandaops/panda/pkg/proxy/handlers"
+	"github.com/ethpandaops/panda/pkg/serverapi"
+	"github.com/ethpandaops/panda/pkg/types"
 )
 
 const (
-	hostedResultLimit = 60_000
-	hostedSearchLimit = 12
+	hostedResultLimit        = 60_000
+	hostedSearchLimit        = 12
+	hostedRequestBodyLimit   = 1 << 20
+	hostedProxyResponseLimit = 4 << 20
 )
 
 type hostedArg struct {
@@ -153,16 +160,109 @@ func runResourceList(s *service, r *http.Request, _ map[string]any) (*httptest.R
 
 func runResourceRead(s *service, r *http.Request, args map[string]any) (*httptest.ResponseRecorder, error) {
 	uri, _ := args["uri"].(string)
+	uri = strings.TrimSpace(uri)
+	ctx := r.Context()
+	rec := httptest.NewRecorder()
 
-	req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, "/?uri="+url.QueryEscape(uri), nil)
+	switch {
+	case strings.HasPrefix(uri, "datasources://"):
+		s.readCallerDatasources(ctx, rec, strings.TrimPrefix(uri, "datasources://"))
+
+		return rec, nil
+	case strings.HasPrefix(uri, "clickhouse://"):
+		name, ok := clickhouse.SchemaDatasource(uri)
+		if !ok {
+			writeAPIError(rec, http.StatusBadRequest, "ClickHouse schema URIs look like clickhouse://tables/<datasource>[/<database>[/<table>]]")
+
+			return rec, nil
+		}
+
+		datasources, status, err := s.callerDatasources(ctx)
+		if err != nil {
+			writeAPIError(rec, status, err.Error())
+
+			return rec, nil
+		}
+
+		if !slices.ContainsFunc(datasources.ClickHouseInfo, func(info types.DatasourceInfo) bool { return info.Name == name }) {
+			writeAPIError(rec, http.StatusNotFound, fmt.Sprintf("ClickHouse datasource %q is not one you can read; list yours with datasources.list", name))
+
+			return rec, nil
+		}
+
+		ctx = clickhouse.WithSchemaQuery(ctx, s.callerClickHouseQuery)
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "/?uri="+url.QueryEscape(uri), nil)
 	if err != nil {
 		return nil, err
 	}
 
-	rec := httptest.NewRecorder()
 	s.handleAPIReadResource(rec, req)
 
 	return rec, nil
+}
+
+func (s *service) callerDatasources(ctx context.Context) (proxy.DatasourcesResponse, int, error) {
+	var datasources proxy.DatasourcesResponse
+
+	data, status, _, err := s.proxyRequest(ctx, http.MethodGet, "/datasources", nil, nil)
+	if err != nil {
+		return datasources, status, err
+	}
+
+	if status != http.StatusOK {
+		return datasources, status, fmt.Errorf("listing your datasources failed (%d): %s", status, strings.TrimSpace(string(data)))
+	}
+
+	if err := json.Unmarshal(data, &datasources); err != nil {
+		return datasources, http.StatusBadGateway, fmt.Errorf("decoding datasources: %w", err)
+	}
+
+	return datasources, http.StatusOK, nil
+}
+
+func (s *service) readCallerDatasources(ctx context.Context, w http.ResponseWriter, kind string) {
+	datasources, status, err := s.callerDatasources(ctx)
+	if err != nil {
+		writeAPIError(w, status, err.Error())
+
+		return
+	}
+
+	matched := []types.DatasourceInfo{}
+
+	for _, info := range slices.Concat(datasources.ClickHouseInfo, datasources.PrometheusInfo, datasources.LokiInfo, datasources.BenchmarkoorInfo) {
+		if kind == "list" || info.Type == kind {
+			matched = append(matched, info)
+		}
+	}
+
+	writeJSON(w, http.StatusOK, serverapi.DatasourcesResponse{Datasources: matched})
+}
+
+func (s *service) callerClickHouseQuery(ctx context.Context, datasource, sql string, params url.Values) ([]byte, error) {
+	body, status, _, err := s.proxyDatasourceRequest(
+		ctx,
+		"clickhouse",
+		datasource,
+		http.MethodPost,
+		"/clickhouse/?"+params.Encode(),
+		strings.NewReader(sql),
+		http.Header{
+			handlers.DatasourceHeader: []string{datasource},
+			"Content-Type":            []string{"text/plain"},
+		},
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	if status < 200 || status >= 300 {
+		return nil, fmt.Errorf("query failed (%d): %s", status, strings.TrimSpace(string(body)))
+	}
+
+	return body, nil
 }
 
 func (s *service) runHostedOperation(ctx context.Context, op hostedOperation, args map[string]any) (*httptest.ResponseRecorder, error) {
@@ -397,7 +497,13 @@ func (s *service) handleHostedOperation(w http.ResponseWriter, r *http.Request) 
 	}
 
 	if r.ContentLength != 0 {
-		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&req); err != nil {
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			var tooLarge *http.MaxBytesError
+			if errors.As(err, &tooLarge) {
+				writeAPIError(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("request body is larger than %d bytes", hostedRequestBodyLimit))
+				return
+			}
+
 			writeAPIError(w, http.StatusBadRequest, "body must be JSON {\"args\": {...}}")
 			return
 		}
@@ -445,16 +551,31 @@ func (s *service) buildHostedHandler() http.Handler {
 		_, _ = w.Write([]byte("ready"))
 	})
 
-	mcpHandler := s.hosted.AgentMiddleware(s.buildHostedMCP())
-	r.Handle("/mcp", mcpHandler)
-
-	r.Route("/api/v1", func(r chi.Router) {
-		r.Use(s.hosted.AgentMiddleware)
-		r.Get("/search", s.handleHostedSearch)
-		r.Post("/operations/{operationID}", s.handleHostedOperation)
-	})
-
+	s.mountHostedAgentRoutes(r, s.hosted.AgentMiddleware)
 	s.hosted.Routes(r)
 
 	return r
+}
+
+func (s *service) mountHostedAgentRoutes(r chi.Router, authenticate func(http.Handler) http.Handler) {
+	r.Group(func(r chi.Router) {
+		r.Use(limitRequestBody(hostedRequestBodyLimit), authenticate)
+		r.Handle("/mcp", s.buildHostedMCP())
+		r.Get("/api/v1/search", s.handleHostedSearch)
+		r.Post("/api/v1/operations/{operationID}", s.handleHostedOperation)
+	})
+}
+
+func limitRequestBody(limit int64) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.ContentLength > limit {
+				writeAPIError(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("request body is larger than %d bytes", limit))
+				return
+			}
+
+			r.Body = http.MaxBytesReader(w, r.Body, limit)
+			next.ServeHTTP(w, r)
+		})
+	}
 }

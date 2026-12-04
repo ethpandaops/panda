@@ -12,6 +12,7 @@ import (
 	"github.com/sirupsen/logrus"
 
 	"github.com/ethpandaops/panda/pkg/config"
+	"github.com/ethpandaops/panda/pkg/hosted"
 	"github.com/ethpandaops/panda/pkg/module"
 	"github.com/ethpandaops/panda/pkg/proxy"
 	"github.com/ethpandaops/panda/pkg/types"
@@ -106,6 +107,39 @@ func TestLocalProxyServerConfigMapsAutodiscover(t *testing.T) {
 		got.Username != "default" || got.Password != "secret" || !got.Secure ||
 		!got.Autodiscover || got.AutodiscoverInterval != 15*time.Second {
 		t.Fatalf("ClickHouse config = %#v, want mapped local proxy config", got)
+	}
+}
+
+func TestHostedModeStartsNoLocalProxy(t *testing.T) {
+	t.Parallel()
+
+	log := logrus.New()
+	log.SetOutput(io.Discard)
+
+	enabled := true
+	app := New(log, &config.Config{
+		Hosted: &hosted.Config{},
+		LocalProxy: config.LocalProxyConfig{
+			Enabled: &enabled,
+			ClickHouse: []config.LocalProxyClickHouseConfig{
+				{Name: "local-kurtosis", Host: "localhost", Port: 18123, Database: "otel"},
+			},
+		},
+	})
+
+	client, err := app.buildProxyClient(context.Background(), nil)
+	if err != nil {
+		t.Fatalf("buildProxyClient error = %v", err)
+	}
+
+	t.Cleanup(func() { _ = app.Stop(context.Background()) })
+
+	if app.LocalProxy != nil {
+		t.Fatalf("embedded local proxy started at %s in hosted mode", app.LocalProxy.URL())
+	}
+
+	if _, ok := client.(proxy.Router).ClientForDatasource("clickhouse", "local-kurtosis"); ok {
+		t.Fatal("local-kurtosis is routable in hosted mode")
 	}
 }
 

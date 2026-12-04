@@ -5,13 +5,19 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-var errNotFound = errors.New("not found")
+var (
+	errNotFound      = errors.New("not found")
+	errGrantInactive = errors.New("the connection was revoked or expired")
+	errRefreshReused = errors.New("refresh token was already used")
+)
 
 const schemaVersion = 1
 
@@ -24,7 +30,7 @@ CREATE TABLE hosted_users (
 	avatar_url TEXT NOT NULL DEFAULT '',
 	groups TEXT[] NOT NULL DEFAULT '{}',
 	upstream_refresh_token BYTEA,
-	upstream_revoked_at TIMESTAMPTZ,
+	epoch BIGINT NOT NULL DEFAULT 0,
 	created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
 	updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
@@ -32,9 +38,11 @@ CREATE TABLE hosted_users (
 CREATE TABLE hosted_sessions (
 	id_hash BYTEA PRIMARY KEY,
 	principal TEXT NOT NULL REFERENCES hosted_users(principal) ON DELETE CASCADE,
+	epoch BIGINT NOT NULL,
 	created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
 	expires_at TIMESTAMPTZ NOT NULL
 );
+CREATE INDEX hosted_sessions_principal ON hosted_sessions (principal);
 
 CREATE TABLE hosted_clients (
 	id TEXT PRIMARY KEY,
@@ -56,6 +64,7 @@ CREATE TABLE hosted_grants (
 	agent_name TEXT NOT NULL,
 	product TEXT NOT NULL,
 	scopes TEXT[] NOT NULL,
+	epoch BIGINT NOT NULL,
 	created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
 	last_used_at TIMESTAMPTZ,
 	revoked_at TIMESTAMPTZ,
@@ -66,15 +75,20 @@ CREATE INDEX hosted_grants_principal ON hosted_grants (principal);
 CREATE TABLE hosted_auth_requests (
 	id TEXT PRIMARY KEY,
 	data JSONB NOT NULL,
-	code TEXT UNIQUE,
+	status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'denied')),
+	principal TEXT,
+	grant_id TEXT,
+	code_hash BYTEA UNIQUE,
 	expires_at TIMESTAMPTZ NOT NULL
 );
 
 CREATE TABLE hosted_access_tokens (
 	id TEXT PRIMARY KEY,
 	grant_id TEXT NOT NULL REFERENCES hosted_grants(id) ON DELETE CASCADE,
+	scopes TEXT[] NOT NULL,
 	expires_at TIMESTAMPTZ NOT NULL
 );
+CREATE INDEX hosted_access_tokens_grant ON hosted_access_tokens (grant_id);
 
 CREATE TABLE hosted_refresh_tokens (
 	token_hash BYTEA PRIMARY KEY,
@@ -86,10 +100,12 @@ CREATE TABLE hosted_refresh_tokens (
 	created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX hosted_refresh_tokens_family ON hosted_refresh_tokens (family);
+CREATE INDEX hosted_refresh_tokens_grant ON hosted_refresh_tokens (grant_id);
 
 CREATE TABLE hosted_device_codes (
-	device_code TEXT PRIMARY KEY,
-	user_code TEXT NOT NULL UNIQUE,
+	device_hash BYTEA PRIMARY KEY,
+	user_code_hash BYTEA NOT NULL UNIQUE,
+	wait_id TEXT NOT NULL UNIQUE,
 	client_id TEXT NOT NULL,
 	agent_name TEXT NOT NULL DEFAULT '',
 	scopes TEXT[] NOT NULL,
@@ -112,6 +128,10 @@ CREATE TABLE hosted_usage (
 
 type store struct {
 	db *pgxpool.Pool
+}
+
+type execer interface {
+	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
 }
 
 func openStore(ctx context.Context, databaseURL string) (*store, error) {
@@ -171,7 +191,6 @@ type user struct {
 	AvatarURL       string
 	Groups          []string
 	UpstreamRefresh []byte
-	UpstreamRevoked bool
 }
 
 func (s *store) upsertUser(ctx context.Context, u user) error {
@@ -183,9 +202,16 @@ func (s *store) upsertUser(ctx context.Context, u user) error {
 		ON CONFLICT (principal) DO UPDATE SET
 			subject = EXCLUDED.subject, username = EXCLUDED.username, name = EXCLUDED.name,
 			avatar_url = EXCLUDED.avatar_url, groups = EXCLUDED.groups,
-			upstream_refresh_token = EXCLUDED.upstream_refresh_token, upstream_revoked_at = NULL,
-			updated_at = now()`,
+			upstream_refresh_token = EXCLUDED.upstream_refresh_token, updated_at = now()`,
 		u.Principal, u.Subject, u.Username, u.Name, u.AvatarURL, u.Groups, u.UpstreamRefresh)
+
+	return err
+}
+
+func (s *store) updateIdentity(ctx context.Context, id identity) error {
+	_, err := s.db.Exec(ctx, `
+		UPDATE hosted_users SET username = $2, name = $3, avatar_url = $4, groups = $5, updated_at = now()
+		WHERE principal = $1`, id.Principal, id.Username, id.Name, id.AvatarURL, nonNil(id.Groups))
 
 	return err
 }
@@ -193,37 +219,52 @@ func (s *store) upsertUser(ctx context.Context, u user) error {
 func (s *store) getUser(ctx context.Context, principal string) (user, error) {
 	var u user
 
-	var revokedAt *time.Time
-
 	err := s.db.QueryRow(ctx, `
-		SELECT principal, subject, username, name, avatar_url, groups, upstream_refresh_token, upstream_revoked_at
+		SELECT principal, subject, username, name, avatar_url, groups, upstream_refresh_token
 		FROM hosted_users WHERE principal = $1`, principal).
-		Scan(&u.Principal, &u.Subject, &u.Username, &u.Name, &u.AvatarURL, &u.Groups, &u.UpstreamRefresh, &revokedAt)
+		Scan(&u.Principal, &u.Subject, &u.Username, &u.Name, &u.AvatarURL, &u.Groups, &u.UpstreamRefresh)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return u, errNotFound
 	}
-
-	u.UpstreamRevoked = revokedAt != nil
 
 	return u, err
 }
 
 func (s *store) setUpstreamRefresh(ctx context.Context, principal string, encrypted []byte) error {
-	_, err := s.db.Exec(ctx, `UPDATE hosted_users SET upstream_refresh_token = $2, updated_at = now() WHERE principal = $1`, principal, encrypted)
+	_, err := s.db.Exec(ctx, `
+		UPDATE hosted_users SET upstream_refresh_token = $2, updated_at = now()
+		WHERE principal = $1 AND upstream_refresh_token IS NOT NULL`, principal, encrypted)
 
 	return err
 }
 
-func (s *store) markUpstreamRevoked(ctx context.Context, principal string) error {
-	_, err := s.db.Exec(ctx, `
-		UPDATE hosted_users SET upstream_refresh_token = NULL, upstream_revoked_at = now(), updated_at = now()
-		WHERE principal = $1`, principal)
+func (s *store) revokeUser(ctx context.Context, principal, reason string) error {
+	return pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `
+			UPDATE hosted_users SET epoch = epoch + 1, upstream_refresh_token = NULL, updated_at = now()
+			WHERE principal = $1`, principal); err != nil {
+			return err
+		}
 
-	return err
+		if _, err := tx.Exec(ctx, `DELETE FROM hosted_sessions WHERE principal = $1`, principal); err != nil {
+			return err
+		}
+
+		_, err := tx.Exec(ctx, `
+			UPDATE hosted_grants SET revoked_at = now(), revoked_reason = $2
+			WHERE principal = $1 AND revoked_at IS NULL`, principal, reason)
+
+		return err
+	})
 }
 
 func (s *store) createSession(ctx context.Context, idHash []byte, principal string, expires time.Time) error {
-	_, err := s.db.Exec(ctx, `INSERT INTO hosted_sessions (id_hash, principal, expires_at) VALUES ($1, $2, $3)`, idHash, principal, expires)
+	tag, err := s.db.Exec(ctx, `
+		INSERT INTO hosted_sessions (id_hash, principal, epoch, expires_at)
+		SELECT $1, principal, epoch, $3 FROM hosted_users WHERE principal = $2`, idHash, principal, expires)
+	if err == nil && tag.RowsAffected() == 0 {
+		return errNotFound
+	}
 
 	return err
 }
@@ -231,7 +272,9 @@ func (s *store) createSession(ctx context.Context, idHash []byte, principal stri
 func (s *store) sessionPrincipal(ctx context.Context, idHash []byte) (string, error) {
 	var principal string
 
-	err := s.db.QueryRow(ctx, `SELECT principal FROM hosted_sessions WHERE id_hash = $1 AND expires_at > now()`, idHash).Scan(&principal)
+	err := s.db.QueryRow(ctx, `
+		SELECT s.principal FROM hosted_sessions s JOIN hosted_users u ON u.principal = s.principal
+		WHERE s.id_hash = $1 AND s.expires_at > now() AND s.epoch = u.epoch`, idHash).Scan(&principal)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", errNotFound
 	}
@@ -300,12 +343,13 @@ type grantRecord struct {
 	LastUsedAt    *time.Time
 	RevokedAt     *time.Time
 	RevokedReason string
+	CurrentEpoch  bool
 	Client        clientRecord
 	Calls7d       int64
 }
 
 func (g grantRecord) active(now time.Time, idleExpiry time.Duration) bool {
-	if g.RevokedAt != nil {
+	if g.RevokedAt != nil || !g.CurrentEpoch {
 		return false
 	}
 
@@ -322,10 +366,12 @@ func (g grantRecord) lastActivity() time.Time {
 
 const grantSelect = `
 	SELECT g.id, g.principal, g.client_id, g.agent_name, g.product, g.scopes, g.created_at, g.last_used_at,
-		g.revoked_at, g.revoked_reason,
+		g.revoked_at, g.revoked_reason, g.epoch = u.epoch,
 		c.id, c.kind, c.name, c.host, c.redirect_uris, c.auth_method, c.secret_hash, c.jwks_uri, c.fetched_at,
-		COALESCE((SELECT SUM(u.calls) FROM hosted_usage u WHERE u.grant_id = g.id AND u.day > current_date - 7), 0)
-	FROM hosted_grants g JOIN hosted_clients c ON c.id = g.client_id`
+		COALESCE((SELECT SUM(us.calls) FROM hosted_usage us WHERE us.grant_id = g.id AND us.day > current_date - 7), 0)
+	FROM hosted_grants g
+	JOIN hosted_clients c ON c.id = g.client_id
+	JOIN hosted_users u ON u.principal = g.principal`
 
 func scanGrant(row pgx.Row) (grantRecord, error) {
 	var g grantRecord
@@ -333,7 +379,7 @@ func scanGrant(row pgx.Row) (grantRecord, error) {
 	c := &g.Client
 
 	err := row.Scan(&g.ID, &g.Principal, &g.ClientID, &g.AgentName, &g.Product, &g.Scopes, &g.CreatedAt, &g.LastUsedAt,
-		&g.RevokedAt, &g.RevokedReason,
+		&g.RevokedAt, &g.RevokedReason, &g.CurrentEpoch,
 		&c.ID, &c.Kind, &c.Name, &c.Host, &c.RedirectURIs, &c.AuthMethod, &c.SecretHash, &c.JWKSURI, &c.FetchedAt,
 		&g.Calls7d)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -343,12 +389,14 @@ func scanGrant(row pgx.Row) (grantRecord, error) {
 	return g, err
 }
 
-func (s *store) createGrant(ctx context.Context, g grantRecord) error {
-	g.Scopes = nonNil(g.Scopes)
-
-	_, err := s.db.Exec(ctx, `
-		INSERT INTO hosted_grants (id, principal, client_id, agent_name, product, scopes) VALUES ($1, $2, $3, $4, $5, $6)`,
-		g.ID, g.Principal, g.ClientID, g.AgentName, g.Product, g.Scopes)
+func insertGrant(ctx context.Context, db execer, g grantRecord) error {
+	tag, err := db.Exec(ctx, `
+		INSERT INTO hosted_grants (id, principal, client_id, agent_name, product, scopes, epoch)
+		SELECT $1, principal, $3, $4, $5, $6, epoch FROM hosted_users WHERE principal = $2`,
+		g.ID, g.Principal, g.ClientID, g.AgentName, g.Product, nonNil(g.Scopes))
+	if err == nil && tag.RowsAffected() == 0 {
+		return errNotFound
+	}
 
 	return err
 }
@@ -431,31 +479,42 @@ func boolInt(b bool) int {
 	return 0
 }
 
+const (
+	authPending  = "pending"
+	authApproved = "approved"
+	authDenied   = "denied"
+)
+
+const authRequestColumns = `data, status, COALESCE(principal, ''), COALESCE(grant_id, ''), code_hash`
+
 func (s *store) putAuthRequest(ctx context.Context, req *authRequest) error {
 	data, err := json.Marshal(req)
 	if err != nil {
 		return err
 	}
 
-	_, err = s.db.Exec(ctx, `
-		INSERT INTO hosted_auth_requests (id, data, expires_at) VALUES ($1, $2, $3)
-		ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data`, req.ID, data, req.ExpiresAt)
+	_, err = s.db.Exec(ctx, `INSERT INTO hosted_auth_requests (id, data, expires_at) VALUES ($1, $2, $3)`, req.ID, data, req.ExpiresAt)
 
 	return err
 }
 
 func (s *store) getAuthRequest(ctx context.Context, id string) (*authRequest, error) {
-	return s.scanAuthRequest(s.db.QueryRow(ctx, `SELECT data FROM hosted_auth_requests WHERE id = $1 AND expires_at > now()`, id))
+	return scanAuthRequest(s.db.QueryRow(ctx, `SELECT `+authRequestColumns+` FROM hosted_auth_requests WHERE id = $1 AND expires_at > now()`, id))
 }
 
-func (s *store) authRequestByCode(ctx context.Context, code string) (*authRequest, error) {
-	return s.scanAuthRequest(s.db.QueryRow(ctx, `SELECT data FROM hosted_auth_requests WHERE code = $1 AND expires_at > now()`, code))
+func (s *store) authRequestByCode(ctx context.Context, codeHash []byte) (*authRequest, error) {
+	return scanAuthRequest(s.db.QueryRow(ctx, `
+		SELECT `+authRequestColumns+` FROM hosted_auth_requests
+		WHERE code_hash = $1 AND status = 'approved' AND expires_at > now()`, codeHash))
 }
 
-func (s *store) scanAuthRequest(row pgx.Row) (*authRequest, error) {
-	var data []byte
+func scanAuthRequest(row pgx.Row) (*authRequest, error) {
+	var (
+		data []byte
+		req  authRequest
+	)
 
-	if err := row.Scan(&data); err != nil {
+	if err := row.Scan(&data, &req.Status, &req.Principal, &req.GrantID, &req.codeHash); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, errNotFound
 		}
@@ -463,16 +522,62 @@ func (s *store) scanAuthRequest(row pgx.Row) (*authRequest, error) {
 		return nil, err
 	}
 
-	var req authRequest
+	status, principal, grantID, codeHash := req.Status, req.Principal, req.GrantID, req.codeHash
 	if err := json.Unmarshal(data, &req); err != nil {
 		return nil, err
 	}
 
+	req.Status, req.Principal, req.GrantID, req.codeHash = status, principal, grantID, codeHash
+
 	return &req, nil
 }
 
-func (s *store) saveAuthCode(ctx context.Context, id, code string) error {
-	_, err := s.db.Exec(ctx, `UPDATE hosted_auth_requests SET code = $2 WHERE id = $1`, id, code)
+func (s *store) approveAuthRequest(ctx context.Context, req *authRequest, g grantRecord) error {
+	data, err := json.Marshal(req)
+	if err != nil {
+		return err
+	}
+
+	return pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		if err := insertGrant(ctx, tx, g); err != nil {
+			return err
+		}
+
+		tag, err := tx.Exec(ctx, `
+			UPDATE hosted_auth_requests SET status = 'approved', principal = $2, grant_id = $3, data = $4
+			WHERE id = $1 AND status = 'pending' AND expires_at > now()`, req.ID, g.Principal, g.ID, data)
+		if err == nil && tag.RowsAffected() == 0 {
+			return errNotFound
+		}
+
+		return err
+	})
+}
+
+func (s *store) denyAuthRequest(ctx context.Context, id string) error {
+	tag, err := s.db.Exec(ctx, `
+		UPDATE hosted_auth_requests SET status = 'denied'
+		WHERE id = $1 AND status = 'pending' AND expires_at > now()`, id)
+	if err == nil && tag.RowsAffected() == 0 {
+		return errNotFound
+	}
+
+	return err
+}
+
+func (s *store) takeDeniedAuthRequest(ctx context.Context, id string) (*authRequest, error) {
+	return scanAuthRequest(s.db.QueryRow(ctx, `
+		DELETE FROM hosted_auth_requests WHERE id = $1 AND status = 'denied' AND expires_at > now()
+		RETURNING `+authRequestColumns, id))
+}
+
+func (s *store) saveAuthCode(ctx context.Context, id string, codeHash []byte, expires time.Time) error {
+	tag, err := s.db.Exec(ctx, `
+		UPDATE hosted_auth_requests SET code_hash = $2, expires_at = LEAST(expires_at, $3)
+		WHERE id = $1 AND status = 'approved' AND code_hash IS NULL AND expires_at > now()`, id, codeHash, expires)
+	if err == nil && tag.RowsAffected() == 0 {
+		return errNotFound
+	}
 
 	return err
 }
@@ -483,24 +588,133 @@ func (s *store) deleteAuthRequest(ctx context.Context, id string) error {
 	return err
 }
 
-func (s *store) putAccessToken(ctx context.Context, id, grantID string, expires time.Time) error {
-	_, err := s.db.Exec(ctx, `INSERT INTO hosted_access_tokens (id, grant_id, expires_at) VALUES ($1, $2, $3)`, id, grantID, expires)
-
-	return err
+type tokenIssue struct {
+	AccessID      string
+	AccessExpires time.Time
+	Scopes        []string
+	Refresh       *refreshRecord
 }
 
-func (s *store) accessTokenGrant(ctx context.Context, id string) (string, error) {
+type consumeFunc func(ctx context.Context, tx pgx.Tx) (string, error)
+
+func consumeAuthCode(codeHash []byte) consumeFunc {
+	return func(ctx context.Context, tx pgx.Tx) (string, error) {
+		return scanGrantID(tx.QueryRow(ctx, `
+			DELETE FROM hosted_auth_requests
+			WHERE code_hash = $1 AND status = 'approved' AND expires_at > now()
+			RETURNING COALESCE(grant_id, '')`, codeHash), errNotFound)
+	}
+}
+
+func consumeDeviceCode(deviceHash []byte, clientID string) consumeFunc {
+	return func(ctx context.Context, tx pgx.Tx) (string, error) {
+		return scanGrantID(tx.QueryRow(ctx, `
+			DELETE FROM hosted_device_codes
+			WHERE device_hash = $1 AND client_id = $2 AND decided_at IS NOT NULL AND NOT denied AND expires_at > now()
+			RETURNING COALESCE(grant_id, '')`, deviceHash, clientID), errNotFound)
+	}
+}
+
+func consumeRefreshToken(hash []byte, grantID string) consumeFunc {
+	return func(ctx context.Context, tx pgx.Tx) (string, error) {
+		return scanGrantID(tx.QueryRow(ctx, `
+			UPDATE hosted_refresh_tokens SET used_at = now()
+			WHERE token_hash = $1 AND grant_id = $2 AND used_at IS NULL
+			RETURNING grant_id`, hash, grantID), errRefreshReused)
+	}
+}
+
+func scanGrantID(row pgx.Row, missing error) (string, error) {
 	var grantID string
 
-	err := s.db.QueryRow(ctx, `SELECT grant_id FROM hosted_access_tokens WHERE id = $1 AND expires_at > now()`, id).Scan(&grantID)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return "", errNotFound
+	err := row.Scan(&grantID)
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && grantID == "") {
+		return "", missing
 	}
 
 	return grantID, err
 }
 
+func (s *store) issueTokens(ctx context.Context, consume consumeFunc, t tokenIssue) ([]string, error) {
+	var scopes []string
+
+	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		grantID, err := consume(ctx, tx)
+		if err != nil {
+			return err
+		}
+
+		var granted []string
+
+		err = tx.QueryRow(ctx, `
+			SELECT g.scopes FROM hosted_grants g JOIN hosted_users u ON u.principal = g.principal
+			WHERE g.id = $1 AND g.revoked_at IS NULL AND g.epoch = u.epoch
+			FOR SHARE OF g`, grantID).Scan(&granted)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return errGrantInactive
+		}
+
+		if err != nil {
+			return err
+		}
+
+		scopes = intersectScopes(t.Scopes, granted)
+
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO hosted_access_tokens (id, grant_id, scopes, expires_at) VALUES ($1, $2, $3, $4)`,
+			t.AccessID, grantID, scopes, t.AccessExpires); err != nil {
+			return err
+		}
+
+		if r := t.Refresh; r != nil {
+			_, err = tx.Exec(ctx, `
+				INSERT INTO hosted_refresh_tokens (token_hash, grant_id, family, amr, auth_time) VALUES ($1, $2, $3, $4, $5)`,
+				r.Hash, grantID, r.Family, nonNil(r.AMR), r.AuthTime)
+		}
+
+		return err
+	})
+
+	return scopes, err
+}
+
+func intersectScopes(requested, granted []string) []string {
+	out := []string{}
+
+	for _, s := range granted {
+		if slices.Contains(requested, s) && !slices.Contains(out, s) {
+			out = append(out, s)
+		}
+	}
+
+	return out
+}
+
+type accessTokenRecord struct {
+	GrantID string
+	Scopes  []string
+}
+
+func (s *store) accessToken(ctx context.Context, id string) (accessTokenRecord, error) {
+	var t accessTokenRecord
+
+	err := s.db.QueryRow(ctx, `SELECT grant_id, scopes FROM hosted_access_tokens WHERE id = $1 AND expires_at > now()`, id).
+		Scan(&t.GrantID, &t.Scopes)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return t, errNotFound
+	}
+
+	return t, err
+}
+
+func (s *store) deleteAccessToken(ctx context.Context, id string) error {
+	_, err := s.db.Exec(ctx, `DELETE FROM hosted_access_tokens WHERE id = $1`, id)
+
+	return err
+}
+
 type refreshRecord struct {
+	Hash     []byte
 	GrantID  string
 	Family   string
 	AMR      []string
@@ -508,18 +722,8 @@ type refreshRecord struct {
 	Used     bool
 }
 
-func (s *store) putRefreshToken(ctx context.Context, hash []byte, r refreshRecord) error {
-	r.AMR = nonNil(r.AMR)
-
-	_, err := s.db.Exec(ctx, `
-		INSERT INTO hosted_refresh_tokens (token_hash, grant_id, family, amr, auth_time) VALUES ($1, $2, $3, $4, $5)`,
-		hash, r.GrantID, r.Family, r.AMR, r.AuthTime)
-
-	return err
-}
-
 func (s *store) getRefreshToken(ctx context.Context, hash []byte) (refreshRecord, error) {
-	var r refreshRecord
+	r := refreshRecord{Hash: hash}
 
 	var usedAt *time.Time
 
@@ -534,15 +738,6 @@ func (s *store) getRefreshToken(ctx context.Context, hash []byte) (refreshRecord
 	return r, err
 }
 
-func (s *store) markRefreshUsed(ctx context.Context, hash []byte) (bool, error) {
-	tag, err := s.db.Exec(ctx, `UPDATE hosted_refresh_tokens SET used_at = now() WHERE token_hash = $1 AND used_at IS NULL`, hash)
-	if err != nil {
-		return false, err
-	}
-
-	return tag.RowsAffected() == 0, nil
-}
-
 func (s *store) revokeRefreshFamily(ctx context.Context, family string) error {
 	_, err := s.db.Exec(ctx, `UPDATE hosted_refresh_tokens SET used_at = COALESCE(used_at, now()) WHERE family = $1`, family)
 
@@ -550,24 +745,27 @@ func (s *store) revokeRefreshFamily(ctx context.Context, family string) error {
 }
 
 type deviceRecord struct {
-	DeviceCode string
-	UserCode   string
-	ClientID   string
-	AgentName  string
-	Scopes     []string
-	ExpiresAt  time.Time
-	Principal  string
-	GrantID    string
-	Denied     bool
-	Decided    bool
+	DeviceHash   []byte
+	UserCodeHash []byte
+	WaitID       string
+	ClientID     string
+	AgentName    string
+	Scopes       []string
+	ExpiresAt    time.Time
+	Principal    string
+	GrantID      string
+	Denied       bool
+	Decided      bool
 }
 
-const deviceColumns = `device_code, user_code, client_id, agent_name, scopes, expires_at, COALESCE(principal, ''), COALESCE(grant_id, ''), denied, decided_at IS NOT NULL`
+const deviceColumns = `device_hash, user_code_hash, wait_id, client_id, agent_name, scopes, expires_at,
+	COALESCE(principal, ''), COALESCE(grant_id, ''), denied, decided_at IS NOT NULL`
 
 func scanDevice(row pgx.Row) (deviceRecord, error) {
 	var d deviceRecord
 
-	err := row.Scan(&d.DeviceCode, &d.UserCode, &d.ClientID, &d.AgentName, &d.Scopes, &d.ExpiresAt, &d.Principal, &d.GrantID, &d.Denied, &d.Decided)
+	err := row.Scan(&d.DeviceHash, &d.UserCodeHash, &d.WaitID, &d.ClientID, &d.AgentName, &d.Scopes, &d.ExpiresAt,
+		&d.Principal, &d.GrantID, &d.Denied, &d.Decided)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return d, errNotFound
 	}
@@ -576,44 +774,96 @@ func scanDevice(row pgx.Row) (deviceRecord, error) {
 }
 
 func (s *store) putDevice(ctx context.Context, d deviceRecord) error {
-	d.Scopes = nonNil(d.Scopes)
-
 	_, err := s.db.Exec(ctx, `
-		INSERT INTO hosted_device_codes (device_code, user_code, client_id, agent_name, scopes, expires_at)
-		VALUES ($1, $2, $3, $4, $5, $6)`, d.DeviceCode, d.UserCode, d.ClientID, d.AgentName, d.Scopes, d.ExpiresAt)
+		INSERT INTO hosted_device_codes (device_hash, user_code_hash, wait_id, client_id, agent_name, scopes, expires_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+		d.DeviceHash, d.UserCodeHash, d.WaitID, d.ClientID, d.AgentName, nonNil(d.Scopes), d.ExpiresAt)
 
 	return err
 }
 
-func (s *store) setDeviceAgentName(ctx context.Context, deviceCode, name string) error {
-	_, err := s.db.Exec(ctx, `UPDATE hosted_device_codes SET agent_name = $2 WHERE device_code = $1`, deviceCode, name)
+func (s *store) setDeviceAgentName(ctx context.Context, deviceHash []byte, name string) error {
+	_, err := s.db.Exec(ctx, `UPDATE hosted_device_codes SET agent_name = $2 WHERE device_hash = $1 AND decided_at IS NULL`, deviceHash, name)
 
 	return err
 }
 
-func (s *store) deviceByDeviceCode(ctx context.Context, deviceCode string) (deviceRecord, error) {
-	return scanDevice(s.db.QueryRow(ctx, `SELECT `+deviceColumns+` FROM hosted_device_codes WHERE device_code = $1`, deviceCode))
+func (s *store) deviceByDeviceHash(ctx context.Context, deviceHash []byte) (deviceRecord, error) {
+	return scanDevice(s.db.QueryRow(ctx, `SELECT `+deviceColumns+` FROM hosted_device_codes WHERE device_hash = $1`, deviceHash))
 }
 
-func (s *store) deviceByUserCode(ctx context.Context, userCode string) (deviceRecord, error) {
-	return scanDevice(s.db.QueryRow(ctx, `SELECT `+deviceColumns+` FROM hosted_device_codes WHERE user_code = $1`, userCode))
+func (s *store) deviceByUserCodeHash(ctx context.Context, userCodeHash []byte) (deviceRecord, error) {
+	return scanDevice(s.db.QueryRow(ctx, `SELECT `+deviceColumns+` FROM hosted_device_codes WHERE user_code_hash = $1`, userCodeHash))
 }
 
-func (s *store) consumeDevice(ctx context.Context, deviceCode string) error {
-	_, err := s.db.Exec(ctx, `DELETE FROM hosted_device_codes WHERE device_code = $1`, deviceCode)
+func (s *store) deviceDecided(ctx context.Context, waitID string) (bool, error) {
+	var decided bool
 
-	return err
-}
-
-func (s *store) decideDevice(ctx context.Context, userCode, principal, grantID string, denied bool) error {
-	tag, err := s.db.Exec(ctx, `
-		UPDATE hosted_device_codes SET principal = $2, grant_id = NULLIF($3, ''), denied = $4, decided_at = now()
-		WHERE user_code = $1 AND decided_at IS NULL AND expires_at > now()`, userCode, principal, grantID, denied)
-	if err == nil && tag.RowsAffected() == 0 {
-		return errNotFound
+	err := s.db.QueryRow(ctx, `SELECT decided_at IS NOT NULL FROM hosted_device_codes WHERE wait_id = $1`, waitID).Scan(&decided)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return true, nil
 	}
 
-	return err
+	return decided, err
+}
+
+func (s *store) decideDevice(ctx context.Context, userCodeHash []byte, principal string, grant *grantRecord) error {
+	return pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		grantID := ""
+
+		if grant != nil {
+			if err := insertGrant(ctx, tx, *grant); err != nil {
+				return err
+			}
+
+			grantID = grant.ID
+		}
+
+		tag, err := tx.Exec(ctx, `
+			UPDATE hosted_device_codes SET principal = $2, grant_id = NULLIF($3, ''), denied = $4, decided_at = now()
+			WHERE user_code_hash = $1 AND decided_at IS NULL AND expires_at > now()`, userCodeHash, principal, grantID, grant == nil)
+		if err == nil && tag.RowsAffected() == 0 {
+			return errNotFound
+		}
+
+		return err
+	})
+}
+
+func (s *store) gc(ctx context.Context, idleExpiry, retention time.Duration) error {
+	now := time.Now()
+	idleCutoff := now.Add(-idleExpiry)
+	endedCutoff := now.Add(-retention)
+	idleEndedCutoff := idleCutoff.Add(-retention)
+
+	statements := []struct {
+		sql  string
+		args []any
+	}{
+		{`DELETE FROM hosted_auth_requests WHERE expires_at <= now()`, nil},
+		{`DELETE FROM hosted_device_codes WHERE expires_at <= now()`, nil},
+		{`DELETE FROM hosted_sessions WHERE expires_at <= now()`, nil},
+		{`DELETE FROM hosted_sessions s USING hosted_users u WHERE u.principal = s.principal AND s.epoch <> u.epoch`, nil},
+		{`DELETE FROM hosted_access_tokens WHERE expires_at <= now()`, nil},
+		{`DELETE FROM hosted_access_tokens a USING hosted_grants g WHERE g.id = a.grant_id AND g.revoked_at IS NOT NULL`, nil},
+		{`
+			DELETE FROM hosted_refresh_tokens r USING hosted_grants g, hosted_users u
+			WHERE g.id = r.grant_id AND u.principal = g.principal
+				AND (g.revoked_at IS NOT NULL OR g.epoch <> u.epoch OR COALESCE(g.last_used_at, g.created_at) <= $1)`,
+			[]any{idleCutoff}},
+		{`
+			DELETE FROM hosted_grants
+			WHERE revoked_at <= $1 OR (revoked_at IS NULL AND COALESCE(last_used_at, created_at) <= $2)`,
+			[]any{endedCutoff, idleEndedCutoff}},
+	}
+
+	for _, st := range statements {
+		if _, err := s.db.Exec(ctx, st.sql, st.args...); err != nil {
+			return err
+		}
+	}
+
+	return nil
 }
 
 type productUsage struct {

@@ -55,6 +55,7 @@ export type ConsentPermission = z.infer<typeof consentPermissionSchema>;
 export const consentRequestSchema = z.object({
   id: z.string(),
   flow: z.enum(["authorization_code", "device"]),
+  user_code: z.string().optional(),
   agent: agentSchema,
   expires_at: z.string(),
   permissions: z.array(consentPermissionSchema),

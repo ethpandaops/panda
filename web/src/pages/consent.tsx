@@ -30,8 +30,15 @@ function Consent({ requestId, session }: { requestId: string; session: Session }
     mutationFn: (vars: { decision: Decision; permissions: Permission[] }) =>
       api.decideConsent(requestId, vars.decision, vars.permissions),
     onSuccess: (data) => {
+      const target = new URL(data.redirect_url, window.location.origin);
+      if (target.origin !== window.location.origin) {
+        toast.error("Couldn't return to your agent", {
+          description: "panda sent an unexpected address.",
+        });
+        return;
+      }
       setRedirecting(true);
-      window.location.assign(data.redirect_url);
+      window.location.assign(target.href);
     },
     onError: (err) => {
       toast.error("Couldn't send your decision", {

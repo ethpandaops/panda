@@ -69,7 +69,8 @@ type service struct {
 	blockArchiveCacheOnce         sync.Once
 	blockArchiveNetworksCacheInst *blockArchiveNetworksCache
 
-	hosted *hosted.Service
+	hosted           *hosted.Service
+	delegatedHeaders func(context.Context) (http.Header, error)
 }
 
 // NewService creates a new MCP server service.

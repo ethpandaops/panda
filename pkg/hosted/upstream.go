@@ -46,6 +46,7 @@ type upstreamToken struct {
 type upstream struct {
 	issuer          string
 	oauth           oauth2.Config
+	provider        *oidc.Provider
 	verifier        *oidc.IDTokenVerifier
 	store           *store
 	sealer          *sealer
@@ -71,6 +72,7 @@ func newUpstream(ctx context.Context, cfg Config, s *store, seal *sealer) (*upst
 			RedirectURL:  cfg.BaseURL + "/auth/callback",
 			Scopes:       cfg.Upstream.Scopes,
 		},
+		provider:        provider,
 		verifier:        provider.Verifier(&oidc.Config{ClientID: cfg.Upstream.ClientID}),
 		store:           s,
 		sealer:          seal,
@@ -189,8 +191,12 @@ func (u *upstream) token(ctx context.Context, principal string) (upstreamToken, 
 
 func (u *upstream) refresh(ctx context.Context, principal string) (upstreamToken, error) {
 	rec, err := u.store.getUser(ctx, principal)
-	if err != nil || rec.UpstreamRevoked || rec.UpstreamRefresh == nil {
+	if errors.Is(err, errNotFound) || (err == nil && rec.UpstreamRefresh == nil) {
 		return upstreamToken{}, errUpstreamSessionEnded
+	}
+
+	if err != nil {
+		return upstreamToken{}, err
 	}
 
 	refreshToken, err := u.sealer.open(rec.UpstreamRefresh)
@@ -203,7 +209,10 @@ func (u *upstream) refresh(ctx context.Context, principal string) (upstreamToken
 		var retrieve *oauth2.RetrieveError
 		if errors.As(err, &retrieve) && retrieve.ErrorCode == "invalid_grant" {
 			u.forget(principal)
-			_ = u.store.markUpstreamRevoked(ctx, principal)
+
+			if err := u.store.revokeUser(ctx, principal, "upstream_revoked"); err != nil {
+				return upstreamToken{}, fmt.Errorf("ending a revoked person's access: %w", err)
+			}
 
 			return upstreamToken{}, errUpstreamSessionEnded
 		}
@@ -218,12 +227,55 @@ func (u *upstream) refresh(ctx context.Context, principal string) (upstreamToken
 	}
 
 	rawID, _ := tok.Extra("id_token").(string)
+
+	id, err := u.refreshedIdentity(ctx, tok, rawID)
+	if err != nil {
+		return upstreamToken{}, err
+	}
+
+	if id.Principal != principal {
+		return upstreamToken{}, errors.New("the identity provider returned a different person")
+	}
+
+	if err := u.store.updateIdentity(ctx, id); err != nil {
+		return upstreamToken{}, err
+	}
+
 	u.cache(principal, tok, rawID)
 
 	u.mu.Lock()
 	defer u.mu.Unlock()
 
 	return u.tokens[principal], nil
+}
+
+func (u *upstream) refreshedIdentity(ctx context.Context, tok *oauth2.Token, rawID string) (identity, error) {
+	var claims identityClaims
+
+	switch {
+	case rawID != "":
+		idToken, err := u.verifier.Verify(ctx, rawID)
+		if err != nil {
+			return identity{}, fmt.Errorf("verifying refreshed id token: %w", err)
+		}
+
+		if err := idToken.Claims(&claims); err != nil {
+			return identity{}, err
+		}
+	case u.provider.UserInfoEndpoint() != "":
+		info, err := u.provider.UserInfo(ctx, oauth2.StaticTokenSource(tok))
+		if err != nil {
+			return identity{}, fmt.Errorf("reading upstream userinfo: %w", err)
+		}
+
+		if err := info.Claims(&claims); err != nil {
+			return identity{}, err
+		}
+	default:
+		return identity{}, errors.New("the identity provider returned neither an id token nor a userinfo endpoint")
+	}
+
+	return u.identityFromClaims(claims)
 }
 
 func jwtSubject(raw string) string {
