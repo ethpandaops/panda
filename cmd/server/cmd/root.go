@@ -17,7 +17,7 @@ var rootCmd = &cobra.Command{
 	Use:   "panda-server",
 	Short: "panda server for Ethereum network analytics",
 	Long: `A panda server that provides AI assistants with Ethereum network analytics
-capabilities including ClickHouse blockchain data, Prometheus metrics, Loki logs,
+capabilities including ClickHouse blockchain data, Prometheus metrics,
 and Ethereum node APIs.`,
 	PersistentPreRunE: func(_ *cobra.Command, _ []string) error {
 		level, err := logrus.ParseLevel(logLevel)

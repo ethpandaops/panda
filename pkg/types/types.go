@@ -5,7 +5,7 @@ package types
 // DatasourceInfo describes a configured datasource for the
 // datasources:// MCP resources.
 type DatasourceInfo struct {
-	// Type is the datasource type (e.g. "clickhouse", "prometheus", "loki").
+	// Type is the datasource type (e.g. "clickhouse", "prometheus").
 	Type string `json:"type"`
 	// Name is the logical name of the datasource.
 	Name string `json:"name"`
@@ -48,7 +48,7 @@ type Example struct {
 	Description string `json:"description" yaml:"description"`
 	Query       string `json:"query" yaml:"query"`
 	// Target identifies the datasource the example runs against: a ClickHouse
-	// cluster name, or a Prometheus/Loki datasource name.
+	// cluster name, or a Prometheus datasource name.
 	Target string `json:"target" yaml:"target"`
 	// Dataset is the knowledge pack the example ships in (e.g. xatu-raw). It is
 	// stamped by the datasets module at load time, never authored in YAML.

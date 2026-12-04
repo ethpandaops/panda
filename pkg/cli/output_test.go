@@ -68,10 +68,9 @@ func TestParseClickHouseTSV(t *testing.T) {
 
 func TestFormatLabelSet(t *testing.T) {
 	tests := []struct {
-		name        string
-		labels      map[string]string
-		quoteValues bool
-		want        string
+		name   string
+		labels map[string]string
+		want   string
 	}{
 		{
 			name:   "empty",
@@ -79,22 +78,15 @@ func TestFormatLabelSet(t *testing.T) {
 			want:   "{}",
 		},
 		{
-			name:        "sorted bare values",
-			labels:      map[string]string{"b": "2", "a": "1"},
-			quoteValues: false,
-			want:        "{a=1, b=2}",
-		},
-		{
-			name:        "sorted quoted values",
-			labels:      map[string]string{"job": "node", "app": "beacon"},
-			quoteValues: true,
-			want:        `{app="beacon", job="node"}`,
+			name:   "sorted quoted values",
+			labels: map[string]string{"job": "node", "app": "beacon"},
+			want:   `{app="beacon", job="node"}`,
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			assert.Equal(t, tt.want, formatLabelSet(tt.labels, tt.quoteValues))
+			assert.Equal(t, tt.want, formatLabelSet(tt.labels))
 		})
 	}
 }

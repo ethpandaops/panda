@@ -88,7 +88,7 @@ func (s *service) readCallerDatasources(ctx context.Context, w http.ResponseWrit
 
 	matched := []types.DatasourceInfo{}
 
-	for _, info := range slices.Concat(datasources.ClickHouseInfo, datasources.PrometheusInfo, datasources.LokiInfo, datasources.BenchmarkoorInfo) {
+	for _, info := range slices.Concat(datasources.ClickHouseInfo, datasources.PrometheusInfo, datasources.BenchmarkoorInfo) {
 		if kind == "list" || info.Type == kind {
 			matched = append(matched, info)
 		}

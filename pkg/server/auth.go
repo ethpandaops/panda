@@ -18,6 +18,10 @@ import (
 // approval when the provider does not advertise an expiry.
 const minLoginPollWindow = 5 * time.Minute
 
+// loginDiscoveryTimeout bounds the datasource refresh a completed login waits
+// for before it reports success.
+const loginDiscoveryTimeout = time.Minute
+
 // credentialTarget is the resolved proxy auth configuration the controller
 // operates against. It mirrors the values the proxy client uses to build its
 // own credential store so both resolve to the same on-disk credential file.
@@ -42,6 +46,10 @@ type credentialController struct {
 	// production they build the real OAuth client and on-disk store.
 	newClient func(credentialTarget) authclient.Client
 	newStore  func(credentialTarget, authclient.Client) authstore.Store
+
+	// discover refreshes the proxy datasources once a login has saved new
+	// tokens, so the login only reports success once they are listed.
+	discover func(context.Context) error
 
 	mu      sync.Mutex
 	pending *pendingLogin
@@ -199,10 +207,11 @@ func (c *credentialController) Stop() {
 	c.pending = nil
 }
 
-// runLogin polls for device approval and persists the resulting tokens. The
-// terminal state and the credential write are committed under the lock only if
-// this attempt is still the current pending login, so a logout or a newer login
-// that supersedes it can neither be clobbered nor re-authenticated by a
+// runLogin polls for device approval, persists the resulting tokens, and
+// refreshes the proxy datasources with them before reporting success. Each state
+// change and the credential write are committed under the lock only if this
+// attempt is still the current pending login, so a logout or a newer login that
+// supersedes it can neither be clobbered nor re-authenticated by a
 // late-returning poll.
 func (c *credentialController) runLogin(
 	ctx context.Context,
@@ -213,30 +222,57 @@ func (c *credentialController) runLogin(
 	defer p.cancel()
 
 	tokens, err := client.PollDeviceLogin(ctx, device)
+	if !c.saveLogin(client, tokens, err, p) {
+		return
+	}
+
+	if c.discover != nil {
+		discoverCtx, cancel := context.WithTimeout(context.Background(), loginDiscoveryTimeout)
+		if err := c.discover(discoverCtx); err != nil {
+			c.log.WithError(err).Warn("Datasource discovery after login failed; background refresh will retry")
+		}
+
+		cancel()
+	}
 
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
-	// Superseded by a newer login or cancelled by logout; drop the result.
+	if c.pending == p {
+		p.state = serverapi.AuthLoginAuthenticated
+	}
+}
+
+// saveLogin records a failed poll or persists the tokens, and reports whether
+// the login succeeded and is still the current one.
+func (c *credentialController) saveLogin(
+	client authclient.Client,
+	tokens *authclient.Tokens,
+	pollErr error,
+	p *pendingLogin,
+) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
 	if c.pending != p {
-		return
+		return false
 	}
 
-	if err != nil {
+	if pollErr != nil {
 		p.state = serverapi.AuthLoginError
-		p.err = err.Error()
+		p.err = pollErr.Error()
 
-		return
+		return false
 	}
 
 	if saveErr := c.newStore(c.target, client).Save(tokens); saveErr != nil {
 		p.state = serverapi.AuthLoginError
 		p.err = saveErr.Error()
 
-		return
+		return false
 	}
 
-	p.state = serverapi.AuthLoginAuthenticated
+	return true
 }
 
 // handleAuthStatus reports the server's credential state (GET /api/v1/auth/status).

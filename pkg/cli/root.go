@@ -88,6 +88,10 @@ var rootCmd = &cobra.Command{
 			go backgroundUpdateCheck()
 		}
 
+		if shouldCheckLogin(cmd) {
+			checkLoginOnFirstRun(cmd)
+		}
+
 		return nil
 	},
 	PersistentPostRunE: func(cmd *cobra.Command, _ []string) error {
@@ -136,6 +140,22 @@ func executeWithSignals() error {
 	}
 
 	return err
+}
+
+// noArgs rejects positional arguments, and names the flag meant when a chat
+// app or editor turned its leading "--" into a dash character.
+func noArgs(cmd *cobra.Command, args []string) error {
+	if len(args) == 0 {
+		return nil
+	}
+
+	for _, arg := range args {
+		if flag := strings.TrimLeft(arg, "\u2010\u2011\u2012\u2013\u2014\u2015\u2212"); flag != arg {
+			return fmt.Errorf("unexpected argument %q: did you mean --%s? Type the flag with two hyphens; chat apps often turn \"--\" into a dash", arg, flag)
+		}
+	}
+
+	return fmt.Errorf("'panda %s' takes no arguments, got %q", cmd.Name(), args[0])
 }
 
 func unknownCommandHint(err error) string {

@@ -201,17 +201,6 @@ prometheus:
     allowed_orgs:
       - ethpandaops
 
-# Loki instances. Only the query, label, series and index/stats read APIs are
-# forwarded (docs/deployments.md).
-loki:
-  - name: primary
-    description: "Primary Loki instance"
-    url: "${LOKI_URL}"
-    username: "${LOKI_USERNAME}"
-    password: "${LOKI_PASSWORD}"
-    allowed_orgs:
-      - ethpandaops
-
 # Benchmarkoor: execution-client benchmark results (read-only API key, bmk_...)
 # benchmarkoor:
 #   - name: production

@@ -9,7 +9,7 @@ metadata:
 
 # Create New Module
 
-Use this when adding a new integration like ClickHouse, Prometheus, Loki, Dora, or Ethnode.
+Use this when adding a new integration like ClickHouse, Prometheus, Dora, or Ethnode.
 The architecture is **module + server operations**, not plugins + bespoke proxy endpoints.
 
 ## Files To Create
@@ -34,7 +34,7 @@ Add these when needed:
 
 ## Copy From
 
-- `modules/prometheus/` or `modules/loki/` for simple JSON passthrough APIs
+- `modules/prometheus/` for simple JSON passthrough APIs
 - `modules/clickhouse/` for streamed table results and datasource discovery
 - `modules/dora/` or `modules/ethnode/` for external HTTP APIs with curated helpers
 

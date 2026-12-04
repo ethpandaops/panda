@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -16,6 +18,7 @@ import (
 	"time"
 
 	"github.com/sirupsen/logrus"
+	logtest "github.com/sirupsen/logrus/hooks/test"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -1091,7 +1094,6 @@ func TestServerStripsCallerCredentialsBeforeBackends(t *testing.T) {
 		Auth:       AuthConfig{Mode: AuthModeNone},
 		ClickHouse: []ClickHouseClusterConfig{{BaseDatasourceConfig: BaseDatasourceConfig{Name: "xatu"}, Host: backendURL.Hostname(), Port: port}},
 		Prometheus: []PrometheusInstanceConfig{{BaseDatasourceConfig: BaseDatasourceConfig{Name: "metrics"}, URL: backend.URL}},
-		Loki:       []LokiInstanceConfig{{BaseDatasourceConfig: BaseDatasourceConfig{Name: "logs"}, URL: backend.URL}},
 	}
 	cfg.ApplyDefaults()
 
@@ -1101,7 +1103,6 @@ func TestServerStripsCallerCredentialsBeforeBackends(t *testing.T) {
 	for path, datasource := range map[string]string{
 		"/clickhouse/":                     "xatu",
 		"/prometheus/api/v1/query?query=1": "metrics",
-		"/loki/loki/api/v1/labels":         "logs",
 	} {
 		req := httptest.NewRequest(http.MethodGet, path, nil)
 		req.Header.Set(handlers.DatasourceHeader, datasource)
@@ -1116,9 +1117,46 @@ func TestServerStripsCallerCredentialsBeforeBackends(t *testing.T) {
 	mu.Lock()
 	defer mu.Unlock()
 
-	require.Len(t, seen, 3)
+	require.Len(t, seen, 2)
 	for path, header := range seen {
 		assert.Empty(t, header.Values(DelegationHeader), path)
 		assert.Empty(t, header.Values("Authorization"), path)
 	}
+}
+
+func TestServerStartsWithLegacyLokiConfig(t *testing.T) {
+	t.Parallel()
+
+	path := filepath.Join(t.TempDir(), "proxy-config.yaml")
+	require.NoError(t, os.WriteFile(path, []byte(`
+auth:
+  mode: none
+prometheus:
+  - name: metrics
+    url: http://prometheus:9090
+loki:
+  - name: logs
+    url: http://loki:3100
+    allowed_orgs:
+      - ethpandaops
+`), 0o600))
+
+	cfg, err := LoadServerConfig(path)
+	require.NoError(t, err)
+
+	log, hook := logtest.NewNullLogger()
+	srv, err := newServer(log, *cfg, "http://proxy.test", "18081")
+	require.NoError(t, err)
+
+	var warned bool
+	for _, entry := range hook.AllEntries() {
+		warned = warned || (entry.Level == logrus.WarnLevel && strings.Contains(entry.Message, "loki"))
+	}
+	assert.True(t, warned, "expected a warning about the ignored loki block")
+
+	req := httptest.NewRequest(http.MethodGet, "/loki/loki/api/v1/labels", nil)
+	req.Header.Set(handlers.DatasourceHeader, "logs")
+	rec := httptest.NewRecorder()
+	srv.mux.ServeHTTP(rec, req)
+	assert.Equal(t, http.StatusNotFound, rec.Code)
 }

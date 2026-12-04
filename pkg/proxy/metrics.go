@@ -204,12 +204,6 @@ func (s *server) metricsDatasourceLabel(dsType, candidate string) string {
 				return candidate
 			}
 		}
-	case "loki":
-		for _, cfg := range s.cfg.Loki {
-			if cfg.Name == candidate {
-				return candidate
-			}
-		}
 	}
 
 	return "unknown"
@@ -270,8 +264,6 @@ func extractDatasourceType(path string) string {
 		return "clickhouse"
 	case "prometheus":
 		return "prometheus"
-	case "loki":
-		return "loki"
 	case "beacon", "execution":
 		return "ethnode"
 	case "benchmarkoor":

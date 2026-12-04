@@ -53,6 +53,7 @@ By default, upgrades everything. Use flags to limit scope:
   panda upgrade --cli-only    # only upgrade the CLI binary
   panda upgrade --server-only # only upgrade the server container
   panda upgrade --pre-release # accept pre-release builds (release candidates)`,
+	Args: noArgs,
 	RunE: runUpgrade,
 }
 
@@ -218,8 +219,24 @@ func downloadAndReplaceBinary(ctx context.Context, release *github.Release) erro
 	return nil
 }
 
-// upgradeServer regenerates the compose file, pulls images, and restarts.
+// upgradeServer regenerates the compose file, pulls images, and restarts. It
+// first moves a proxy login the proxy no longer uses onto the one it
+// advertises, so the restarted server loads it.
 func upgradeServer(ctx context.Context) error {
+	migration, migrationErr := migrateProxyLogin(ctx)
+	switch {
+	case migrationErr == nil:
+		recordLoginCheck()
+	case !errors.Is(migrationErr, errProxyLoginUnknown):
+		recordLoginCheck()
+		warnLoginMigrationFailed(migrationErr)
+	}
+
+	if migration != nil {
+		migration.printSummary()
+		fmt.Println()
+	}
+
 	fmt.Println("Regenerating docker-compose.yaml...")
 
 	if err := regenerateComposeFile(); err != nil {
@@ -236,12 +253,20 @@ func upgradeServer(ctx context.Context) error {
 
 	fmt.Println("Restarting server...")
 
-	return runComposeAndWait(
+	if err := runComposeAndWait(
 		ctx,
 		compose,
-		[]string{"up", "-d"},
+		[]string{"up", "-d", "--force-recreate"},
 		defaultServerHealthWaitTimeout,
-	)
+	); err != nil {
+		return err
+	}
+
+	if migration != nil {
+		migration.signIn(ctx, true, true)
+	}
+
+	return nil
 }
 
 // regenerateComposeFile overwrites the docker-compose.yaml with the

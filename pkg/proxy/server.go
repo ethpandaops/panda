@@ -52,9 +52,6 @@ type Server interface {
 
 	// PrometheusDatasources returns the list of Prometheus datasource names.
 	PrometheusDatasources() []string
-
-	// LokiDatasources returns the list of Loki datasource names.
-	LokiDatasources() []string
 }
 
 // server implements the Server interface.
@@ -74,7 +71,6 @@ type server struct {
 
 	clickhouseHandler   *handlers.ClickHouseHandler
 	prometheusHandler   *handlers.PrometheusHandler
-	lokiHandler         *handlers.LokiHandler
 	ethNodeHandler      *handlers.EthNodeHandler
 	faucetHandler       *handlers.FaucetHandler
 	benchmarkoorHandler *handlers.BenchmarkoorHandler
@@ -194,7 +190,7 @@ func newServer(log logrus.FieldLogger, cfg ServerConfig, hostURL, port string) (
 	s.authorizer = authorizer
 
 	// Create handlers from config.
-	chConfigs, promConfigs, lokiConfigs, ethNodeConfig := cfg.ToHandlerConfigs()
+	chConfigs, promConfigs, ethNodeConfig := cfg.ToHandlerConfigs()
 	s.staticClickHouseNames = clickHouseConfigNameSet(chConfigs)
 	s.dynamicClickHouseNames = make(map[string]struct{})
 	s.staticAutodiscoverWarns = make(map[string]struct{})
@@ -205,10 +201,6 @@ func newServer(log logrus.FieldLogger, cfg ServerConfig, hostURL, port string) (
 
 	if len(promConfigs) > 0 {
 		s.prometheusHandler = handlers.NewPrometheusHandler(log, promConfigs)
-	}
-
-	if len(lokiConfigs) > 0 {
-		s.lokiHandler = handlers.NewLokiHandler(log, lokiConfigs)
 	}
 
 	if ethNodeConfig != nil {
@@ -237,6 +229,10 @@ func newServer(log logrus.FieldLogger, cfg ServerConfig, hostURL, port string) (
 			RequestsPerMinute: uploadsRefillPerMinute,
 			BurstSize:         uploadsBurst,
 		})
+	}
+
+	if cfg.Loki != nil {
+		log.Warn("loki is no longer supported; ignoring the loki config block")
 	}
 
 	// Create embedding service if configured.
@@ -382,10 +378,6 @@ func (s *server) registerRoutes() {
 		s.handleSubtreeRoute("/prometheus", s.metricsMiddleware(chain(s.prometheusHandler)))
 	}
 
-	if s.lokiHandler != nil {
-		s.handleSubtreeRoute("/loki", s.metricsMiddleware(chain(s.lokiHandler)))
-	}
-
 	if s.ethNodeHandler != nil {
 		s.handleSubtreeRoute("/beacon", s.metricsMiddleware(chain(s.ethNodeHandler)))
 		s.handleSubtreeRoute("/execution", s.metricsMiddleware(chain(s.ethNodeHandler)))
@@ -467,12 +459,11 @@ func (s *server) buildMiddlewareChain() func(http.Handler) http.Handler {
 //
 // Datasource identity is carried solely by the *Info fields. The wire format
 // additionally emits and accepts a parallel name-only list per type
-// (clickhouse/prometheus/loki) for compatibility with older peers; that list
+// (clickhouse/prometheus) for compatibility with older peers; that list
 // is derived from the *Info fields and never stored separately.
 type DatasourcesResponse struct {
 	ClickHouseInfo     []types.DatasourceInfo `json:"clickhouse_info,omitempty"`
 	PrometheusInfo     []types.DatasourceInfo `json:"prometheus_info,omitempty"`
-	LokiInfo           []types.DatasourceInfo `json:"loki_info,omitempty"`
 	BenchmarkoorInfo   []types.DatasourceInfo `json:"benchmarkoor_info,omitempty"`
 	EthNodeAvailable   bool                   `json:"ethnode_available,omitempty"`
 	EmbeddingAvailable bool                   `json:"embedding_available,omitempty"`
@@ -484,10 +475,8 @@ type DatasourcesResponse struct {
 type datasourcesResponseWire struct {
 	ClickHouse         []string               `json:"clickhouse,omitempty"`
 	Prometheus         []string               `json:"prometheus,omitempty"`
-	Loki               []string               `json:"loki,omitempty"`
 	ClickHouseInfo     []types.DatasourceInfo `json:"clickhouse_info,omitempty"`
 	PrometheusInfo     []types.DatasourceInfo `json:"prometheus_info,omitempty"`
-	LokiInfo           []types.DatasourceInfo `json:"loki_info,omitempty"`
 	BenchmarkoorInfo   []types.DatasourceInfo `json:"benchmarkoor_info,omitempty"`
 	EthNodeAvailable   bool                   `json:"ethnode_available,omitempty"`
 	EmbeddingAvailable bool                   `json:"embedding_available,omitempty"`
@@ -500,10 +489,8 @@ func (d DatasourcesResponse) MarshalJSON() ([]byte, error) {
 	return json.Marshal(datasourcesResponseWire{
 		ClickHouse:         datasourceNames(d.ClickHouseInfo),
 		Prometheus:         datasourceNames(d.PrometheusInfo),
-		Loki:               datasourceNames(d.LokiInfo),
 		ClickHouseInfo:     d.ClickHouseInfo,
 		PrometheusInfo:     d.PrometheusInfo,
-		LokiInfo:           d.LokiInfo,
 		BenchmarkoorInfo:   d.BenchmarkoorInfo,
 		EthNodeAvailable:   d.EthNodeAvailable,
 		EmbeddingAvailable: d.EmbeddingAvailable,
@@ -521,7 +508,6 @@ func (d *DatasourcesResponse) UnmarshalJSON(data []byte) error {
 
 	d.ClickHouseInfo = infoFromWire("clickhouse", wire.ClickHouseInfo, wire.ClickHouse)
 	d.PrometheusInfo = infoFromWire("prometheus", wire.PrometheusInfo, wire.Prometheus)
-	d.LokiInfo = infoFromWire("loki", wire.LokiInfo, wire.Loki)
 	d.BenchmarkoorInfo = normalizeInfo("benchmarkoor", wire.BenchmarkoorInfo, "")
 	d.EthNodeAvailable = wire.EthNodeAvailable
 	d.EmbeddingAvailable = wire.EmbeddingAvailable
@@ -562,7 +548,6 @@ func (s *server) handleDatasources(w http.ResponseWriter, r *http.Request) {
 	info := DatasourcesResponse{
 		ClickHouseInfo:     s.ClickHouseDatasourceInfo(),
 		PrometheusInfo:     s.PrometheusDatasourceInfo(),
-		LokiInfo:           s.LokiDatasourceInfo(),
 		BenchmarkoorInfo:   s.BenchmarkoorDatasourceInfo(),
 		EthNodeAvailable:   s.EthNodeAvailable(),
 		EmbeddingAvailable: s.EmbeddingAvailable(),
@@ -617,7 +602,6 @@ func (s *server) handleAccess(w http.ResponseWriter, r *http.Request) {
 	info := DatasourcesResponse{
 		ClickHouseInfo:   s.ClickHouseDatasourceInfo(),
 		PrometheusInfo:   s.PrometheusDatasourceInfo(),
-		LokiInfo:         s.LokiDatasourceInfo(),
 		BenchmarkoorInfo: s.BenchmarkoorDatasourceInfo(),
 		EthNodeAvailable: s.EthNodeAvailable(),
 	}
@@ -625,7 +609,7 @@ func (s *server) handleAccess(w http.ResponseWriter, r *http.Request) {
 
 	resp := AccessResponse{Datasources: []AccessDatasource{}, Workflows: []AccessWorkflow{}, Features: []string{}}
 
-	for _, list := range [][]types.DatasourceInfo{info.ClickHouseInfo, info.PrometheusInfo, info.LokiInfo, info.BenchmarkoorInfo} {
+	for _, list := range [][]types.DatasourceInfo{info.ClickHouseInfo, info.PrometheusInfo, info.BenchmarkoorInfo} {
 		for _, ds := range list {
 			resp.Datasources = append(resp.Datasources, AccessDatasource{
 				ID:          ds.Type + "/" + ds.Name,
@@ -1210,43 +1194,6 @@ func (s *server) PrometheusDatasourceInfo() []types.DatasourceInfo {
 		info.Metadata = metadataValue("url", prom.URL)
 		if len(prom.Variants) > 0 {
 			info.Metadata = metadataValue("url", prom.Variants[0].URL)
-		}
-		result = append(result, info)
-	}
-
-	return result
-}
-
-// LokiDatasources returns the list of Loki datasource names.
-func (s *server) LokiDatasources() []string {
-	if len(s.cfg.Loki) == 0 {
-		return nil
-	}
-
-	names := make([]string, 0, len(s.cfg.Loki))
-	for _, cfg := range s.cfg.Loki {
-		names = append(names, cfg.Name)
-	}
-
-	return names
-}
-
-// LokiDatasourceInfo returns detailed Loki datasource info.
-func (s *server) LokiDatasourceInfo() []types.DatasourceInfo {
-	if len(s.cfg.Loki) == 0 {
-		return nil
-	}
-
-	result := make([]types.DatasourceInfo, 0, len(s.cfg.Loki))
-	for _, loki := range s.cfg.Loki {
-		info := types.DatasourceInfo{
-			Type:        "loki",
-			Name:        loki.Name,
-			Description: loki.Description,
-		}
-		info.Metadata = metadataValue("url", loki.URL)
-		if len(loki.Variants) > 0 {
-			info.Metadata = metadataValue("url", loki.Variants[0].URL)
 		}
 		result = append(result, info)
 	}

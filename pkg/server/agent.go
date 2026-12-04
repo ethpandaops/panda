@@ -106,7 +106,6 @@ var operationCatalog = []catalogOperation{
 	datasourceOp("prometheus", catalogOperation{ID: "prometheus.query_range", Summary: "Run a PromQL range query", Args: []operationArg{argDatasource, required("query", "string", "PromQL"), required("start", "string", "RFC3339, unix time or relative like now-1h"), required("end", "string", "RFC3339, unix time or now"), required("step", "string", "Resolution, e.g. 30s or 5m")}}),
 	datasourceOp("prometheus", catalogOperation{ID: "prometheus.get_labels", Summary: "List Prometheus label names", Args: []operationArg{argDatasource}}),
 	datasourceOp("prometheus", catalogOperation{ID: "prometheus.get_label_values", Summary: "List values of a Prometheus label", Args: []operationArg{argDatasource, required("label", "string", "Label name")}}),
-	datasourceOp("loki", catalogOperation{ID: "loki.query", Summary: "Run a LogQL range query", Args: []operationArg{argDatasource, required("query", "string", "LogQL"), arg("start", "string", "Start time"), arg("end", "string", "End time"), arg("limit", "integer", "Max lines"), arg("direction", "string", "forward or backward")}}),
 	{ID: "network.list", Summary: "List Ethereum networks and devnets", Args: []operationArg{arg("active", "boolean", "Only active networks"), arg("devnets_only", "boolean", "Only devnets")}},
 	{ID: "network.get", Summary: "Get a network's endpoints, forks and links", Args: []operationArg{argNetwork}},
 	{ID: "dora.list_networks", Summary: "List networks with a Dora explorer"},

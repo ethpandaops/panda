@@ -1,13 +1,13 @@
 # 🐼 Panda
 
-Your gateway to the [ethpandaops](https://github.com/ethpandaops) ecosystem. It's a CLI and an MCP server that talk to ClickHouse, Prometheus, Loki, and Ethereum nodes so you don't have to wrangle credentials or know each API individually.
+Your gateway to the [ethpandaops](https://github.com/ethpandaops) ecosystem. It's a CLI and an MCP server that talk to ClickHouse, Prometheus, and Ethereum nodes so you don't have to wrangle credentials or know each API individually.
 
 Read more: https://ethpandaops.io/posts/panda/
 
 ## Architecture
 
 ```text
-panda CLI / MCP client -> panda-server (your machine) -> proxy (holds credentials) -> ClickHouse, Prometheus, Loki, Ethereum nodes
+panda CLI / MCP client -> panda-server (your machine) -> proxy (holds credentials) -> ClickHouse, Prometheus, Ethereum nodes
 ```
 
 The `panda` CLI and the server run on your machine. Credentials stay in the proxy.
@@ -31,7 +31,7 @@ This installs the `panda` CLI to `~/.local/bin/`.
 
 ### Mode 1: Hosted Proxy (recommended)
 
-Use the ethpandaops-hosted proxy at `panda-proxy.ethpandaops.io`. You get access to shared Xatu ClickHouse data, Prometheus, and Loki without managing any credentials.
+Use the ethpandaops-hosted proxy at `panda-proxy.ethpandaops.io`. You get access to shared Xatu ClickHouse data and Prometheus without managing any credentials.
 
 ```bash
 # Set up everything: pull images, write config, authenticate, start server
@@ -50,7 +50,7 @@ panda datasources
 
 ### Mode 2: Local Proxy (bring your own credentials)
 
-Run your own proxy when you have direct access to datasource credentials (ClickHouse, Prometheus, Loki, etc.).
+Run your own proxy when you have direct access to datasource credentials (ClickHouse, Prometheus, etc.).
 
 ```bash
 # 1. Initialize with your local proxy URL, skip hosted auth
@@ -89,7 +89,7 @@ panda server status
 panda datasources
 ```
 
-See [proxy-config.example.yaml](proxy-config.example.yaml) for the full set of configurable datasources (Prometheus, Loki, Ethereum nodes, etc.).
+See [proxy-config.example.yaml](proxy-config.example.yaml) for the full set of configurable datasources (Prometheus, Ethereum nodes, etc.).
 
 ### Verify it works
 

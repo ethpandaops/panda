@@ -79,7 +79,7 @@ func NewAuthorizer(log logrus.FieldLogger, cfg ServerConfig) (*Authorizer, error
 		authRequired: cfg.Auth.Mode != AuthModeNone && cfg.Auth.Mode != "",
 		entities:     types.EntityMap{},
 		resourceKeys: map[types.EntityUID]string{},
-		rules:        make(map[string][]datasourceVariantRule, len(cfg.ClickHouse)+len(cfg.Prometheus)+len(cfg.Loki)+4),
+		rules:        make(map[string][]datasourceVariantRule, len(cfg.ClickHouse)+len(cfg.Prometheus)+4),
 	}
 
 	policies, err := ParsePolicies(cfg.Authorization.Policies)
@@ -97,10 +97,6 @@ func NewAuthorizer(log logrus.FieldLogger, cfg ServerConfig) (*Authorizer, error
 
 	for _, ds := range cfg.Prometheus {
 		a.addDatasourceRules("prometheus", ds.Name, prometheusVariantRules(ds))
-	}
-
-	for _, ds := range cfg.Loki {
-		a.addDatasourceRules("loki", ds.Name, lokiVariantRules(ds))
 	}
 
 	for _, ds := range cfg.Benchmarkoor {
@@ -294,7 +290,6 @@ func (a *Authorizer) FilterDatasources(ctx context.Context, resp DatasourcesResp
 
 	filtered.ClickHouseInfo = a.filterDatasourceList(caller, "clickhouse", resp.ClickHouseInfo)
 	filtered.PrometheusInfo = a.filterDatasourceList(caller, "prometheus", resp.PrometheusInfo)
-	filtered.LokiInfo = a.filterDatasourceList(caller, "loki", resp.LokiInfo)
 	filtered.BenchmarkoorInfo = a.filterDatasourceList(caller, "benchmarkoor", resp.BenchmarkoorInfo)
 
 	return filtered
@@ -356,7 +351,7 @@ func (a *Authorizer) routeName(ctx context.Context, dsType, dsName string) (stri
 		_, ok := a.matchingVariant(caller, ruleKey(dsType, ""), decision)
 
 		return "", ok
-	case "clickhouse", "prometheus", "loki", "benchmarkoor":
+	case "clickhouse", "prometheus", "benchmarkoor":
 		variant, ok := a.matchingVariant(caller, ruleKey(dsType, dsName), decision)
 		if !ok {
 			return "", false
@@ -543,7 +538,7 @@ func (a *Authorizer) delegationContext(delegation *Delegation) *delegationContex
 }
 
 var (
-	datasourceTypes   = []string{"clickhouse", "prometheus", "loki", "benchmarkoor"}
+	datasourceTypes   = []string{"clickhouse", "prometheus", "benchmarkoor"}
 	delegableFeatures = []string{FeatureEthNode, FeatureFaucet, FeatureUploads}
 )
 
@@ -580,29 +575,6 @@ func clickHouseVariantRules(ds ClickHouseClusterConfig) []datasourceVariantRule 
 }
 
 func prometheusVariantRules(ds PrometheusInstanceConfig) []datasourceVariantRule {
-	if len(ds.Variants) == 0 {
-		return []datasourceVariantRule{{
-			routeName:   ds.Name,
-			allowedOrgs: append([]string(nil), ds.AllowedOrgs...),
-			metadata:    metadataValue("url", ds.URL),
-		}}
-	}
-
-	rules := make([]datasourceVariantRule, 0, len(ds.Variants))
-	for i, variant := range ds.Variants {
-		rules = append(rules, datasourceVariantRule{
-			routeName:   datasourceVariantRouteName(ds.Name, i),
-			allowedOrgs: append([]string(nil), variant.AllowedOrgs...),
-			metadata:    metadataValue("url", variant.URL),
-			isVariant:   true,
-			variantName: variant.Name,
-		})
-	}
-
-	return rules
-}
-
-func lokiVariantRules(ds LokiInstanceConfig) []datasourceVariantRule {
 	if len(ds.Variants) == 0 {
 		return []datasourceVariantRule{{
 			routeName:   ds.Name,

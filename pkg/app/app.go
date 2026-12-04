@@ -28,7 +28,6 @@ import (
 	ethnodemodule "github.com/ethpandaops/panda/modules/ethnode"
 	evmmodule "github.com/ethpandaops/panda/modules/evm"
 	forkymodule "github.com/ethpandaops/panda/modules/forky"
-	lokimodule "github.com/ethpandaops/panda/modules/loki"
 	prometheusmodule "github.com/ethpandaops/panda/modules/prometheus"
 	tracoormodule "github.com/ethpandaops/panda/modules/tracoor"
 )
@@ -204,7 +203,6 @@ func (a *App) registerModules() *module.Registry {
 	reg.Add(ethnodemodule.New())
 	reg.Add(evmmodule.New())
 	reg.Add(forkymodule.New())
-	reg.Add(lokimodule.New())
 	reg.Add(prometheusmodule.New())
 	reg.Add(tracoormodule.New())
 
@@ -546,7 +544,6 @@ func (a *App) discoveredDatasources(proxyClient proxy.Client) []types.Datasource
 	var discovered []types.DatasourceInfo
 	discovered = append(discovered, proxyClient.ClickHouseDatasourceInfo()...)
 	discovered = append(discovered, proxyClient.PrometheusDatasourceInfo()...)
-	discovered = append(discovered, proxyClient.LokiDatasourceInfo()...)
 	discovered = append(discovered, proxyClient.EthNodeDatasourceInfo()...)
 	discovered = append(discovered, proxyClient.BenchmarkoorDatasourceInfo()...)
 

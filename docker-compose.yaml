@@ -50,10 +50,6 @@ services:
       - PROMETHEUS_DEVNETS_URL=${PROMETHEUS_DEVNETS_URL}
       - PROMETHEUS_DEVNETS_USERNAME=${PROMETHEUS_DEVNETS_USERNAME}
       - PROMETHEUS_DEVNETS_PASSWORD=${PROMETHEUS_DEVNETS_PASSWORD}
-      # Loki
-      - LOKI_URL=${LOKI_URL}
-      - LOKI_USERNAME=${LOKI_USERNAME}
-      - LOKI_PASSWORD=${LOKI_PASSWORD}
       # Ethereum node API (beacon/execution)
       - ETHPANDAOPS_ETHNODE_USERNAME=${ETHPANDAOPS_ETHNODE_USERNAME}
       - ETHPANDAOPS_ETHNODE_PASSWORD=${ETHPANDAOPS_ETHNODE_PASSWORD}
@@ -101,7 +97,7 @@ networks:
     driver: bridge
 
   # Not marked internal so containers can resolve external DNS for
-  # ClickHouse, Prometheus, and Loki connections.
+  # ClickHouse and Prometheus connections.
   ethpandaops-panda-internal:
     name: ethpandaops-panda-internal    # Prevent project-name prefix
     driver: bridge

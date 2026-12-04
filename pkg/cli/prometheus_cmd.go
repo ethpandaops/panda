@@ -245,7 +245,7 @@ func printPromResult(data []byte) error {
 			continue
 		}
 
-		metric := formatLabelSet(entry.Metric, true)
+		metric := formatLabelSet(entry.Metric)
 
 		if len(entry.Value) == 2 {
 			fmt.Printf("%s => %v\n", metric, entry.Value[1])

@@ -369,7 +369,7 @@ func TestDelegationCapsAuthorization(t *testing.T) {
 		},
 		"core agent granted unknown entries": {
 			caller: caller{groups: core, perm: &DelegatedPermissions{
-				Datasources: []string{"clickhouse/missing", "loki/xatu", "xatu", "clickhouse/split#public", "ethnode/", "/xatu"},
+				Datasources: []string{"clickhouse/missing", "graphite/xatu", "xatu", "clickhouse/split#public", "ethnode/", "/xatu"},
 				Workflows:   []string{"wf-c", "org/repo"},
 				Features:    []string{"github", "teleport", "Faucet"},
 			}},
@@ -688,13 +688,12 @@ func TestDelegatedReadReachesOnlyDatasourceReadEndpoints(t *testing.T) {
 	t.Cleanup(backend.Close)
 
 	everyone := BaseDatasourceConfig{AllowedOrgs: []string{AllowAllAuthenticated}}
-	metrics, logs := everyone, everyone
-	metrics.Name, logs.Name = "metrics", "logs"
+	metrics := everyone
+	metrics.Name = "metrics"
 
 	cfg := ServerConfig{
 		Auth:       AuthConfig{Mode: AuthModeNone},
 		Prometheus: []PrometheusInstanceConfig{{BaseDatasourceConfig: metrics, URL: backend.URL}},
-		Loki:       []LokiInstanceConfig{{BaseDatasourceConfig: logs, URL: backend.URL}},
 	}
 	cfg.ApplyDefaults()
 
@@ -702,7 +701,7 @@ func TestDelegatedReadReachesOnlyDatasourceReadEndpoints(t *testing.T) {
 	require.NoError(t, err)
 
 	agent := &AuthUser{Issuer: "https://issuer.example", Subject: "s", Username: "s", Delegation: &Delegation{Client: "agent", Grant: "g", Permissions: DelegatedPermissions{
-		Datasources: []string{"prometheus/metrics", "loki/logs"},
+		Datasources: []string{"prometheus/metrics"},
 	}}}
 
 	for _, tt := range []struct {
@@ -712,9 +711,6 @@ func TestDelegatedReadReachesOnlyDatasourceReadEndpoints(t *testing.T) {
 		{method: http.MethodGet, path: "/prometheus/api/v1/query?query=up", datasource: "metrics", want: http.StatusOK},
 		{method: http.MethodPost, path: "/prometheus/api/v1/write", datasource: "metrics", want: http.StatusForbidden},
 		{method: http.MethodPost, path: "/prometheus/api/v1/admin/tsdb/delete_series", datasource: "metrics", want: http.StatusForbidden},
-		{method: http.MethodGet, path: "/loki/loki/api/v1/query_range?query=x", datasource: "logs", want: http.StatusOK},
-		{method: http.MethodPost, path: "/loki/loki/api/v1/push", datasource: "logs", want: http.StatusForbidden},
-		{method: http.MethodGet, path: "/loki/flush", datasource: "logs", want: http.StatusForbidden},
 	} {
 		req := httptest.NewRequest(tt.method, tt.path, strings.NewReader("x"))
 		req.Header.Set(handlers.DatasourceHeader, tt.datasource)
@@ -752,7 +748,6 @@ func TestAccessListsWhatThePersonMayGrant(t *testing.T) {
 		}},
 		ClickHouse: []ClickHouseClusterConfig{clickhouse("xatu", "Xatu data", everyone), clickhouse("raw", "Raw data", core)},
 		Prometheus: []PrometheusInstanceConfig{{BaseDatasourceConfig: BaseDatasourceConfig{Name: "metrics", AllowedOrgs: members}, URL: "http://example.com"}},
-		Loki:       []LokiInstanceConfig{{BaseDatasourceConfig: BaseDatasourceConfig{Name: "logs", AllowedOrgs: core}, URL: "http://example.com"}},
 		EthNode:    &EthNodeInstanceConfig{BaseDatasourceConfig: BaseDatasourceConfig{AllowedOrgs: everyone}, Username: "u", Password: "p"},
 		Faucet:     &FaucetInstanceConfig{Username: "u", Password: "p", AllowedOrgs: core},
 		Uploads:    &UploadsConfig{Bucket: "b", Endpoint: "http://uploads.example.com", PublicBaseURL: "https://uploads.example.com", AllowedOrgs: members},

@@ -30,7 +30,7 @@ type datasourceProxy struct {
 }
 
 // datasourceHandler is a generic reverse-proxy handler keyed by the X-Datasource
-// header. The concrete ClickHouse/Prometheus/Loki handlers build their per-type
+// header. The concrete ClickHouse/Prometheus handlers build their per-type
 // upstreams and delegate request routing here.
 type datasourceHandler struct {
 	log         logrus.FieldLogger
@@ -38,13 +38,11 @@ type datasourceHandler struct {
 	pathPrefix  string
 	datasources map[string]*datasourceProxy
 	endpoints   *readEndpoints
-	dropHeaders []string
 }
 
 type readEndpoints struct {
-	acceptsPost     map[string]bool
-	labelValues     *regexp.Regexp
-	labelValuesPost bool
+	acceptsPost map[string]bool
+	labelValues *regexp.Regexp
 }
 
 func (e *readEndpoints) allows(method, path string) bool {
@@ -55,7 +53,6 @@ func (e *readEndpoints) allows(method, path string) bool {
 			return false
 		}
 
-		post = e.labelValuesPost
 	}
 
 	return method == http.MethodGet || (post && method == http.MethodPost)
@@ -106,10 +103,6 @@ func (h *datasourceHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	r.URL.Path = path
-
-	for _, header := range h.dropHeaders {
-		r.Header.Del(header)
-	}
 
 	if datasource.timeout > 0 {
 		timeoutCtx, cancel := context.WithTimeout(r.Context(), datasource.timeout)
