@@ -16,7 +16,7 @@ panda -> server -> proxy/proxies -> datasources
 
 - `panda`: local CLI that talks to `server` over HTTP.
 - `server`: runs MCP transports, the CLI-facing HTTP API, and search.
-- `proxy`: credential boundary for ClickHouse, Prometheus, Loki, and ethnode. The server can route across multiple configured proxies plus its embedded local proxy.
+- `proxy`: credential boundary for ClickHouse, Prometheus, and ethnode. The server can route across multiple configured proxies plus its embedded local proxy.
 - `modules`: datasource integrations, docs, resources, examples, and schema discovery.
 
 ## Local Docker Compose
@@ -75,8 +75,8 @@ This is the recommended external-user shape when you do not want to run servers 
 With proxy auth enabled (`auth.mode: oauth` or `oidc`), the proxy authorizes
 every request default-deny against `allowed_orgs`:
 
-- each datasource (`clickhouse`, `prometheus`, `loki`, `benchmarkoor`), or
-  each of its `variants`, needs its own `allowed_orgs`
+- each datasource (`clickhouse`, `prometheus`, `benchmarkoor`), or each of
+  its `variants`, needs its own `allowed_orgs`
 - the type-level features `ethnode`, `faucet`, `github` and `uploads` each need
   `allowed_orgs` too; `faucet.allowed_orgs` is required even when the faucet
   reuses the ethnode credential

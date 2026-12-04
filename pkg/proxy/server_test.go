@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -16,6 +18,9 @@ import (
 	"time"
 
 	"github.com/sirupsen/logrus"
+	logtest "github.com/sirupsen/logrus/hooks/test"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/ethpandaops/panda/pkg/auth"
 	"github.com/ethpandaops/panda/pkg/proxy/handlers"
@@ -1064,4 +1069,41 @@ func TestServerClickHouseQueryRoutesInNoAuthMode(t *testing.T) {
 	if string(body) != "ok" {
 		t.Fatalf("ClickHouseQuery body = %q, want ok", body)
 	}
+}
+
+func TestServerStartsWithLegacyLokiConfig(t *testing.T) {
+	t.Parallel()
+
+	path := filepath.Join(t.TempDir(), "proxy-config.yaml")
+	require.NoError(t, os.WriteFile(path, []byte(`
+auth:
+  mode: none
+prometheus:
+  - name: metrics
+    url: http://prometheus:9090
+loki:
+  - name: logs
+    url: http://loki:3100
+    allowed_orgs:
+      - ethpandaops
+`), 0o600))
+
+	cfg, err := LoadServerConfig(path)
+	require.NoError(t, err)
+
+	log, hook := logtest.NewNullLogger()
+	srv, err := newServer(log, *cfg, "http://proxy.test", "18081")
+	require.NoError(t, err)
+
+	var warned bool
+	for _, entry := range hook.AllEntries() {
+		warned = warned || (entry.Level == logrus.WarnLevel && strings.Contains(entry.Message, "loki"))
+	}
+	assert.True(t, warned, "expected a warning about the ignored loki block")
+
+	req := httptest.NewRequest(http.MethodGet, "/loki/loki/api/v1/labels", nil)
+	req.Header.Set(handlers.DatasourceHeader, "logs")
+	rec := httptest.NewRecorder()
+	srv.mux.ServeHTTP(rec, req)
+	assert.Equal(t, http.StatusNotFound, rec.Code)
 }

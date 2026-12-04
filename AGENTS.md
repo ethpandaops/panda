@@ -11,7 +11,7 @@ The architecture is:
 - `server` routes through `proxy`/`proxies`
 - each `proxy` talks to the datasources it advertises
 
-Modules provide integration-specific metadata and behavior for ClickHouse, Prometheus, Loki, Dora, Forky, Ethnode, EVM, CBT, Benchmarkoor, Tracoor, and block archive.
+Modules provide integration-specific metadata and behavior for ClickHouse, Prometheus, Dora, Forky, Ethnode, EVM, CBT, Benchmarkoor, Tracoor, and block archive.
 
 See `docs/architecture.md` for the canonical boundary definition.
 
@@ -84,14 +84,13 @@ uv run python -m scripts.repl
 
 1. `panda` calls `server` operations over the product HTTP API; MCP clients read resources and call `search` on `/mcp`
 2. `server` runs the operation through the owning module
-3. `server` routes through the proxy client/router for credentialed upstream access to ClickHouse, Prometheus, Loki, Ethnode, and Benchmarkoor
+3. `server` routes through the proxy client/router for credentialed upstream access to ClickHouse, Prometheus, Ethnode, and Benchmarkoor
 
 ### Module System
 
-Twelve compiled-in modules are registered in `pkg/app/app.go`:
+Eleven compiled-in modules are registered in `pkg/app/app.go`:
 - `clickhouse`
 - `prometheus`
-- `loki`
 - `dora`
 - `forky`
 - `ethnode`
@@ -148,7 +147,6 @@ CLI commands and groups include:
 - `forky`
 - `getting-started`
 - `init`
-- `loki`
 - `networks`
 - `prometheus`
 - `read`
@@ -231,7 +229,6 @@ datasets/          # Dataset knowledge packs (content-only module)
 modules/
   clickhouse/      # ClickHouse module
   prometheus/      # Prometheus module
-  loki/            # Loki module
   dora/            # Dora module
   forky/           # Forky module
   ethnode/         # Ethnode module

@@ -190,16 +190,6 @@ prometheus:
     allowed_orgs:
       - ethpandaops
 
-# Loki instances
-loki:
-  - name: primary
-    description: "Primary Loki instance"
-    url: "${LOKI_URL}"
-    username: "${LOKI_USERNAME}"
-    password: "${LOKI_PASSWORD}"
-    allowed_orgs:
-      - ethpandaops
-
 # Benchmarkoor: execution-client benchmark results (read-only API key, bmk_...)
 # benchmarkoor:
 #   - name: production

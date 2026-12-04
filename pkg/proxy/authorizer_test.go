@@ -32,9 +32,6 @@ func testConfig() ServerConfig {
 		Prometheus: []PrometheusInstanceConfig{
 			{BaseDatasourceConfig: BaseDatasourceConfig{Name: "internal", AllowedOrgs: []string{"ethpandaops", "sigp"}}, URL: "https://prom.example.com"},
 		},
-		Loki: []LokiInstanceConfig{
-			{BaseDatasourceConfig: BaseDatasourceConfig{Name: "logs", AllowedOrgs: []string{AllowAllAuthenticated}}, URL: "https://loki.example.com"},
-		},
 	}
 	cfg.ApplyDefaults()
 
@@ -249,7 +246,6 @@ func TestAuthorizerFilterDatasources(t *testing.T) {
 	resp := DatasourcesResponse{
 		ClickHouseInfo:     []types.DatasourceInfo{{Type: "clickhouse", Name: "restricted"}, {Type: "clickhouse", Name: "public"}, {Type: "clickhouse", Name: "unset"}, {Type: "clickhouse", Name: "unconfigured"}},
 		PrometheusInfo:     []types.DatasourceInfo{{Type: "prometheus", Name: "internal"}},
-		LokiInfo:           []types.DatasourceInfo{{Type: "loki", Name: "logs"}},
 		EmbeddingAvailable: true,
 		EmbeddingModel:     "openai/text-embedding-3-small",
 	}
@@ -268,15 +264,13 @@ func TestAuthorizerFilterDatasources(t *testing.T) {
 	filtered := authorizer.FilterDatasources(ctx, resp)
 	assert.Equal(t, []string{"restricted", "public"}, datasourceNames(filtered.ClickHouseInfo))
 	assert.Equal(t, []string{"internal"}, datasourceNames(filtered.PrometheusInfo))
-	assert.Equal(t, []string{"logs"}, datasourceNames(filtered.LokiInfo))
 	assertEmbeddingPreserved(t, filtered)
 
-	// User in sigp — should see public clickhouse + internal prometheus + logs ("*").
+	// User in sigp — should see public clickhouse + internal prometheus.
 	ctx = withAuthUser(context.Background(), &AuthUser{Groups: []string{"sigp"}})
 	filtered = authorizer.FilterDatasources(ctx, resp)
 	assert.Equal(t, []string{"public"}, datasourceNames(filtered.ClickHouseInfo))
 	assert.Equal(t, []string{"internal"}, datasourceNames(filtered.PrometheusInfo))
-	assert.Equal(t, []string{"logs"}, datasourceNames(filtered.LokiInfo))
 	assertEmbeddingPreserved(t, filtered)
 
 	// User in unknown org — only "*" datasources.
@@ -284,7 +278,6 @@ func TestAuthorizerFilterDatasources(t *testing.T) {
 	filtered = authorizer.FilterDatasources(ctx, resp)
 	assert.Equal(t, []string{"public"}, datasourceNames(filtered.ClickHouseInfo))
 	assert.Empty(t, filtered.PrometheusInfo)
-	assert.Equal(t, []string{"logs"}, datasourceNames(filtered.LokiInfo))
 	assertEmbeddingPreserved(t, filtered)
 
 	// No auth user — return everything.
@@ -344,7 +337,7 @@ func TestAuthorizerSelectsDatasourceVariants(t *testing.T) {
 	require.NoError(t, cfg.Validate())
 
 	authorizer := newTestAuthorizer(t, logrus.New(), cfg)
-	chConfigs, _, _, _ := cfg.ToHandlerConfigs()
+	chConfigs, _, _ := cfg.ToHandlerConfigs()
 	resp := DatasourcesResponse{
 		ClickHouseInfo: []types.DatasourceInfo{{Type: "clickhouse", Name: "clickhouse-raw"}},
 	}
@@ -481,22 +474,6 @@ func TestDatasourceVariantsRejectTopLevelBackendFields(t *testing.T) {
 			wantErr: `prometheus[0] "mixed" cannot mix top-level backend fields with variants`,
 		},
 		{
-			name: "loki",
-			cfg: ServerConfig{
-				Auth: AuthConfig{Mode: AuthModeNone},
-				Loki: []LokiInstanceConfig{
-					{
-						BaseDatasourceConfig: BaseDatasourceConfig{Name: "mixed"},
-						URL:                  "https://top-level.example.com",
-						Variants: []LokiInstanceVariantConfig{
-							{URL: "https://variant.example.com"},
-						},
-					},
-				},
-			},
-			wantErr: `loki[0] "mixed" cannot mix top-level backend fields with variants`,
-		},
-		{
 			name: "top-level allowed_orgs",
 			cfg: ServerConfig{
 				Auth: AuthConfig{Mode: AuthModeNone},
@@ -568,25 +545,6 @@ func TestDatasourceVariantMiddlewareRoutesToSelectedBackend(t *testing.T) {
 						{
 							BaseDatasourceConfig: BaseDatasourceConfig{Name: "prometheus-main"},
 							Variants: []PrometheusInstanceVariantConfig{
-								{AllowedOrgs: []string{"ethpandaops:Core"}, URL: internal.URL, Username: "internal"},
-								{AllowedOrgs: []string{AllowAllAuthenticated}, URL: external.URL, Username: "external"},
-							},
-						},
-					},
-				}
-			},
-		},
-		{
-			name:       "loki",
-			path:       "/loki",
-			datasource: "loki-main",
-			config: func(internal, external *httptest.Server) ServerConfig {
-				return ServerConfig{
-					Auth: AuthConfig{Mode: AuthModeNone},
-					Loki: []LokiInstanceConfig{
-						{
-							BaseDatasourceConfig: BaseDatasourceConfig{Name: "loki-main"},
-							Variants: []LokiInstanceVariantConfig{
 								{AllowedOrgs: []string{"ethpandaops:Core"}, URL: internal.URL, Username: "internal"},
 								{AllowedOrgs: []string{AllowAllAuthenticated}, URL: external.URL, Username: "external"},
 							},
@@ -717,7 +675,7 @@ func TestAuthorizerVariantWithoutAllowedOrgsIsUnreachable(t *testing.T) {
 	require.NoError(t, cfg.Validate())
 
 	authorizer := newTestAuthorizer(t, logrus.New(), cfg)
-	chConfigs, _, _, _ := cfg.ToHandlerConfigs()
+	chConfigs, _, _ := cfg.ToHandlerConfigs()
 
 	// The variant without allowed_orgs is not a catch-all.
 	otherCtx := withAuthUser(context.Background(), &AuthUser{Groups: []string{"other-org"}})

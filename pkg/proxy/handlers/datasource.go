@@ -29,7 +29,7 @@ type datasourceProxy struct {
 }
 
 // datasourceHandler is a generic reverse-proxy handler keyed by the X-Datasource
-// header. The concrete ClickHouse/Prometheus/Loki handlers build their per-type
+// header. The concrete ClickHouse/Prometheus handlers build their per-type
 // upstreams and delegate request routing here.
 type datasourceHandler struct {
 	log         logrus.FieldLogger

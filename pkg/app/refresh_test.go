@@ -315,7 +315,6 @@ func (m *fakeDiscoverableModule) OnDiscoveryReloaded(_ context.Context) error {
 type fakeProxyClient struct {
 	clickhouse   []types.DatasourceInfo
 	prometheus   []types.DatasourceInfo
-	loki         []types.DatasourceInfo
 	benchmarkoor []types.DatasourceInfo
 	ethnode      bool
 }
@@ -353,16 +352,6 @@ func (f *fakeProxyClient) PrometheusDatasources() []string {
 }
 
 func (f *fakeProxyClient) PrometheusDatasourceInfo() []types.DatasourceInfo { return f.prometheus }
-
-func (f *fakeProxyClient) LokiDatasources() []string {
-	names := make([]string, 0, len(f.loki))
-	for _, ds := range f.loki {
-		names = append(names, ds.Name)
-	}
-	return names
-}
-
-func (f *fakeProxyClient) LokiDatasourceInfo() []types.DatasourceInfo { return f.loki }
 
 func (f *fakeProxyClient) BenchmarkoorDatasourceInfo() []types.DatasourceInfo {
 	return f.benchmarkoor

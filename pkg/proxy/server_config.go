@@ -38,8 +38,9 @@ type ServerConfig struct {
 	// Prometheus holds Prometheus instance configurations.
 	Prometheus []PrometheusInstanceConfig `yaml:"prometheus,omitempty"`
 
-	// Loki holds Loki instance configurations.
-	Loki []LokiInstanceConfig `yaml:"loki,omitempty"`
+	// Loki is no longer supported. A config that still sets it starts with a
+	// warning and the block is ignored.
+	Loki any `yaml:"loki,omitempty"`
 
 	// EthNode holds Ethereum node API access configuration.
 	EthNode *EthNodeInstanceConfig `yaml:"ethnode,omitempty"`
@@ -504,7 +505,6 @@ func (b BaseDatasourceConfig) DatasourceAllowedOrgs() []string { return b.Allowe
 var (
 	_ DatasourceConfig = ClickHouseClusterConfig{}
 	_ DatasourceConfig = PrometheusInstanceConfig{}
-	_ DatasourceConfig = LokiInstanceConfig{}
 	_ DatasourceConfig = EthNodeInstanceConfig{}
 	_ DatasourceConfig = BenchmarkoorInstanceConfig{}
 )
@@ -589,27 +589,6 @@ type PrometheusInstanceConfig struct {
 
 // PrometheusInstanceVariantConfig holds one selectable Prometheus backend.
 type PrometheusInstanceVariantConfig struct {
-	// Name identifies the variant in authorization policies as
-	// Datasource::"<kind>/<datasource>#<name>". Unnamed variants use their
-	// index, which changes when variants are reordered.
-	Name        string   `yaml:"name,omitempty"`
-	AllowedOrgs []string `yaml:"allowed_orgs,omitempty"`
-	URL         string   `yaml:"url"`
-	Username    string   `yaml:"username,omitempty"`
-	Password    string   `yaml:"password,omitempty"`
-}
-
-// LokiInstanceConfig holds Loki instance configuration.
-type LokiInstanceConfig struct {
-	BaseDatasourceConfig `yaml:",inline"`
-	URL                  string                      `yaml:"url"`
-	Username             string                      `yaml:"username,omitempty"`
-	Password             string                      `yaml:"password,omitempty"`
-	Variants             []LokiInstanceVariantConfig `yaml:"variants,omitempty"`
-}
-
-// LokiInstanceVariantConfig holds one selectable Loki backend.
-type LokiInstanceVariantConfig struct {
 	// Name identifies the variant in authorization policies as
 	// Datasource::"<kind>/<datasource>#<name>". Unnamed variants use their
 	// index, which changes when variants are reordered.
@@ -940,8 +919,8 @@ func (c *ServerConfig) Validate() error {
 	}
 
 	// Validate at least one datasource is configured.
-	if len(c.ClickHouse) == 0 && len(c.Prometheus) == 0 && len(c.Loki) == 0 && c.EthNode == nil && len(c.Benchmarkoor) == 0 {
-		return fmt.Errorf("at least one datasource (clickhouse, prometheus, loki, ethnode, or benchmarkoor) must be configured")
+	if len(c.ClickHouse) == 0 && len(c.Prometheus) == 0 && c.EthNode == nil && len(c.Benchmarkoor) == 0 {
+		return fmt.Errorf("at least one datasource (clickhouse, prometheus, ethnode, or benchmarkoor) must be configured")
 	}
 
 	// Validate ClickHouse configs.
@@ -1046,42 +1025,6 @@ func (c *ServerConfig) Validate() error {
 		}
 	}
 
-	// Validate Loki configs.
-	for i, loki := range c.Loki {
-		if loki.Name == "" {
-			return fmt.Errorf("loki[%d].name is required", i)
-		}
-
-		if len(loki.Variants) > 0 {
-			if len(loki.AllowedOrgs) > 0 {
-				return fmt.Errorf("loki[%d] %q cannot set top-level allowed_orgs with variants", i, loki.Name)
-			}
-
-			if loki.URL != "" || loki.Username != "" || loki.Password != "" {
-				return fmt.Errorf("loki[%d] %q cannot mix top-level backend fields with variants", i, loki.Name)
-			}
-
-			names := make([]string, 0, len(loki.Variants))
-			for j, variant := range loki.Variants {
-				if variant.URL == "" {
-					return fmt.Errorf("loki[%d].variants[%d].url is required", i, j)
-				}
-
-				names = append(names, variant.Name)
-			}
-
-			if err := validateVariantNames(fmt.Sprintf("loki[%d]", i), names); err != nil {
-				return err
-			}
-
-			continue
-		}
-
-		if loki.URL == "" {
-			return fmt.Errorf("loki[%d].url is required", i)
-		}
-	}
-
 	return nil
 }
 
@@ -1106,7 +1049,7 @@ func (c *ServerConfig) ToBenchmarkoorHandlerConfigs() []handlers.BenchmarkoorCon
 }
 
 // ToHandlerConfigs converts the server config to handler configs.
-func (c *ServerConfig) ToHandlerConfigs() ([]handlers.ClickHouseConfig, []handlers.PrometheusConfig, []handlers.LokiConfig, *handlers.EthNodeConfig) {
+func (c *ServerConfig) ToHandlerConfigs() ([]handlers.ClickHouseConfig, []handlers.PrometheusConfig, *handlers.EthNodeConfig) {
 	// Convert ClickHouse configs.
 	chConfigs := make([]handlers.ClickHouseConfig, 0, len(c.ClickHouse))
 	for _, ch := range c.ClickHouse {
@@ -1175,33 +1118,6 @@ func (c *ServerConfig) ToHandlerConfigs() ([]handlers.ClickHouseConfig, []handle
 		})
 	}
 
-	// Convert Loki configs.
-	lokiConfigs := make([]handlers.LokiConfig, 0, len(c.Loki))
-	for _, loki := range c.Loki {
-		if len(loki.Variants) > 0 {
-			for i, variant := range loki.Variants {
-				lokiConfigs = append(lokiConfigs, handlers.LokiConfig{
-					Name:        loki.Name,
-					RouteName:   datasourceVariantRouteName(loki.Name, i),
-					Description: loki.Description,
-					URL:         variant.URL,
-					Username:    variant.Username,
-					Password:    variant.Password,
-				})
-			}
-
-			continue
-		}
-
-		lokiConfigs = append(lokiConfigs, handlers.LokiConfig{
-			Name:        loki.Name,
-			Description: loki.Description,
-			URL:         loki.URL,
-			Username:    loki.Username,
-			Password:    loki.Password,
-		})
-	}
-
 	// Convert EthNode config.
 	var ethNodeConfig *handlers.EthNodeConfig
 	if c.EthNode != nil && c.EthNode.Username != "" {
@@ -1211,7 +1127,7 @@ func (c *ServerConfig) ToHandlerConfigs() ([]handlers.ClickHouseConfig, []handle
 		}
 	}
 
-	return chConfigs, promConfigs, lokiConfigs, ethNodeConfig
+	return chConfigs, promConfigs, ethNodeConfig
 }
 
 func defaultClickHousePort(secure bool) int {

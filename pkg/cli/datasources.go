@@ -22,7 +22,7 @@ var datasourcesCmd = &cobra.Command{
 	Use:     "datasources",
 	Short:   "List available datasources from the server",
 	Long: `List all datasources exposed by the configured server, including
-ClickHouse, Prometheus, Loki, Ethnode, and other discovered types.
+ClickHouse, Prometheus, Ethnode, and other discovered types.
 
 Examples:
   panda datasources                     # List all datasources
@@ -34,11 +34,11 @@ Examples:
 
 func init() {
 	rootCmd.AddCommand(datasourcesCmd)
-	datasourcesCmd.Flags().StringVar(&datasourcesType, "type", "", "Filter by type (clickhouse, prometheus, loki, ethnode, benchmarkoor)")
+	datasourcesCmd.Flags().StringVar(&datasourcesType, "type", "", "Filter by type (clickhouse, prometheus, ethnode, benchmarkoor)")
 	datasourcesCmd.Flags().BoolVar(&datasourcesDetails, "details", false, "Include datasource descriptions in text output")
 
 	_ = datasourcesCmd.RegisterFlagCompletionFunc("type", cobra.FixedCompletions(
-		[]string{"clickhouse", "prometheus", "loki", "ethnode", "benchmarkoor"}, cobra.ShellCompDirectiveNoFileComp,
+		[]string{"clickhouse", "prometheus", "ethnode", "benchmarkoor"}, cobra.ShellCompDirectiveNoFileComp,
 	))
 }
 
