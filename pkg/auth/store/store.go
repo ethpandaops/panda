@@ -565,7 +565,7 @@ func defaultCredentialPath(cfg Config) string {
 	newBaseDir := filepath.Join(home, ".config", "panda")
 	oldBaseDir := filepath.Join(home, ".config", "ethpandaops-mcp")
 
-	key := credentialNamespaceKey(cfg.IssuerURL, cfg.ClientID, cfg.Resource)
+	key := CredentialNamespaceKey(cfg.IssuerURL, cfg.ClientID, cfg.Resource)
 
 	var newPath, oldPath string
 	if key == "" {
@@ -591,7 +591,9 @@ func defaultCredentialPath(cfg Config) string {
 	return newPath
 }
 
-func credentialNamespaceKey(issuerURL, clientID, resource string) string {
+// CredentialNamespaceKey returns the name, without extension, of the file that
+// holds the credentials for an issuer, client and resource.
+func CredentialNamespaceKey(issuerURL, clientID, resource string) string {
 	normalized := strings.Join([]string{
 		strings.TrimSpace(strings.TrimRight(issuerURL, "/")),
 		strings.TrimSpace(clientID),
