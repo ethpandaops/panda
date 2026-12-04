@@ -49,10 +49,7 @@ export function HomePage() {
               aria-hidden
               className="absolute -top-[11px] left-1/2 size-5 -translate-x-1/2 rotate-45 border-t-2 border-l-2 border-[#0b1a27] bg-white md:top-1/2 md:-left-[11px] md:-translate-x-0 md:-translate-y-1/2 md:-rotate-45"
             />
-            <p className="text-[19px] leading-7 font-semibold text-balance">
-              I give your AI agent access to ethPandaOps data.
-            </p>
-            <p className="mt-1 text-[16px] leading-6 text-[#556576]">Send this to your agent:</p>
+            <p className="text-[19px] leading-7 font-semibold">Send this to your agent:</p>
             {message ? (
               <p className="mt-4 font-mono text-[17px] leading-7">
                 {message.split(/(?<=\/)/).map((part, i) => (
