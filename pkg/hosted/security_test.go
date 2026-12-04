@@ -390,6 +390,10 @@ func TestExpiredRowsAreCollected(t *testing.T) {
 	require.NoError(t, env.svc.store.revokeGrantByID(context.Background(), oldGrant, "test"))
 	env.exec(`UPDATE hosted_grants SET revoked_at = now() - interval '40 days' WHERE id = $1`, oldGrant)
 
+	abandoned := env.register(testRedirectURI)
+	fresh := env.register(testRedirectURI)
+	env.exec(`UPDATE hosted_clients SET created_at = now() - interval '25 hours' WHERE id IN ($1, $2)`, abandoned, clientID)
+
 	env.consentID(authorizeParams(clientID, newPKCE(), "offline_access"))
 	env.startDevice()
 	env.exec(`UPDATE hosted_auth_requests SET expires_at = now() - interval '1 minute'`)
@@ -404,6 +408,9 @@ func TestExpiredRowsAreCollected(t *testing.T) {
 	assert.Zero(t, env.count(`SELECT COUNT(*) FROM hosted_sessions WHERE expires_at <= now()`))
 	assert.Zero(t, env.count(`SELECT COUNT(*) FROM hosted_grants WHERE id = $1`, oldGrant))
 	assert.Equal(t, 1, env.count(`SELECT COUNT(*) FROM hosted_grants`))
+	assert.Zero(t, env.count(`SELECT COUNT(*) FROM hosted_clients WHERE id = $1`, abandoned))
+	assert.Equal(t, 2, env.count(`SELECT COUNT(*) FROM hosted_clients WHERE id IN ($1, $2)`, clientID, fresh))
+	assert.Equal(t, 1, env.count(`SELECT COUNT(*) FROM hosted_clients WHERE id = $1`, deviceClientID))
 	assert.Equal(t, http.StatusOK, env.whoami(live.AccessToken).Code)
 	assert.Equal(t, http.StatusOK, env.web(http.MethodGet, "/session", session, nil).Code)
 }

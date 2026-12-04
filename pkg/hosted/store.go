@@ -19,8 +19,6 @@ var (
 	errRefreshReused = errors.New("refresh token was already used")
 )
 
-const schemaVersion = 1
-
 const schemaV1 = `
 CREATE TABLE hosted_users (
 	principal TEXT PRIMARY KEY,
@@ -126,6 +124,15 @@ CREATE TABLE hosted_usage (
 );
 `
 
+const schemaV2 = `
+ALTER TABLE hosted_users
+	ADD COLUMN upstream_bearer BYTEA,
+	ADD COLUMN upstream_bearer_expiry TIMESTAMPTZ,
+	ADD COLUMN upstream_refreshed_at TIMESTAMPTZ;
+`
+
+var schemaMigrations = []string{schemaV1, schemaV2}
+
 type store struct {
 	db *pgxpool.Pool
 }
@@ -169,17 +176,17 @@ func (s *store) migrate(ctx context.Context) error {
 			return err
 		}
 
-		if version >= schemaVersion {
-			return nil
+		for i := version; i < len(schemaMigrations); i++ {
+			if _, err := tx.Exec(ctx, schemaMigrations[i]); err != nil {
+				return fmt.Errorf("applying schema version %d: %w", i+1, err)
+			}
+
+			if _, err := tx.Exec(ctx, `INSERT INTO hosted_schema (version) VALUES ($1)`, i+1); err != nil {
+				return err
+			}
 		}
 
-		if _, err := tx.Exec(ctx, schemaV1); err != nil {
-			return fmt.Errorf("applying schema: %w", err)
-		}
-
-		_, err := tx.Exec(ctx, `INSERT INTO hosted_schema (version) VALUES ($1)`, schemaVersion)
-
-		return err
+		return nil
 	})
 }
 
@@ -191,27 +198,79 @@ type user struct {
 	AvatarURL       string
 	Groups          []string
 	UpstreamRefresh []byte
+	UpstreamBearer  []byte
+	BearerExpiry    time.Time
 }
 
 func (s *store) upsertUser(ctx context.Context, u user) error {
 	u.Groups = nonNil(u.Groups)
 
 	_, err := s.db.Exec(ctx, `
-		INSERT INTO hosted_users (principal, subject, username, name, avatar_url, groups, upstream_refresh_token)
-		VALUES ($1, $2, $3, $4, $5, $6, $7)
+		INSERT INTO hosted_users (principal, subject, username, name, avatar_url, groups, upstream_refresh_token,
+			upstream_bearer, upstream_bearer_expiry, upstream_refreshed_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, now())
 		ON CONFLICT (principal) DO UPDATE SET
 			subject = EXCLUDED.subject, username = EXCLUDED.username, name = EXCLUDED.name,
 			avatar_url = EXCLUDED.avatar_url, groups = EXCLUDED.groups,
-			upstream_refresh_token = EXCLUDED.upstream_refresh_token, updated_at = now()`,
-		u.Principal, u.Subject, u.Username, u.Name, u.AvatarURL, u.Groups, u.UpstreamRefresh)
+			upstream_refresh_token = EXCLUDED.upstream_refresh_token, upstream_bearer = EXCLUDED.upstream_bearer,
+			upstream_bearer_expiry = EXCLUDED.upstream_bearer_expiry, upstream_refreshed_at = now(), updated_at = now()`,
+		u.Principal, u.Subject, u.Username, u.Name, u.AvatarURL, u.Groups, u.UpstreamRefresh, u.UpstreamBearer, u.BearerExpiry)
 
 	return err
 }
 
-func (s *store) updateIdentity(ctx context.Context, id identity) error {
-	_, err := s.db.Exec(ctx, `
+func updateIdentity(ctx context.Context, db execer, id identity) error {
+	_, err := db.Exec(ctx, `
 		UPDATE hosted_users SET username = $2, name = $3, avatar_url = $4, groups = $5, updated_at = now()
 		WHERE principal = $1`, id.Principal, id.Username, id.Name, id.AvatarURL, nonNil(id.Groups))
+
+	return err
+}
+
+type upstreamState struct {
+	Refresh      []byte
+	Bearer       []byte
+	BearerExpiry *time.Time
+	RefreshedAt  *time.Time
+}
+
+func (s *store) withUpstreamLock(ctx context.Context, principal string, fn func(tx pgx.Tx) error) error {
+	return pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(73810052, hashtext($1))`, principal); err != nil {
+			return err
+		}
+
+		return fn(tx)
+	})
+}
+
+func loadUpstreamState(ctx context.Context, tx pgx.Tx, principal string) (upstreamState, error) {
+	var st upstreamState
+
+	err := tx.QueryRow(ctx, `
+		SELECT upstream_refresh_token, upstream_bearer, upstream_bearer_expiry, upstream_refreshed_at
+		FROM hosted_users WHERE principal = $1`, principal).
+		Scan(&st.Refresh, &st.Bearer, &st.BearerExpiry, &st.RefreshedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return st, errNotFound
+	}
+
+	return st, err
+}
+
+func saveUpstreamRefresh(ctx context.Context, tx pgx.Tx, principal string, refresh []byte) error {
+	_, err := tx.Exec(ctx, `
+		UPDATE hosted_users SET upstream_refresh_token = $2, updated_at = now()
+		WHERE principal = $1 AND upstream_refresh_token IS NOT NULL`, principal, refresh)
+
+	return err
+}
+
+func saveUpstreamTokens(ctx context.Context, tx pgx.Tx, principal string, refresh, bearer []byte, expiry *time.Time) error {
+	_, err := tx.Exec(ctx, `
+		UPDATE hosted_users SET upstream_refresh_token = $2, upstream_bearer = $3, upstream_bearer_expiry = $4,
+			upstream_refreshed_at = now(), updated_at = now()
+		WHERE principal = $1 AND upstream_refresh_token IS NOT NULL`, principal, refresh, bearer, expiry)
 
 	return err
 }
@@ -230,32 +289,23 @@ func (s *store) getUser(ctx context.Context, principal string) (user, error) {
 	return u, err
 }
 
-func (s *store) setUpstreamRefresh(ctx context.Context, principal string, encrypted []byte) error {
-	_, err := s.db.Exec(ctx, `
-		UPDATE hosted_users SET upstream_refresh_token = $2, updated_at = now()
-		WHERE principal = $1 AND upstream_refresh_token IS NOT NULL`, principal, encrypted)
+func revokeUser(ctx context.Context, tx pgx.Tx, principal, reason string) error {
+	if _, err := tx.Exec(ctx, `
+		UPDATE hosted_users SET epoch = epoch + 1, upstream_refresh_token = NULL, upstream_bearer = NULL,
+			upstream_bearer_expiry = NULL, upstream_refreshed_at = NULL, updated_at = now()
+		WHERE principal = $1`, principal); err != nil {
+		return err
+	}
+
+	if _, err := tx.Exec(ctx, `DELETE FROM hosted_sessions WHERE principal = $1`, principal); err != nil {
+		return err
+	}
+
+	_, err := tx.Exec(ctx, `
+		UPDATE hosted_grants SET revoked_at = now(), revoked_reason = $2
+		WHERE principal = $1 AND revoked_at IS NULL`, principal, reason)
 
 	return err
-}
-
-func (s *store) revokeUser(ctx context.Context, principal, reason string) error {
-	return pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `
-			UPDATE hosted_users SET epoch = epoch + 1, upstream_refresh_token = NULL, updated_at = now()
-			WHERE principal = $1`, principal); err != nil {
-			return err
-		}
-
-		if _, err := tx.Exec(ctx, `DELETE FROM hosted_sessions WHERE principal = $1`, principal); err != nil {
-			return err
-		}
-
-		_, err := tx.Exec(ctx, `
-			UPDATE hosted_grants SET revoked_at = now(), revoked_reason = $2
-			WHERE principal = $1 AND revoked_at IS NULL`, principal, reason)
-
-		return err
-	})
 }
 
 func (s *store) createSession(ctx context.Context, idHash []byte, principal string, expires time.Time) error {
@@ -830,6 +880,8 @@ func (s *store) decideDevice(ctx context.Context, userCodeHash []byte, principal
 	})
 }
 
+const unusedClientRetention = 24 * time.Hour
+
 func (s *store) gc(ctx context.Context, idleExpiry, retention time.Duration) error {
 	now := time.Now()
 	idleCutoff := now.Add(-idleExpiry)
@@ -855,6 +907,11 @@ func (s *store) gc(ctx context.Context, idleExpiry, retention time.Duration) err
 			DELETE FROM hosted_grants
 			WHERE revoked_at <= $1 OR (revoked_at IS NULL AND COALESCE(last_used_at, created_at) <= $2)`,
 			[]any{endedCutoff, idleEndedCutoff}},
+		{`
+			DELETE FROM hosted_clients c
+			WHERE c.kind = 'registered' AND c.created_at <= $1
+				AND NOT EXISTS (SELECT 1 FROM hosted_grants g WHERE g.client_id = c.id)`,
+			[]any{now.Add(-unusedClientRetention)}},
 	}
 
 	for _, st := range statements {

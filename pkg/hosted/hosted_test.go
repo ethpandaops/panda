@@ -95,6 +95,20 @@ func TestSafeReturnTo(t *testing.T) {
 		"//evil.example/path":  "/",
 		"/\\evil.example":      "/",
 		"":                     "/",
+		"/\t/evil.example":     "/",
+		"/\n/evil.example":     "/",
+		"/\r/evil.example":     "/",
+		"\t/evil.example":      "/",
+		"/connections\t":       "/",
+		"/a\\b":                "/",
+		"/%09/evil.example":    "/",
+		"/%5C/evil.example":    "/",
+		"/%2F/evil.example":    "/",
+		"/ /evil.example":      "/",
+		"/\u00a0/evil.example": "/",
+		"/x?next=a b":          "/",
+		"https:/evil.example":  "/",
+		"/connections#top":     "/connections#top",
 	} {
 		assert.Equal(t, want, safeReturnTo(in), in)
 	}

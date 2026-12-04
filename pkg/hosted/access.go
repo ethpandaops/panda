@@ -29,7 +29,7 @@ type accessWorkflow struct {
 func (s *Service) accessFor(ctx context.Context, principal string) (accessSummary, []permissionInfo) {
 	summary := accessSummary{Datasources: []accessDatasource{}, Workflows: []accessWorkflow{}}
 
-	headers, err := s.proxyHeaders(ctx, principal, webClientID, webGrantID, []string{proxy.ScopeRead, proxy.ScopeTrigger})
+	headers, err := s.proxyHeaders(ctx, principal, summaryClientID, summaryGrantID, []string{proxy.ScopeRead})
 	if err == nil {
 		var ds proxy.DatasourcesResponse
 		if err := s.proxyGet(ctx, "/datasources", headers, &ds); err != nil {
@@ -49,7 +49,9 @@ func (s *Service) accessFor(ctx context.Context, principal string) (accessSummar
 			} `json:"workflows"`
 		}
 
-		if err := s.proxyGet(ctx, "/workflows", headers, &wf); err != nil {
+		if dispatchable, err := s.proxyHeaders(ctx, principal, summaryClientID, summaryGrantID, []string{proxy.ScopeTrigger}); err != nil {
+			s.log.WithError(err).Debug("No upstream token for the consent page's workflows")
+		} else if err := s.proxyGet(ctx, "/workflows", dispatchable, &wf); err != nil {
 			s.log.WithError(err).Debug("Reading workflows for the consent page failed")
 		}
 

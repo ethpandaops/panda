@@ -11,11 +11,17 @@ import (
 	"time"
 
 	"github.com/coreos/go-oidc/v3/oidc"
+	"github.com/jackc/pgx/v5"
 	"golang.org/x/oauth2"
 	"golang.org/x/sync/singleflight"
 )
 
-var errUpstreamSessionEnded = errors.New("the person's sign-in has ended; they need to sign in to panda again")
+var (
+	errUpstreamSessionEnded = errors.New("the person's sign-in has ended; they need to sign in to panda again")
+	errUpstreamNoBearer     = errors.New("the identity provider issued no usable token; the person needs to sign in to panda again")
+)
+
+const upstreamRefreshTimeout = 20 * time.Second
 
 type identity struct {
 	Principal string
@@ -116,14 +122,20 @@ func (u *upstream) exchange(ctx context.Context, code, verifier, nonce string) (
 		return identity{}, errors.New("the identity provider issued no refresh token; offline_access is required")
 	}
 
+	bearer, expiry, ok := upstreamBearer(tok, rawID, "", nil, time.Now())
+	if !ok {
+		return identity{}, errUpstreamNoBearer
+	}
+
 	if err := u.store.upsertUser(ctx, user{
 		Principal: id.Principal, Subject: id.Subject, Username: id.Username, Name: id.Name,
 		AvatarURL: id.AvatarURL, Groups: id.Groups, UpstreamRefresh: u.sealer.seal([]byte(tok.RefreshToken)),
+		UpstreamBearer: u.sealer.seal([]byte(bearer)), BearerExpiry: expiry,
 	}); err != nil {
 		return identity{}, err
 	}
 
-	u.cache(id.Principal, tok, rawID)
+	u.cache(id.Principal, newUpstreamToken(bearer, time.Now(), expiry))
 
 	return id, nil
 }
@@ -153,15 +165,27 @@ func (u *upstream) identityFromClaims(c identityClaims) (identity, error) {
 	return id, nil
 }
 
-func (u *upstream) cache(principal string, tok *oauth2.Token, rawID string) {
-	raw := tok.AccessToken
-	if strings.Count(raw, ".") != 2 {
-		raw = rawID
-	}
+func newUpstreamToken(bearer string, obtained, expiry time.Time) upstreamToken {
+	return upstreamToken{raw: bearer, subject: jwtSubject(bearer), obtained: obtained, expiry: expiry}
+}
 
+func (u *upstream) cache(principal string, tok upstreamToken) {
 	u.mu.Lock()
-	u.tokens[principal] = upstreamToken{raw: raw, subject: jwtSubject(raw), obtained: time.Now(), expiry: tok.Expiry}
+	u.tokens[principal] = tok
 	u.mu.Unlock()
+}
+
+func upstreamBearer(tok *oauth2.Token, rawID, previous string, previousExpiry *time.Time, now time.Time) (string, time.Time, bool) {
+	switch {
+	case isJWT(tok.AccessToken):
+		return tok.AccessToken, jwtExpiry(tok.AccessToken, tok.Expiry), true
+	case rawID != "":
+		return rawID, jwtExpiry(rawID, tok.Expiry), true
+	case previous != "" && previousExpiry != nil && previousExpiry.After(now.Add(time.Minute)):
+		return previous, *previousExpiry, true
+	default:
+		return "", time.Time{}, false
+	}
 }
 
 func (u *upstream) forget(principal string) {
@@ -190,8 +214,37 @@ func (u *upstream) token(ctx context.Context, principal string) (upstreamToken, 
 }
 
 func (u *upstream) refresh(ctx context.Context, principal string) (upstreamToken, error) {
-	rec, err := u.store.getUser(ctx, principal)
-	if errors.Is(err, errNotFound) || (err == nil && rec.UpstreamRefresh == nil) {
+	ctx, cancel := context.WithTimeout(ctx, upstreamRefreshTimeout)
+	defer cancel()
+
+	var (
+		tok     upstreamToken
+		outcome error
+	)
+
+	if err := u.store.withUpstreamLock(ctx, principal, func(tx pgx.Tx) error {
+		tok, outcome = u.refreshLocked(ctx, tx, principal)
+		return nil
+	}); err != nil {
+		return upstreamToken{}, err
+	}
+
+	if outcome != nil {
+		if errors.Is(outcome, errUpstreamSessionEnded) {
+			u.forget(principal)
+		}
+
+		return upstreamToken{}, outcome
+	}
+
+	u.cache(principal, tok)
+
+	return tok, nil
+}
+
+func (u *upstream) refreshLocked(ctx context.Context, tx pgx.Tx, principal string) (upstreamToken, error) {
+	st, err := loadUpstreamState(ctx, tx, principal)
+	if errors.Is(err, errNotFound) || (err == nil && st.Refresh == nil) {
 		return upstreamToken{}, errUpstreamSessionEnded
 	}
 
@@ -199,54 +252,91 @@ func (u *upstream) refresh(ctx context.Context, principal string) (upstreamToken
 		return upstreamToken{}, err
 	}
 
-	refreshToken, err := u.sealer.open(rec.UpstreamRefresh)
+	now := time.Now()
+
+	if st.RefreshedAt != nil && now.Sub(*st.RefreshedAt) < u.refreshInterval {
+		if st.Bearer == nil {
+			return upstreamToken{}, errUpstreamNoBearer
+		}
+
+		if st.BearerExpiry != nil && st.BearerExpiry.After(now.Add(time.Minute)) {
+			if bearer, err := u.sealer.open(st.Bearer); err == nil {
+				return newUpstreamToken(string(bearer), *st.RefreshedAt, *st.BearerExpiry), nil
+			}
+		}
+	}
+
+	sent, err := u.sealer.open(st.Refresh)
 	if err != nil {
 		return upstreamToken{}, err
 	}
 
-	tok, err := u.oauth.TokenSource(ctx, &oauth2.Token{RefreshToken: string(refreshToken)}).Token()
+	tok, err := u.oauth.TokenSource(ctx, &oauth2.Token{RefreshToken: string(sent)}).Token()
 	if err != nil {
 		var retrieve *oauth2.RetrieveError
-		if errors.As(err, &retrieve) && retrieve.ErrorCode == "invalid_grant" {
-			u.forget(principal)
-
-			if err := u.store.revokeUser(ctx, principal, "upstream_revoked"); err != nil {
-				return upstreamToken{}, fmt.Errorf("ending a revoked person's access: %w", err)
-			}
-
-			return upstreamToken{}, errUpstreamSessionEnded
+		if !errors.As(err, &retrieve) || retrieve.ErrorCode != "invalid_grant" {
+			return upstreamToken{}, fmt.Errorf("refreshing upstream token: %w", err)
 		}
 
-		return upstreamToken{}, fmt.Errorf("refreshing upstream token: %w", err)
-	}
-
-	if tok.RefreshToken != "" && tok.RefreshToken != string(refreshToken) {
-		if err := u.store.setUpstreamRefresh(ctx, principal, u.sealer.seal([]byte(tok.RefreshToken))); err != nil {
+		current, err := loadUpstreamState(ctx, tx, principal)
+		if err != nil {
 			return upstreamToken{}, err
 		}
+
+		if stored, err := u.sealer.open(current.Refresh); current.Refresh == nil || err != nil || string(stored) != string(sent) {
+			return upstreamToken{}, errors.New("the upstream refresh token changed while it was being refreshed")
+		}
+
+		if err := revokeUser(ctx, tx, principal, "upstream_revoked"); err != nil {
+			return upstreamToken{}, fmt.Errorf("ending a revoked person's access: %w", err)
+		}
+
+		return upstreamToken{}, errUpstreamSessionEnded
+	}
+
+	refresh := u.sealer.seal(sent)
+	if tok.RefreshToken != "" && tok.RefreshToken != string(sent) {
+		refresh = u.sealer.seal([]byte(tok.RefreshToken))
 	}
 
 	rawID, _ := tok.Extra("id_token").(string)
 
 	id, err := u.refreshedIdentity(ctx, tok, rawID)
+	if err == nil && id.Principal != principal {
+		err = errors.New("the identity provider returned a different person")
+	}
+
 	if err != nil {
+		if saveErr := saveUpstreamRefresh(ctx, tx, principal, refresh); saveErr != nil {
+			return upstreamToken{}, saveErr
+		}
+
 		return upstreamToken{}, err
 	}
 
-	if id.Principal != principal {
-		return upstreamToken{}, errors.New("the identity provider returned a different person")
-	}
-
-	if err := u.store.updateIdentity(ctx, id); err != nil {
+	if err := updateIdentity(ctx, tx, id); err != nil {
 		return upstreamToken{}, err
 	}
 
-	u.cache(principal, tok, rawID)
+	var previous string
+	if plain, err := u.sealer.open(st.Bearer); st.Bearer != nil && err == nil {
+		previous = string(plain)
+	}
 
-	u.mu.Lock()
-	defer u.mu.Unlock()
+	bearer, expiry, ok := upstreamBearer(tok, rawID, previous, st.BearerExpiry, now)
+	if !ok {
+		if err := saveUpstreamTokens(ctx, tx, principal, refresh, nil, nil); err != nil {
+			return upstreamToken{}, err
+		}
 
-	return u.tokens[principal], nil
+		return upstreamToken{}, errUpstreamNoBearer
+	}
+
+	if err := saveUpstreamTokens(ctx, tx, principal, refresh, u.sealer.seal([]byte(bearer)), &expiry); err != nil {
+		return upstreamToken{}, err
+	}
+
+	return newUpstreamToken(bearer, now, expiry), nil
 }
 
 func (u *upstream) refreshedIdentity(ctx context.Context, tok *oauth2.Token, rawID string) (identity, error) {
@@ -278,22 +368,43 @@ func (u *upstream) refreshedIdentity(ctx context.Context, tok *oauth2.Token, raw
 	return u.identityFromClaims(claims)
 }
 
-func jwtSubject(raw string) string {
+type jwtClaims struct {
+	Subject string `json:"sub"`
+	Expiry  int64  `json:"exp"`
+}
+
+func parseJWTClaims(raw string) (jwtClaims, bool) {
+	var claims jwtClaims
+
 	parts := strings.Split(raw, ".")
 	if len(parts) != 3 {
-		return ""
+		return claims, false
 	}
 
 	payload, err := base64.RawURLEncoding.DecodeString(parts[1])
 	if err != nil {
-		return ""
+		return claims, false
 	}
 
-	var claims struct {
-		Subject string `json:"sub"`
-	}
+	return claims, json.Unmarshal(payload, &claims) == nil
+}
 
-	_ = json.Unmarshal(payload, &claims)
+func isJWT(raw string) bool {
+	_, ok := parseJWTClaims(raw)
+
+	return ok
+}
+
+func jwtSubject(raw string) string {
+	claims, _ := parseJWTClaims(raw)
 
 	return claims.Subject
+}
+
+func jwtExpiry(raw string, fallback time.Time) time.Time {
+	if claims, ok := parseJWTClaims(raw); ok && claims.Expiry > 0 {
+		return time.Unix(claims.Expiry, 0)
+	}
+
+	return fallback
 }

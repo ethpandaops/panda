@@ -57,8 +57,12 @@ func (r *authRequest) GetResponseType() oidc.ResponseType    { return r.Response
 func (r *authRequest) GetResponseMode() oidc.ResponseMode    { return r.ResponseMode }
 func (r *authRequest) GetScopes() []string                   { return r.Scopes }
 func (r *authRequest) GetState() string                      { return r.State }
-func (r *authRequest) GetSubject() string                    { return r.Principal }
-func (r *authRequest) Done() bool                            { return r.Status == authApproved }
+
+// GetSubject is the grant, not the person: zitadel/oidc encodes opaque access
+// tokens as "<tokenID>:<subject>" and splits on ":", which principals contain.
+// ID tokens and userinfo resolve the person from the grant.
+func (r *authRequest) GetSubject() string { return r.GrantID }
+func (r *authRequest) Done() bool         { return r.Status == authApproved }
 
 type refreshRequest struct {
 	grant    grantRecord
@@ -73,7 +77,7 @@ func (r *refreshRequest) GetAudience() []string       { return []string{r.grant.
 func (r *refreshRequest) GetAuthTime() time.Time      { return r.authTime }
 func (r *refreshRequest) GetClientID() string         { return r.grant.ClientID }
 func (r *refreshRequest) GetScopes() []string         { return r.scopes }
-func (r *refreshRequest) GetSubject() string          { return r.grant.Principal }
+func (r *refreshRequest) GetSubject() string          { return r.grant.ID }
 func (r *refreshRequest) SetCurrentScopes(s []string) { r.scopes = s }
 
 type opClient struct {
@@ -441,7 +445,12 @@ func (s *opStorage) SetUserinfoFromScopes(context.Context, *oidc.UserInfo, strin
 }
 
 func (s *opStorage) SetUserinfoFromRequest(ctx context.Context, info *oidc.UserInfo, request op.IDTokenRequest, _ []string) error {
-	return s.setUserinfo(ctx, info, request.GetSubject())
+	grant, err := s.store.getGrant(ctx, request.GetSubject())
+	if err != nil {
+		return err
+	}
+
+	return s.setUserinfo(ctx, info, grant.Principal)
 }
 
 func (s *opStorage) SetUserinfoFromToken(ctx context.Context, info *oidc.UserInfo, tokenID, subject, _ string) error {
@@ -459,11 +468,11 @@ func (s *opStorage) SetUserinfoFromToken(ctx context.Context, info *oidc.UserInf
 		return err
 	}
 
-	if err != nil || grant.Principal != subject || !grant.active(time.Now(), s.idleExpiry) {
+	if err != nil || grant.ID != subject || !grant.active(time.Now(), s.idleExpiry) {
 		return oidc.ErrAccessDenied().WithDescription("the connection was revoked or expired")
 	}
 
-	return s.setUserinfo(ctx, info, subject)
+	return s.setUserinfo(ctx, info, grant.Principal)
 }
 
 func (s *opStorage) setUserinfo(ctx context.Context, info *oidc.UserInfo, principal string) error {
@@ -555,7 +564,7 @@ func (s *opStorage) GetDeviceAuthorizatonState(ctx context.Context, clientID, de
 	scratch.deviceHash = hash
 
 	state.Done = true
-	state.Subject = grant.Principal
+	state.Subject = grant.ID
 	state.Scopes = append(slices.Clone(d.Scopes), grant.Scopes...)
 	state.AMR = []string{"federated"}
 	state.AuthTime = time.Now()

@@ -32,8 +32,8 @@ const (
 	deviceWaitMax        = 60 * time.Second
 	delegationLifetime   = time.Minute
 	mcpPath              = "/mcp"
-	webClientID          = "panda-hosted-web"
-	webGrantID           = "self"
+	summaryClientID      = "panda-hosted"
+	summaryGrantID       = "consent-summary"
 	wwwAuthenticateRealm = "panda"
 	gcInterval           = 10 * time.Minute
 	gcRetention          = 35 * 24 * time.Hour
@@ -617,7 +617,7 @@ func (s *Service) AgentMiddleware(next http.Handler) http.Handler {
 		caller, err := s.authenticateAgent(r)
 		if errors.Is(err, errIdentityUnavailable) {
 			s.log.WithError(err).Warn("Could not revalidate an agent's person")
-			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "unavailable", "message": errIdentityUnavailable.Error()})
+			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "unavailable", "message": unavailableMessage(err)})
 
 			return
 		}
@@ -649,20 +649,22 @@ func (s *Service) authenticateAgent(r *http.Request) (*Caller, error) {
 		return nil, errors.New("invalid token")
 	}
 
-	tokenID, principal, ok := strings.Cut(plain, ":")
+	tokenID, grantID, ok := strings.Cut(plain, ":")
 	if !ok {
 		return nil, errors.New("invalid token")
 	}
 
 	access, err := s.store.accessToken(r.Context(), tokenID)
-	if err != nil {
+	if err != nil || access.GrantID != grantID {
 		return nil, errors.New("invalid or expired token")
 	}
 
 	grant, err := s.store.getGrant(r.Context(), access.GrantID)
-	if err != nil || grant.Principal != principal || !grant.active(time.Now(), s.cfg.IdleExpiry) {
+	if err != nil || !grant.active(time.Now(), s.cfg.IdleExpiry) {
 		return nil, errors.New("the connection was revoked or expired")
 	}
+
+	principal := grant.Principal
 
 	if err := s.revalidate(r.Context(), principal); err != nil {
 		return nil, err
@@ -682,6 +684,14 @@ func (s *Service) authenticateAgent(r *http.Request) (*Caller, error) {
 		Product:   grant.Product,
 		Scopes:    intersectScopes(access.Scopes, grant.Scopes),
 	}, nil
+}
+
+func unavailableMessage(err error) string {
+	if errors.Is(err, errUpstreamNoBearer) {
+		return errUpstreamNoBearer.Error()
+	}
+
+	return errIdentityUnavailable.Error()
 }
 
 func (s *Service) revalidate(ctx context.Context, principal string) error {

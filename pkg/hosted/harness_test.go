@@ -17,6 +17,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -28,6 +29,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/sirupsen/logrus"
 	"github.com/stretchr/testify/require"
+
+	"github.com/ethpandaops/panda/pkg/proxy"
 )
 
 const (
@@ -90,6 +93,14 @@ type fakeIdP struct {
 	users   map[string]*fakeUser
 	codes   map[string][2]string
 	refresh map[string]string
+	access  map[string]string
+
+	opaqueAccess      bool
+	refreshOmitsID    bool
+	rotateRefresh     bool
+	refreshDelay      time.Duration
+	refreshCalls      int
+	beforeRefreshFail func()
 }
 
 func newFakeIdP(t *testing.T) *fakeIdP {
@@ -98,7 +109,10 @@ func newFakeIdP(t *testing.T) *fakeIdP {
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	require.NoError(t, err)
 
-	idp := &fakeIdP{t: t, key: key, users: map[string]*fakeUser{}, codes: map[string][2]string{}, refresh: map[string]string{}}
+	idp := &fakeIdP{
+		t: t, key: key, users: map[string]*fakeUser{}, codes: map[string][2]string{},
+		refresh: map[string]string{}, access: map[string]string{},
+	}
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/.well-known/openid-configuration", func(w http.ResponseWriter, _ *http.Request) {
@@ -107,6 +121,7 @@ func newFakeIdP(t *testing.T) *fakeIdP {
 			"authorization_endpoint":                idp.server.URL + "/authorize",
 			"token_endpoint":                        idp.server.URL + "/token",
 			"jwks_uri":                              idp.server.URL + "/jwks",
+			"userinfo_endpoint":                     idp.server.URL + "/userinfo",
 			"id_token_signing_alg_values_supported": []string{"ES256"},
 		})
 	})
@@ -116,6 +131,7 @@ func newFakeIdP(t *testing.T) *fakeIdP {
 		}})
 	})
 	mux.HandleFunc("/token", idp.handleToken)
+	mux.HandleFunc("/userinfo", idp.handleUserinfo)
 
 	idp.server = httptest.NewServer(mux)
 	t.Cleanup(idp.server.Close)
@@ -144,6 +160,37 @@ func (f *fakeIdP) setRevoked(sub string, revoked bool) {
 	f.users[sub].revoked = revoked
 }
 
+func (f *fakeIdP) configure(fn func(*fakeIdP)) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	fn(f)
+}
+
+func (f *fakeIdP) refreshes() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	return f.refreshCalls
+}
+
+func (f *fakeIdP) handleUserinfo(w http.ResponseWriter, r *http.Request) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	sub, ok := f.access[strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")]
+	if !ok {
+		w.WriteHeader(http.StatusUnauthorized)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"sub": sub, "preferred_username": sub, "name": strings.ToUpper(sub), "groups": f.users[sub].groups,
+		"principal_type": "user", "principal_id": sub,
+	})
+}
+
 func (f *fakeIdP) newCode(sub, nonce string) string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -168,6 +215,26 @@ func (f *fakeIdP) handleToken(w http.ResponseWriter, r *http.Request) {
 	_ = r.ParseForm()
 
 	f.mu.Lock()
+	isRefresh := r.PostForm.Get("grant_type") == "refresh_token"
+	delay := f.refreshDelay
+
+	if isRefresh {
+		f.refreshCalls++
+	}
+
+	_, known := f.refresh[r.PostForm.Get("refresh_token")]
+	hook := f.beforeRefreshFail
+	f.mu.Unlock()
+
+	if isRefresh {
+		time.Sleep(delay)
+
+		if !known && hook != nil {
+			hook()
+		}
+	}
+
+	f.mu.Lock()
 	defer f.mu.Unlock()
 
 	var sub, nonce, refresh string
@@ -189,6 +256,12 @@ func (f *fakeIdP) handleToken(w http.ResponseWriter, r *http.Request) {
 	case "refresh_token":
 		refresh = r.PostForm.Get("refresh_token")
 		sub = f.refresh[refresh]
+
+		if _, ok := f.refresh[refresh]; ok && f.rotateRefresh {
+			delete(f.refresh, refresh)
+			refresh = "rt-" + randomToken(12)
+			f.refresh[refresh] = sub
+		}
 	}
 
 	u, ok := f.users[sub]
@@ -211,20 +284,64 @@ func (f *fakeIdP) handleToken(w http.ResponseWriter, r *http.Request) {
 		idClaims["nonce"] = nonce
 	}
 
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]any{
-		"access_token":  f.sign(jwt.MapClaims{"iss": f.server.URL, "sub": sub, "iat": now.Unix(), "exp": now.Add(time.Hour).Unix()}),
+	access := f.sign(jwt.MapClaims{"iss": f.server.URL, "sub": sub, "iat": now.Unix(), "exp": now.Add(time.Hour).Unix()})
+	if f.opaqueAccess {
+		access = "opaque-" + randomToken(16)
+	}
+
+	f.access[access] = sub
+
+	resp := map[string]any{
+		"access_token":  access,
 		"token_type":    "Bearer",
 		"expires_in":    3600,
 		"refresh_token": refresh,
-		"id_token":      f.sign(idClaims),
-	})
+	}
+
+	if !isRefresh || !f.refreshOmitsID {
+		resp["id_token"] = f.sign(idClaims)
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(resp)
 }
 
-func newFakeProxy(t *testing.T) *httptest.Server {
+type proxyCall struct {
+	Path   string
+	Bearer string
+	Client string `json:"client_id"`
+	Grant  string `json:"grant_id"`
+	Scope  string `json:"scope"`
+}
+
+type fakeProxy struct {
+	mu    sync.Mutex
+	calls []proxyCall
+}
+
+func (p *fakeProxy) recorded() []proxyCall {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	return slices.Clone(p.calls)
+}
+
+func newFakeProxy(t *testing.T) (*httptest.Server, *fakeProxy) {
 	t.Helper()
 
+	fp := &fakeProxy{}
+
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		call := proxyCall{Path: r.URL.Path, Bearer: strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")}
+		if parts := strings.Split(r.Header.Get(proxy.DelegationHeader), "."); len(parts) == 3 {
+			payload, _ := base64.RawURLEncoding.DecodeString(parts[1])
+			_ = json.Unmarshal(payload, &call)
+		}
+
+		fp.mu.Lock()
+		fp.calls = append(fp.calls, call)
+		fp.mu.Unlock()
+
 		switch r.URL.Path {
 		case "/datasources":
 			_, _ = w.Write([]byte(`{"clickhouse_info":[{"type":"clickhouse","name":"xatu"}]}`))
@@ -236,13 +353,14 @@ func newFakeProxy(t *testing.T) *httptest.Server {
 	}))
 	t.Cleanup(srv.Close)
 
-	return srv
+	return srv, fp
 }
 
 type testEnv struct {
 	t       *testing.T
 	svc     *Service
 	idp     *fakeIdP
+	proxy   *fakeProxy
 	handler http.Handler
 }
 
@@ -251,7 +369,7 @@ func newTestEnv(t *testing.T, configure ...func(*Config)) *testEnv {
 
 	dbURL := testDatabaseURL(t)
 	idp := newFakeIdP(t)
-	proxySrv := newFakeProxy(t)
+	proxySrv, fp := newFakeProxy(t)
 
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	require.NoError(t, err)
@@ -291,8 +409,17 @@ func newTestEnv(t *testing.T, configure ...func(*Config)) *testEnv {
 		caller, _ := CallerFrom(r.Context())
 		writeJSON(w, http.StatusOK, caller)
 	})
+	r.With(svc.AgentMiddleware).Get("/test/proxy", func(w http.ResponseWriter, r *http.Request) {
+		headers, err := ProxyHeaders(r.Context())
+		if err != nil {
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": err.Error()})
+			return
+		}
 
-	return &testEnv{t: t, svc: svc, idp: idp, handler: r}
+		writeJSON(w, http.StatusOK, map[string]string{"authorization": headers.Get("Authorization")})
+	})
+
+	return &testEnv{t: t, svc: svc, idp: idp, proxy: fp, handler: r}
 }
 
 type testRequest struct {
@@ -504,6 +631,7 @@ func (e *testEnv) exchangeCode(clientID, code string, p pkce) *httptest.Response
 type tokenResponse struct {
 	AccessToken  string `json:"access_token"`
 	RefreshToken string `json:"refresh_token"`
+	IDToken      string `json:"id_token"`
 	Scope        string `json:"scope"`
 	Error        string `json:"error"`
 }

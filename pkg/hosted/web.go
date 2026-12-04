@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/go-chi/chi/v5"
 
@@ -143,7 +144,7 @@ func (s *Service) requireSession(next http.Handler) http.Handler {
 		if err := s.revalidate(r.Context(), principal); err != nil {
 			if errors.Is(err, errIdentityUnavailable) {
 				s.log.WithError(err).Warn("Could not revalidate a signed-in person")
-				writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "unavailable", "message": errIdentityUnavailable.Error()})
+				writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "unavailable", "message": unavailableMessage(err)})
 
 				return
 			}
@@ -596,11 +597,28 @@ type loginState struct {
 }
 
 func safeReturnTo(raw string) string {
-	if !strings.HasPrefix(raw, "/") || strings.HasPrefix(raw, "//") || strings.HasPrefix(raw, "/\\") {
+	if !strings.HasPrefix(raw, "/") || strings.HasPrefix(raw, "//") || hasUnsafePathRune(raw) {
 		return "/"
 	}
 
-	return raw
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "" || u.Host != "" || u.User != nil || u.Opaque != "" ||
+		!strings.HasPrefix(u.Path, "/") || strings.HasPrefix(u.Path, "//") || hasUnsafePathRune(u.Path) {
+		return "/"
+	}
+
+	out := u.String()
+	if !strings.HasPrefix(out, "/") || strings.HasPrefix(out, "//") {
+		return "/"
+	}
+
+	return out
+}
+
+func hasUnsafePathRune(s string) bool {
+	return strings.ContainsFunc(s, func(r rune) bool {
+		return r == '\\' || unicode.IsControl(r) || unicode.IsSpace(r)
+	})
 }
 
 func (s *Service) secureCookies() bool {
