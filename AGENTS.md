@@ -19,7 +19,7 @@ See `docs/architecture.md` for the canonical boundary definition.
 
 - `server` is the product API boundary for `panda` and MCP clients
 - `proxy` is a thin credentialed upstream gateway, not a product operations API
-- module behavior is exposed through server operations, CLI commands, examples, resources, and search; do not add per-module MCP tools
+- module behavior is exposed through server operations, CLI commands, examples, resources, and search; agents reach it through the operation catalog, never through new MCP tools
 - datasource identity is owned by the proxy route that advertised it; modules initialize from proxy discovery
 - rendered content (resources, examples, getting-started, error hints) is written in CLI voice: it tells the reader which `panda` command to run
 
@@ -83,7 +83,7 @@ uv run python -m scripts.repl
 
 ### Data Flow
 
-1. `panda` calls `server` operations over the product HTTP API; MCP clients read resources and call `search` on `/mcp`
+1. `panda` calls `server` operations over the product HTTP API; MCP clients call `search`, `query` and `trigger` on `/mcp`, which run the same server operations
 2. `server` runs the operation through the owning module
 3. `server` routes through the proxy client/router for credentialed upstream access to ClickHouse, Prometheus, Loki, Ethnode, and Benchmarkoor
 
@@ -120,19 +120,24 @@ Datasource identity is owned by the proxy that advertised it. Modules that imple
 4. Inject proxy into `ProxyAware` modules and start modules
 5. Cartographoor client
 6. Semantic search runtime
-7. MCP tool registry: `search`
-8. MCP resource registry
-9. Background discovery refresh armed (module activation/resource registration for datasources that appear later; inert during build)
-10. Product HTTP API
+7. MCP resource registry
+8. Background discovery refresh armed (module activation/resource registration for datasources that appear later; inert during build)
+9. Product HTTP API and the agent MCP surface (`search`, `query`, `trigger`)
 
 ### Public Surfaces
 
-MCP tools (exactly 1 — this is intentional and must not be expanded; do not add new MCP tools):
-- `search`
+MCP tools are exactly these three in every mode, with the same names, schemas, annotations and server instructions, built by one function (`newAgentMCPServer` in `pkg/server/agent.go`):
+- `search` — catalog operations with their arguments, plus examples, runbooks, EIPs and consensus specs; optional `type`, `category`, `dataset`, `tag`, `status`, `fork` and `limit` narrow the knowledge results
+- `query` — run a read operation from the catalog
+- `trigger` — run an operation with side effects, such as starting a workflow
 
-Hosted mode (`hosted:` config) is the one exception: its MCP surface is `search`, `query` and, for connections allowed to start workflows, `trigger`, defined in `pkg/server/hosted.go` over a fixed catalog of operations. Keep it at these three tools.
+Do not add MCP tools. A new agent capability is a new entry in `operationCatalog` (`pkg/server/agent.go`) backed by a server operation, marked `Trigger` when it has side effects; agents find it with `search` and run it with `query` or `trigger`. The catalog leaves some CLI features out on purpose (faucet claims, uploads); those stay in the `panda` CLI.
 
-MCP clients get resources and `search`; they cannot query data. Module behavior is exposed through server operations, CLI commands, examples, resources, and search, and all of that content tells the reader which `panda` command to run. There are no per-module MCP tools — the `panda` CLI is the universal interface.
+Who an agent acts for depends on the mode:
+- local (no `hosted:` config): the person running the server. Read and trigger are allowed, `trigger` is always listed, nothing is recorded, and operations run with the server's own proxy credentials. The local server also serves MCP resources.
+- hosted (`hosted:` config): the agent's connection. Operations run as the person, capped by the connection's scopes; `trigger` is listed only for connections with `panda:trigger`; every call is recorded on the connection; requests without a connection fail. The same operations are on `/api/v1/search` and `/api/v1/operations/{id}`.
+
+Module behavior is exposed through server operations, CLI commands, examples, resources, and search, and rendered content tells the reader which `panda` command to run. There are no per-module MCP tools.
 
 CLI commands and groups include:
 - `auth`
@@ -223,7 +228,6 @@ pkg/
   module/          # Module interface and registry
   server/          # Server builder, HTTP API, MCP transport
   proxy/           # Proxy client/server, auth, handlers
-  tool/            # MCP tool definitions and handlers
   resource/        # MCP resource definitions
   auth/            # OAuth/JWT client and storage
   embedding/       # Remote embedding client for semantic search

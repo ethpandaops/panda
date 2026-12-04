@@ -58,8 +58,9 @@ own database named after the network — backtick-quote it, e.g.
 
 ## Notes
 
-- Every data query goes through the `panda` CLI. The MCP server offers only the
-  `search` tool and resources; use them for discovery if they appear in your tool list.
+- With the `panda` CLI, every data query is a `panda` command. Over MCP, call `search`
+  for the operation and its arguments, then run it with `query` (or `trigger` for
+  side effects).
 - Add `--json` to a command to pipe its output into `jq`. Do any further analysis or
   plotting with the tools you already have — run separate bounded queries and join
   them client-side rather than dumping unbounded rows.

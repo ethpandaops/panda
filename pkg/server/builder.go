@@ -20,7 +20,6 @@ import (
 	"github.com/ethpandaops/panda/pkg/searchruntime"
 	"github.com/ethpandaops/panda/pkg/searchsvc"
 	"github.com/ethpandaops/panda/pkg/serverapi"
-	"github.com/ethpandaops/panda/pkg/tool"
 	"github.com/ethpandaops/panda/runbooks"
 	"github.com/ethpandaops/panda/web"
 )
@@ -29,7 +28,6 @@ import (
 type Dependencies struct {
 	Logger           logrus.FieldLogger
 	Config           *config.Config
-	ToolRegistry     tool.Registry
 	ResourceRegistry resource.Registry
 	ProxyAuth        *serverapi.ProxyAuthMetadataResponse
 }
@@ -95,9 +93,6 @@ func (b *Builder) Build(ctx context.Context) (Service, error) {
 		specsIdx,
 		searchRuntime.SpecsRegistry,
 	)
-
-	// Create tool registry and register tools (MCP-server-specific).
-	toolReg := b.buildToolRegistry(searchSvc)
 
 	// Create resource registry and register resources (MCP-server-specific).
 	resourceReg := b.buildResourceRegistry(
@@ -178,7 +173,6 @@ func (b *Builder) Build(ctx context.Context) (Service, error) {
 	svc := NewService(
 		b.log,
 		b.cfg.Server,
-		toolReg,
 		resourceReg,
 		searchSvc,
 		application.ProxyClient,
@@ -197,17 +191,6 @@ func (b *Builder) Build(ctx context.Context) (Service, error) {
 	}
 
 	return svc, nil
-}
-
-// buildToolRegistry creates and populates the tool registry.
-func (b *Builder) buildToolRegistry(searchSvc *searchsvc.Service) tool.Registry {
-	reg := tool.NewRegistry(b.log)
-
-	reg.Register(tool.NewSearchTool(b.log, searchSvc))
-
-	b.log.WithField("tool_count", len(reg.List())).Info("Tool registry built")
-
-	return reg
 }
 
 func buildProxyAuthMetadata(cfg *config.Config) *serverapi.ProxyAuthMetadataResponse {

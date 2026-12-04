@@ -12,12 +12,13 @@ description: >-
 Register panda as an MCP server in the user's AI coding assistants. Panda
 exposes an SSE transport at `http://localhost:2480/sse` by default.
 
-The MCP server offers the `search` tool (examples, runbooks, EIPs, consensus specs)
-and read-only resources such as `panda://getting-started` and `runbooks://<name>`.
-It does not run queries. Anything that reads data — ClickHouse, Prometheus, Dora,
-node APIs — goes through the `panda` CLI, so the assistant also needs the `panda`
-binary on its PATH (see the install-panda skill). Tell the user this when you
-finish.
+The MCP server offers three tools: `search` (operations and their arguments, plus
+examples, runbooks, EIPs and consensus specs), `query` (run a read operation such as
+a ClickHouse or PromQL query) and `trigger` (run an operation with side effects, such
+as starting a workflow). It also serves read-only resources such as
+`panda://getting-started` and `runbooks://<name>`. Faucet claims and uploads are only
+in the `panda` CLI, so the assistant benefits from the `panda` binary on its PATH too
+(see the install-panda skill). Tell the user this when you finish.
 
 ## Steps
 

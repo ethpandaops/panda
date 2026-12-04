@@ -13,7 +13,7 @@ panda / MCP client -> server -> proxy router -> proxy/proxies -> upstream dataso
 - `panda` and MCP clients are the only user or agent entry points.
 - `server` is the only product API boundary.
 - `proxy` is not a product API. It is an internal credentialed gateway, and the server may route across multiple configured proxies plus an embedded local proxy.
-- MCP clients get resources and the `search` tool; querying data goes through the `panda` CLI.
+- MCP clients get the same three tools in every mode: `search`, `query` and `trigger`, over one catalog of server operations.
 
 ## Responsibilities
 
@@ -22,7 +22,7 @@ panda / MCP client -> server -> proxy router -> proxy/proxies -> upstream dataso
 `server` owns all product behavior:
 
 - MCP transports and HTTP API
-- the `search` MCP tool
+- the agent MCP surface: `search`, `query` and `trigger` over the operation catalog
 - server-owned operation semantics and response shaping
 - module lifecycle, docs, examples, resources, and availability
 - semantic search runtime and indices
@@ -91,9 +91,22 @@ person (browser)    -> hosted server web app
   delegation assertion carrying the agent's grant and scopes
 - the proxy authorizes with the person's grants capped by the delegated
   scopes, so an agent never exceeds what the person may do or allowed
-- MCP exposes `search` and `query`, plus `trigger` for connections allowed to
-  start workflows; the same operations are on `/api/v1`
+- MCP exposes the same `search`, `query` and `trigger` tools as a local server;
+  `trigger` is listed only for connections allowed to start workflows, and the
+  same operations are on `/api/v1`
 - `pkg/hosted` owns sign-in, grants and tokens; `web/` is the web app
+
+## Agent MCP Surface
+
+Every server, local or hosted, exposes the same MCP tools with the same schemas and instructions, built by one function over one operation catalog (`pkg/server/agent.go`):
+
+- `search` finds catalog operations with their arguments, plus examples, runbooks, EIPs and consensus specs
+- `query` runs a read operation
+- `trigger` runs an operation with side effects, such as starting a workflow
+
+Who an agent acts for depends on the mode. Locally it is the person running the server: read and trigger are allowed, `trigger` is always listed, and operations use the server's own proxy credentials. Hosted, it is the agent's connection: operations run as the person within the connection's scopes, each call is recorded on the connection, and a request without a connection is refused. A local server also serves MCP resources.
+
+The catalog leaves some CLI features out on purpose, such as faucet claims and uploads; those stay in the `panda` CLI.
 
 ## Module Model
 
@@ -117,7 +130,7 @@ Optional capabilities are declared explicitly in `pkg/module/module.go`, for exa
 - proxy-discoverable
 - cartographoor-aware startup
 
-Modules are server-side integrations. They expose behavior through server operations, CLI commands, examples, resources, and search; they do not define new MCP tools.
+Modules are server-side integrations. They expose behavior through server operations, CLI commands, examples, resources, and search; they do not define new MCP tools. To give agents a module capability, add the server operation to the operation catalog.
 
 ### Datasource Discovery
 
@@ -129,7 +142,7 @@ The proxy client refreshes datasource info every 60 seconds by default (the embe
 
 ## Guardrails
 
-- do not add new MCP tools for modules
+- do not add MCP tools; agent capabilities are entries in the operation catalog
 - do not move product semantics back into `proxy`
 - do not make `panda` reconstruct server state locally
 - datasource identity belongs to the proxy route that advertised it; modules must not define their own datasource config

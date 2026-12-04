@@ -26,7 +26,6 @@ import (
 	"github.com/ethpandaops/panda/pkg/resource"
 	"github.com/ethpandaops/panda/pkg/searchsvc"
 	"github.com/ethpandaops/panda/pkg/serverapi"
-	"github.com/ethpandaops/panda/pkg/tool"
 	"github.com/ethpandaops/panda/runbooks"
 )
 
@@ -42,7 +41,6 @@ type Service interface {
 type service struct {
 	log                  logrus.FieldLogger
 	cfg                  config.ServerConfig
-	toolRegistry         tool.Registry
 	resourceRegistry     resource.Registry
 	searchService        *searchsvc.Service
 	proxyService         proxy.Service
@@ -77,7 +75,6 @@ type service struct {
 func NewService(
 	log logrus.FieldLogger,
 	cfg config.ServerConfig,
-	toolRegistry tool.Registry,
 	resourceRegistry resource.Registry,
 	searchSvc *searchsvc.Service,
 	proxySvc proxy.Service,
@@ -92,7 +89,6 @@ func NewService(
 	return &service{
 		log:                 log.WithField("component", "server"),
 		cfg:                 cfg,
-		toolRegistry:        toolRegistry,
 		resourceRegistry:    resourceRegistry,
 		searchService:       searchSvc,
 		proxyService:        proxySvc,
@@ -123,20 +119,7 @@ func (s *service) Start(ctx context.Context) error {
 
 	s.log.WithField("version", version.Version).Info("Starting MCP server")
 
-	// Create the MCP server
-	s.mcpServer = mcpserver.NewMCPServer(
-		"ethpandaops-panda",
-		version.Version,
-		mcpserver.WithToolCapabilities(true),
-		mcpserver.WithResourceCapabilities(true, true),
-		mcpserver.WithLogging(),
-	)
-
-	// Register tools
-	s.registerTools()
-
-	// Register resources
-	s.registerResources()
+	s.buildLocalMCP()
 
 	// Free idle upload previews for the server's lifetime.
 	go s.uploads.sweeper(s.done)
@@ -195,15 +178,13 @@ func (s *service) Stop() error {
 	return nil
 }
 
-// registerTools registers all tools with the MCP server.
-func (s *service) registerTools() {
-	for _, def := range s.toolRegistry.Definitions() {
-		s.log.WithField("tool", def.Tool.Name).Debug("Registering tool with MCP server")
+func (s *service) buildLocalMCP() {
+	s.mcpServer = s.newAgentMCPServer(localAgentCaller,
+		mcpserver.WithResourceCapabilities(true, true),
+		mcpserver.WithLogging(),
+	)
 
-		// Wrap the handler to add metrics
-		handler := s.wrapToolHandler(def.Tool.Name, def.Handler)
-		s.mcpServer.AddTool(def.Tool, handler)
-	}
+	s.registerResources()
 }
 
 // registerResources registers all resources with the MCP server.
@@ -230,7 +211,7 @@ func (s *service) registerResources() {
 }
 
 // wrapToolHandler wraps a tool handler with metrics.
-func (s *service) wrapToolHandler(toolName string, handler tool.Handler) mcpserver.ToolHandlerFunc {
+func (s *service) wrapToolHandler(toolName string, handler mcpserver.ToolHandlerFunc) mcpserver.ToolHandlerFunc {
 	return func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		startTime := time.Now()
 

@@ -100,7 +100,7 @@ panda schema                               # Show ClickHouse table schemas
 
 ## Client Setup
 
-Agents query data with the `panda` CLI, so give them a shell with `panda` on the PATH. The MCP endpoint offers `search` and read-only resources (guides, schemas, datasets); it cannot run queries.
+Agents can use panda through the `panda` CLI (give them a shell with `panda` on the PATH) or through MCP. The MCP endpoint offers three tools, the same ones hosted panda offers: `search` finds operations and their arguments plus examples, runbooks, EIPs and consensus specs; `query` runs read operations; `trigger` runs operations with side effects, such as starting a workflow. It also serves read-only resources (guides, schemas, datasets). Faucet claims and uploads are CLI-only.
 
 **Claude Code** — add to `~/.claude.json`:
 
