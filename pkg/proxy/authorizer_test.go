@@ -1143,6 +1143,41 @@ func TestWorkflowDispatchAuthorization(t *testing.T) {
 	require.ErrorContains(t, anonymous.Validate(), "requires authentication")
 }
 
+func TestGitHubRouteServesPermittedWorkflowsWithoutTheFeature(t *testing.T) {
+	t.Parallel()
+
+	srv, err := newServer(logrus.New(), workflowTestConfig(`
+		permit (principal == User::"github:1001", action == Action::"dispatch", resource == Workflow::"integration");
+		permit (principal == User::"github:1003", action == Action::"use", resource == Feature::"github");
+	`), "http://proxy.test", "18081")
+	require.NoError(t, err)
+
+	trigger := func(workflow, ref string) string {
+		return `{"repository":"example-org/tests","workflow":"` + workflow + `","ref":"` + ref + `","inputs":{"extra":"x"}}`
+	}
+
+	for _, tt := range []struct {
+		name        string
+		principalID string
+		body        string
+		want        int
+		wantBody    string
+	}{
+		{name: "feature holder reaches the github handler", principalID: "github:1003", body: `{}`, want: http.StatusBadRequest, wantBody: "repository is required"},
+		{name: "permitted workflow is validated as a dispatch", principalID: "github:1001", body: trigger("integration.yaml", "main"), want: http.StatusBadRequest, wantBody: "is not allowed for workflow"},
+		{name: "workflow not permitted", principalID: "github:1002", body: trigger("integration.yaml", "main"), want: http.StatusForbidden},
+		{name: "file not in the allowlist", principalID: "github:1001", body: trigger("deploy.yaml", "main"), want: http.StatusForbidden},
+		{name: "ref other than the pinned one", principalID: "github:1001", body: trigger("integration.yaml", "other"), want: http.StatusForbidden},
+	} {
+		rec := httptest.NewRecorder()
+		req := requestAsUser(http.MethodPost, "/github/actions/trigger", tt.principalID, nil)
+		req.Body = io.NopCloser(strings.NewReader(tt.body))
+		srv.authorizer.Middleware()(srv.githubHandler).ServeHTTP(rec, req)
+		assert.Equal(t, tt.want, rec.Code, "%s: %s", tt.name, rec.Body.String())
+		assert.Contains(t, rec.Body.String(), tt.wantBody, tt.name)
+	}
+}
+
 func TestWorkflowConfigValidation(t *testing.T) {
 	t.Parallel()
 

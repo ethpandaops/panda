@@ -305,6 +305,7 @@ func newServer(log logrus.FieldLogger, cfg ServerConfig, hostURL, port string) (
 
 		if len(workflows) > 0 {
 			s.workflowsHandler = handlers.NewWorkflowsHandler(log, githubCfg, workflows, s.githubTriggerLimiter, s.authorizer.AuthorizeWorkflow)
+			s.authorizer.githubDenied = http.HandlerFunc(s.workflowsHandler.ServeGitHubActions)
 		}
 	}
 
