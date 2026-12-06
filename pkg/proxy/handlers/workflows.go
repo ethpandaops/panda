@@ -183,7 +183,11 @@ func (h *WorkflowsHandler) handleDispatch(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	inputs, err := workflow.validateInputs(req.Inputs)
+	h.dispatch(w, r, workflow, req.Inputs)
+}
+
+func (h *WorkflowsHandler) dispatch(w http.ResponseWriter, r *http.Request, workflow Workflow, requested map[string]string) {
+	inputs, err := workflow.validateInputs(requested)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "%s", err.Error())
 		return
@@ -235,11 +239,102 @@ func (h *WorkflowsHandler) handleRunStatus(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	if !workflow.isRunFile(path.Base(strings.SplitN(run.Path, "@", 2)[0])) {
+	if !workflow.isRunFile(runFile(run)) {
 		writeError(w, http.StatusNotFound, "run %d is not a run of workflow %q", req.RunID, workflow.ID)
 		return
 	}
 
+	writeRunStatus(w, run)
+}
+
+// ServeGitHubActions serves the /github actions API for callers without the
+// github feature, as the configured workflows it describes: a trigger is a
+// dispatch of the workflow with the same repository, ref and file, and a run
+// status is a read of the workflow that run belongs to. Both are authorized
+// and validated exactly as /workflows requests are.
+func (h *WorkflowsHandler) ServeGitHubActions(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, maxWorkflowRequestBytes)
+
+	switch route := strings.TrimPrefix(r.URL.Path, "/github"); {
+	case route == "/actions/trigger" && r.Method == http.MethodPost:
+		h.handleGitHubTrigger(w, r)
+	case route == "/actions/run-status" && r.Method == http.MethodPost:
+		h.handleGitHubRunStatus(w, r)
+	default:
+		writeError(w, http.StatusForbidden, "forbidden: insufficient org membership for this datasource")
+	}
+}
+
+func (h *WorkflowsHandler) handleGitHubTrigger(w http.ResponseWriter, r *http.Request) {
+	var req GitHubTriggerRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request body: %v", err)
+		return
+	}
+
+	for _, candidate := range h.workflows {
+		inputs, ok := candidate.triggeredBy(req)
+		if !ok {
+			continue
+		}
+
+		if workflow, ok := h.permitted(r.Context(), WorkflowActionDispatch, candidate.ID); ok {
+			h.dispatch(w, r, workflow, inputs)
+			return
+		}
+	}
+
+	writeError(w, http.StatusForbidden, "workflow %q in %s is not available to you", req.Workflow, req.Repository)
+}
+
+func (h *WorkflowsHandler) handleGitHubRunStatus(w http.ResponseWriter, r *http.Request) {
+	var req GitHubRunStatusRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request body: %v", err)
+		return
+	}
+
+	if req.RunID <= 0 {
+		writeError(w, http.StatusBadRequest, "run_id is required")
+		return
+	}
+
+	var readable []Workflow
+
+	for _, workflow := range h.workflows {
+		if workflow.Repository == req.Repository && h.authorize(r.Context(), WorkflowActionRead, workflow.ID, false) {
+			readable = append(readable, workflow)
+		}
+	}
+
+	if len(readable) == 0 {
+		writeError(w, http.StatusForbidden, "runs in %s are not available to you", req.Repository)
+		return
+	}
+
+	run, err := h.github.getRun(r.Context(), req.Repository, req.RunID)
+	if err != nil {
+		writeError(w, http.StatusBadGateway, "failed to get run status: %v", err)
+		return
+	}
+
+	for _, workflow := range readable {
+		if workflow.isRunFile(runFile(run)) {
+			h.authorize(r.Context(), WorkflowActionRead, workflow.ID, true)
+			writeRunStatus(w, run)
+
+			return
+		}
+	}
+
+	writeError(w, http.StatusNotFound, "run %d is not a run of a workflow available to you", req.RunID)
+}
+
+func runFile(run *gitHubWorkflowRun) string {
+	return path.Base(strings.SplitN(run.Path, "@", 2)[0])
+}
+
+func writeRunStatus(w http.ResponseWriter, run *gitHubWorkflowRun) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
 	_ = json.NewEncoder(w).Encode(GitHubRunStatusResponse{
@@ -318,6 +413,34 @@ func (w Workflow) resolveFile(inputs map[string]string) (string, map[string]stri
 	}
 
 	return file, forwarded, nil
+}
+
+// triggeredBy defaults the ref to master, as GitHubHandler does.
+func (w Workflow) triggeredBy(req GitHubTriggerRequest) (map[string]string, bool) {
+	ref := req.Ref
+	if ref == "" {
+		ref = "master"
+	}
+
+	if req.Repository != w.Repository || ref != w.Ref || !w.isRunFile(req.Workflow) {
+		return nil, false
+	}
+
+	inputs := make(map[string]string, len(req.Inputs)+1)
+	for name, value := range req.Inputs {
+		inputs[name] = value
+	}
+
+	if w.Selector != "" {
+		if _, ok := inputs[w.Selector]; ok {
+			return nil, false
+		}
+
+		prefix, suffix, _ := strings.Cut(w.File, "{"+w.Selector+"}")
+		inputs[w.Selector] = req.Workflow[len(prefix) : len(req.Workflow)-len(suffix)]
+	}
+
+	return inputs, true
 }
 
 // isRunFile reports whether file is one this workflow can dispatch.

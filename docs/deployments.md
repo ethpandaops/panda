@@ -198,6 +198,12 @@ authorization:
     );
 ```
 
+Callers without the `github` feature may still use the `/github/actions`
+route older clients call: a trigger is served as a dispatch of the workflow
+with the same repository, ref and file (the `{input}` value read from the
+file name), and a run status as a `read` of the workflow the run belongs to,
+each authorized and validated exactly like `/workflows`.
+
 With `auth.mode: none` (all-local mode) there is no user and neither
 `allowed_orgs` nor `authorization.policies` is enforced.
 

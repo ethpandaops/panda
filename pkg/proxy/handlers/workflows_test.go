@@ -384,3 +384,79 @@ func TestWorkflowSelectorPicksTheFile(t *testing.T) {
 		assert.Equal(t, want, rec.Code, runPath)
 	}
 }
+
+func TestGitHubActionsServeTheWorkflowTheyDescribe(t *testing.T) {
+	t.Parallel()
+
+	fake := &fakeActions{}
+
+	srv := httptest.NewServer(fake.handler(t))
+	t.Cleanup(srv.Close)
+
+	log := logrus.New()
+	log.SetOutput(io.Discard)
+
+	h := NewWorkflowsHandler(log, GitHubConfig{Token: "t"}, []Workflow{
+		{
+			ID:         "builds",
+			Repository: "example-org/builder",
+			File:       "build-push-{client}.yml",
+			Selector:   "client",
+			Ref:        "master",
+			Inputs: map[string]WorkflowInput{
+				"client": {Required: true, Pattern: regexp.MustCompile(`^(?:[a-z0-9][a-z0-9-]{0,62})$`)},
+				"ref":    {Pattern: regexp.MustCompile(`^(?:[A-Za-z0-9._/-]{1,255})$`)},
+			},
+		},
+		{ID: "deploy", Repository: "example-org/builder", File: "deploy.yml", Ref: "master"},
+	}, nil, func(_ context.Context, action, id string, _ bool) bool { return id == "builds" })
+	h.github.apiBase = srv.URL
+
+	serve := func(path, body string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		h.ServeGitHubActions(rec, httptest.NewRequest(http.MethodPost, path, strings.NewReader(body)))
+
+		return rec
+	}
+
+	for body, want := range map[string]int{
+		`{"repository":"example-org/builder","workflow":"build-push-geth.yml","ref":"master","inputs":{"ref":"v1.2"}}`: http.StatusOK,
+		`{"repository":"example-org/builder","workflow":"build-push-lodestar.yml","inputs":{"ref":"unstable"}}`:        http.StatusOK,
+		`{"repository":"example-org/builder","workflow":"build-push-geth.yml","ref":"master","inputs":{"ref":"a b"}}`:  http.StatusBadRequest,
+		`{"repository":"example-org/builder","workflow":"build-push-geth.yml","inputs":{"extra_flags":"x"}}`:           http.StatusBadRequest,
+		`{"repository":"example-org/builder","workflow":"build-push-geth.yml","inputs":{"client":"reth"}}`:             http.StatusForbidden,
+		`{"repository":"example-org/builder","workflow":"build-push-geth.yml","ref":"evil","inputs":{}}`:               http.StatusForbidden,
+		`{"repository":"example-org/builder","workflow":"build-push-../x.yml","inputs":{}}`:                            http.StatusForbidden,
+		`{"repository":"example-org/builder","workflow":"deploy.yml","inputs":{}}`:                                     http.StatusForbidden,
+		`{"repository":"example-org/other","workflow":"build-push-geth.yml","inputs":{}}`:                              http.StatusForbidden,
+	} {
+		rec := serve("/github/actions/trigger", body)
+		assert.Equal(t, want, rec.Code, "%s: %s", body, rec.Body.String())
+	}
+
+	fake.mu.Lock()
+	require.Len(t, fake.dispatches, 2)
+	assert.ElementsMatch(t, []string{
+		"/repos/example-org/builder/actions/workflows/build-push-geth.yml/dispatches",
+		"/repos/example-org/builder/actions/workflows/build-push-lodestar.yml/dispatches",
+	}, fake.dispatchTo)
+	for _, dispatch := range fake.dispatches {
+		assert.Equal(t, "master", dispatch["ref"])
+		assert.NotContains(t, dispatch["inputs"], "client")
+	}
+	fake.mu.Unlock()
+
+	for runPath, want := range map[string]int{
+		".github/workflows/build-push-geth.yml": http.StatusOK,
+		".github/workflows/deploy.yml":          http.StatusNotFound,
+	} {
+		fake.mu.Lock()
+		fake.runPath = runPath
+		fake.mu.Unlock()
+
+		rec := serve("/github/actions/run-status", `{"repository":"example-org/builder","run_id":7}`)
+		assert.Equal(t, want, rec.Code, runPath)
+	}
+
+	assert.Equal(t, http.StatusForbidden, serve("/github/actions/run-status", `{"repository":"example-org/other","run_id":7}`).Code)
+}

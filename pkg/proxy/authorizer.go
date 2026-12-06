@@ -42,6 +42,7 @@ type Authorizer struct {
 	resourceKeys map[types.EntityUID]string
 	duplicates   []string
 	rules        map[string][]datasourceVariantRule // "type:name" -> variants; "type" for type-level rules (ethnode, github, uploads, faucet)
+	githubDenied http.Handler
 }
 
 type datasourceVariantRule struct {
@@ -252,6 +253,12 @@ func (a *Authorizer) Middleware() func(http.Handler) http.Handler {
 			}
 
 			routeName, ok := a.routeName(r.Context(), dsType, dsName)
+			if !ok && dsType == "github" && a.githubDenied != nil {
+				a.githubDenied.ServeHTTP(w, r)
+
+				return
+			}
+
 			if !ok {
 				http.Error(w, "forbidden: insufficient org membership for this datasource", http.StatusForbidden)
 
