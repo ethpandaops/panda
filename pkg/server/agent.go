@@ -240,9 +240,9 @@ func orNone(names []string) string {
 	return strings.Join(names, ", ")
 }
 
-func (c agentCaller) recordUse(ctx context.Context, failed, denied bool) {
+func (c agentCaller) recordUse(ctx context.Context, operation string, failed, denied bool) {
 	if c.conn != nil {
-		hosted.RecordUse(ctx, failed, denied)
+		hosted.RecordUse(ctx, operation, failed, denied)
 	}
 }
 
@@ -259,19 +259,19 @@ func (s *service) callOperation(ctx context.Context, caller agentCaller, id stri
 	}
 
 	if reason := caller.refusal(op, args); reason != "" {
-		caller.recordUse(ctx, false, true)
+		caller.recordUse(ctx, id, false, true)
 
 		return http.StatusForbidden, "", errors.New(reason)
 	}
 
 	rec, err := s.runCatalogOperation(ctx, op, args)
 	if err != nil {
-		caller.recordUse(ctx, true, false)
+		caller.recordUse(ctx, id, true, false)
 
 		return http.StatusBadGateway, "", err
 	}
 
-	caller.recordUse(ctx, rec.Code >= 400 && rec.Code != http.StatusForbidden, rec.Code == http.StatusForbidden)
+	caller.recordUse(ctx, id, rec.Code >= 400 && rec.Code != http.StatusForbidden, rec.Code == http.StatusForbidden)
 
 	body := rec.Body.String()
 	if len(body) > agentResultLimit {
@@ -545,7 +545,7 @@ func (s *service) newAgentMCPServer(callerFrom agentCallerFunc, opts ...mcpserve
 			return mcp.NewToolResultError("not authenticated"), nil
 		}
 
-		caller.recordUse(ctx, false, false)
+		caller.recordUse(ctx, "search", false, false)
 
 		result, err := s.agentSearch(caller, agentSearchRequest{
 			Query:    req.GetString("query", ""),

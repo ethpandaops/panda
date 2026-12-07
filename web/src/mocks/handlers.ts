@@ -142,4 +142,72 @@ export const handlers = [
     if (!session().is_admin) return error(403, "forbidden", "Admins only.");
     return HttpResponse.json(fixtures.usage());
   }),
+
+  http.get(api("/admin/users"), async () => {
+    await delay(300);
+    return adminGuard() ?? HttpResponse.json({ users: fixtures.adminUsers() });
+  }),
+
+  http.get(api("/admin/users/:principal"), async ({ params }) => {
+    await delay(300);
+    const blocked = adminGuard();
+    if (blocked) return blocked;
+    const user = fixtures.adminUsers().find((u) => u.principal === params.principal);
+    if (!user) return error(404, "not_found", "no such user");
+    const usage = fixtures.usage();
+    return HttpResponse.json({
+      generated_at: usage.generated_at,
+      user,
+      connections: fixtures.adminConnections().filter((c) => c.principal === user.principal),
+      daily: usage.daily.filter((d) => user.products.includes(d.product)),
+      operations: usage.operations.slice(0, 4),
+    });
+  }),
+
+  http.get(api("/admin/agents/:product"), async ({ params }) => {
+    await delay(300);
+    const blocked = adminGuard();
+    if (blocked) return blocked;
+    const usage = fixtures.usage();
+    const agent = usage.products.find((p) => p.product === params.product);
+    if (!agent) return error(404, "not_found", "no agent with that product");
+    return HttpResponse.json({
+      generated_at: usage.generated_at,
+      agent,
+      connections: fixtures.adminConnections().filter((c) => c.product === agent.product),
+      daily: usage.daily.filter((d) => d.product === agent.product),
+      operations: usage.operations,
+    });
+  }),
+
+  http.get(api("/admin/events"), async ({ request }) => {
+    await delay(300);
+    const blocked = adminGuard();
+    if (blocked) return blocked;
+    const q = new URL(request.url).searchParams;
+    const limit = Number(q.get("limit") ?? 50);
+    const before = Number(q.get("before") ?? Infinity);
+    const matches = fixtures
+      .auditEvents()
+      .filter(
+        (e) =>
+          e.id < before &&
+          (!q.get("principal") || e.principal === q.get("principal")) &&
+          (!q.get("product") || e.product === q.get("product")) &&
+          (!q.get("connection") || e.connection_id === q.get("connection")) &&
+          (!q.get("kind") || e.kind === q.get("kind")) &&
+          (!q.get("outcome") || e.outcome === q.get("outcome")),
+      )
+      .slice(0, limit);
+    return HttpResponse.json({
+      events: matches,
+      next_before: matches.length === limit ? matches.at(-1)!.id : null,
+    });
+  }),
 ];
+
+function adminGuard() {
+  const blocked = guard();
+  if (blocked) return blocked;
+  return session().is_admin ? null : error(403, "forbidden", "Admins only.");
+}

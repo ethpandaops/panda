@@ -83,7 +83,7 @@ func (s *Service) webAPI(r chi.Router) {
 		r.Post("/consent/{id}", s.handleDecideConsent)
 		r.Get("/device/{code}", s.handleGetDevice)
 		r.Post("/device/{code}", s.handleDecideDevice)
-		r.Get("/admin/usage", s.handleAdminUsage)
+		r.Route("/admin", s.adminAPI)
 	})
 }
 
@@ -550,46 +550,6 @@ func (s *Service) handleDecideDevice(w http.ResponseWriter, r *http.Request) {
 	s.waits.notify(d.WaitID)
 
 	writeJSON(w, http.StatusOK, map[string]bool{"agent_waiting": s.waits.waiting(d.WaitID)})
-}
-
-func (s *Service) handleAdminUsage(w http.ResponseWriter, r *http.Request) {
-	if !currentUser(r).Admin {
-		writeJSON(w, http.StatusForbidden, map[string]string{"error": "forbidden", "message": "admins only"})
-		return
-	}
-
-	totals, err := s.store.usageTotals(r.Context())
-	if err != nil {
-		s.serverError(w, err)
-		return
-	}
-
-	products, err := s.store.usageByProduct(r.Context())
-	if err != nil {
-		s.serverError(w, err)
-		return
-	}
-
-	daily, err := s.store.dailyUsage(r.Context(), 30)
-	if err != nil {
-		s.serverError(w, err)
-		return
-	}
-
-	if products == nil {
-		products = []productUsage{}
-	}
-
-	if daily == nil {
-		daily = []dailyUsage{}
-	}
-
-	writeJSON(w, http.StatusOK, map[string]any{
-		"generated_at": time.Now().UTC(),
-		"totals":       totals,
-		"products":     products,
-		"daily":        daily,
-	})
 }
 
 func (s *Service) serverError(w http.ResponseWriter, err error) {

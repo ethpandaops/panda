@@ -76,6 +76,33 @@ export type ConsentRequest = z.infer<typeof consentRequestSchema>;
 export const consentResultSchema = z.object({ redirect_url: z.string() });
 export const deviceResultSchema = z.object({ agent_waiting: z.boolean() });
 
+const productUsageSchema = z.object({
+  product: z.string(),
+  connections: z.number(),
+  users: z.number(),
+  active_users_7d: z.number(),
+  calls_7d: z.number(),
+  errors_7d: z.number(),
+  denied_7d: z.number(),
+  last_seen_at: z.string().nullable(),
+});
+export type ProductUsage = z.infer<typeof productUsageSchema>;
+
+const dailyUsageSchema = z.array(
+  z.object({ date: z.string(), product: z.string(), calls: z.number() }),
+);
+export type DailyUsage = z.infer<typeof dailyUsageSchema>;
+
+const operationUsageSchema = z.object({
+  operation: z.string(),
+  calls_7d: z.number(),
+  errors_7d: z.number(),
+  denied_7d: z.number(),
+  users_7d: z.number(),
+  last_at: z.string(),
+});
+export type OperationUsage = z.infer<typeof operationUsageSchema>;
+
 export const usageSchema = z.object({
   generated_at: z.string(),
   totals: z.object({
@@ -84,21 +111,85 @@ export const usageSchema = z.object({
     connections: z.number(),
     calls_7d: z.number(),
   }),
-  products: z.array(
-    z.object({
-      product: z.string(),
-      connections: z.number(),
-      users: z.number(),
-      active_users_7d: z.number(),
-      calls_7d: z.number(),
-      errors_7d: z.number(),
-      denied_7d: z.number(),
-      last_seen_at: z.string().nullable(),
-    }),
-  ),
-  daily: z.array(z.object({ date: z.string(), product: z.string(), calls: z.number() })),
+  products: z.array(productUsageSchema),
+  daily: dailyUsageSchema,
+  operations: z.array(operationUsageSchema),
 });
 export type Usage = z.infer<typeof usageSchema>;
+
+const personSchema = z.object({
+  principal: z.string(),
+  username: z.string(),
+  name: z.string(),
+  avatar_url: z.string(),
+});
+export type Person = z.infer<typeof personSchema>;
+
+const adminUserSchema = personSchema.extend({
+  created_at: z.string(),
+  connections: z.number(),
+  products: z.array(z.string()),
+  calls_7d: z.number(),
+  errors_7d: z.number(),
+  denied_7d: z.number(),
+  last_seen_at: z.string().nullable(),
+});
+export type AdminUser = z.infer<typeof adminUserSchema>;
+
+const adminConnectionSchema = personSchema.extend({
+  id: z.string(),
+  agent_name: z.string(),
+  product: z.string(),
+  permissions: permissionsSchema,
+  created_at: z.string(),
+  last_used_at: z.string().nullable(),
+  revoked_at: z.string().nullable(),
+  revoked_reason: z.string(),
+  calls_7d: z.number(),
+  errors_7d: z.number(),
+  denied_7d: z.number(),
+});
+export type AdminConnection = z.infer<typeof adminConnectionSchema>;
+
+const adminDetailFields = {
+  generated_at: z.string(),
+  connections: z.array(adminConnectionSchema),
+  daily: dailyUsageSchema,
+  operations: z.array(operationUsageSchema),
+};
+
+export const adminUsersSchema = z.object({ users: z.array(adminUserSchema) });
+export const adminUserDetailSchema = z.object({ user: adminUserSchema, ...adminDetailFields });
+export type AdminUserDetail = z.infer<typeof adminUserDetailSchema>;
+export const adminAgentDetailSchema = z.object({ agent: productUsageSchema, ...adminDetailFields });
+export type AdminAgentDetail = z.infer<typeof adminAgentDetailSchema>;
+
+export const auditEventSchema = personSchema.extend({
+  id: z.number(),
+  at: z.string(),
+  kind: z.enum(["call", "connected", "permissions_changed", "revoked"]),
+  connection_id: z.string(),
+  product: z.string(),
+  agent_name: z.string(),
+  operation: z.string(),
+  outcome: z.string(),
+  detail: z.object({ permissions: permissionsSchema.optional(), reason: z.string().optional() }),
+});
+export type AuditEvent = z.infer<typeof auditEventSchema>;
+
+export const auditPageSchema = z.object({
+  events: z.array(auditEventSchema),
+  next_before: z.number().nullable(),
+});
+
+export const auditFilterSchema = z.object({
+  principal: z.string().optional(),
+  product: z.string().optional(),
+  connection: z.string().optional(),
+  kind: z.enum(["call", "connected", "permissions_changed", "revoked"]).optional(),
+  outcome: z.enum(["ok", "error", "denied"]).optional(),
+});
+export type AuditFilter = z.infer<typeof auditFilterSchema>;
 
 const errorBodySchema = z.object({ error: z.string(), message: z.string() });
 
@@ -194,6 +285,18 @@ export const api = {
       permissions,
     }),
   usage: () => request("GET", "/admin/usage", usageSchema),
+  adminUsers: () => request("GET", "/admin/users", adminUsersSchema),
+  adminUser: (principal: string) =>
+    request("GET", `/admin/users/${encodeURIComponent(principal)}`, adminUserDetailSchema),
+  adminAgent: (product: string) =>
+    request("GET", `/admin/agents/${encodeURIComponent(product)}`, adminAgentDetailSchema),
+  auditEvents: (filter: AuditFilter, before?: number, limit?: number) => {
+    const params = new URLSearchParams();
+    for (const [key, value] of Object.entries(filter)) if (value) params.set(key, value);
+    if (before) params.set("before", String(before));
+    if (limit) params.set("limit", String(limit));
+    return request("GET", `/admin/events?${params.toString()}`, auditPageSchema);
+  },
   logout: async () => {
     const res = await fetch("/auth/logout", {
       method: "POST",
@@ -214,6 +317,10 @@ export const queryKeys = {
   consent: (id: string) => ["consent", id] as const,
   device: (code: string) => ["device", code] as const,
   usage: ["admin", "usage"] as const,
+  adminUsers: ["admin", "users"] as const,
+  adminUser: (principal: string) => ["admin", "user", principal] as const,
+  adminAgent: (product: string) => ["admin", "agent", product] as const,
+  audit: (filter: AuditFilter, limit?: number) => ["admin", "audit", filter, limit] as const,
 };
 
 export function loginUrl(returnTo = window.location.pathname + window.location.search) {

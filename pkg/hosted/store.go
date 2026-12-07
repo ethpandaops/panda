@@ -138,7 +138,37 @@ ALTER TABLE hosted_grants DROP COLUMN scopes;
 ALTER TABLE hosted_access_tokens DROP COLUMN scopes;
 `
 
-var schemaMigrations = []string{schemaV1, schemaV2, schemaV3}
+const schemaV4 = `
+CREATE TABLE hosted_events (
+	id BIGSERIAL PRIMARY KEY,
+	at TIMESTAMPTZ NOT NULL DEFAULT now(),
+	kind TEXT NOT NULL,
+	principal TEXT NOT NULL,
+	grant_id TEXT NOT NULL DEFAULT '',
+	product TEXT NOT NULL DEFAULT '',
+	agent_name TEXT NOT NULL DEFAULT '',
+	operation TEXT NOT NULL DEFAULT '',
+	outcome TEXT NOT NULL DEFAULT '',
+	detail JSONB NOT NULL DEFAULT '{}'
+);
+CREATE INDEX hosted_events_at ON hosted_events (at);
+CREATE INDEX hosted_events_principal ON hosted_events (principal, id);
+CREATE INDEX hosted_events_grant ON hosted_events (grant_id, id);
+CREATE INDEX hosted_events_product ON hosted_events (product, id);
+`
+
+var schemaMigrations = []string{schemaV1, schemaV2, schemaV3, schemaV4}
+
+const (
+	eventConnected   = "connected"
+	eventPermissions = "permissions_changed"
+	eventRevoked     = "revoked"
+	eventCall        = "call"
+)
+
+const logRevoked = `
+	INSERT INTO hosted_events (kind, principal, grant_id, product, agent_name, detail)
+	SELECT '` + eventRevoked + `', principal, id, product, agent_name, jsonb_build_object('reason', revoked_reason) FROM revoked`
 
 type store struct {
 	db *pgxpool.Pool
@@ -309,8 +339,9 @@ func revokeUser(ctx context.Context, tx pgx.Tx, principal, reason string) error 
 	}
 
 	_, err := tx.Exec(ctx, `
-		UPDATE hosted_grants SET revoked_at = now(), revoked_reason = $2
-		WHERE principal = $1 AND revoked_at IS NULL`, principal, reason)
+		WITH revoked AS (
+			UPDATE hosted_grants SET revoked_at = now(), revoked_reason = $2
+			WHERE principal = $1 AND revoked_at IS NULL RETURNING *)`+logRevoked, principal, reason)
 
 	return err
 }
@@ -450,8 +481,11 @@ func scanGrant(row pgx.Row) (grantRecord, error) {
 
 func insertGrant(ctx context.Context, db execer, g grantRecord) error {
 	tag, err := db.Exec(ctx, `
-		INSERT INTO hosted_grants (id, principal, client_id, agent_name, product, permissions, epoch)
-		SELECT $1, principal, $3, $4, $5, $6, epoch FROM hosted_users WHERE principal = $2`,
+		WITH g AS (
+			INSERT INTO hosted_grants (id, principal, client_id, agent_name, product, permissions, epoch)
+			SELECT $1, principal, $3, $4, $5, $6, epoch FROM hosted_users WHERE principal = $2 RETURNING *)
+		INSERT INTO hosted_events (kind, principal, grant_id, product, agent_name, detail)
+		SELECT '`+eventConnected+`', principal, id, product, agent_name, jsonb_build_object('permissions', permissions) FROM g`,
 		g.ID, g.Principal, g.ClientID, g.AgentName, g.Product, g.Permissions.normalized())
 	if err == nil && tag.RowsAffected() == 0 {
 		return errNotFound
@@ -486,7 +520,11 @@ func (s *store) listGrants(ctx context.Context, principal string) ([]grantRecord
 }
 
 func (s *store) updateGrantPermissions(ctx context.Context, principal, id string, perms Permissions) error {
-	tag, err := s.db.Exec(ctx, `UPDATE hosted_grants SET permissions = $3 WHERE id = $2 AND principal = $1 AND revoked_at IS NULL`,
+	tag, err := s.db.Exec(ctx, `
+		WITH g AS (
+			UPDATE hosted_grants SET permissions = $3 WHERE id = $2 AND principal = $1 AND revoked_at IS NULL RETURNING *)
+		INSERT INTO hosted_events (kind, principal, grant_id, product, agent_name, detail)
+		SELECT '`+eventPermissions+`', principal, id, product, agent_name, jsonb_build_object('permissions', permissions) FROM g`,
 		principal, id, perms.normalized())
 	if err == nil && tag.RowsAffected() == 0 {
 		return errNotFound
@@ -497,8 +535,9 @@ func (s *store) updateGrantPermissions(ctx context.Context, principal, id string
 
 func (s *store) revokeGrant(ctx context.Context, principal, id, reason string) error {
 	tag, err := s.db.Exec(ctx, `
-		UPDATE hosted_grants SET revoked_at = now(), revoked_reason = $3
-		WHERE id = $2 AND principal = $1 AND revoked_at IS NULL`, principal, id, reason)
+		WITH revoked AS (
+			UPDATE hosted_grants SET revoked_at = now(), revoked_reason = $3
+			WHERE id = $2 AND principal = $1 AND revoked_at IS NULL RETURNING *)`+logRevoked, principal, id, reason)
 	if err == nil && tag.RowsAffected() == 0 {
 		return errNotFound
 	}
@@ -507,24 +546,40 @@ func (s *store) revokeGrant(ctx context.Context, principal, id, reason string) e
 }
 
 func (s *store) revokeAllGrants(ctx context.Context, principal, reason string) error {
-	_, err := s.db.Exec(ctx, `UPDATE hosted_grants SET revoked_at = now(), revoked_reason = $2 WHERE principal = $1 AND revoked_at IS NULL`, principal, reason)
+	_, err := s.db.Exec(ctx, `
+		WITH revoked AS (
+			UPDATE hosted_grants SET revoked_at = now(), revoked_reason = $2
+			WHERE principal = $1 AND revoked_at IS NULL RETURNING *)`+logRevoked, principal, reason)
 
 	return err
 }
 
 func (s *store) revokeGrantByID(ctx context.Context, id, reason string) error {
-	_, err := s.db.Exec(ctx, `UPDATE hosted_grants SET revoked_at = now(), revoked_reason = $2 WHERE id = $1 AND revoked_at IS NULL`, id, reason)
+	_, err := s.db.Exec(ctx, `
+		WITH revoked AS (
+			UPDATE hosted_grants SET revoked_at = now(), revoked_reason = $2
+			WHERE id = $1 AND revoked_at IS NULL RETURNING *)`+logRevoked, id, reason)
 
 	return err
 }
 
-func (s *store) recordUse(ctx context.Context, grantID string, failed, denied bool) error {
+func (s *store) recordUse(ctx context.Context, grantID, operation string, failed, denied bool) error {
+	outcome := "ok"
+	if denied {
+		outcome = "denied"
+	} else if failed {
+		outcome = "error"
+	}
+
 	_, err := s.db.Exec(ctx, `
-		WITH touched AS (UPDATE hosted_grants SET last_used_at = now() WHERE id = $1)
+		WITH touched AS (UPDATE hosted_grants SET last_used_at = now() WHERE id = $1 RETURNING principal, product, agent_name),
+		logged AS (
+			INSERT INTO hosted_events (kind, principal, grant_id, product, agent_name, operation, outcome)
+			SELECT '`+eventCall+`', principal, $1, product, agent_name, $4, $5 FROM touched)
 		INSERT INTO hosted_usage (grant_id, day, calls, errors, denied) VALUES ($1, current_date, 1, $2, $3)
 		ON CONFLICT (grant_id, day) DO UPDATE SET
 			calls = hosted_usage.calls + 1, errors = hosted_usage.errors + $2, denied = hosted_usage.denied + $3`,
-		grantID, boolInt(failed), boolInt(denied))
+		grantID, boolInt(failed), boolInt(denied), operation, outcome)
 
 	return err
 }
@@ -868,7 +923,10 @@ func (s *store) decideDevice(ctx context.Context, userCodeHash []byte, principal
 	})
 }
 
-const unusedClientRetention = 24 * time.Hour
+const (
+	unusedClientRetention = 24 * time.Hour
+	eventRetention        = 90 * 24 * time.Hour
+)
 
 func (s *store) gc(ctx context.Context, idleExpiry, retention time.Duration) error {
 	now := time.Now()
@@ -881,6 +939,7 @@ func (s *store) gc(ctx context.Context, idleExpiry, retention time.Duration) err
 		args []any
 	}{
 		{`DELETE FROM hosted_auth_requests WHERE expires_at <= now()`, nil},
+		{`DELETE FROM hosted_events WHERE at <= $1`, []any{now.Add(-eventRetention)}},
 		{`DELETE FROM hosted_device_codes WHERE expires_at <= now()`, nil},
 		{`DELETE FROM hosted_sessions WHERE expires_at <= now()`, nil},
 		{`DELETE FROM hosted_sessions s USING hosted_users u WHERE u.principal = s.principal AND s.epoch <> u.epoch`, nil},
@@ -909,102 +968,6 @@ func (s *store) gc(ctx context.Context, idleExpiry, retention time.Duration) err
 	}
 
 	return nil
-}
-
-type productUsage struct {
-	Product       string     `json:"product"`
-	Connections   int64      `json:"connections"`
-	Users         int64      `json:"users"`
-	ActiveUsers7d int64      `json:"active_users_7d"`
-	Calls7d       int64      `json:"calls_7d"`
-	Errors7d      int64      `json:"errors_7d"`
-	Denied7d      int64      `json:"denied_7d"`
-	LastSeenAt    *time.Time `json:"last_seen_at"`
-}
-
-type dailyUsage struct {
-	Date    string `json:"date"`
-	Product string `json:"product"`
-	Calls   int64  `json:"calls"`
-}
-
-func (s *store) usageByProduct(ctx context.Context) ([]productUsage, error) {
-	rows, err := s.db.Query(ctx, `
-		SELECT g.product,
-			COUNT(*) FILTER (WHERE g.revoked_at IS NULL),
-			COUNT(DISTINCT g.principal) FILTER (WHERE g.revoked_at IS NULL),
-			COUNT(DISTINCT g.principal) FILTER (WHERE g.last_used_at > now() - interval '7 days'),
-			COALESCE(SUM(u.calls), 0), COALESCE(SUM(u.errors), 0), COALESCE(SUM(u.denied), 0),
-			MAX(g.last_used_at)
-		FROM hosted_grants g
-		LEFT JOIN (
-			SELECT grant_id, SUM(calls) AS calls, SUM(errors) AS errors, SUM(denied) AS denied
-			FROM hosted_usage WHERE day > current_date - 7 GROUP BY grant_id
-		) u ON u.grant_id = g.id
-		GROUP BY g.product ORDER BY 5 DESC, 1`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
-	var out []productUsage
-
-	for rows.Next() {
-		var p productUsage
-		if err := rows.Scan(&p.Product, &p.Connections, &p.Users, &p.ActiveUsers7d, &p.Calls7d, &p.Errors7d, &p.Denied7d, &p.LastSeenAt); err != nil {
-			return nil, err
-		}
-
-		out = append(out, p)
-	}
-
-	return out, rows.Err()
-}
-
-func (s *store) dailyUsage(ctx context.Context, days int) ([]dailyUsage, error) {
-	rows, err := s.db.Query(ctx, `
-		SELECT to_char(u.day, 'YYYY-MM-DD'), g.product, SUM(u.calls)
-		FROM hosted_usage u JOIN hosted_grants g ON g.id = u.grant_id
-		WHERE u.day > current_date - $1::int
-		GROUP BY u.day, g.product ORDER BY u.day, g.product`, days)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
-	var out []dailyUsage
-
-	for rows.Next() {
-		var d dailyUsage
-		if err := rows.Scan(&d.Date, &d.Product, &d.Calls); err != nil {
-			return nil, err
-		}
-
-		out = append(out, d)
-	}
-
-	return out, rows.Err()
-}
-
-type usageTotals struct {
-	Users         int64 `json:"users"`
-	ActiveUsers7d int64 `json:"active_users_7d"`
-	Connections   int64 `json:"connections"`
-	Calls7d       int64 `json:"calls_7d"`
-}
-
-func (s *store) usageTotals(ctx context.Context) (usageTotals, error) {
-	var t usageTotals
-
-	err := s.db.QueryRow(ctx, `
-		SELECT
-			(SELECT COUNT(DISTINCT principal) FROM hosted_grants WHERE revoked_at IS NULL),
-			(SELECT COUNT(DISTINCT principal) FROM hosted_grants WHERE last_used_at > now() - interval '7 days'),
-			(SELECT COUNT(*) FROM hosted_grants WHERE revoked_at IS NULL),
-			(SELECT COALESCE(SUM(calls), 0) FROM hosted_usage WHERE day > current_date - 7)`).
-		Scan(&t.Users, &t.ActiveUsers7d, &t.Connections, &t.Calls7d)
-
-	return t, err
 }
 
 func nonNil(values []string) []string {

@@ -622,14 +622,15 @@ func callerFromGrant(g grantRecord, username string) *Caller {
 	}
 }
 
-// RecordUse counts one call on the request's connection.
-func RecordUse(ctx context.Context, failed, denied bool) {
+// RecordUse counts one call of operation on the request's connection and
+// adds it to the audit log.
+func RecordUse(ctx context.Context, operation string, failed, denied bool) {
 	c, ok := ctx.Value(callerKey{}).(*callerContext)
 	if !ok {
 		return
 	}
 
-	if err := c.service.store.recordUse(context.WithoutCancel(ctx), c.caller.GrantID, failed, denied); err != nil {
+	if err := c.service.store.recordUse(context.WithoutCancel(ctx), c.caller.GrantID, operation, failed, denied); err != nil {
 		c.service.log.WithError(err).Warn("Failed to record connection use")
 	}
 }

@@ -45,7 +45,7 @@ func (s *service) handleHostedSearch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	caller.recordUse(r.Context(), false, false)
+	caller.recordUse(r.Context(), "search", false, false)
 
 	result, err := s.agentSearch(caller, agentSearchRequest{Query: r.URL.Query().Get("q")})
 	if err != nil {
