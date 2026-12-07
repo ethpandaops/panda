@@ -161,12 +161,11 @@ func New(ctx context.Context, cfg Config, opts Options) (*Service, error) {
 	}
 
 	provider, err := op.NewProvider(&op.Config{
-		CryptoKey:               cryptoKey,
-		CodeMethodS256:          true,
-		AuthMethodPost:          true,
-		AuthMethodPrivateKeyJWT: true,
-		GrantTypeRefreshToken:   true,
-		SupportedUILocales:      []language.Tag{language.English},
+		CryptoKey:             cryptoKey,
+		CodeMethodS256:        true,
+		AuthMethodPost:        true,
+		GrantTypeRefreshToken: true,
+		SupportedUILocales:    []language.Tag{language.English},
 		DeviceAuthorization: op.DeviceAuthorizationConfig{
 			Lifetime:     deviceCodeLifetime,
 			PollInterval: devicePollInterval,
@@ -298,6 +297,7 @@ func (s *Service) handleServerMetadata(w http.ResponseWriter, r *http.Request) {
 	cfg.CodeChallengeMethodsSupported = []oidc.CodeChallengeMethod{oidc.CodeChallengeMethodS256}
 	cfg.ScopesSupported = []string{pandaScope, oidc.ScopeOfflineAccess}
 	cfg.ResponseTypesSupported = []string{string(oidc.ResponseTypeCode)}
+	cfg.GrantTypesSupported = []oidc.GrantType{oidc.GrantTypeCode, oidc.GrantTypeRefreshToken, oidc.GrantTypeDeviceCode}
 	cfg.ResponseModesSupported = []string{string(oidc.ResponseModeQuery)}
 	cfg.IntrospectionEndpoint = ""
 	cfg.IntrospectionEndpointAuthMethodsSupported = nil

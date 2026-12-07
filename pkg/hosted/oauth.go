@@ -501,13 +501,8 @@ func (s *opStorage) GetPrivateClaimsFromScopes(context.Context, string, string, 
 	return nil, nil
 }
 
-func (s *opStorage) GetKeyByIDAndClientID(ctx context.Context, keyID, clientID string) (*jose.JSONWebKey, error) {
-	rec, err := s.store.getClient(ctx, clientID)
-	if err != nil || rec.JWKSURI == "" {
-		return nil, errors.New("client has no keys")
-	}
-
-	return s.clients.clientKey(ctx, rec.JWKSURI, keyID)
+func (s *opStorage) GetKeyByIDAndClientID(context.Context, string, string) (*jose.JSONWebKey, error) {
+	return nil, errors.New("signed client assertions are not supported")
 }
 
 func (s *opStorage) ValidateJWTProfileScopes(context.Context, string, []string) ([]string, error) {

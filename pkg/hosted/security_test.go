@@ -67,6 +67,19 @@ func TestRedirectURIPolicy(t *testing.T) {
 	})
 	require.NoError(t, err)
 	assert.Equal(t, "agent.example", rec.Host)
+
+	var assertionClient clientMetadata
+	require.NoError(t, json.Unmarshal([]byte(`{
+		"client_id": "https://agent.example/client.json",
+		"redirect_uris": ["https://agent.example/cb"],
+		"token_endpoint_auth_method": "private_key_jwt",
+		"token_endpoint_auth_methods_supported": ["none", "private_key_jwt"],
+		"jwks_uri": "https://agent.example/jwks.json"
+	}`), &assertionClient))
+
+	rec, err = metadataRecord("https://agent.example/client.json", assertionClient)
+	require.NoError(t, err)
+	assert.Equal(t, "none", rec.AuthMethod, "metadata clients are public clients that prove the code with PKCE")
 }
 
 func TestRegistrationRejectsUnsafeRedirectURIs(t *testing.T) {
@@ -527,6 +540,9 @@ func TestTokenRevocationAndUserinfoAreAuthoritative(t *testing.T) {
 	meta := decodeJSON[map[string]any](t, env.do(testRequest{method: http.MethodGet, target: "/.well-known/oauth-authorization-server"}))
 	assert.NotContains(t, meta, "introspection_endpoint")
 	assert.Equal(t, []any{"query"}, meta["response_modes_supported"])
+	assert.NotContains(t, meta["token_endpoint_auth_methods_supported"], "private_key_jwt",
+		"clients that prefer signed assertions, such as ChatGPT, must fall back to PKCE")
+	assert.ElementsMatch(t, []any{"authorization_code", "refresh_token", "urn:ietf:params:oauth:grant-type:device_code"}, meta["grant_types_supported"])
 }
 
 func TestLegacyCFBTokensAreRejected(t *testing.T) {

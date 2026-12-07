@@ -17,7 +17,6 @@ import (
 	"time"
 	"unicode/utf8"
 
-	jose "github.com/go-jose/go-jose/v4"
 	"github.com/zitadel/oidc/v3/pkg/oidc"
 	"golang.org/x/sync/singleflight"
 	"golang.org/x/time/rate"
@@ -89,12 +88,10 @@ func (r *clientResolver) resolve(ctx context.Context, clientID string) (clientRe
 }
 
 type clientMetadata struct {
-	ClientID                string   `json:"client_id"`
-	ClientName              string   `json:"client_name"`
-	RedirectURIs            []string `json:"redirect_uris"`
-	TokenEndpointAuthMethod string   `json:"token_endpoint_auth_method"`
-	JWKSURI                 string   `json:"jwks_uri"`
-	GrantTypes              []string `json:"grant_types"`
+	ClientID     string   `json:"client_id"`
+	ClientName   string   `json:"client_name"`
+	RedirectURIs []string `json:"redirect_uris"`
+	GrantTypes   []string `json:"grant_types"`
 }
 
 func (r *clientResolver) fetchMetadata(ctx context.Context, clientID string) (clientRecord, error) {
@@ -133,15 +130,6 @@ func metadataRecord(clientID string, doc clientMetadata) (clientRecord, error) {
 		Host:         clientURL.Hostname(),
 		RedirectURIs: uris,
 		AuthMethod:   string(oidc.AuthMethodNone),
-	}
-
-	if doc.TokenEndpointAuthMethod == string(oidc.AuthMethodPrivateKeyJWT) {
-		if !strings.HasPrefix(doc.JWKSURI, "https://") {
-			return clientRecord{}, fmt.Errorf("%w: private_key_jwt needs an https jwks_uri", errMetadataInvalid)
-		}
-
-		rec.AuthMethod = string(oidc.AuthMethodPrivateKeyJWT)
-		rec.JWKSURI = doc.JWKSURI
 	}
 
 	return rec, nil
@@ -226,20 +214,6 @@ func redirectAllowed(registered []string, uri string) bool {
 	}
 
 	return false
-}
-
-func (r *clientResolver) clientKey(ctx context.Context, jwksURI, keyID string) (*jose.JSONWebKey, error) {
-	var set jose.JSONWebKeySet
-	if err := r.getJSON(ctx, jwksURI, &set); err != nil {
-		return nil, err
-	}
-
-	keys := set.Key(keyID)
-	if len(keys) == 0 {
-		return nil, fmt.Errorf("key %q not found", keyID)
-	}
-
-	return &keys[0], nil
 }
 
 func (r *clientResolver) getJSON(ctx context.Context, target string, v any) error {
