@@ -542,6 +542,7 @@ func TestTokenRevocationAndUserinfoAreAuthoritative(t *testing.T) {
 	assert.Equal(t, []any{"query"}, meta["response_modes_supported"])
 	assert.NotContains(t, meta["token_endpoint_auth_methods_supported"], "private_key_jwt",
 		"clients that prefer signed assertions, such as ChatGPT, must fall back to PKCE")
+	assert.ElementsMatch(t, []any{"authorization_code", "refresh_token", "urn:ietf:params:oauth:grant-type:device_code"}, meta["grant_types_supported"])
 }
 
 func TestLegacyCFBTokensAreRejected(t *testing.T) {

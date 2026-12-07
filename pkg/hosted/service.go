@@ -297,6 +297,7 @@ func (s *Service) handleServerMetadata(w http.ResponseWriter, r *http.Request) {
 	cfg.CodeChallengeMethodsSupported = []oidc.CodeChallengeMethod{oidc.CodeChallengeMethodS256}
 	cfg.ScopesSupported = []string{pandaScope, oidc.ScopeOfflineAccess}
 	cfg.ResponseTypesSupported = []string{string(oidc.ResponseTypeCode)}
+	cfg.GrantTypesSupported = []oidc.GrantType{oidc.GrantTypeCode, oidc.GrantTypeRefreshToken, oidc.GrantTypeDeviceCode}
 	cfg.ResponseModesSupported = []string{string(oidc.ResponseModeQuery)}
 	cfg.IntrospectionEndpoint = ""
 	cfg.IntrospectionEndpointAuthMethodsSupported = nil
