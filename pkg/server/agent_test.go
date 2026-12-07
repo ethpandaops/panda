@@ -514,16 +514,16 @@ func TestSearchRanksOperationsByMeaningWhenEmbeddingsAreAvailable(t *testing.T) 
 	svc := localAgentService(t, &recordingTransport{})
 	caller := agentCaller{}
 
-	if ops := svc.searchOperations(caller, "who missed proposals"); len(ops) != 0 {
+	if ops := svc.searchOperations(caller, "who skipped duties"); len(ops) != 0 {
 		t.Fatalf("keyword search for words no operation contains = %v, want none", ops)
 	}
 
 	svc.operationIndex = fixedSimilarity{
-		"who missed proposals": {"dora.get_slot": 0.62, "clickhouse.query": 0.55, "network.list": 0.1},
-		"network list":         {"clickhouse.query": 0.52, "network.list": 0.5},
+		"who skipped duties": {"dora.get_slot": 0.62, "clickhouse.query": 0.55, "network.list": 0.1},
+		"network list":       {"clickhouse.query": 0.52, "network.list": 0.5},
 	}
 
-	ops := svc.searchOperations(caller, "who missed proposals")
+	ops := svc.searchOperations(caller, "who skipped duties")
 	if len(ops) != operationSearchLimit || ops[0].ID != "dora.get_slot" || ops[1].ID != "clickhouse.query" {
 		t.Fatalf("semantic ranking = %v, want dora.get_slot then clickhouse.query, capped at %d", operationIDs(ops), operationSearchLimit)
 	}
