@@ -446,7 +446,7 @@ func (s *service) searchOperations(caller agentCaller, query string) []agentSear
 	operations := []agentSearchOperation{}
 
 	for i, m := range matches {
-		if i == operationSearchLimit {
+		if i == operationSearchLimit && len(words) > 0 {
 			break
 		}
 
@@ -496,13 +496,13 @@ func (s *service) searchKnowledge(result *agentSearchResult, req agentSearchRequ
 
 const agentInstructions = `panda gives you Ethereum data with the access of the person you work for.
 Call search first: it returns operation ids with summaries, plus example queries, runbooks, EIPs and consensus specs.
-Search an operation id to get its arguments before you run it.
+Search an operation id to get its arguments before you run it. Search with an empty query lists every operation you can use.
 Run read operations with query and, when allowed, operations with side effects with trigger.
 Before writing SQL, read the table schema with resources.read.
 How to use panda well: skill://panda/SKILL.md`
 
 const searchDescription = `Find operations for a task, plus example queries, runbooks, EIPs and consensus specs. Operations come back as id and summary.
-Set query to one or more operation ids, separated by spaces, to get their full arguments; run them with the tool each names (query or trigger). Long documents come back as refs; read one with the resources.read operation.
+Set query to one or more operation ids, separated by spaces, to get their full arguments; run them with the tool each names (query or trigger). Leave query empty to list every operation you can use. Long documents come back as refs; read one with the resources.read operation.
 Set type to search one kind of knowledge and to use its filters: category and dataset for examples, tag for runbooks, status for eips, fork for consensus-specs.`
 
 func (s *service) newAgentMCPServer(callerFrom agentCallerFunc, opts ...mcpserver.ServerOption) *mcpserver.MCPServer {
@@ -523,7 +523,7 @@ func (s *service) newAgentMCPServer(callerFrom agentCallerFunc, opts ...mcpserve
 	srv.AddTool(mcp.NewTool("search",
 		mcp.WithTitleAnnotation("Search panda"),
 		mcp.WithDescription(searchDescription),
-		mcp.WithString("query", mcp.Required(), mcp.Description("What you need, e.g. 'blocks proposed per client', 'validator balance' or an error message")),
+		mcp.WithString("query", mcp.Description("What you need, e.g. 'blocks proposed per client', 'validator balance' or an error message; operation ids for their arguments; empty to list every operation you can use")),
 		mcp.WithString("type", mcp.Enum(
 			searchsvc.SearchTypeExamples,
 			searchsvc.SearchTypeRunbooks,

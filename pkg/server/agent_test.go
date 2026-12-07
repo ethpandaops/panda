@@ -326,7 +326,11 @@ func TestHostedConnectionOnlyQueriesGrantedDatasources(t *testing.T) {
 		t.Fatal("trigger is listed for a connection without actions")
 	}
 
-	ops := searchOps(t, c, "query clickhouse prometheus node workflow")
+	ops := searchOps(t, c, "")
+	if _, ok := ops["clickhouse.query"]; !ok {
+		t.Fatalf("empty search = %v, want clickhouse.query listed", slices.Collect(maps.Keys(ops)))
+	}
+
 	if enum := argEnum(searchOps(t, c, "clickhouse.query")["clickhouse.query"], "datasource"); !slices.Equal(enum, []string{"xatu"}) {
 		t.Fatalf("clickhouse.query datasources = %v, want [xatu]", enum)
 	}
@@ -405,6 +409,10 @@ func TestLocalSearchOffersEveryOperation(t *testing.T) {
 	t.Parallel()
 
 	c, _ := connectMCP(t, localMCPHandler(localAgentService(t, &recordingTransport{})))
+
+	if all := searchOps(t, c, ""); len(all) != len(operationCatalog) {
+		t.Fatalf("empty search listed %d operations, want all %d", len(all), len(operationCatalog))
+	}
 
 	for id, tool := range map[string]string{"evm.faucet_start": "trigger", "uploads.create": "trigger", "workflows.dispatch": "trigger", "ethnode.list_networks": "query"} {
 		op, ok := searchOps(t, c, id)[id]

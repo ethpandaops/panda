@@ -65,6 +65,7 @@ Request bodies are form-encoded unless marked JSON.
      with summaries.
    - GET {{BASE}}/api/v1/search?q=<operation id> returns that operation's
      arguments.
+   - GET {{BASE}}/api/v1/search?q= lists every operation you may use.
    - POST {{BASE}}/api/v1/operations/<operation id> with JSON
      {"args": {...}} using those arguments.
 
