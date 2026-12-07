@@ -157,7 +157,11 @@ CREATE INDEX hosted_events_grant ON hosted_events (grant_id, id);
 CREATE INDEX hosted_events_product ON hosted_events USING hash (product);
 `
 
-var schemaMigrations = []string{schemaV1, schemaV2, schemaV3, schemaV4}
+const schemaV5 = `
+UPDATE hosted_clients SET auth_method = 'none' WHERE kind = 'client_metadata';
+`
+
+var schemaMigrations = []string{schemaV1, schemaV2, schemaV3, schemaV4, schemaV5}
 
 const (
 	eventConnected   = "connected"
@@ -384,16 +388,15 @@ type clientRecord struct {
 	RedirectURIs []string
 	AuthMethod   string
 	SecretHash   []byte
-	JWKSURI      string
 	FetchedAt    time.Time
 }
 
-const clientColumns = `id, kind, name, host, redirect_uris, auth_method, secret_hash, jwks_uri, fetched_at`
+const clientColumns = `id, kind, name, host, redirect_uris, auth_method, secret_hash, fetched_at`
 
 func scanClient(row pgx.Row) (clientRecord, error) {
 	var c clientRecord
 
-	err := row.Scan(&c.ID, &c.Kind, &c.Name, &c.Host, &c.RedirectURIs, &c.AuthMethod, &c.SecretHash, &c.JWKSURI, &c.FetchedAt)
+	err := row.Scan(&c.ID, &c.Kind, &c.Name, &c.Host, &c.RedirectURIs, &c.AuthMethod, &c.SecretHash, &c.FetchedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return c, errNotFound
 	}
@@ -409,13 +412,13 @@ func (s *store) putClient(ctx context.Context, c clientRecord) error {
 	c.RedirectURIs = nonNil(c.RedirectURIs)
 
 	_, err := s.db.Exec(ctx, `
-		INSERT INTO hosted_clients (id, kind, name, host, redirect_uris, auth_method, secret_hash, jwks_uri, fetched_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now())
+		INSERT INTO hosted_clients (id, kind, name, host, redirect_uris, auth_method, secret_hash, fetched_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, now())
 		ON CONFLICT (id) DO UPDATE SET
 			kind = EXCLUDED.kind, name = EXCLUDED.name, host = EXCLUDED.host, redirect_uris = EXCLUDED.redirect_uris,
-			auth_method = EXCLUDED.auth_method, secret_hash = EXCLUDED.secret_hash, jwks_uri = EXCLUDED.jwks_uri,
+			auth_method = EXCLUDED.auth_method, secret_hash = EXCLUDED.secret_hash,
 			fetched_at = now()`,
-		c.ID, c.Kind, c.Name, c.Host, c.RedirectURIs, c.AuthMethod, c.SecretHash, c.JWKSURI)
+		c.ID, c.Kind, c.Name, c.Host, c.RedirectURIs, c.AuthMethod, c.SecretHash)
 
 	return err
 }
@@ -455,7 +458,7 @@ func (g grantRecord) lastActivity() time.Time {
 const grantSelect = `
 	SELECT g.id, g.principal, g.client_id, g.agent_name, g.product, g.permissions, g.created_at, g.last_used_at,
 		g.revoked_at, g.revoked_reason, g.epoch = u.epoch,
-		c.id, c.kind, c.name, c.host, c.redirect_uris, c.auth_method, c.secret_hash, c.jwks_uri, c.fetched_at,
+		c.id, c.kind, c.name, c.host, c.redirect_uris, c.auth_method, c.secret_hash, c.fetched_at,
 		COALESCE((SELECT SUM(us.calls) FROM hosted_usage us WHERE us.grant_id = g.id AND us.day > current_date - 7), 0)
 	FROM hosted_grants g
 	JOIN hosted_clients c ON c.id = g.client_id
@@ -468,7 +471,7 @@ func scanGrant(row pgx.Row) (grantRecord, error) {
 
 	err := row.Scan(&g.ID, &g.Principal, &g.ClientID, &g.AgentName, &g.Product, &g.Permissions, &g.CreatedAt, &g.LastUsedAt,
 		&g.RevokedAt, &g.RevokedReason, &g.CurrentEpoch,
-		&c.ID, &c.Kind, &c.Name, &c.Host, &c.RedirectURIs, &c.AuthMethod, &c.SecretHash, &c.JWKSURI, &c.FetchedAt,
+		&c.ID, &c.Kind, &c.Name, &c.Host, &c.RedirectURIs, &c.AuthMethod, &c.SecretHash, &c.FetchedAt,
 		&g.Calls7d)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return g, errNotFound

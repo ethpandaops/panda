@@ -161,12 +161,11 @@ func New(ctx context.Context, cfg Config, opts Options) (*Service, error) {
 	}
 
 	provider, err := op.NewProvider(&op.Config{
-		CryptoKey:               cryptoKey,
-		CodeMethodS256:          true,
-		AuthMethodPost:          true,
-		AuthMethodPrivateKeyJWT: true,
-		GrantTypeRefreshToken:   true,
-		SupportedUILocales:      []language.Tag{language.English},
+		CryptoKey:             cryptoKey,
+		CodeMethodS256:        true,
+		AuthMethodPost:        true,
+		GrantTypeRefreshToken: true,
+		SupportedUILocales:    []language.Tag{language.English},
 		DeviceAuthorization: op.DeviceAuthorizationConfig{
 			Lifetime:     deviceCodeLifetime,
 			PollInterval: devicePollInterval,
