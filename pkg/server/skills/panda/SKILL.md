@@ -9,9 +9,10 @@ panda has three tools. `search` finds operations and knowledge, `query` runs rea
 
 ## Find before you query
 
-1. Call `search` with what you need in plain words, such as "blocks proposed per client" or "missed attestations on a devnet". It returns operation ids with their arguments, plus tested example queries, runbooks, EIPs and spec sections.
-2. Start from a returned example query when one fits. Examples name the dataset, table and filters that work.
-3. Call `query` with `operation` set to an id from `search` and `args` set to its arguments.
+1. Call `search` with what you need in plain words, such as "blocks proposed per client" or "missed attestations on a devnet". It returns operation ids with a summary each, plus tested example queries, runbooks, EIPs and spec sections.
+2. Call `search` again with the ids you picked, separated by spaces, such as `forky.list_frames tracoor.count_artifacts`. It returns just those operations with their full arguments.
+3. Start from a returned example query when one fits. Examples name the dataset, table and filters that work.
+4. Call `query` with `operation` set to the id and `args` set to its arguments.
 
 ## ClickHouse
 

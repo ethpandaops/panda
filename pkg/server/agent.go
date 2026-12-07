@@ -12,6 +12,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"unicode"
 
 	"github.com/mark3labs/mcp-go/mcp"
 	mcpserver "github.com/mark3labs/mcp-go/server"
@@ -19,127 +20,15 @@ import (
 	"github.com/ethpandaops/panda/internal/version"
 	"github.com/ethpandaops/panda/modules/clickhouse"
 	"github.com/ethpandaops/panda/pkg/hosted"
-	"github.com/ethpandaops/panda/pkg/proxy"
+	"github.com/ethpandaops/panda/pkg/resource"
 	"github.com/ethpandaops/panda/pkg/searchsvc"
 )
 
 const (
-	agentResultLimit     = 60_000
-	operationSearchLimit = 12
+	agentResultLimit      = 60_000
+	operationSearchLimit  = 25
+	operationKeywordBoost = 0.15
 )
-
-type operationArg struct {
-	Name        string   `json:"name"`
-	Type        string   `json:"type"`
-	Required    bool     `json:"required,omitempty"`
-	Description string   `json:"description,omitempty"`
-	Enum        []string `json:"enum,omitempty"`
-}
-
-type resourceKind int
-
-const (
-	resourcePublic resourceKind = iota
-	resourceDatasource
-	resourceNode
-	resourceWorkflow
-	resourceFeature
-)
-
-type catalogOperation struct {
-	ID           string         `json:"id"`
-	Summary      string         `json:"summary"`
-	Args         []operationArg `json:"args,omitempty"`
-	Trigger      bool           `json:"-"`
-	run          func(s *service, r *http.Request, args map[string]any) (*httptest.ResponseRecorder, error)
-	resource     resourceKind
-	resourceName string
-}
-
-func datasourceOp(typ string, op catalogOperation) catalogOperation {
-	op.resource, op.resourceName = resourceDatasource, typ
-
-	return op
-}
-
-func nodeOp(op catalogOperation) catalogOperation {
-	op.resource = resourceNode
-
-	return op
-}
-
-func workflowOp(op catalogOperation) catalogOperation {
-	op.resource = resourceWorkflow
-
-	return op
-}
-
-func featureOp(feature string, op catalogOperation) catalogOperation {
-	op.resource, op.resourceName = resourceFeature, feature
-
-	return op
-}
-
-func arg(name, typ, description string) operationArg {
-	return operationArg{Name: name, Type: typ, Description: description}
-}
-
-func required(name, typ, description string) operationArg {
-	return operationArg{Name: name, Type: typ, Required: true, Description: description}
-}
-
-var (
-	argDatasource = required("datasource", "string", "Datasource name from datasources.list")
-	argNetwork    = required("network", "string", "Network name, e.g. mainnet, hoodi, or a devnet")
-	argNodeNet    = required("network", "string", "Network name from ethnode.list_networks")
-	argInstance   = required("instance", "string", "Node instance name from ethnode.list_networks")
-	argFork       = arg("fork", "string", "Fork name; defaults to the latest")
-	argWorkflow   = required("workflow", "string", "Workflow id from workflows.list")
-)
-
-var operationCatalog = []catalogOperation{
-	{ID: "datasources.list", Summary: "List the datasources you can query, with descriptions", run: runDatasourceList},
-	{ID: "resources.list", Summary: "List readable docs: datasets, table schemas, guides and runbooks", run: runResourceList},
-	{ID: "resources.read", Summary: "Read a doc by URI; ClickHouse tables are listed at clickhouse://tables/<datasource> and described at clickhouse://tables/<datasource>/<database>/<table>", Args: []operationArg{required("uri", "string", "Resource URI from resources.list")}, run: runResourceRead},
-	datasourceOp("clickhouse", catalogOperation{ID: "clickhouse.query", Summary: "Run a read-only ClickHouse SQL query; returns tab-separated rows with a header", Args: []operationArg{argDatasource, required("sql", "string", "SQL; filter by partition keys and add LIMIT"), arg("parameters", "object", "Query parameters, referenced as {name:Type} in the SQL")}}),
-	datasourceOp("prometheus", catalogOperation{ID: "prometheus.query", Summary: "Run an instant PromQL query", Args: []operationArg{argDatasource, required("query", "string", "PromQL"), arg("time", "string", "RFC3339 or unix time; defaults to now")}}),
-	datasourceOp("prometheus", catalogOperation{ID: "prometheus.query_range", Summary: "Run a PromQL range query", Args: []operationArg{argDatasource, required("query", "string", "PromQL"), required("start", "string", "RFC3339, unix time or relative like now-1h"), required("end", "string", "RFC3339, unix time or now"), required("step", "string", "Resolution, e.g. 30s or 5m")}}),
-	datasourceOp("prometheus", catalogOperation{ID: "prometheus.get_labels", Summary: "List Prometheus label names", Args: []operationArg{argDatasource}}),
-	datasourceOp("prometheus", catalogOperation{ID: "prometheus.get_label_values", Summary: "List values of a Prometheus label", Args: []operationArg{argDatasource, required("label", "string", "Label name")}}),
-	{ID: "network.list", Summary: "List Ethereum networks and devnets", Args: []operationArg{arg("active", "boolean", "Only active networks"), arg("devnets_only", "boolean", "Only devnets")}},
-	{ID: "network.get", Summary: "Get a network's endpoints, forks and links", Args: []operationArg{argNetwork}},
-	{ID: "dora.list_networks", Summary: "List networks with a Dora explorer"},
-	{ID: "dora.get_network_overview", Summary: "Get a network's current epoch, finality and validator counts from Dora", Args: []operationArg{argNetwork}},
-	{ID: "dora.get_validator", Summary: "Look up a validator in Dora", Args: []operationArg{argNetwork, required("index_or_pubkey", "string", "Validator index or public key")}},
-	{ID: "dora.get_slot", Summary: "Look up a slot in Dora", Args: []operationArg{argNetwork, required("slot_or_hash", "string", "Slot number or block root")}},
-	{ID: "dora.get_epoch", Summary: "Look up an epoch in Dora", Args: []operationArg{argNetwork, required("epoch", "string", "Epoch number")}},
-	{ID: "specs.get_constant", Summary: "Get a consensus-spec constant or preset value", Args: []operationArg{required("name", "string", "Constant name, e.g. SLOTS_PER_EPOCH"), argFork}},
-	{ID: "specs.list_constants", Summary: "List consensus-spec constants", Args: []operationArg{arg("prefix", "string", "Name prefix filter"), argFork}},
-	{ID: "specs.get_spec", Summary: "Read a consensus-spec document", Args: []operationArg{required("topic", "string", "Spec topic, e.g. beacon-chain or fork-choice"), argFork}},
-	nodeOp(catalogOperation{ID: "ethnode.list_networks", Summary: "List networks and node instances you can read"}),
-	nodeOp(catalogOperation{ID: "ethnode.get_node_syncing", Summary: "Get a beacon node's sync status", Args: []operationArg{argNodeNet, argInstance}}),
-	nodeOp(catalogOperation{ID: "ethnode.get_finality_checkpoints", Summary: "Get finality checkpoints from a beacon node", Args: []operationArg{argNodeNet, argInstance, arg("state_id", "string", "State id; defaults to head")}}),
-	nodeOp(catalogOperation{ID: "ethnode.get_peer_count", Summary: "Get a beacon node's peer count", Args: []operationArg{argNodeNet, argInstance}}),
-	nodeOp(catalogOperation{ID: "ethnode.eth_block_number", Summary: "Get an execution node's latest block number", Args: []operationArg{argNodeNet, argInstance}}),
-	{ID: "cbt.list_networks", Summary: "List networks with CBT transformations"},
-	{ID: "cbt.list_models", Summary: "List CBT models for a network", Args: []operationArg{argNetwork}},
-	workflowOp(catalogOperation{ID: "workflows.list", Summary: "List the GitHub workflows you may start, with their inputs", run: runWorkflowList}),
-	workflowOp(catalogOperation{ID: "workflows.run_status", Summary: "Get the status of a workflow run", Args: []operationArg{argWorkflow, required("run_id", "integer", "Run id from workflows.dispatch")}, run: runWorkflowStatus}),
-	workflowOp(catalogOperation{ID: "workflows.dispatch", Summary: "Start an allowlisted GitHub workflow", Args: []operationArg{argWorkflow, arg("inputs", "object", "Workflow inputs as listed by workflows.list")}, Trigger: true, run: runWorkflowDispatch}),
-	featureOp(proxy.FeatureFaucet, catalogOperation{ID: "evm.faucet_start", Summary: "Start a faucet claim of test ETH to an address on a testnet or devnet; returns a job to follow with evm.faucet_status", Args: []operationArg{argNetwork, required("address", "string", "0x-prefixed address to fund"), arg("amount_wei", "string", "Exact payout as decimal wei; defaults to the faucet minimum"), arg("request_id", "string", "Your id for this claim; retrying with it returns the same job instead of starting another")}, Trigger: true}),
-	featureOp(proxy.FeatureFaucet, catalogOperation{ID: "evm.faucet_status", Summary: "Get a faucet claim's progress, claim transaction and receipt", Args: []operationArg{required("job_id", "string", "Job id from evm.faucet_start")}}),
-	featureOp(proxy.FeatureUploads, catalogOperation{ID: "uploads.create", Summary: "Upload a file (report, chart, notes) as a private preview; your person makes it public from the preview page", Args: []operationArg{required("name", "string", "File name with extension, e.g. report.html or notes.md; markdown is rendered to HTML"), required("content", "string", "The file's content"), arg("encoding", "string", "base64 when content is base64-encoded binary, e.g. an image")}, Trigger: true, run: runUploadCreate}),
-}
-
-func catalogOperationByID(id string) (catalogOperation, bool) {
-	for _, op := range operationCatalog {
-		if op.ID == id {
-			return op, true
-		}
-	}
-
-	return catalogOperation{}, false
-}
 
 func runDatasourceList(s *service, r *http.Request, _ map[string]any) (*httptest.ResponseRecorder, error) {
 	rec := httptest.NewRecorder()
@@ -455,7 +344,11 @@ func (s *service) agentSearch(caller agentCaller, req agentSearchRequest) (agent
 		}
 	}
 
-	result := agentSearchResult{Operations: searchOperations(caller, req.Query)}
+	if named := namedOperations(caller, req.Query); len(named) > 0 {
+		return agentSearchResult{Operations: named}, nil
+	}
+
+	result := agentSearchResult{Operations: s.searchOperations(caller, req.Query)}
 
 	if req.Query != "" {
 		s.searchKnowledge(&result, req, searchType)
@@ -464,12 +357,64 @@ func (s *service) agentSearch(caller agentCaller, req agentSearchRequest) (agent
 	return result, nil
 }
 
-func searchOperations(caller agentCaller, query string) []agentSearchOperation {
+type operationSimilarity interface {
+	Similarity(query string) (map[string]float64, error)
+}
+
+func operationDocs() []resource.OperationDoc {
+	docs := make([]resource.OperationDoc, 0, len(operationCatalog))
+
+	for _, op := range operationCatalog {
+		names := make([]string, 0, len(op.Args))
+		for _, a := range op.Args {
+			names = append(names, a.Name)
+		}
+
+		text := strings.NewReplacer(".", " ", "_", " ").Replace(op.ID) + ": " + op.Summary
+		if len(names) > 0 {
+			text += " Arguments: " + strings.Join(names, ", ") + "."
+		}
+
+		docs = append(docs, resource.OperationDoc{ID: op.ID, Text: text})
+	}
+
+	return docs
+}
+
+func namedOperations(caller agentCaller, query string) []agentSearchOperation {
+	var named []agentSearchOperation
+
+	for _, id := range strings.FieldsFunc(query, func(r rune) bool { return r == ',' || unicode.IsSpace(r) }) {
+		if op, ok := catalogOperationByID(id); ok && caller.offered(op) {
+			named = append(named, agentSearchOperation{catalogOperation: caller.narrowed(op), Tool: op.tool()})
+		}
+	}
+
+	return named
+}
+
+func (op catalogOperation) tool() string {
+	if op.Trigger {
+		return "trigger"
+	}
+
+	return "query"
+}
+
+func (s *service) searchOperations(caller agentCaller, query string) []agentSearchOperation {
 	words := strings.Fields(strings.ToLower(query))
+
+	var similarity map[string]float64
+
+	if s.operationIndex != nil && len(words) > 0 {
+		if scores, err := s.operationIndex.Similarity(query); err == nil {
+			similarity = scores
+		}
+	}
 
 	type scored struct {
 		op    catalogOperation
-		score int
+		score float64
 	}
 
 	var matches []scored
@@ -480,16 +425,19 @@ func searchOperations(caller agentCaller, query string) []agentSearchOperation {
 		}
 
 		text := strings.ToLower(op.ID + " " + op.Summary)
-		score := 0
+		hits := 0
 
 		for _, w := range words {
 			if strings.Contains(text, w) {
-				score++
+				hits++
 			}
 		}
 
-		if score > 0 || len(words) == 0 {
-			matches = append(matches, scored{op, score})
+		switch {
+		case similarity != nil:
+			matches = append(matches, scored{op, similarity[op.ID] + operationKeywordBoost*float64(hits)/float64(len(words))})
+		case hits > 0 || len(words) == 0:
+			matches = append(matches, scored{op, float64(hits)})
 		}
 	}
 
@@ -502,12 +450,9 @@ func searchOperations(caller agentCaller, query string) []agentSearchOperation {
 			break
 		}
 
-		tool := "query"
-		if m.op.Trigger {
-			tool = "trigger"
-		}
-
-		operations = append(operations, agentSearchOperation{catalogOperation: caller.narrowed(m.op), Tool: tool})
+		summary := m.op
+		summary.Args = nil
+		operations = append(operations, agentSearchOperation{catalogOperation: summary, Tool: m.op.tool()})
 	}
 
 	return operations
@@ -550,13 +495,14 @@ func (s *service) searchKnowledge(result *agentSearchResult, req agentSearchRequ
 }
 
 const agentInstructions = `panda gives you Ethereum data with the access of the person you work for.
-Call search first: it returns operation ids with their arguments, plus example queries, runbooks, EIPs and consensus specs.
+Call search first: it returns operation ids with summaries, plus example queries, runbooks, EIPs and consensus specs.
+Search an operation id to get its arguments before you run it.
 Run read operations with query and, when allowed, operations with side effects with trigger.
 Before writing SQL, read the table schema with resources.read.
 How to use panda well: skill://panda/SKILL.md`
 
-const searchDescription = `Find operations and their arguments for a task, plus example queries, runbooks, EIPs and consensus specs.
-Run the operations it returns with the tool it names (query or trigger). Long documents come back as refs; read one with the resources.read operation.
+const searchDescription = `Find operations for a task, plus example queries, runbooks, EIPs and consensus specs. Operations come back as id and summary.
+Set query to one or more operation ids, separated by spaces, to get their full arguments; run them with the tool each names (query or trigger). Long documents come back as refs; read one with the resources.read operation.
 Set type to search one kind of knowledge and to use its filters: category and dataset for examples, tag for runbooks, status for eips, fork for consensus-specs.`
 
 func (s *service) newAgentMCPServer(callerFrom agentCallerFunc, opts ...mcpserver.ServerOption) *mcpserver.MCPServer {
@@ -625,7 +571,7 @@ func (s *service) newAgentMCPServer(callerFrom agentCallerFunc, opts ...mcpserve
 			mcp.WithTitleAnnotation(title),
 			mcp.WithDescription(description),
 			mcp.WithString("operation", mcp.Required(), mcp.Description("Operation id from search")),
-			mcp.WithObject("args", mcp.Description("The operation's arguments, as listed by search")),
+			mcp.WithObject("args", mcp.Description("The operation's arguments; search its id to list them")),
 			mcp.WithReadOnlyHintAnnotation(!trigger), mcp.WithDestructiveHintAnnotation(trigger), mcp.WithOpenWorldHintAnnotation(false),
 		), s.wrapToolHandler(name, func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 			caller, ok := callerFrom(ctx)

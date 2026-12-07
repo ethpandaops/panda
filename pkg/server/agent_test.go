@@ -226,12 +226,27 @@ func TestSearchReturnsOperationsAndKnowledge(t *testing.T) {
 		t.Fatalf("decoding %q: %v", text, err)
 	}
 
-	if len(result.Operations) == 0 || result.Operations[0].ID != "clickhouse.query" || result.Operations[0].Tool != "query" || len(result.Operations[0].Args) == 0 {
-		t.Fatalf("operations = %+v, want clickhouse.query with its args first", result.Operations)
+	if len(result.Operations) == 0 || result.Operations[0].ID != "clickhouse.query" || result.Operations[0].Tool != "query" || len(result.Operations[0].Args) != 0 {
+		t.Fatalf("operations = %+v, want clickhouse.query first, as id and summary only", result.Operations)
 	}
 
 	if result.Examples == nil || len(result.Examples.Results) != 1 || result.Runbooks == nil || len(result.Runbooks.Results) != 1 {
 		t.Fatalf("knowledge = examples %+v, runbooks %+v, want one of each", result.Examples, result.Runbooks)
+	}
+
+	text, isErr = callTool(t, c, "search", map[string]any{"query": "clickhouse.query, prometheus.query"})
+	if isErr {
+		t.Fatalf("search by id failed: %s", text)
+	}
+
+	result = agentSearchResult{}
+	if err := json.Unmarshal([]byte(text), &result); err != nil {
+		t.Fatalf("decoding %q: %v", text, err)
+	}
+
+	if ids := operationIDs(result.Operations); !slices.Equal(ids, []string{"clickhouse.query", "prometheus.query"}) ||
+		len(result.Operations[0].Args) == 0 || len(result.Operations[1].Args) == 0 || result.Examples != nil || result.Runbooks != nil {
+		t.Fatalf("search by id = %+v, want just those two operations with their args", result)
 	}
 
 	text, isErr = callTool(t, c, "search", map[string]any{"query": "finality", "type": "runbooks", "tag": "finality"})
@@ -312,7 +327,7 @@ func TestHostedConnectionOnlyQueriesGrantedDatasources(t *testing.T) {
 	}
 
 	ops := searchOps(t, c, "query clickhouse prometheus node workflow")
-	if enum := argEnum(ops["clickhouse.query"], "datasource"); !slices.Equal(enum, []string{"xatu"}) {
+	if enum := argEnum(searchOps(t, c, "clickhouse.query")["clickhouse.query"], "datasource"); !slices.Equal(enum, []string{"xatu"}) {
 		t.Fatalf("clickhouse.query datasources = %v, want [xatu]", enum)
 	}
 
@@ -320,6 +335,10 @@ func TestHostedConnectionOnlyQueriesGrantedDatasources(t *testing.T) {
 		if strings.HasPrefix(id, "prometheus.") || strings.HasPrefix(id, "ethnode.") || strings.HasPrefix(id, "workflows.") {
 			t.Fatalf("search offered %s to a connection without it", id)
 		}
+	}
+
+	if ops := searchOps(t, c, "prometheus.query workflows.dispatch"); len(ops) != 0 {
+		t.Fatalf("search by id described %v to a connection without them", slices.Collect(maps.Keys(ops)))
 	}
 
 	text, isErr := callTool(t, c, "query", map[string]any{
@@ -360,7 +379,7 @@ func TestHostedConnectionOnlyDispatchesGrantedWorkflows(t *testing.T) {
 
 	ops := searchOps(t, c, "workflow clickhouse faucet upload")
 
-	dispatch, ok := ops["workflows.dispatch"]
+	dispatch, ok := searchOps(t, c, "workflows.dispatch")["workflows.dispatch"]
 	if !ok || dispatch.Tool != "trigger" || !slices.Equal(argEnum(dispatch, "workflow"), []string{"deploy"}) {
 		t.Fatalf("workflows.dispatch = %+v (found %v), want the trigger tool limited to deploy", dispatch, ok)
 	}
@@ -387,9 +406,8 @@ func TestLocalSearchOffersEveryOperation(t *testing.T) {
 
 	c, _ := connectMCP(t, localMCPHandler(localAgentService(t, &recordingTransport{})))
 
-	ops := searchOps(t, c, "faucet upload dispatch ethnode")
 	for id, tool := range map[string]string{"evm.faucet_start": "trigger", "uploads.create": "trigger", "workflows.dispatch": "trigger", "ethnode.list_networks": "query"} {
-		op, ok := ops[id]
+		op, ok := searchOps(t, c, id)[id]
 		if !ok || op.Tool != tool {
 			t.Fatalf("local search %s = %+v (found %v), want it on %s", id, op, ok, tool)
 		}
@@ -398,6 +416,23 @@ func TestLocalSearchOffersEveryOperation(t *testing.T) {
 			if len(a.Enum) > 0 {
 				t.Fatalf("local %s limits %s to %v", id, a.Name, a.Enum)
 			}
+		}
+	}
+}
+
+func TestEveryCatalogOperationHasAHandler(t *testing.T) {
+	t.Parallel()
+
+	svc := localAgentService(t, &recordingTransport{})
+
+	for _, op := range operationCatalog {
+		if op.run != nil {
+			continue
+		}
+
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/operations/"+op.ID, strings.NewReader(`{"args":{}}`))
+		if !svc.dispatchOperation(op.ID, httptest.NewRecorder(), req) {
+			t.Errorf("catalog operation %s has no handler", op.ID)
 		}
 	}
 }
@@ -467,4 +502,43 @@ func TestAgentMCPServesThePandaSkill(t *testing.T) {
 			t.Fatalf("%s SKILL.md does not match its manifest entry %v", name, file)
 		}
 	}
+}
+
+type fixedSimilarity map[string]map[string]float64
+
+func (f fixedSimilarity) Similarity(query string) (map[string]float64, error) { return f[query], nil }
+
+func TestSearchRanksOperationsByMeaningWhenEmbeddingsAreAvailable(t *testing.T) {
+	t.Parallel()
+
+	svc := localAgentService(t, &recordingTransport{})
+	caller := agentCaller{}
+
+	if ops := svc.searchOperations(caller, "who missed proposals"); len(ops) != 0 {
+		t.Fatalf("keyword search for words no operation contains = %v, want none", ops)
+	}
+
+	svc.operationIndex = fixedSimilarity{
+		"who missed proposals": {"dora.get_slot": 0.62, "clickhouse.query": 0.55, "network.list": 0.1},
+		"network list":         {"clickhouse.query": 0.52, "network.list": 0.5},
+	}
+
+	ops := svc.searchOperations(caller, "who missed proposals")
+	if len(ops) != operationSearchLimit || ops[0].ID != "dora.get_slot" || ops[1].ID != "clickhouse.query" {
+		t.Fatalf("semantic ranking = %v, want dora.get_slot then clickhouse.query, capped at %d", operationIDs(ops), operationSearchLimit)
+	}
+
+	ops = svc.searchOperations(caller, "network list")
+	if ops[0].ID != "network.list" {
+		t.Fatalf("ranking with a keyword match = %v, want network.list first: its words lift it over a slightly closer meaning", operationIDs(ops))
+	}
+}
+
+func operationIDs(ops []agentSearchOperation) []string {
+	ids := make([]string, 0, len(ops))
+	for _, op := range ops {
+		ids = append(ids, op.ID)
+	}
+
+	return ids
 }

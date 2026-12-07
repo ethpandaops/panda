@@ -74,6 +74,8 @@ type service struct {
 	delegationAudiences map[string]string
 
 	views callerViews
+
+	operationIndex operationSimilarity
 }
 
 // NewService creates a new MCP server service.
