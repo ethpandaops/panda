@@ -23,7 +23,9 @@ func (s *Service) adminAPI(r chi.Router) {
 	r.Get("/usage", s.handleAdminUsage)
 	r.Get("/users", s.handleAdminUsers)
 	r.Get("/users/{principal}", s.handleAdminUser)
+	r.Get("/agents", s.handleAdminAgents)
 	r.Get("/agents/{product}", s.handleAdminAgent)
+	r.Get("/connections", s.handleAdminConnections)
 	r.Get("/events", s.handleAdminEvents)
 }
 
@@ -64,12 +66,6 @@ func (s *Service) handleAdminUsage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	products, err := s.store.usageByProduct(r.Context(), s.activeSince(), "")
-	if err != nil {
-		s.serverError(w, err)
-		return
-	}
-
 	daily, err := s.store.dailyUsage(r.Context(), adminDays, usageScope{})
 	if err != nil {
 		s.serverError(w, err)
@@ -85,20 +81,9 @@ func (s *Service) handleAdminUsage(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"generated_at": time.Now().UTC(),
 		"totals":       totals,
-		"products":     nonNilSlice(products),
 		"daily":        nonNilSlice(daily),
 		"operations":   nonNilSlice(operations),
 	})
-}
-
-func (s *Service) handleAdminUsers(w http.ResponseWriter, r *http.Request) {
-	users, err := s.store.adminUsers(r.Context(), s.activeSince(), "")
-	if err != nil {
-		s.serverError(w, err)
-		return
-	}
-
-	writeJSON(w, http.StatusOK, map[string]any{"users": nonNilSlice(users)})
 }
 
 func (s *Service) handleAdminUser(w http.ResponseWriter, r *http.Request) {
@@ -108,7 +93,7 @@ func (s *Service) handleAdminUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	users, err := s.store.adminUsers(r.Context(), s.activeSince(), principal)
+	users, _, err := s.store.adminUsers(r.Context(), s.activeSince(), principal, single(userColumns))
 	if err != nil {
 		s.serverError(w, err)
 		return
@@ -129,7 +114,7 @@ func (s *Service) handleAdminAgent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	products, err := s.store.usageByProduct(r.Context(), s.activeSince(), product)
+	products, _, err := s.store.agentUsage(r.Context(), s.activeSince(), product, single(agentColumns))
 	if err != nil {
 		s.serverError(w, err)
 		return
@@ -143,13 +128,11 @@ func (s *Service) handleAdminAgent(w http.ResponseWriter, r *http.Request) {
 	s.writeAdminDetail(w, r, "agent", products[0], usageScope{Product: product})
 }
 
-func (s *Service) writeAdminDetail(w http.ResponseWriter, r *http.Request, key string, subject any, scope usageScope) {
-	connections, err := s.store.adminConnections(r.Context(), s.activeSince(), scope)
-	if err != nil {
-		s.serverError(w, err)
-		return
-	}
+func single(cols listColumns) listQuery {
+	return listQuery{order: cols.tiebreak, limit: 1}
+}
 
+func (s *Service) writeAdminDetail(w http.ResponseWriter, r *http.Request, key string, subject any, scope usageScope) {
 	daily, err := s.store.dailyUsage(r.Context(), adminDays, scope)
 	if err != nil {
 		s.serverError(w, err)
@@ -165,7 +148,6 @@ func (s *Service) writeAdminDetail(w http.ResponseWriter, r *http.Request, key s
 	writeJSON(w, http.StatusOK, map[string]any{
 		"generated_at": time.Now().UTC(),
 		key:            subject,
-		"connections":  nonNilSlice(connections),
 		"daily":        nonNilSlice(daily),
 		"operations":   nonNilSlice(operations),
 	})
@@ -274,7 +256,7 @@ type adminConnection struct {
 	Name          string      `json:"name"`
 	Agent         agentInfo   `json:"agent"`
 	Permissions   Permissions `json:"permissions"`
-	Active        bool        `json:"active"`
+	Status        string      `json:"status"`
 	CreatedAt     time.Time   `json:"created_at"`
 	LastUsedAt    *time.Time  `json:"last_used_at"`
 	RevokedAt     *time.Time  `json:"revoked_at"`
@@ -282,6 +264,9 @@ type adminConnection struct {
 	Calls7d       int64       `json:"calls_7d"`
 	Errors7d      int64       `json:"errors_7d"`
 	Denied7d      int64       `json:"denied_7d"`
+
+	agentName string
+	client    clientRecord
 }
 
 type auditEvent struct {
@@ -312,31 +297,6 @@ const activeGrant = `(g.revoked_at IS NULL AND g.epoch = u.epoch AND COALESCE(g.
 const weekUsage = `
 	SELECT grant_id, SUM(calls) AS calls, SUM(errors) AS errors, SUM(denied) AS denied
 	FROM hosted_usage WHERE day > current_date - 7 GROUP BY grant_id`
-
-func (s *store) usageByProduct(ctx context.Context, activeSince time.Time, product string) ([]productUsage, error) {
-	rows, err := s.db.Query(ctx, `
-		SELECT g.product,
-			COUNT(*) FILTER (WHERE `+activeGrant+`),
-			COUNT(DISTINCT g.principal) FILTER (WHERE `+activeGrant+`),
-			COUNT(DISTINCT g.principal) FILTER (WHERE g.last_used_at > now() - interval '7 days'),
-			COALESCE(SUM(us.calls), 0), COALESCE(SUM(us.errors), 0), COALESCE(SUM(us.denied), 0),
-			MAX(g.last_used_at)
-		FROM hosted_grants g
-		JOIN hosted_users u ON u.principal = g.principal
-		LEFT JOIN (`+weekUsage+`) us ON us.grant_id = g.id
-		WHERE $2 = '' OR g.product = $2
-		GROUP BY g.product ORDER BY 5 DESC, 1`, activeSince, product)
-	if err != nil {
-		return nil, err
-	}
-
-	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (productUsage, error) {
-		var p productUsage
-		err := row.Scan(&p.Product, &p.Connections, &p.Users, &p.ActiveUsers7d, &p.Calls7d, &p.Errors7d, &p.Denied7d, &p.LastSeenAt)
-
-		return p, err
-	})
-}
 
 func (s *store) dailyUsage(ctx context.Context, days int, scope usageScope) ([]dailyUsage, error) {
 	rows, err := s.db.Query(ctx, `
@@ -395,66 +355,6 @@ func (s *store) usageTotals(ctx context.Context, activeSince time.Time) (usageTo
 		Scan(&t.Users, &t.ActiveUsers7d, &t.Connections, &t.Calls7d)
 
 	return t, err
-}
-
-func (s *store) adminUsers(ctx context.Context, activeSince time.Time, principal string) ([]adminUser, error) {
-	rows, err := s.db.Query(ctx, `
-		SELECT u.principal, u.username, u.name, u.created_at,
-			COUNT(g.id) FILTER (WHERE `+activeGrant+`),
-			COALESCE(array_agg(DISTINCT g.product) FILTER (WHERE `+activeGrant+`), '{}'),
-			COALESCE(SUM(us.calls), 0), COALESCE(SUM(us.errors), 0), COALESCE(SUM(us.denied), 0),
-			MAX(g.last_used_at)
-		FROM hosted_users u
-		LEFT JOIN hosted_grants g ON g.principal = u.principal
-		LEFT JOIN (`+weekUsage+`) us ON us.grant_id = g.id
-		WHERE $2 = '' OR u.principal = $2
-		GROUP BY u.principal
-		ORDER BY 7 DESC, 10 DESC NULLS LAST, u.username`, activeSince, principal)
-	if err != nil {
-		return nil, err
-	}
-
-	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (adminUser, error) {
-		var u adminUser
-		err := row.Scan(&u.Principal, &u.Username, &u.Name, &u.CreatedAt,
-			&u.Connections, &u.Products, &u.Calls7d, &u.Errors7d, &u.Denied7d, &u.LastSeenAt)
-
-		return u, err
-	})
-}
-
-func (s *store) adminConnections(ctx context.Context, activeSince time.Time, scope usageScope) ([]adminConnection, error) {
-	rows, err := s.db.Query(ctx, `
-		SELECT g.id, g.principal, u.username, u.name, g.agent_name, g.permissions, `+activeGrant+`,
-			g.created_at, g.last_used_at, g.revoked_at, g.revoked_reason,
-			COALESCE(us.calls, 0), COALESCE(us.errors, 0), COALESCE(us.denied, 0),
-			c.id, c.kind, c.name, c.host
-		FROM hosted_grants g
-		JOIN hosted_users u ON u.principal = g.principal
-		JOIN hosted_clients c ON c.id = g.client_id
-		LEFT JOIN (`+weekUsage+`) us ON us.grant_id = g.id
-		WHERE ($2 = '' OR g.principal = $2) AND ($3 = '' OR g.product = $3)
-		ORDER BY 7 DESC, g.revoked_at IS NOT NULL, COALESCE(g.last_used_at, g.created_at) DESC`,
-		activeSince, scope.Principal, scope.Product)
-	if err != nil {
-		return nil, err
-	}
-
-	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (adminConnection, error) {
-		var (
-			c         adminConnection
-			client    clientRecord
-			agentName string
-		)
-
-		err := row.Scan(&c.ID, &c.Principal, &c.Username, &c.Name, &agentName, &c.Permissions, &c.Active,
-			&c.CreatedAt, &c.LastUsedAt, &c.RevokedAt, &c.RevokedReason, &c.Calls7d, &c.Errors7d, &c.Denied7d,
-			&client.ID, &client.Kind, &client.Name, &client.Host)
-		c.Permissions = c.Permissions.normalized()
-		c.Agent = agentFromClient(client, agentName)
-
-		return c, err
-	})
 }
 
 func (s *store) events(ctx context.Context, f eventFilter) ([]auditEvent, error) {

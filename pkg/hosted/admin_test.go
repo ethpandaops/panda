@@ -45,7 +45,17 @@ func TestAdminDrillsIntoPeopleAgentsAndTheirAuditTrail(t *testing.T) {
 	assert.Equal(t, http.StatusForbidden, env.web(http.MethodGet, "/admin/events", alice, nil).Code)
 	assert.Equal(t, http.StatusForbidden, env.web(http.MethodGet, "/admin/users", alice, nil).Code)
 
-	users := decodeJSON[struct{ Users []adminUser }](t, env.web(http.MethodGet, "/admin/users", admin, nil)).Users
+	type userPage struct {
+		Users []adminUser
+		Total int64
+	}
+
+	type connectionPage struct {
+		Connections []adminConnection
+		Total       int64
+	}
+
+	users := decodeJSON[userPage](t, env.web(http.MethodGet, "/admin/users", admin, nil)).Users
 	byName := map[string]adminUser{}
 	for _, u := range users {
 		byName[u.Username] = u
@@ -59,23 +69,45 @@ func TestAdminDrillsIntoPeopleAgentsAndTheirAuditTrail(t *testing.T) {
 	assert.Equal(t, int64(1), byName["bob"].Connections)
 
 	env.exec(`UPDATE hosted_grants SET created_at = $2, last_used_at = $2 WHERE id = $1`, bobGrant, time.Now().Add(-env.svc.cfg.IdleExpiry-time.Hour))
-	idle := decodeJSON[struct{ Users []adminUser }](t, env.web(http.MethodGet, "/admin/users", admin, nil)).Users
+	idle := decodeJSON[userPage](t, env.web(http.MethodGet, "/admin/users", admin, nil)).Users
 	for _, u := range idle {
 		if u.Username == "bob" {
 			assert.Equal(t, int64(0), u.Connections, "an idle-expired connection no longer authenticates, so it is not counted")
 		}
 	}
 
+	byCalls := decodeJSON[userPage](t, env.web(http.MethodGet, "/admin/users?sort=calls_7d&order=asc&limit=2", admin, nil))
+	assert.Equal(t, int64(3), byCalls.Total, "the total counts every match, not just the page")
+	assert.Equal(t, []string{"root", "bob"}, []string{byCalls.Users[0].Username, byCalls.Users[1].Username})
+
+	second := decodeJSON[userPage](t, env.web(http.MethodGet, "/admin/users?sort=calls_7d&order=asc&limit=2&offset=2", admin, nil))
+	require.Len(t, second.Users, 1)
+	assert.Equal(t, "alice", second.Users[0].Username)
+
+	found := decodeJSON[userPage](t, env.web(http.MethodGet, "/admin/users?q=LIC", admin, nil))
+	require.Len(t, found.Users, 1)
+	assert.Equal(t, "alice", found.Users[0].Username)
+	assert.Empty(t, decodeJSON[userPage](t, env.web(http.MethodGet, "/admin/users?q=%25", admin, nil)).Users, "% is matched literally, not as a wildcard")
+
+	for _, bad := range []string{"sort=principal", "order=sideways", "limit=0", "limit=101", "offset=-1"} {
+		assert.Equal(t, http.StatusBadRequest, env.web(http.MethodGet, "/admin/users?"+bad, admin, nil).Code, bad)
+	}
+
 	detail := decodeJSON[struct {
-		User        adminUser
-		Connections []adminConnection
-		Operations  []operationUsage
+		User       adminUser
+		Operations []operationUsage
 	}](t, env.web(http.MethodGet, "/admin/users/"+url.PathEscape(alicePrincipal), admin, nil))
 	assert.Equal(t, "alice", detail.User.Username)
-	require.Len(t, detail.Connections, 1)
-	assert.Equal(t, "revoked_by_user", detail.Connections[0].RevokedReason)
-	assert.False(t, detail.Connections[0].Active)
-	assert.Equal(t, narrowed.normalized(), detail.Connections[0].Permissions)
+
+	aliceConns := decodeJSON[connectionPage](t, env.web(http.MethodGet, "/admin/connections?principal="+url.QueryEscape(alicePrincipal), admin, nil))
+	require.Len(t, aliceConns.Connections, 1)
+	assert.Equal(t, "revoked_by_user", aliceConns.Connections[0].RevokedReason)
+	assert.Equal(t, statusRevoked, aliceConns.Connections[0].Status)
+	assert.Equal(t, narrowed.normalized(), aliceConns.Connections[0].Permissions)
+
+	expired := decodeJSON[connectionPage](t, env.web(http.MethodGet, "/admin/connections?status=expired", admin, nil))
+	require.Len(t, expired.Connections, 1)
+	assert.Equal(t, bobGrant, expired.Connections[0].ID)
 	assert.Equal(t, []operationUsage{
 		{Operation: "clickhouse.query", Calls: 2, Errors: 1, Users: 1, LastAt: detail.Operations[0].LastAt},
 		{Operation: "prometheus.query", Calls: 1, Denied: 1, Users: 1, LastAt: detail.Operations[1].LastAt},
@@ -83,12 +115,11 @@ func TestAdminDrillsIntoPeopleAgentsAndTheirAuditTrail(t *testing.T) {
 
 	assert.Equal(t, http.StatusNotFound, env.web(http.MethodGet, "/admin/users/github:nobody", admin, nil).Code)
 
-	agent := decodeJSON[struct {
-		Agent       productUsage
-		Connections []adminConnection
-	}](t, env.web(http.MethodGet, "/admin/agents/"+url.PathEscape(detail.Connections[0].Agent.Product), admin, nil))
+	product := aliceConns.Connections[0].Agent.Product
+	agent := decodeJSON[struct{ Agent productUsage }](t, env.web(http.MethodGet, "/admin/agents/"+url.PathEscape(product), admin, nil))
 	assert.Equal(t, int64(4), agent.Agent.Calls7d, "alice's and bob's device connections share a product")
-	assert.Len(t, agent.Connections, 2)
+	assert.Equal(t, int64(2), decodeJSON[connectionPage](t, env.web(http.MethodGet, "/admin/connections?product="+url.QueryEscape(product), admin, nil)).Total)
+	assert.Equal(t, int64(1), decodeJSON[struct{ Total int64 }](t, env.web(http.MethodGet, "/admin/agents", admin, nil)).Total)
 
 	type page struct {
 		Events     []auditEvent

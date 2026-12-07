@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { ListParams } from "@/lib/table-state";
 
 export const permissionsSchema = z.object({
   all_data: z.boolean(),
@@ -111,7 +112,6 @@ export const usageSchema = z.object({
     connections: z.number(),
     calls_7d: z.number(),
   }),
-  products: z.array(productUsageSchema),
   daily: dailyUsageSchema,
   operations: z.array(operationUsageSchema),
 });
@@ -139,7 +139,7 @@ const adminConnectionSchema = personSchema.extend({
   id: z.string(),
   agent: agentSchema,
   permissions: permissionsSchema,
-  active: z.boolean(),
+  status: z.enum(["active", "expired", "revoked"]),
   created_at: z.string(),
   last_used_at: z.string().nullable(),
   revoked_at: z.string().nullable(),
@@ -150,14 +150,24 @@ const adminConnectionSchema = personSchema.extend({
 });
 export type AdminConnection = z.infer<typeof adminConnectionSchema>;
 
+export type ConnectionStatus = AdminConnection["status"];
+
 const adminDetailFields = {
   generated_at: z.string(),
-  connections: z.array(adminConnectionSchema),
   daily: dailyUsageSchema,
   operations: z.array(operationUsageSchema),
 };
 
-export const adminUsersSchema = z.object({ users: z.array(adminUserSchema) });
+export const adminUsersSchema = z.object({ users: z.array(adminUserSchema), total: z.number() });
+export const adminAgentsSchema = z.object({
+  agents: z.array(productUsageSchema),
+  total: z.number(),
+});
+export const adminConnectionsSchema = z.object({
+  connections: z.array(adminConnectionSchema),
+  total: z.number(),
+});
+export type ConnectionFilter = { principal?: string; product?: string; status?: ConnectionStatus };
 export const adminUserDetailSchema = z.object({ user: adminUserSchema, ...adminDetailFields });
 export type AdminUserDetail = z.infer<typeof adminUserDetailSchema>;
 export const adminAgentDetailSchema = z.object({ agent: productUsageSchema, ...adminDetailFields });
@@ -284,7 +294,12 @@ export const api = {
       permissions,
     }),
   usage: () => request("GET", "/admin/usage", usageSchema),
-  adminUsers: () => request("GET", "/admin/users", adminUsersSchema),
+  adminUsers: (params: ListParams) =>
+    request("GET", `/admin/users?${query(params)}`, adminUsersSchema),
+  adminAgents: (params: ListParams) =>
+    request("GET", `/admin/agents?${query(params)}`, adminAgentsSchema),
+  adminConnections: (filter: ConnectionFilter, params: ListParams) =>
+    request("GET", `/admin/connections?${query({ ...filter, ...params })}`, adminConnectionsSchema),
   adminUser: (principal: string) =>
     request("GET", `/admin/users/${encodeURIComponent(principal)}`, adminUserDetailSchema),
   adminAgent: (product: string) =>
@@ -316,11 +331,22 @@ export const queryKeys = {
   consent: (id: string) => ["consent", id] as const,
   device: (code: string) => ["device", code] as const,
   usage: ["admin", "usage"] as const,
-  adminUsers: ["admin", "users"] as const,
+  adminUsers: (params: ListParams) => ["admin", "users", params] as const,
+  adminAgents: (params: ListParams) => ["admin", "agents", params] as const,
+  adminConnections: (filter: ConnectionFilter, params: ListParams) =>
+    ["admin", "connections", filter, params] as const,
   adminUser: (principal: string) => ["admin", "user", principal] as const,
   adminAgent: (product: string) => ["admin", "agent", product] as const,
   audit: (filter: AuditFilter, limit?: number) => ["admin", "audit", filter, limit] as const,
 };
+
+function query(values: Record<string, string | number | undefined>) {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(values)) {
+    if (value !== undefined && value !== "") params.set(key, String(value));
+  }
+  return params.toString();
+}
 
 export function loginUrl(returnTo = window.location.pathname + window.location.search) {
   return `/auth/login?return_to=${encodeURIComponent(returnTo)}`;

@@ -3,29 +3,18 @@ import { Link } from "@tanstack/react-router";
 import {
   AdminGate,
   AdminNav,
-  AgentLink,
   DailyChart,
   EmptyRow,
   Forbidden,
-  NumCell,
-  NumHead,
-  OperationsTable,
   Section,
   StatGrid,
-  When,
 } from "@/components/admin";
+import { AgentsTable, OperationsTable } from "@/components/admin-tables";
 import { AuditEventList } from "@/components/audit-events";
+import type { TableState } from "@/components/data-table";
 import { PageHeader } from "@/components/page-header";
 import { ErrorState } from "@/components/states";
 import { Skeleton } from "@/components/ui/skeleton";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
 import { api, ApiError, queryKeys } from "@/lib/api";
 import { formatDateTime, relativeTime } from "@/lib/format";
 
@@ -38,6 +27,12 @@ export function AdminPage() {
 }
 
 const RECENT = 8;
+
+const TOP_AGENTS: TableState = {
+  search: "",
+  sorting: [{ id: "calls_7d", desc: true }],
+  pagination: { pageIndex: 0, pageSize: 5 },
+};
 
 function Overview() {
   const usage = useQuery({ queryKey: queryKeys.usage, queryFn: api.usage });
@@ -62,7 +57,7 @@ function Overview() {
     );
   }
 
-  const { totals, products, operations } = usage.data;
+  const { totals, operations } = usage.data;
 
   return (
     <div>
@@ -96,47 +91,19 @@ function Overview() {
         <DailyChart daily={usage.data.daily} generatedAt={usage.data.generated_at} />
       </Section>
 
-      <Section title="Agents">
-        {products.length === 0 ? (
-          <EmptyRow>No agents have connected yet.</EmptyRow>
-        ) : (
-          <Table>
-            <TableHeader>
-              <TableRow className="hover:bg-transparent">
-                <TableHead className="h-10 pl-5">Agent</TableHead>
-                <NumHead wide>Connections</NumHead>
-                <NumHead wide>Users</NumHead>
-                <NumHead wide>Active (7d)</NumHead>
-                <NumHead>Calls (7d)</NumHead>
-                <NumHead wide>Errors (7d)</NumHead>
-                <NumHead wide>Denied (7d)</NumHead>
-                <TableHead className="h-10 pr-5 text-right">Last seen</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {products.map((p) => (
-                <TableRow key={p.product} className="relative h-14 hover:bg-muted/30">
-                  <TableCell className="pl-5">
-                    <AgentLink product={p.product} overlay />
-                  </TableCell>
-                  <NumCell wide value={p.connections} />
-                  <NumCell wide value={p.users} />
-                  <NumCell wide value={p.active_users_7d} />
-                  <NumCell value={p.calls_7d} />
-                  <NumCell wide value={p.errors_7d} tone="destructive" />
-                  <NumCell wide value={p.denied_7d} tone="warning" />
-                  <TableCell className="pr-5 text-right text-muted-foreground">
-                    <When at={p.last_seen_at} />
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        )}
+      <Section
+        title="Top agents"
+        aside={
+          <Link to="/admin/agents" className="font-medium text-foreground hover:underline">
+            View all agents
+          </Link>
+        }
+      >
+        <AgentsTable state={TOP_AGENTS} onStateChange={() => undefined} compact />
       </Section>
 
       <Section title="Top operations" aside="Last 7 days">
-        <OperationsTable operations={operations} limit={10} />
+        <OperationsTable operations={operations} />
       </Section>
 
       <Section

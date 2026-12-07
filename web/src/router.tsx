@@ -8,6 +8,7 @@ import {
 import { z } from "zod";
 import { RootLayout } from "@/components/root-layout";
 import { auditFilterSchema } from "@/lib/api";
+import { listSearchSchema } from "@/lib/table-state";
 import { ConsentPage } from "@/pages/consent";
 import { ConnectionsPage } from "@/pages/connections";
 import { DevicePage } from "@/pages/device";
@@ -60,6 +61,7 @@ const adminRoute = createRoute({
 const adminUsersRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/admin/users",
+  validateSearch: listSearchSchema,
   component: lazyRouteComponent(() => import("@/pages/admin-users"), "AdminUsersPage"),
   head: title("Users"),
 });
@@ -69,6 +71,14 @@ const adminUserRoute = createRoute({
   path: "/admin/users/$principal",
   component: lazyRouteComponent(() => import("@/pages/admin-detail"), "AdminUserPage"),
   head: title("User"),
+});
+
+const adminAgentsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/admin/agents",
+  validateSearch: listSearchSchema,
+  component: lazyRouteComponent(() => import("@/pages/admin-agents"), "AdminAgentsPage"),
+  head: title("Agents"),
 });
 
 const adminAgentRoute = createRoute({
@@ -94,6 +104,7 @@ const routeTree = rootRoute.addChildren([
   adminRoute,
   adminUsersRoute,
   adminUserRoute,
+  adminAgentsRoute,
   adminAgentRoute,
   adminAuditRoute,
 ]);

@@ -8,6 +8,7 @@ import type {
   Info,
   Permissions,
   Person,
+  ProductUsage,
   Session,
   Usage,
 } from "@/lib/api";
@@ -201,6 +202,54 @@ function seeded(seed: number) {
   };
 }
 
+export function agents(): ProductUsage[] {
+  const { daily } = usage();
+  const last7 = (product: string) =>
+    daily.slice(-7 * 4).reduce((sum, d) => sum + (d.product === product ? d.calls : 0), 0);
+  return [
+    {
+      product: "Claude",
+      connections: 26,
+      users: 21,
+      active_users_7d: 15,
+      calls_7d: last7("Claude"),
+      errors_7d: 31,
+      denied_7d: 4,
+      last_seen_at: minutes(1),
+    },
+    {
+      product: "ChatGPT",
+      connections: 14,
+      users: 12,
+      active_users_7d: 7,
+      calls_7d: last7("ChatGPT"),
+      errors_7d: 9,
+      denied_7d: 0,
+      last_seen_at: minutes(18),
+    },
+    {
+      product: "Codex",
+      connections: 11,
+      users: 9,
+      active_users_7d: 6,
+      calls_7d: last7("Codex"),
+      errors_7d: 0,
+      denied_7d: 2,
+      last_seen_at: minutes(47),
+    },
+    {
+      product: "Shell Agent",
+      connections: 7,
+      users: 5,
+      active_users_7d: 4,
+      calls_7d: last7("Shell Agent"),
+      errors_7d: 3,
+      denied_7d: 11,
+      last_seen_at: minutes(4),
+    },
+  ];
+}
+
 export function usage(): Usage {
   const rand = seeded(42);
   const products = [
@@ -234,48 +283,6 @@ export function usage(): Usage {
       connections: 58,
       calls_7d: products.reduce((sum, p) => sum + last7(p.product), 0),
     },
-    products: [
-      {
-        product: "Claude",
-        connections: 26,
-        users: 21,
-        active_users_7d: 15,
-        calls_7d: last7("Claude"),
-        errors_7d: 31,
-        denied_7d: 4,
-        last_seen_at: minutes(1),
-      },
-      {
-        product: "ChatGPT",
-        connections: 14,
-        users: 12,
-        active_users_7d: 7,
-        calls_7d: last7("ChatGPT"),
-        errors_7d: 9,
-        denied_7d: 0,
-        last_seen_at: minutes(18),
-      },
-      {
-        product: "Codex",
-        connections: 11,
-        users: 9,
-        active_users_7d: 6,
-        calls_7d: last7("Codex"),
-        errors_7d: 0,
-        denied_7d: 2,
-        last_seen_at: minutes(47),
-      },
-      {
-        product: "Shell Agent",
-        connections: 7,
-        users: 5,
-        active_users_7d: 4,
-        calls_7d: last7("Shell Agent"),
-        errors_7d: 3,
-        denied_7d: 11,
-        last_seen_at: minutes(4),
-      },
-    ],
     daily,
     operations: [
       operation("clickhouse.query", 1840, 96, 4, 19, 1),
@@ -338,7 +345,7 @@ export function adminConnections(): AdminConnection[] {
         host: product === "Claude" ? "claude.ai" : undefined,
         verified: product === "Claude",
       },
-      active: true,
+      status: "active" as const,
       permissions:
         j === 0
           ? { all_data: true, datasources: [], workflows: [], features: [] }

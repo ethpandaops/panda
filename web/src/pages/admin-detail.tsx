@@ -5,15 +5,14 @@ import type { ReactNode } from "react";
 import {
   AdminGate,
   Breadcrumb,
-  ConnectionsTable,
   DailyChart,
   EmptyRow,
   Forbidden,
-  OperationsTable,
   Section,
   StatGrid,
   type StatItem,
 } from "@/components/admin";
+import { ConnectionsTable, OperationsTable } from "@/components/admin-tables";
 import { AgentAvatar } from "@/components/agent-avatar";
 import { AuditEventList } from "@/components/audit-events";
 import { ErrorState, PageState } from "@/components/states";
@@ -24,7 +23,6 @@ import {
   api,
   ApiError,
   queryKeys,
-  type AdminConnection,
   type AuditFilter,
   type DailyUsage,
   type OperationUsage,
@@ -103,7 +101,7 @@ function AgentDetail({ product }: { product: string }) {
   const { agent } = detail.data;
   return (
     <DetailBody
-      crumb={<Link to="/admin">Agents</Link>}
+      crumb={<Link to="/admin/agents">Agents</Link>}
       icon={<AgentAvatar agent={{ name: agent.product, product: agent.product }} size="lg" />}
       title={agent.product}
       subtitle={
@@ -150,7 +148,6 @@ function DetailBody({
   filter: AuditFilter;
   data: {
     generated_at: string;
-    connections: AdminConnection[];
     daily: DailyUsage;
     operations: OperationUsage[];
   };
@@ -184,7 +181,7 @@ function DetailBody({
       </Section>
 
       <Section title="Connections">
-        <ConnectionsTable connections={data.connections} by={connectionsBy} />
+        <ConnectionsTable filter={filter} by={connectionsBy} />
       </Section>
 
       <Section title="Operations" aside="Last 7 days">

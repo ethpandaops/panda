@@ -143,9 +143,40 @@ export const handlers = [
     return HttpResponse.json(fixtures.usage());
   }),
 
-  http.get(api("/admin/users"), async () => {
+  http.get(api("/admin/users"), async ({ request }) => {
     await delay(300);
-    return adminGuard() ?? HttpResponse.json({ users: fixtures.adminUsers() });
+    return (
+      adminGuard() ??
+      HttpResponse.json(
+        listPage("users", fixtures.adminUsers(), request, (u) => [u.username, u.name]),
+      )
+    );
+  }),
+
+  http.get(api("/admin/agents"), async ({ request }) => {
+    await delay(300);
+    return (
+      adminGuard() ??
+      HttpResponse.json(listPage("agents", fixtures.agents(), request, (a) => [a.product]))
+    );
+  }),
+
+  http.get(api("/admin/connections"), async ({ request }) => {
+    await delay(300);
+    const blocked = adminGuard();
+    if (blocked) return blocked;
+    const q = new URL(request.url).searchParams;
+    const rows = fixtures
+      .adminConnections()
+      .filter(
+        (c) =>
+          (!q.get("principal") || c.principal === q.get("principal")) &&
+          (!q.get("product") || c.agent.product === q.get("product")) &&
+          (!q.get("status") || c.status === q.get("status")),
+      );
+    return HttpResponse.json(
+      listPage("connections", rows, request, (c) => [c.username, c.agent.name, c.agent.client_id]),
+    );
   }),
 
   http.get(api("/admin/users/:principal"), async ({ params }) => {
@@ -158,7 +189,6 @@ export const handlers = [
     return HttpResponse.json({
       generated_at: usage.generated_at,
       user,
-      connections: fixtures.adminConnections().filter((c) => c.principal === user.principal),
       daily: usage.daily.filter((d) => user.products.includes(d.product)),
       operations: usage.operations.slice(0, 4),
     });
@@ -169,12 +199,11 @@ export const handlers = [
     const blocked = adminGuard();
     if (blocked) return blocked;
     const usage = fixtures.usage();
-    const agent = usage.products.find((p) => p.product === params.product);
+    const agent = fixtures.agents().find((p) => p.product === params.product);
     if (!agent) return error(404, "not_found", "no agent with that product");
     return HttpResponse.json({
       generated_at: usage.generated_at,
       agent,
-      connections: fixtures.adminConnections().filter((c) => c.agent.product === agent.product),
       daily: usage.daily.filter((d) => d.product === agent.product),
       operations: usage.operations,
     });
@@ -205,6 +234,24 @@ export const handlers = [
     });
   }),
 ];
+
+function listPage<T>(key: string, rows: T[], request: Request, text: (row: T) => string[]) {
+  const q = new URL(request.url).searchParams;
+  const search = (q.get("q") ?? "").toLowerCase();
+  const sort = q.get("sort") as keyof T | null;
+  const dir = q.get("order") === "asc" ? 1 : -1;
+  const matches = rows.filter(
+    (r) => !search || text(r).some((t) => t.toLowerCase().includes(search)),
+  );
+  if (sort) {
+    matches.sort((a, b) =>
+      a[sort] === b[sort] ? 0 : (a[sort] ?? "") > (b[sort] ?? "") ? dir : -dir,
+    );
+  }
+  const offset = Number(q.get("offset") ?? 0);
+  const limit = Number(q.get("limit") ?? 25);
+  return { [key]: matches.slice(offset, offset + limit), total: matches.length };
+}
 
 function adminGuard() {
   const blocked = guard();
