@@ -14,6 +14,8 @@ panda has three tools. `search` finds operations and knowledge, `query` runs rea
 3. Start from a returned example query when one fits. Examples name the dataset, table and filters that work.
 4. Call `query` with `operation` set to the id and `args` set to its arguments.
 
+To see everything you can do, call `search` with an empty query. It lists every operation your access allows, as id and summary.
+
 ## ClickHouse
 
 - Run `datasources.list` to see which datasources you can read and what each holds.
