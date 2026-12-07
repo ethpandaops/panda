@@ -176,6 +176,11 @@ func (a *Authorizer) addDatasourceRules(kind, name string, variants []datasource
 
 	delete(a.rules, ruleKey(kind, name))
 
+	// A delegation grant names the datasource as Datasource::"<kind>/<name>"
+	// (delegationContext), so that id must not be another datasource's
+	// resource either, even when this datasource has variants.
+	a.claimResource(ruleKey(kind, name), datasourceEntity(kind, name, "").UID)
+
 	for i, variant := range variants {
 		variantID := ""
 		if variant.isVariant {
@@ -198,17 +203,23 @@ func (a *Authorizer) addFeatureRule(name string, allowedOrgs []string) {
 }
 
 func (a *Authorizer) addRule(key string, resource types.Entity, rule datasourceVariantRule) {
-	if owner, exists := a.resourceKeys[resource.UID]; exists && owner != key {
-		a.duplicates = append(a.duplicates, resource.UID.String())
-	}
-
-	a.resourceKeys[resource.UID] = key
+	a.claimResource(key, resource.UID)
 
 	rule.resource = resource.UID
 	a.entities[resource.UID] = resource
 	a.rules[key] = append(a.rules[key], rule)
 
 	addAllowedOrgsPolicies(a.policies, rule.action, rule.resource, rule.allowedOrgs)
+}
+
+// claimResource records that the rule key owns the resource id, and the id as
+// a duplicate when another rule key already owns it.
+func (a *Authorizer) claimResource(key string, uid types.EntityUID) {
+	if owner, exists := a.resourceKeys[uid]; exists && owner != key {
+		a.duplicates = append(a.duplicates, uid.String())
+	}
+
+	a.resourceKeys[uid] = key
 }
 
 // warnUnreachable logs every rule (datasource, variant or feature) whose

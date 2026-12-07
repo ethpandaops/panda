@@ -1079,6 +1079,27 @@ func TestNamedVariantsKeepPolicyMeaningWhenReordered(t *testing.T) {
 	require.ErrorContains(t, cfg.Validate(), "not unique")
 }
 
+func TestDelegationGrantIDsMustNotNameAnotherDatasourcesVariant(t *testing.T) {
+	t.Parallel()
+
+	everyone := []string{AllowAllAuthenticated}
+	// Variant "b" of "a" is Datasource::"clickhouse/a#b", the id a delegation
+	// grant of the datasource "a#b" adds to context.datasources.
+	a := ClickHouseClusterConfig{BaseDatasourceConfig: BaseDatasourceConfig{Name: "a"}, Variants: []ClickHouseClusterVariantConfig{
+		{Name: "b", AllowedOrgs: everyone, Host: "a.example", Username: "u", Password: "p"},
+	}}
+	ab := ClickHouseClusterConfig{BaseDatasourceConfig: BaseDatasourceConfig{Name: "a#b"}, Variants: []ClickHouseClusterVariantConfig{
+		{AllowedOrgs: everyone, Host: "ab.example", Username: "u", Password: "p"},
+	}}
+
+	for _, order := range [][]ClickHouseClusterConfig{{a, ab}, {ab, a}} {
+		cfg := ServerConfig{Auth: AuthConfig{Mode: AuthModeOIDC}, ClickHouse: order}
+
+		_, err := NewAuthorizer(logrus.New(), cfg)
+		require.ErrorContains(t, err, `not unique (rename the datasource or variant): Datasource::"clickhouse/a#b"`)
+	}
+}
+
 func workflowTestConfig(policies string) ServerConfig {
 	cfg := ServerConfig{
 		Auth: AuthConfig{Mode: AuthModeOIDC, Issuers: []OIDCIssuerConfig{{IssuerURL: "https://issuer.example", ClientID: "panda-proxy"}}},
