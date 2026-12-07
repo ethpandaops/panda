@@ -387,9 +387,8 @@ func TestLocalSearchOffersEveryOperation(t *testing.T) {
 
 	c, _ := connectMCP(t, localMCPHandler(localAgentService(t, &recordingTransport{})))
 
-	ops := searchOps(t, c, "faucet upload dispatch ethnode")
 	for id, tool := range map[string]string{"evm.faucet_start": "trigger", "uploads.create": "trigger", "workflows.dispatch": "trigger", "ethnode.list_networks": "query"} {
-		op, ok := ops[id]
+		op, ok := searchOps(t, c, id)[id]
 		if !ok || op.Tool != tool {
 			t.Fatalf("local search %s = %+v (found %v), want it on %s", id, op, ok, tool)
 		}
@@ -398,6 +397,23 @@ func TestLocalSearchOffersEveryOperation(t *testing.T) {
 			if len(a.Enum) > 0 {
 				t.Fatalf("local %s limits %s to %v", id, a.Name, a.Enum)
 			}
+		}
+	}
+}
+
+func TestEveryCatalogOperationHasAHandler(t *testing.T) {
+	t.Parallel()
+
+	svc := localAgentService(t, &recordingTransport{})
+
+	for _, op := range operationCatalog {
+		if op.run != nil {
+			continue
+		}
+
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/operations/"+op.ID, strings.NewReader(`{"args":{}}`))
+		if !svc.dispatchOperation(op.ID, httptest.NewRecorder(), req) {
+			t.Errorf("catalog operation %s has no handler", op.ID)
 		}
 	}
 }
@@ -467,4 +483,43 @@ func TestAgentMCPServesThePandaSkill(t *testing.T) {
 			t.Fatalf("%s SKILL.md does not match its manifest entry %v", name, file)
 		}
 	}
+}
+
+type fixedSimilarity map[string]map[string]float64
+
+func (f fixedSimilarity) Similarity(query string) (map[string]float64, error) { return f[query], nil }
+
+func TestSearchRanksOperationsByMeaningWhenEmbeddingsAreAvailable(t *testing.T) {
+	t.Parallel()
+
+	svc := localAgentService(t, &recordingTransport{})
+	caller := agentCaller{}
+
+	if ops := svc.searchOperations(caller, "who missed proposals"); len(ops) != 0 {
+		t.Fatalf("keyword search for words no operation contains = %v, want none", ops)
+	}
+
+	svc.operationIndex = fixedSimilarity{
+		"who missed proposals": {"dora.get_slot": 0.62, "clickhouse.query": 0.55, "network.list": 0.1},
+		"network list":         {"clickhouse.query": 0.52, "network.list": 0.5},
+	}
+
+	ops := svc.searchOperations(caller, "who missed proposals")
+	if len(ops) != operationSearchLimit || ops[0].ID != "dora.get_slot" || ops[1].ID != "clickhouse.query" {
+		t.Fatalf("semantic ranking = %v, want dora.get_slot then clickhouse.query, capped at %d", operationIDs(ops), operationSearchLimit)
+	}
+
+	ops = svc.searchOperations(caller, "network list")
+	if ops[0].ID != "network.list" {
+		t.Fatalf("ranking with a keyword match = %v, want network.list first: its words lift it over a slightly closer meaning", operationIDs(ops))
+	}
+}
+
+func operationIDs(ops []agentSearchOperation) []string {
+	ids := make([]string, 0, len(ops))
+	for _, op := range ops {
+		ids = append(ids, op.ID)
+	}
+
+	return ids
 }
