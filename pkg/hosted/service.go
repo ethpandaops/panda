@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -40,9 +41,16 @@ const (
 	gcRetention          = 35 * 24 * time.Hour
 )
 
+const (
+	callsPerMinute = 300
+	callsBurst     = 120
+	useRecordLimit = 5 * time.Second
+)
+
 var deviceCodePattern = regexp.MustCompile(`^[A-Za-z0-9_-]{22}$`)
 
 type rateLimits struct {
+	calls     *rateLimiter
 	register  *ipRateLimiter
 	authorize *ipRateLimiter
 	device    *ipRateLimiter
@@ -52,6 +60,7 @@ type rateLimits struct {
 
 func newRateLimits(ip clientIP) rateLimits {
 	return rateLimits{
+		calls:     newRateLimiter(callsPerMinute, callsBurst),
 		register:  newIPRateLimiter(10, 10, ip),
 		authorize: newIPRateLimiter(60, 30, ip),
 		device:    newIPRateLimiter(10, 10, ip),
@@ -501,7 +510,7 @@ func (s *Service) captureDeviceAgentName(next http.Handler) http.Handler {
 		}
 
 		_ = r.ParseForm()
-		name := strings.TrimSpace(r.PostForm.Get("agent_name"))
+		name := agentName(r.PostForm.Get("agent_name"))
 
 		buf := &bufferedWriter{ResponseWriter: w}
 		next.ServeHTTP(buf, r)
@@ -511,10 +520,6 @@ func (s *Service) captureDeviceAgentName(next http.Handler) http.Handler {
 		}
 
 		if name != "" && json.Unmarshal(buf.body.Bytes(), &resp) == nil && resp.DeviceCode != "" {
-			if len(name) > 64 {
-				name = name[:64]
-			}
-
 			_ = s.store.setDeviceAgentName(context.WithoutCancel(r.Context()), deviceCodeHash(resp.DeviceCode), name)
 		}
 	})
@@ -630,7 +635,10 @@ func RecordUse(ctx context.Context, operation string, failed, denied bool) {
 		return
 	}
 
-	if err := c.service.store.recordUse(context.WithoutCancel(ctx), c.caller.GrantID, operation, failed, denied); err != nil {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), useRecordLimit)
+	defer cancel()
+
+	if err := c.service.store.recordUse(ctx, c.caller.GrantID, operation, failed, denied); err != nil {
 		c.service.log.WithError(err).Warn("Failed to record connection use")
 	}
 }
@@ -692,6 +700,13 @@ func (s *Service) AgentMiddleware(next http.Handler) http.Handler {
 
 		if err != nil {
 			s.unauthorized(w, err)
+			return
+		}
+
+		if ok, retry := s.limits.calls.allow(caller.Principal); !ok {
+			w.Header().Set("Retry-After", strconv.Itoa(int(retry.Seconds())+1))
+			writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "rate_limited", "message": "too many calls; slow down and retry after the Retry-After delay"})
+
 			return
 		}
 

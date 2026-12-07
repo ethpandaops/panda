@@ -121,7 +121,6 @@ const personSchema = z.object({
   principal: z.string(),
   username: z.string(),
   name: z.string(),
-  avatar_url: z.string(),
 });
 export type Person = z.infer<typeof personSchema>;
 
@@ -138,9 +137,9 @@ export type AdminUser = z.infer<typeof adminUserSchema>;
 
 const adminConnectionSchema = personSchema.extend({
   id: z.string(),
-  agent_name: z.string(),
-  product: z.string(),
+  agent: agentSchema,
   permissions: permissionsSchema,
+  active: z.boolean(),
   created_at: z.string(),
   last_used_at: z.string().nullable(),
   revoked_at: z.string().nullable(),

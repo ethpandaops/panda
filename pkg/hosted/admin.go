@@ -38,23 +38,33 @@ func requireAdmin(next http.Handler) http.Handler {
 	})
 }
 
-func pathParam(r *http.Request, name string) string {
-	v, err := url.PathUnescape(chi.URLParam(r, name))
-	if err != nil {
-		return chi.URLParam(r, name)
+func pathParam(r *http.Request, name string) (string, bool) {
+	v := chi.URLParam(r, name)
+	if r.URL.RawPath == "" {
+		return v, true
 	}
 
-	return v
+	v, err := url.PathUnescape(v)
+
+	return v, err == nil
+}
+
+func (s *Service) activeSince() time.Time {
+	return time.Now().Add(-s.cfg.IdleExpiry)
+}
+
+func notFound(w http.ResponseWriter, message string) {
+	writeJSON(w, http.StatusNotFound, map[string]string{"error": "not_found", "message": message})
 }
 
 func (s *Service) handleAdminUsage(w http.ResponseWriter, r *http.Request) {
-	totals, err := s.store.usageTotals(r.Context())
+	totals, err := s.store.usageTotals(r.Context(), s.activeSince())
 	if err != nil {
 		s.serverError(w, err)
 		return
 	}
 
-	products, err := s.store.usageByProduct(r.Context(), "")
+	products, err := s.store.usageByProduct(r.Context(), s.activeSince(), "")
 	if err != nil {
 		s.serverError(w, err)
 		return
@@ -82,7 +92,7 @@ func (s *Service) handleAdminUsage(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Service) handleAdminUsers(w http.ResponseWriter, r *http.Request) {
-	users, err := s.store.adminUsers(r.Context(), "")
+	users, err := s.store.adminUsers(r.Context(), s.activeSince(), "")
 	if err != nil {
 		s.serverError(w, err)
 		return
@@ -92,16 +102,20 @@ func (s *Service) handleAdminUsers(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Service) handleAdminUser(w http.ResponseWriter, r *http.Request) {
-	principal := pathParam(r, "principal")
+	principal, ok := pathParam(r, "principal")
+	if !ok {
+		notFound(w, "no such user")
+		return
+	}
 
-	users, err := s.store.adminUsers(r.Context(), principal)
+	users, err := s.store.adminUsers(r.Context(), s.activeSince(), principal)
 	if err != nil {
 		s.serverError(w, err)
 		return
 	}
 
 	if len(users) == 0 {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "not_found", "message": "no such user"})
+		notFound(w, "no such user")
 		return
 	}
 
@@ -109,16 +123,20 @@ func (s *Service) handleAdminUser(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Service) handleAdminAgent(w http.ResponseWriter, r *http.Request) {
-	product := pathParam(r, "product")
+	product, ok := pathParam(r, "product")
+	if !ok {
+		notFound(w, "no agent with that name")
+		return
+	}
 
-	products, err := s.store.usageByProduct(r.Context(), product)
+	products, err := s.store.usageByProduct(r.Context(), s.activeSince(), product)
 	if err != nil {
 		s.serverError(w, err)
 		return
 	}
 
 	if len(products) == 0 {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "not_found", "message": "no agent with that product"})
+		notFound(w, "no agent with that name")
 		return
 	}
 
@@ -126,7 +144,7 @@ func (s *Service) handleAdminAgent(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Service) writeAdminDetail(w http.ResponseWriter, r *http.Request, key string, subject any, scope usageScope) {
-	connections, err := s.store.adminConnections(r.Context(), scope)
+	connections, err := s.store.adminConnections(r.Context(), s.activeSince(), scope)
 	if err != nil {
 		s.serverError(w, err)
 		return
@@ -240,7 +258,6 @@ type adminUser struct {
 	Principal   string     `json:"principal"`
 	Username    string     `json:"username"`
 	Name        string     `json:"name"`
-	AvatarURL   string     `json:"avatar_url"`
 	CreatedAt   time.Time  `json:"created_at"`
 	Connections int64      `json:"connections"`
 	Products    []string   `json:"products"`
@@ -255,10 +272,9 @@ type adminConnection struct {
 	Principal     string      `json:"principal"`
 	Username      string      `json:"username"`
 	Name          string      `json:"name"`
-	AvatarURL     string      `json:"avatar_url"`
-	AgentName     string      `json:"agent_name"`
-	Product       string      `json:"product"`
+	Agent         agentInfo   `json:"agent"`
 	Permissions   Permissions `json:"permissions"`
+	Active        bool        `json:"active"`
 	CreatedAt     time.Time   `json:"created_at"`
 	LastUsedAt    *time.Time  `json:"last_used_at"`
 	RevokedAt     *time.Time  `json:"revoked_at"`
@@ -275,7 +291,6 @@ type auditEvent struct {
 	Principal string          `json:"principal"`
 	Username  string          `json:"username"`
 	Name      string          `json:"name"`
-	AvatarURL string          `json:"avatar_url"`
 	GrantID   string          `json:"connection_id"`
 	Product   string          `json:"product"`
 	AgentName string          `json:"agent_name"`
@@ -292,22 +307,25 @@ type eventFilter struct {
 	Limit   int
 }
 
+const activeGrant = `(g.revoked_at IS NULL AND g.epoch = u.epoch AND COALESCE(g.last_used_at, g.created_at) > $1)`
+
 const weekUsage = `
 	SELECT grant_id, SUM(calls) AS calls, SUM(errors) AS errors, SUM(denied) AS denied
 	FROM hosted_usage WHERE day > current_date - 7 GROUP BY grant_id`
 
-func (s *store) usageByProduct(ctx context.Context, product string) ([]productUsage, error) {
+func (s *store) usageByProduct(ctx context.Context, activeSince time.Time, product string) ([]productUsage, error) {
 	rows, err := s.db.Query(ctx, `
 		SELECT g.product,
-			COUNT(*) FILTER (WHERE g.revoked_at IS NULL),
-			COUNT(DISTINCT g.principal) FILTER (WHERE g.revoked_at IS NULL),
+			COUNT(*) FILTER (WHERE `+activeGrant+`),
+			COUNT(DISTINCT g.principal) FILTER (WHERE `+activeGrant+`),
 			COUNT(DISTINCT g.principal) FILTER (WHERE g.last_used_at > now() - interval '7 days'),
-			COALESCE(SUM(u.calls), 0), COALESCE(SUM(u.errors), 0), COALESCE(SUM(u.denied), 0),
+			COALESCE(SUM(us.calls), 0), COALESCE(SUM(us.errors), 0), COALESCE(SUM(us.denied), 0),
 			MAX(g.last_used_at)
 		FROM hosted_grants g
-		LEFT JOIN (`+weekUsage+`) u ON u.grant_id = g.id
-		WHERE $1 = '' OR g.product = $1
-		GROUP BY g.product ORDER BY 5 DESC, 1`, product)
+		JOIN hosted_users u ON u.principal = g.principal
+		LEFT JOIN (`+weekUsage+`) us ON us.grant_id = g.id
+		WHERE $2 = '' OR g.product = $2
+		GROUP BY g.product ORDER BY 5 DESC, 1`, activeSince, product)
 	if err != nil {
 		return nil, err
 	}
@@ -365,65 +383,75 @@ type usageTotals struct {
 	Calls7d       int64 `json:"calls_7d"`
 }
 
-func (s *store) usageTotals(ctx context.Context) (usageTotals, error) {
+func (s *store) usageTotals(ctx context.Context, activeSince time.Time) (usageTotals, error) {
 	var t usageTotals
 
 	err := s.db.QueryRow(ctx, `
 		SELECT
-			(SELECT COUNT(DISTINCT principal) FROM hosted_grants WHERE revoked_at IS NULL),
+			(SELECT COUNT(DISTINCT g.principal) FROM hosted_grants g JOIN hosted_users u ON u.principal = g.principal WHERE `+activeGrant+`),
 			(SELECT COUNT(DISTINCT principal) FROM hosted_grants WHERE last_used_at > now() - interval '7 days'),
-			(SELECT COUNT(*) FROM hosted_grants WHERE revoked_at IS NULL),
-			(SELECT COALESCE(SUM(calls), 0) FROM hosted_usage WHERE day > current_date - 7)`).
+			(SELECT COUNT(*) FROM hosted_grants g JOIN hosted_users u ON u.principal = g.principal WHERE `+activeGrant+`),
+			(SELECT COALESCE(SUM(calls), 0) FROM hosted_usage WHERE day > current_date - 7)`, activeSince).
 		Scan(&t.Users, &t.ActiveUsers7d, &t.Connections, &t.Calls7d)
 
 	return t, err
 }
 
-func (s *store) adminUsers(ctx context.Context, principal string) ([]adminUser, error) {
+func (s *store) adminUsers(ctx context.Context, activeSince time.Time, principal string) ([]adminUser, error) {
 	rows, err := s.db.Query(ctx, `
-		SELECT u.principal, u.username, u.name, u.avatar_url, u.created_at,
-			COUNT(g.id) FILTER (WHERE g.revoked_at IS NULL),
-			COALESCE(array_agg(DISTINCT g.product) FILTER (WHERE g.id IS NOT NULL AND g.revoked_at IS NULL), '{}'),
+		SELECT u.principal, u.username, u.name, u.created_at,
+			COUNT(g.id) FILTER (WHERE `+activeGrant+`),
+			COALESCE(array_agg(DISTINCT g.product) FILTER (WHERE `+activeGrant+`), '{}'),
 			COALESCE(SUM(us.calls), 0), COALESCE(SUM(us.errors), 0), COALESCE(SUM(us.denied), 0),
 			MAX(g.last_used_at)
 		FROM hosted_users u
 		LEFT JOIN hosted_grants g ON g.principal = u.principal
 		LEFT JOIN (`+weekUsage+`) us ON us.grant_id = g.id
-		WHERE $1 = '' OR u.principal = $1
+		WHERE $2 = '' OR u.principal = $2
 		GROUP BY u.principal
-		ORDER BY 8 DESC, 11 DESC NULLS LAST, u.username`, principal)
+		ORDER BY 7 DESC, 10 DESC NULLS LAST, u.username`, activeSince, principal)
 	if err != nil {
 		return nil, err
 	}
 
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (adminUser, error) {
 		var u adminUser
-		err := row.Scan(&u.Principal, &u.Username, &u.Name, &u.AvatarURL, &u.CreatedAt,
+		err := row.Scan(&u.Principal, &u.Username, &u.Name, &u.CreatedAt,
 			&u.Connections, &u.Products, &u.Calls7d, &u.Errors7d, &u.Denied7d, &u.LastSeenAt)
 
 		return u, err
 	})
 }
 
-func (s *store) adminConnections(ctx context.Context, scope usageScope) ([]adminConnection, error) {
+func (s *store) adminConnections(ctx context.Context, activeSince time.Time, scope usageScope) ([]adminConnection, error) {
 	rows, err := s.db.Query(ctx, `
-		SELECT g.id, g.principal, u.username, u.name, u.avatar_url, g.agent_name, g.product, g.permissions,
+		SELECT g.id, g.principal, u.username, u.name, g.agent_name, g.permissions, `+activeGrant+`,
 			g.created_at, g.last_used_at, g.revoked_at, g.revoked_reason,
-			COALESCE(us.calls, 0), COALESCE(us.errors, 0), COALESCE(us.denied, 0)
+			COALESCE(us.calls, 0), COALESCE(us.errors, 0), COALESCE(us.denied, 0),
+			c.id, c.kind, c.name, c.host
 		FROM hosted_grants g
 		JOIN hosted_users u ON u.principal = g.principal
+		JOIN hosted_clients c ON c.id = g.client_id
 		LEFT JOIN (`+weekUsage+`) us ON us.grant_id = g.id
-		WHERE ($1 = '' OR g.principal = $1) AND ($2 = '' OR g.product = $2)
-		ORDER BY g.revoked_at IS NOT NULL, COALESCE(g.last_used_at, g.created_at) DESC`, scope.Principal, scope.Product)
+		WHERE ($2 = '' OR g.principal = $2) AND ($3 = '' OR g.product = $3)
+		ORDER BY 7 DESC, g.revoked_at IS NOT NULL, COALESCE(g.last_used_at, g.created_at) DESC`,
+		activeSince, scope.Principal, scope.Product)
 	if err != nil {
 		return nil, err
 	}
 
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (adminConnection, error) {
-		var c adminConnection
-		err := row.Scan(&c.ID, &c.Principal, &c.Username, &c.Name, &c.AvatarURL, &c.AgentName, &c.Product, &c.Permissions,
-			&c.CreatedAt, &c.LastUsedAt, &c.RevokedAt, &c.RevokedReason, &c.Calls7d, &c.Errors7d, &c.Denied7d)
+		var (
+			c         adminConnection
+			client    clientRecord
+			agentName string
+		)
+
+		err := row.Scan(&c.ID, &c.Principal, &c.Username, &c.Name, &agentName, &c.Permissions, &c.Active,
+			&c.CreatedAt, &c.LastUsedAt, &c.RevokedAt, &c.RevokedReason, &c.Calls7d, &c.Errors7d, &c.Denied7d,
+			&client.ID, &client.Kind, &client.Name, &client.Host)
 		c.Permissions = c.Permissions.normalized()
+		c.Agent = agentFromClient(client, agentName)
 
 		return c, err
 	})
@@ -431,12 +459,12 @@ func (s *store) adminConnections(ctx context.Context, scope usageScope) ([]admin
 
 func (s *store) events(ctx context.Context, f eventFilter) ([]auditEvent, error) {
 	rows, err := s.db.Query(ctx, `
-		SELECT e.id, e.at, e.kind, e.principal, COALESCE(u.username, ''), COALESCE(u.name, ''), COALESCE(u.avatar_url, ''),
+		SELECT e.id, e.at, e.kind, e.principal, COALESCE(u.username, ''), COALESCE(u.name, ''),
 			e.grant_id, e.product, e.agent_name, e.operation, e.outcome, e.detail
 		FROM hosted_events e
 		LEFT JOIN hosted_users u ON u.principal = e.principal
 		WHERE ($1 = '' OR e.principal = $1) AND ($2 = '' OR e.product = $2) AND ($3 = '' OR e.grant_id = $3)
-			AND ($4 = '' OR e.kind = $4) AND ($5 = '' OR e.outcome = $5) AND ($6 = 0 OR e.id < $6)
+			AND ($4 = '' OR e.kind = $4) AND ($5 = '' OR e.outcome = $5) AND ($6::bigint = 0 OR e.id < $6::bigint)
 		ORDER BY e.id DESC LIMIT $7`,
 		f.Principal, f.Product, f.GrantID, f.Kind, f.Outcome, f.Before, f.Limit)
 	if err != nil {
@@ -445,7 +473,7 @@ func (s *store) events(ctx context.Context, f eventFilter) ([]auditEvent, error)
 
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (auditEvent, error) {
 		var e auditEvent
-		err := row.Scan(&e.ID, &e.At, &e.Kind, &e.Principal, &e.Username, &e.Name, &e.AvatarURL,
+		err := row.Scan(&e.ID, &e.At, &e.Kind, &e.Principal, &e.Username, &e.Name,
 			&e.GrantID, &e.Product, &e.AgentName, &e.Operation, &e.Outcome, &e.Detail)
 
 		return e, err

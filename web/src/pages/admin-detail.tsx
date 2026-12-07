@@ -108,6 +108,7 @@ function AgentDetail({ product }: { product: string }) {
       title={agent.product}
       subtitle={
         <>
+          Connections whose agent reports this name ·{" "}
           {agent.users === 1 ? "1 person" : `${agent.users} people`} connected
           {agent.last_seen_at ? <> · last active {relativeTime(agent.last_seen_at)}</> : null}
         </>

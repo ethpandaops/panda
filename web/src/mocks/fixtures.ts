@@ -307,9 +307,9 @@ function operation(
 }
 
 const people: Person[] = [
-  { principal: "github:1", username: "samcm", name: "Sam Calder-Mason", avatar_url: "" },
-  { principal: "github:2", username: "parithosh", name: "Parithosh Jayanthi", avatar_url: "" },
-  { principal: "github:3", username: "barnabasbusa", name: "Barnabas Busa", avatar_url: "" },
+  { principal: "github:1", username: "samcm", name: "Sam Calder-Mason" },
+  { principal: "github:2", username: "parithosh", name: "Parithosh Jayanthi" },
+  { principal: "github:3", username: "barnabasbusa", name: "Barnabas Busa" },
 ];
 
 export function adminUsers(): AdminUser[] {
@@ -330,8 +330,15 @@ export function adminConnections(): AdminConnection[] {
     u.products.map((product, j) => ({
       ...u,
       id: `grt_${u.username}_${j}`,
-      agent_name: product === "Claude" ? "Claude Code" : product,
-      product,
+      agent: {
+        client_id: product === "Claude" ? "https://claude.ai/oauth/mcp-client" : `dcr_${product}`,
+        name: product,
+        product,
+        kind: product === "Claude" ? ("client_metadata" as const) : ("registered" as const),
+        host: product === "Claude" ? "claude.ai" : undefined,
+        verified: product === "Claude",
+      },
+      active: true,
       permissions:
         j === 0
           ? { all_data: true, datasources: [], workflows: [], features: [] }
@@ -355,6 +362,8 @@ export function auditEvents(): AuditEvent[] {
     const outcome = i % 11 === 3 ? "error" : i % 13 === 5 ? "denied" : "ok";
     events.push({
       ...c,
+      product: c.agent.product,
+      agent_name: c.agent.name,
       id: 1000 - i,
       at: minutes(1 + i * 7),
       kind: "call",
@@ -366,6 +375,8 @@ export function auditEvents(): AuditEvent[] {
   }
   events.splice(4, 0, {
     ...conns[1]!,
+    product: conns[1]!.agent.product,
+    agent_name: conns[1]!.agent.name,
     id: 996.5,
     at: minutes(29),
     kind: "permissions_changed",
@@ -376,6 +387,8 @@ export function auditEvents(): AuditEvent[] {
   });
   events.splice(9, 0, {
     ...conns[4]!,
+    product: conns[4]!.agent.product,
+    agent_name: conns[4]!.agent.name,
     id: 991.5,
     at: minutes(62),
     kind: "revoked",

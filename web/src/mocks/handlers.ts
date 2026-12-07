@@ -174,7 +174,7 @@ export const handlers = [
     return HttpResponse.json({
       generated_at: usage.generated_at,
       agent,
-      connections: fixtures.adminConnections().filter((c) => c.product === agent.product),
+      connections: fixtures.adminConnections().filter((c) => c.agent.product === agent.product),
       daily: usage.daily.filter((d) => d.product === agent.product),
       operations: usage.operations,
     });

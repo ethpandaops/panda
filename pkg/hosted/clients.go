@@ -15,6 +15,7 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	"unicode/utf8"
 
 	jose "github.com/go-jose/go-jose/v4"
 	"github.com/zitadel/oidc/v3/pkg/oidc"
@@ -128,7 +129,7 @@ func metadataRecord(clientID string, doc clientMetadata) (clientRecord, error) {
 	rec := clientRecord{
 		ID:           clientID,
 		Kind:         clientKindMetadata,
-		Name:         firstNonEmpty(strings.TrimSpace(doc.ClientName), clientURL.Host),
+		Name:         firstNonEmpty(agentName(doc.ClientName), clientURL.Host),
 		Host:         clientURL.Hostname(),
 		RedirectURIs: uris,
 		AuthMethod:   string(oidc.AuthMethodNone),
@@ -293,10 +294,7 @@ func (r *clientResolver) register(ctx context.Context, req registrationRequest) 
 		return nil, err
 	}
 
-	name := strings.TrimSpace(req.ClientName)
-	if len(name) > 64 {
-		name = name[:64]
-	}
+	name := agentName(req.ClientName)
 
 	rec := clientRecord{
 		ID:           "dcr_" + randomToken(12),
@@ -395,4 +393,16 @@ func publicOnlyHTTPClient() *http.Client {
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		Transport:     &http.Transport{Proxy: nil, DialContext: dialer.DialContext, ForceAttemptHTTP2: true},
 	}
+}
+
+const maxAgentName = 64
+
+func agentName(name string) string {
+	name = strings.TrimSpace(name)
+	for len(name) > maxAgentName {
+		_, size := utf8.DecodeLastRuneInString(name)
+		name = name[:len(name)-size]
+	}
+
+	return name
 }

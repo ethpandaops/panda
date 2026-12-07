@@ -154,7 +154,7 @@ CREATE TABLE hosted_events (
 CREATE INDEX hosted_events_at ON hosted_events (at);
 CREATE INDEX hosted_events_principal ON hosted_events (principal, id);
 CREATE INDEX hosted_events_grant ON hosted_events (grant_id, id);
-CREATE INDEX hosted_events_product ON hosted_events (product, id);
+CREATE INDEX hosted_events_product ON hosted_events USING hash (product);
 `
 
 var schemaMigrations = []string{schemaV1, schemaV2, schemaV3, schemaV4}
@@ -926,6 +926,7 @@ func (s *store) decideDevice(ctx context.Context, userCodeHash []byte, principal
 const (
 	unusedClientRetention = 24 * time.Hour
 	eventRetention        = 90 * 24 * time.Hour
+	eventExpiryBatch      = 5000
 )
 
 func (s *store) gc(ctx context.Context, idleExpiry, retention time.Duration) error {
@@ -939,7 +940,6 @@ func (s *store) gc(ctx context.Context, idleExpiry, retention time.Duration) err
 		args []any
 	}{
 		{`DELETE FROM hosted_auth_requests WHERE expires_at <= now()`, nil},
-		{`DELETE FROM hosted_events WHERE at <= $1`, []any{now.Add(-eventRetention)}},
 		{`DELETE FROM hosted_device_codes WHERE expires_at <= now()`, nil},
 		{`DELETE FROM hosted_sessions WHERE expires_at <= now()`, nil},
 		{`DELETE FROM hosted_sessions s USING hosted_users u WHERE u.principal = s.principal AND s.epoch <> u.epoch`, nil},
@@ -967,7 +967,18 @@ func (s *store) gc(ctx context.Context, idleExpiry, retention time.Duration) err
 		}
 	}
 
-	return nil
+	return s.expireEvents(ctx, now.Add(-eventRetention))
+}
+
+func (s *store) expireEvents(ctx context.Context, cutoff time.Time) error {
+	for {
+		tag, err := s.db.Exec(ctx, `
+			DELETE FROM hosted_events WHERE id IN (
+				SELECT id FROM hosted_events WHERE at <= $1 ORDER BY id LIMIT $2)`, cutoff, eventExpiryBatch)
+		if err != nil || tag.RowsAffected() < eventExpiryBatch {
+			return err
+		}
+	}
 }
 
 func nonNil(values []string) []string {

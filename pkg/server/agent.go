@@ -246,8 +246,21 @@ func (c agentCaller) recordUse(ctx context.Context, operation string, failed, de
 	}
 }
 
+const unknownOperation = "unknown"
+
+func recordedOperation(id string) string {
+	if _, found := catalogOperationByID(id); found {
+		return id
+	}
+
+	return unknownOperation
+}
+
 func (s *service) callOperation(ctx context.Context, caller agentCaller, id string, args map[string]any, trigger bool) (int, string, error) {
 	op, found := catalogOperationByID(id)
+	if !found || op.Trigger != trigger {
+		caller.recordUse(ctx, recordedOperation(id), true, false)
+	}
 
 	switch {
 	case !found:
@@ -545,8 +558,6 @@ func (s *service) newAgentMCPServer(callerFrom agentCallerFunc, opts ...mcpserve
 			return mcp.NewToolResultError("not authenticated"), nil
 		}
 
-		caller.recordUse(ctx, "search", false, false)
-
 		result, err := s.agentSearch(caller, agentSearchRequest{
 			Query:    req.GetString("query", ""),
 			Type:     req.GetString("type", ""),
@@ -557,6 +568,8 @@ func (s *service) newAgentMCPServer(callerFrom agentCallerFunc, opts ...mcpserve
 			Fork:     req.GetString("fork", ""),
 			Limit:    req.GetInt("limit", 0),
 		})
+		caller.recordUse(ctx, "search", err != nil, false)
+
 		if err != nil {
 			return mcp.NewToolResultError(err.Error()), nil
 		}

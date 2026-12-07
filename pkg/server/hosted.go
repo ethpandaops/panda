@@ -45,9 +45,9 @@ func (s *service) handleHostedSearch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	caller.recordUse(r.Context(), "search", false, false)
-
 	result, err := s.agentSearch(caller, agentSearchRequest{Query: r.URL.Query().Get("q")})
+	caller.recordUse(r.Context(), "search", err != nil, false)
+
 	if err != nil {
 		writeAPIError(w, http.StatusBadRequest, err.Error())
 
@@ -58,12 +58,19 @@ func (s *service) handleHostedSearch(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *service) handleHostedOperation(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "operationID")
+	caller, ok := hostedAgentCaller(r.Context())
+
 	var req struct {
 		Args map[string]any `json:"args"`
 	}
 
 	if r.ContentLength != 0 {
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			if ok {
+				caller.recordUse(r.Context(), recordedOperation(id), true, false)
+			}
+
 			var tooLarge *http.MaxBytesError
 			if errors.As(err, &tooLarge) {
 				writeAPIError(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("request body is larger than %d bytes", hostedRequestBodyLimit))
@@ -75,14 +82,11 @@ func (s *service) handleHostedOperation(w http.ResponseWriter, r *http.Request) 
 		}
 	}
 
-	caller, ok := hostedAgentCaller(r.Context())
 	if !ok {
 		writeAPIError(w, http.StatusUnauthorized, "not authenticated")
 
 		return
 	}
-
-	id := chi.URLParam(r, "operationID")
 
 	op, found := catalogOperationByID(id)
 

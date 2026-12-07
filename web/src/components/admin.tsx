@@ -3,6 +3,7 @@ import { ChevronRightIcon, LockIcon } from "lucide-react";
 import { useMemo, type ReactNode } from "react";
 import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from "recharts";
 import { AgentAvatar } from "@/components/agent-avatar";
+import { AgentHost } from "@/components/agent-identity";
 import { PermissionChips } from "@/components/permission-chips";
 import { RequireSession } from "@/components/require-session";
 import { PageState } from "@/components/states";
@@ -291,22 +292,32 @@ export function ConnectionsTable({
         {connections.map((c) => (
           <TableRow
             key={c.id}
-            className={cn("h-14 hover:bg-muted/30", c.revoked_at && "text-muted-foreground")}
+            className={cn("h-16 hover:bg-muted/30", !c.active && "text-muted-foreground")}
           >
-            <TableCell className="max-w-64 pl-5">
-              {by === "person" ? (
-                <PersonLink person={c} />
-              ) : (
-                <AgentLink product={c.product} name={c.agent_name} />
-              )}
+            <TableCell className="max-w-72 py-2.5 pl-5">
+              <div className="flex min-w-0 flex-col items-start gap-1">
+                {by === "person" ? (
+                  <PersonLink person={c} />
+                ) : (
+                  <AgentLink product={c.agent.product} name={c.agent.name} />
+                )}
+                <span className="flex min-w-0 items-center gap-2 pl-[38px] text-xs text-muted-foreground">
+                  <AgentHost agent={c.agent} />
+                  <span className="truncate font-mono" title={`Client ID: ${c.agent.client_id}`}>
+                    {c.agent.client_id}
+                  </span>
+                </span>
+              </div>
             </TableCell>
             <TableCell className="hidden md:table-cell">
               {c.revoked_at ? (
                 <span title={formatDateTime(c.revoked_at)}>
                   <RevokeReason reason={c.revoked_reason} />
                 </span>
-              ) : (
+              ) : c.active ? (
                 <PermissionChips permissions={c.permissions} />
+              ) : (
+                "Expired after going unused"
               )}
             </TableCell>
             <NumCell value={c.calls_7d} />
@@ -317,7 +328,7 @@ export function ConnectionsTable({
                 to="/admin/audit"
                 search={{ connection: c.id }}
                 className="rounded-sm outline-none hover:text-foreground hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50"
-                aria-label={`Audit log for ${c.agent_name} used by ${c.username}`}
+                aria-label={`Audit log for ${c.agent.name} used by ${c.username}`}
               >
                 <When at={c.last_used_at} />
               </Link>
