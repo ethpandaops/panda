@@ -18,6 +18,14 @@ import (
 
 const testModel = "test-embed-model"
 
+// sha256 hex of "hello", "world" and "foo": the hashes panda's client sends,
+// which the cache is keyed by.
+const (
+	helloHash = "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"
+	worldHash = "486ea46224d1bb4fb680f34f7c9ad96a8f24ec88be73ea8e5a6c65260e9cb8a7"
+	fooHash   = "2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae"
+)
+
 // newMockOpenRouterServer creates a test server that mimics the OpenRouter /v1/embeddings endpoint.
 // The handler generates fake embeddings for each input text.
 // apiCalls is incremented on each request so tests can verify whether the API was called.
@@ -64,8 +72,8 @@ func TestEmbeddingService_Embed_CacheMiss(t *testing.T) {
 	svc := NewEmbeddingServiceWithDimensions(logrus.New(), memCache, "test-api-key", testModel, mockAPI.URL+"/v1", 0.01, 3)
 
 	items := []EmbedItem{
-		{Hash: "aaa", Text: "hello"},
-		{Hash: "bbb", Text: "world"},
+		{Hash: helloHash, Text: "hello"},
+		{Hash: worldHash, Text: "world"},
 	}
 
 	resp, err := svc.Embed(context.Background(), items, EmbedTaskDocument)
@@ -75,9 +83,9 @@ func TestEmbeddingService_Embed_CacheMiss(t *testing.T) {
 	require.Len(t, resp.Results, 2)
 
 	// Verify both results have vectors.
-	assert.Equal(t, "aaa", resp.Results[0].Hash)
+	assert.Equal(t, helloHash, resp.Results[0].Hash)
 	assert.NotEmpty(t, resp.Results[0].Vector)
-	assert.Equal(t, "bbb", resp.Results[1].Hash)
+	assert.Equal(t, worldHash, resp.Results[1].Hash)
 	assert.NotEmpty(t, resp.Results[1].Vector)
 
 	// API should have been called exactly once.
@@ -85,8 +93,8 @@ func TestEmbeddingService_Embed_CacheMiss(t *testing.T) {
 
 	// Verify results are cached for subsequent requests.
 	cached, err := memCache.GetMulti(context.Background(), []string{
-		testModel + ":3:document:aaa",
-		testModel + ":3:document:bbb",
+		testModel + ":3:document:" + helloHash,
+		testModel + ":3:document:" + worldHash,
 	})
 	require.NoError(t, err)
 	assert.Len(t, cached, 2)
@@ -107,15 +115,15 @@ func TestEmbeddingService_Embed_CacheHit(t *testing.T) {
 	require.NoError(t, err)
 
 	require.NoError(t, memCache.SetMulti(context.Background(), map[string][]byte{
-		testModel + ":3:document:aaa": vecData,
-		testModel + ":3:document:bbb": vecData,
+		testModel + ":3:document:" + helloHash: vecData,
+		testModel + ":3:document:" + worldHash: vecData,
 	}))
 
 	svc := NewEmbeddingServiceWithDimensions(logrus.New(), memCache, "test-api-key", testModel, mockAPI.URL+"/v1", 0.01, 3)
 
 	items := []EmbedItem{
-		{Hash: "aaa", Text: "hello"},
-		{Hash: "bbb", Text: "world"},
+		{Hash: helloHash, Text: "hello"},
+		{Hash: worldHash, Text: "world"},
 	}
 
 	resp, err := svc.Embed(context.Background(), items, EmbedTaskDocument)
@@ -144,14 +152,14 @@ func TestEmbeddingService_Embed_PartialCacheHit(t *testing.T) {
 	vecData, err := json.Marshal(cachedVec)
 	require.NoError(t, err)
 
-	require.NoError(t, memCache.Set(context.Background(), testModel+":3:document:aaa", vecData))
+	require.NoError(t, memCache.Set(context.Background(), testModel+":3:document:"+helloHash, vecData))
 
 	svc := NewEmbeddingServiceWithDimensions(logrus.New(), memCache, "test-api-key", testModel, mockAPI.URL+"/v1", 0.01, 3)
 
 	items := []EmbedItem{
-		{Hash: "aaa", Text: "hello"},
-		{Hash: "bbb", Text: "world"},
-		{Hash: "ccc", Text: "foo"},
+		{Hash: helloHash, Text: "hello"},
+		{Hash: worldHash, Text: "world"},
+		{Hash: fooHash, Text: "foo"},
 	}
 
 	resp, err := svc.Embed(context.Background(), items, EmbedTaskDocument)
@@ -160,7 +168,7 @@ func TestEmbeddingService_Embed_PartialCacheHit(t *testing.T) {
 
 	// First item should come from cache.
 	assert.Equal(t, cachedVec, resp.Results[0].Vector)
-	assert.Equal(t, "aaa", resp.Results[0].Hash)
+	assert.Equal(t, helloHash, resp.Results[0].Hash)
 
 	// Second and third items should come from API (l2-normalized).
 	assert.NotEmpty(t, resp.Results[1].Vector)
@@ -233,7 +241,7 @@ func TestEmbeddingService_Embed_APIError(t *testing.T) {
 	svc := NewEmbeddingServiceWithDimensions(logrus.New(), memCache, "test-api-key", testModel, errorServer.URL+"/v1", 0, 3)
 
 	items := []EmbedItem{
-		{Hash: "aaa", Text: "hello"},
+		{Hash: helloHash, Text: "hello"},
 	}
 
 	_, err := svc.Embed(context.Background(), items, EmbedTaskDocument)
@@ -276,7 +284,7 @@ func TestEmbeddingService_TaskScopesUpstreamAndCache(t *testing.T) {
 	memCache := cache.NewInMemory(0)
 	svc := NewEmbeddingServiceWithDimensions(logrus.New(), memCache, "test-api-key", testModel, mockAPI.URL, 0.01, 3)
 
-	items := []EmbedItem{{Hash: "aaa", Text: "hello"}}
+	items := []EmbedItem{{Hash: helloHash, Text: "hello"}}
 
 	// Same text under query and document tasks must hit the upstream twice
 	// (task-scoped cache keys never collide) with the right input_type each time.
@@ -298,7 +306,7 @@ func TestEmbeddingService_TaskScopesUpstreamAndCache(t *testing.T) {
 	assert.Len(t, inputTypes, 2)
 
 	// CheckCached is scoped the same way.
-	cached, err := svc.CheckCached(context.Background(), []string{"aaa"}, EmbedTaskQuery)
+	cached, err := svc.CheckCached(context.Background(), []string{helloHash}, EmbedTaskQuery)
 	require.NoError(t, err)
 	assert.Len(t, cached, 1)
 	assert.Equal(t, queryResp.Results[0].Vector, cached[0].Vector)
@@ -309,13 +317,45 @@ func TestEmbeddingService_TaskScopesUpstreamAndCache(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []string{"search_query", "search_document", ""}, inputTypes)
 
-	cached, err = svc.CheckCached(context.Background(), []string{"aaa"}, "")
+	cached, err = svc.CheckCached(context.Background(), []string{helloHash}, "")
 	require.NoError(t, err)
 	assert.Len(t, cached, 1)
 
 	// Unknown tasks are rejected.
 	_, err = svc.Embed(context.Background(), items, "banana")
 	require.Error(t, err)
-	_, err = svc.CheckCached(context.Background(), []string{"aaa"}, "banana")
+	_, err = svc.CheckCached(context.Background(), []string{helloHash}, "banana")
 	require.Error(t, err)
+}
+
+func TestEmbeddingService_CacheKeyedByTextNotCallerHash(t *testing.T) {
+	t.Parallel()
+
+	var inputTypes []string
+
+	mockAPI := newTaskCapturingServer(t, &inputTypes)
+	svc := NewEmbeddingServiceWithDimensions(logrus.New(), cache.NewInMemory(0), "test-api-key", testModel, mockAPI.URL, 0.01, 3)
+
+	// An item whose hash is not the hash of its text must not be cached
+	// under that hash.
+	_, err := svc.Embed(context.Background(), []EmbedItem{{Hash: helloHash, Text: "something else"}}, EmbedTaskDocument)
+	require.NoError(t, err)
+
+	cached, err := svc.CheckCached(context.Background(), []string{helloHash}, EmbedTaskDocument)
+	require.NoError(t, err)
+	assert.Empty(t, cached)
+
+	resp, err := svc.Embed(context.Background(), []EmbedItem{{Hash: helloHash, Text: "hello"}}, EmbedTaskDocument)
+	require.NoError(t, err)
+	require.Len(t, resp.Results, 1)
+
+	direct, err := NewEmbeddingServiceWithDimensions(logrus.New(), cache.NewInMemory(0), "test-api-key", testModel, mockAPI.URL, 0.01, 3).
+		Embed(context.Background(), []EmbedItem{{Hash: helloHash, Text: "hello"}}, EmbedTaskDocument)
+	require.NoError(t, err)
+	assert.Equal(t, direct.Results[0].Vector, resp.Results[0].Vector, `"hello" must get its own embedding`)
+
+	cached, err = svc.CheckCached(context.Background(), []string{helloHash}, EmbedTaskDocument)
+	require.NoError(t, err)
+	require.Len(t, cached, 1)
+	assert.Equal(t, direct.Results[0].Vector, cached[0].Vector)
 }

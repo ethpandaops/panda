@@ -350,7 +350,7 @@ func TestEmbeddingV1V2IgnoreTaskAndUseSymmetricCacheKeys(t *testing.T) {
 	}
 
 	postJSON := func(path string) *httptest.ResponseRecorder {
-		body := `{"items":[{"hash":"same-hash","text":"hello"}],"task":"query"}`
+		body := `{"items":[{"hash":"` + helloHash + `","text":"hello"}],"task":"query"}`
 		rec := httptest.NewRecorder()
 		req := httptest.NewRequest(http.MethodPost, path, bytes.NewBufferString(body))
 		req.Header.Set("Content-Type", "application/json")
@@ -392,30 +392,30 @@ func TestEmbeddingV1V2IgnoreTaskAndUseSymmetricCacheKeys(t *testing.T) {
 
 	ctx := context.Background()
 	v1Cached, err := srv.embeddingService.cache.GetMulti(ctx, []string{
-		"v1-model:same-hash",
-		"v1-model:query:same-hash",
+		"v1-model:" + helloHash,
+		"v1-model:query:" + helloHash,
 	})
 	if err != nil {
 		t.Fatalf("read v1 cache: %v", err)
 	}
-	if _, ok := v1Cached["v1-model:same-hash"]; !ok {
+	if _, ok := v1Cached["v1-model:"+helloHash]; !ok {
 		t.Fatalf("v1 cache keys = %#v, want task-less key", v1Cached)
 	}
-	if _, ok := v1Cached["v1-model:query:same-hash"]; ok {
+	if _, ok := v1Cached["v1-model:query:"+helloHash]; ok {
 		t.Fatalf("v1 cache keys = %#v, did not expect task key", v1Cached)
 	}
 
 	v2Cached, err := srv.embeddingServiceV2.cache.GetMulti(ctx, []string{
-		"v2-model:3:same-hash",
-		"v2-model:3:query:same-hash",
+		"v2-model:3:" + helloHash,
+		"v2-model:3:query:" + helloHash,
 	})
 	if err != nil {
 		t.Fatalf("read v2 cache: %v", err)
 	}
-	if _, ok := v2Cached["v2-model:3:same-hash"]; !ok {
+	if _, ok := v2Cached["v2-model:3:"+helloHash]; !ok {
 		t.Fatalf("v2 cache keys = %#v, want task-less key", v2Cached)
 	}
-	if _, ok := v2Cached["v2-model:3:query:same-hash"]; ok {
+	if _, ok := v2Cached["v2-model:3:query:"+helloHash]; ok {
 		t.Fatalf("v2 cache keys = %#v, did not expect task key", v2Cached)
 	}
 }
