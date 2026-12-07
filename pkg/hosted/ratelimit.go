@@ -55,12 +55,16 @@ func (c clientIP) of(r *http.Request) string {
 }
 
 type ipRateLimiter struct {
-	limit    rate.Limit
-	burst    int
+	*rateLimiter
 	clientIP clientIP
+}
+
+type rateLimiter struct {
+	limit rate.Limit
+	burst int
 
 	mu        sync.Mutex
-	clients   map[netip.Prefix]*ipRateEntry
+	clients   map[string]*ipRateEntry
 	lastSweep time.Time
 }
 
@@ -70,11 +74,14 @@ type ipRateEntry struct {
 }
 
 func newIPRateLimiter(perMinute float64, burst int, ip clientIP) *ipRateLimiter {
-	return &ipRateLimiter{
-		limit:    rate.Limit(perMinute / 60),
-		burst:    burst,
-		clientIP: ip,
-		clients:  map[netip.Prefix]*ipRateEntry{},
+	return &ipRateLimiter{rateLimiter: newRateLimiter(perMinute, burst), clientIP: ip}
+}
+
+func newRateLimiter(perMinute float64, burst int) *rateLimiter {
+	return &rateLimiter{
+		limit:   rate.Limit(perMinute / 60),
+		burst:   burst,
+		clients: map[string]*ipRateEntry{},
 	}
 }
 
@@ -99,8 +106,7 @@ func clientPrefix(remoteAddr string) netip.Prefix {
 	return p
 }
 
-func (l *ipRateLimiter) allow(remoteAddr string) (bool, time.Duration) {
-	key := clientPrefix(remoteAddr)
+func (l *rateLimiter) allow(key string) (bool, time.Duration) {
 	now := time.Now()
 
 	l.mu.Lock()
@@ -144,7 +150,7 @@ func (l *ipRateLimiter) allow(remoteAddr string) (bool, time.Duration) {
 
 func (l *ipRateLimiter) middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		ok, retry := l.allow(l.clientIP.of(r))
+		ok, retry := l.allow(clientPrefix(l.clientIP.of(r)).String())
 		if !ok {
 			w.Header().Set("Retry-After", strconv.Itoa(int(retry.Seconds())+1))
 			writeOAuthError(w, http.StatusTooManyRequests, "slow_down", "too many requests; try again later")

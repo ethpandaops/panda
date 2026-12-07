@@ -443,6 +443,11 @@ func newTestEnv(t *testing.T, configure ...func(*Config)) *testEnv {
 		})
 	})
 
+	r.With(svc.AgentMiddleware).Post("/test/use/{operation}", func(w http.ResponseWriter, r *http.Request) {
+		RecordUse(r.Context(), chi.URLParam(r, "operation"), r.URL.Query().Has("failed"), r.URL.Query().Has("denied"))
+		w.WriteHeader(http.StatusNoContent)
+	})
+
 	r.With(svc.PersonMiddleware).Get("/test/person/{grant}", func(w http.ResponseWriter, r *http.Request) {
 		principal, _ := PersonFrom(r.Context())
 
@@ -739,6 +744,18 @@ func (e *testEnv) deviceTokens(session *http.Cookie, permissions Permissions) to
 	require.Equal(e.t, http.StatusOK, tok.Code, tok.Body.String())
 
 	return decodeJSON[tokenResponse](e.t, tok)
+}
+
+func (e *testEnv) use(accessToken, operation, outcome string) {
+	e.t.Helper()
+
+	target := "/test/use/" + operation
+	if outcome != "" {
+		target += "?" + outcome
+	}
+
+	rec := e.do(testRequest{method: http.MethodPost, target: target, headers: map[string]string{"Authorization": "Bearer " + accessToken}})
+	require.Equal(e.t, http.StatusNoContent, rec.Code, rec.Body.String())
 }
 
 func (e *testEnv) whoami(accessToken string) *httptest.ResponseRecorder {

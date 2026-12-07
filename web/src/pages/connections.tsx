@@ -5,6 +5,7 @@ import { AgentAvatar } from "@/components/agent-avatar";
 import { AgentHost } from "@/components/agent-identity";
 import { PageHeader } from "@/components/page-header";
 import { PermissionChecklist } from "@/components/permission-checklist";
+import { PermissionChips } from "@/components/permission-chips";
 import { RequireSession } from "@/components/require-session";
 import { ErrorState, PageState } from "@/components/states";
 import {
@@ -17,7 +18,6 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -44,12 +44,7 @@ import {
   useUpdatePermissions,
 } from "@/lib/connection-mutations";
 import { formatDate, formatDateTime, formatNumber, plural, relativeTime } from "@/lib/format";
-import {
-  hasAnyPermission,
-  normalizePermissions,
-  permissionSummary,
-  samePermissions,
-} from "@/lib/permissions";
+import { hasAnyPermission, normalizePermissions, samePermissions } from "@/lib/permissions";
 import { useAccess, useConnections } from "@/lib/queries";
 
 export function ConnectionsPage() {
@@ -320,26 +315,6 @@ function AgentCell({ connection }: { connection: Connection }) {
         </div>
       </div>
     </div>
-  );
-}
-
-function PermissionChips({ permissions }: { permissions: Permissions }) {
-  const summary = permissionSummary(permissions);
-  if (summary.length === 0) {
-    return <span className="text-sm text-muted-foreground">None</span>;
-  }
-  return (
-    <span className="inline-flex flex-wrap gap-1.5">
-      {summary.map((p) => (
-        <Badge
-          key={p}
-          variant="outline"
-          className="h-6 rounded-md bg-secondary/60 px-2 font-medium text-foreground/80"
-        >
-          {p}
-        </Badge>
-      ))}
-    </span>
   );
 }
 

@@ -9,6 +9,7 @@ function hueFor(key: string) {
 }
 
 const sizes = {
+  xs: "size-5 rounded text-[10px]",
   sm: "size-7 rounded-md text-xs",
   md: "size-9 rounded-lg text-sm",
   lg: "size-12 rounded-lg text-lg",

@@ -283,8 +283,9 @@ func (s *opStorage) issue(ctx context.Context, request op.TokenRequest, withRefr
 		return t.AccessID, refresh, t.AccessExpires, nil
 	case errors.Is(err, errRefreshReused):
 		r, _ := request.(*refreshRequest)
-		_ = s.store.revokeRefreshFamily(context.WithoutCancel(ctx), r.family)
-		_ = s.store.revokeGrantByID(context.WithoutCancel(ctx), r.grant.ID, "refresh_token_reuse")
+		if err := s.revokeReused(context.WithoutCancel(ctx), r.family, r.grant.ID); err != nil {
+			return "", "", time.Time{}, err
+		}
 
 		return "", "", time.Time{}, oidc.ErrInvalidGrant().WithDescription("refresh token was already used")
 	case errors.Is(err, errNotFound):
@@ -294,6 +295,10 @@ func (s *opStorage) issue(ctx context.Context, request op.TokenRequest, withRefr
 	default:
 		return "", "", time.Time{}, err
 	}
+}
+
+func (s *opStorage) revokeReused(ctx context.Context, family, grantID string) error {
+	return errors.Join(s.store.revokeRefreshFamily(ctx, family), s.store.revokeGrantByID(ctx, grantID, "refresh_token_reuse"))
 }
 
 func (s *opStorage) TokenRequestByRefreshToken(ctx context.Context, refreshToken string) (op.RefreshTokenRequest, error) {
@@ -307,8 +312,9 @@ func (s *opStorage) TokenRequestByRefreshToken(ctx context.Context, refreshToken
 	}
 
 	if rec.Used {
-		_ = s.store.revokeRefreshFamily(ctx, rec.Family)
-		_ = s.store.revokeGrantByID(ctx, rec.GrantID, "refresh_token_reuse")
+		if err := s.revokeReused(ctx, rec.Family, rec.GrantID); err != nil {
+			return nil, err
+		}
 
 		return nil, oidc.ErrInvalidGrant().WithDescription("refresh token was already used")
 	}

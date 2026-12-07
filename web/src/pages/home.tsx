@@ -9,7 +9,9 @@ export function HomePage() {
   const session = useSession();
   const info = useInfo();
   const signinError = new URLSearchParams(window.location.search).get("signin_error");
-  const message = info.data ? `Follow the steps at ${info.data.connect_md_url}` : null;
+  const message = info.data
+    ? `Follow the steps at ${info.data.connect_md_url} to connect you to ethPandaOps data`
+    : null;
 
   return (
     <div className="fixed inset-0 z-50 flex flex-col overflow-auto bg-[#eef3f8] text-[#0b1a27]">

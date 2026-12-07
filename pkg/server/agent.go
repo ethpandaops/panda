@@ -240,14 +240,27 @@ func orNone(names []string) string {
 	return strings.Join(names, ", ")
 }
 
-func (c agentCaller) recordUse(ctx context.Context, failed, denied bool) {
+func (c agentCaller) recordUse(ctx context.Context, operation string, failed, denied bool) {
 	if c.conn != nil {
-		hosted.RecordUse(ctx, failed, denied)
+		hosted.RecordUse(ctx, operation, failed, denied)
 	}
+}
+
+const unknownOperation = "unknown"
+
+func recordedOperation(id string) string {
+	if _, found := catalogOperationByID(id); found {
+		return id
+	}
+
+	return unknownOperation
 }
 
 func (s *service) callOperation(ctx context.Context, caller agentCaller, id string, args map[string]any, trigger bool) (int, string, error) {
 	op, found := catalogOperationByID(id)
+	if !found || op.Trigger != trigger {
+		caller.recordUse(ctx, recordedOperation(id), true, false)
+	}
 
 	switch {
 	case !found:
@@ -259,19 +272,19 @@ func (s *service) callOperation(ctx context.Context, caller agentCaller, id stri
 	}
 
 	if reason := caller.refusal(op, args); reason != "" {
-		caller.recordUse(ctx, false, true)
+		caller.recordUse(ctx, id, false, true)
 
 		return http.StatusForbidden, "", errors.New(reason)
 	}
 
 	rec, err := s.runCatalogOperation(ctx, op, args)
 	if err != nil {
-		caller.recordUse(ctx, true, false)
+		caller.recordUse(ctx, id, true, false)
 
 		return http.StatusBadGateway, "", err
 	}
 
-	caller.recordUse(ctx, rec.Code >= 400 && rec.Code != http.StatusForbidden, rec.Code == http.StatusForbidden)
+	caller.recordUse(ctx, id, rec.Code >= 400 && rec.Code != http.StatusForbidden, rec.Code == http.StatusForbidden)
 
 	body := rec.Body.String()
 	if len(body) > agentResultLimit {
@@ -545,8 +558,6 @@ func (s *service) newAgentMCPServer(callerFrom agentCallerFunc, opts ...mcpserve
 			return mcp.NewToolResultError("not authenticated"), nil
 		}
 
-		caller.recordUse(ctx, false, false)
-
 		result, err := s.agentSearch(caller, agentSearchRequest{
 			Query:    req.GetString("query", ""),
 			Type:     req.GetString("type", ""),
@@ -557,6 +568,8 @@ func (s *service) newAgentMCPServer(callerFrom agentCallerFunc, opts ...mcpserve
 			Fork:     req.GetString("fork", ""),
 			Limit:    req.GetInt("limit", 0),
 		})
+		caller.recordUse(ctx, "search", err != nil, false)
+
 		if err != nil {
 			return mcp.NewToolResultError(err.Error()), nil
 		}

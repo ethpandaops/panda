@@ -7,6 +7,8 @@ import {
 } from "@tanstack/react-router";
 import { z } from "zod";
 import { RootLayout } from "@/components/root-layout";
+import { auditFilterSchema } from "@/lib/api";
+import { listSearchSchema } from "@/lib/table-state";
 import { ConsentPage } from "@/pages/consent";
 import { ConnectionsPage } from "@/pages/connections";
 import { DevicePage } from "@/pages/device";
@@ -53,7 +55,45 @@ const adminRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/admin",
   component: lazyRouteComponent(() => import("@/pages/admin"), "AdminPage"),
-  head: title("Usage"),
+  head: title("Admin"),
+});
+
+const adminUsersRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/admin/users",
+  validateSearch: listSearchSchema,
+  component: lazyRouteComponent(() => import("@/pages/admin-users"), "AdminUsersPage"),
+  head: title("Users"),
+});
+
+const adminUserRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/admin/users/$principal",
+  component: lazyRouteComponent(() => import("@/pages/admin-detail"), "AdminUserPage"),
+  head: title("User"),
+});
+
+const adminAgentsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/admin/agents",
+  validateSearch: listSearchSchema,
+  component: lazyRouteComponent(() => import("@/pages/admin-agents"), "AdminAgentsPage"),
+  head: title("Agents"),
+});
+
+const adminAgentRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/admin/agents/$product",
+  component: lazyRouteComponent(() => import("@/pages/admin-detail"), "AdminAgentPage"),
+  head: title("Agent"),
+});
+
+const adminAuditRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/admin/audit",
+  validateSearch: auditFilterSchema,
+  component: lazyRouteComponent(() => import("@/pages/admin-audit"), "AdminAuditPage"),
+  head: title("Audit log"),
 });
 
 const routeTree = rootRoute.addChildren([
@@ -62,6 +102,11 @@ const routeTree = rootRoute.addChildren([
   consentRoute,
   deviceRoute,
   adminRoute,
+  adminUsersRoute,
+  adminUserRoute,
+  adminAgentsRoute,
+  adminAgentRoute,
+  adminAuditRoute,
 ]);
 
 export function createAppRouter(queryClient: QueryClient) {
