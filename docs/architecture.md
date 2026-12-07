@@ -102,9 +102,9 @@ person (browser)    -> hosted server web app
 
 ## Agent MCP Surface
 
-Every server, local or hosted, exposes the same MCP tools with the same schemas and instructions, built by one function over one operation catalog (`pkg/server/agent.go`):
+Every server, local or hosted, exposes the same MCP tools with the same schemas and instructions, built by one function (`pkg/server/agent.go`) over one operation catalog (`pkg/server/catalog.go`):
 
-- `search` finds catalog operations with their arguments, plus examples, runbooks, EIPs and consensus specs
+- `search` finds catalog operations as id and summary, plus examples, runbooks, EIPs and consensus specs; searching operation ids returns their full arguments
 - `query` runs a read operation
 - `trigger` runs an operation with side effects, such as starting a workflow, claiming from a faucet or preparing an upload
 

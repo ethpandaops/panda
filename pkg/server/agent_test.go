@@ -226,12 +226,27 @@ func TestSearchReturnsOperationsAndKnowledge(t *testing.T) {
 		t.Fatalf("decoding %q: %v", text, err)
 	}
 
-	if len(result.Operations) == 0 || result.Operations[0].ID != "clickhouse.query" || result.Operations[0].Tool != "query" || len(result.Operations[0].Args) == 0 {
-		t.Fatalf("operations = %+v, want clickhouse.query with its args first", result.Operations)
+	if len(result.Operations) == 0 || result.Operations[0].ID != "clickhouse.query" || result.Operations[0].Tool != "query" || len(result.Operations[0].Args) != 0 {
+		t.Fatalf("operations = %+v, want clickhouse.query first, as id and summary only", result.Operations)
 	}
 
 	if result.Examples == nil || len(result.Examples.Results) != 1 || result.Runbooks == nil || len(result.Runbooks.Results) != 1 {
 		t.Fatalf("knowledge = examples %+v, runbooks %+v, want one of each", result.Examples, result.Runbooks)
+	}
+
+	text, isErr = callTool(t, c, "search", map[string]any{"query": "clickhouse.query, prometheus.query"})
+	if isErr {
+		t.Fatalf("search by id failed: %s", text)
+	}
+
+	result = agentSearchResult{}
+	if err := json.Unmarshal([]byte(text), &result); err != nil {
+		t.Fatalf("decoding %q: %v", text, err)
+	}
+
+	if ids := operationIDs(result.Operations); !slices.Equal(ids, []string{"clickhouse.query", "prometheus.query"}) ||
+		len(result.Operations[0].Args) == 0 || len(result.Operations[1].Args) == 0 || result.Examples != nil || result.Runbooks != nil {
+		t.Fatalf("search by id = %+v, want just those two operations with their args", result)
 	}
 
 	text, isErr = callTool(t, c, "search", map[string]any{"query": "finality", "type": "runbooks", "tag": "finality"})
@@ -312,7 +327,7 @@ func TestHostedConnectionOnlyQueriesGrantedDatasources(t *testing.T) {
 	}
 
 	ops := searchOps(t, c, "query clickhouse prometheus node workflow")
-	if enum := argEnum(ops["clickhouse.query"], "datasource"); !slices.Equal(enum, []string{"xatu"}) {
+	if enum := argEnum(searchOps(t, c, "clickhouse.query")["clickhouse.query"], "datasource"); !slices.Equal(enum, []string{"xatu"}) {
 		t.Fatalf("clickhouse.query datasources = %v, want [xatu]", enum)
 	}
 
@@ -320,6 +335,10 @@ func TestHostedConnectionOnlyQueriesGrantedDatasources(t *testing.T) {
 		if strings.HasPrefix(id, "prometheus.") || strings.HasPrefix(id, "ethnode.") || strings.HasPrefix(id, "workflows.") {
 			t.Fatalf("search offered %s to a connection without it", id)
 		}
+	}
+
+	if ops := searchOps(t, c, "prometheus.query workflows.dispatch"); len(ops) != 0 {
+		t.Fatalf("search by id described %v to a connection without them", slices.Collect(maps.Keys(ops)))
 	}
 
 	text, isErr := callTool(t, c, "query", map[string]any{
@@ -360,7 +379,7 @@ func TestHostedConnectionOnlyDispatchesGrantedWorkflows(t *testing.T) {
 
 	ops := searchOps(t, c, "workflow clickhouse faucet upload")
 
-	dispatch, ok := ops["workflows.dispatch"]
+	dispatch, ok := searchOps(t, c, "workflows.dispatch")["workflows.dispatch"]
 	if !ok || dispatch.Tool != "trigger" || !slices.Equal(argEnum(dispatch, "workflow"), []string{"deploy"}) {
 		t.Fatalf("workflows.dispatch = %+v (found %v), want the trigger tool limited to deploy", dispatch, ok)
 	}

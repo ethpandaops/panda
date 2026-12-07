@@ -12,6 +12,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"unicode"
 
 	"github.com/mark3labs/mcp-go/mcp"
 	mcpserver "github.com/mark3labs/mcp-go/server"
@@ -25,7 +26,7 @@ import (
 
 const (
 	agentResultLimit      = 60_000
-	operationSearchLimit  = 12
+	operationSearchLimit  = 25
 	operationKeywordBoost = 0.15
 )
 
@@ -343,6 +344,10 @@ func (s *service) agentSearch(caller agentCaller, req agentSearchRequest) (agent
 		}
 	}
 
+	if named := namedOperations(caller, req.Query); len(named) > 0 {
+		return agentSearchResult{Operations: named}, nil
+	}
+
 	result := agentSearchResult{Operations: s.searchOperations(caller, req.Query)}
 
 	if req.Query != "" {
@@ -374,6 +379,26 @@ func operationDocs() []resource.OperationDoc {
 	}
 
 	return docs
+}
+
+func namedOperations(caller agentCaller, query string) []agentSearchOperation {
+	var named []agentSearchOperation
+
+	for _, id := range strings.FieldsFunc(query, func(r rune) bool { return r == ',' || unicode.IsSpace(r) }) {
+		if op, ok := catalogOperationByID(id); ok && caller.offered(op) {
+			named = append(named, agentSearchOperation{catalogOperation: caller.narrowed(op), Tool: op.tool()})
+		}
+	}
+
+	return named
+}
+
+func (op catalogOperation) tool() string {
+	if op.Trigger {
+		return "trigger"
+	}
+
+	return "query"
 }
 
 func (s *service) searchOperations(caller agentCaller, query string) []agentSearchOperation {
@@ -425,12 +450,9 @@ func (s *service) searchOperations(caller agentCaller, query string) []agentSear
 			break
 		}
 
-		tool := "query"
-		if m.op.Trigger {
-			tool = "trigger"
-		}
-
-		operations = append(operations, agentSearchOperation{catalogOperation: caller.narrowed(m.op), Tool: tool})
+		summary := m.op
+		summary.Args = nil
+		operations = append(operations, agentSearchOperation{catalogOperation: summary, Tool: m.op.tool()})
 	}
 
 	return operations
@@ -473,13 +495,14 @@ func (s *service) searchKnowledge(result *agentSearchResult, req agentSearchRequ
 }
 
 const agentInstructions = `panda gives you Ethereum data with the access of the person you work for.
-Call search first: it returns operation ids with their arguments, plus example queries, runbooks, EIPs and consensus specs.
+Call search first: it returns operation ids with summaries, plus example queries, runbooks, EIPs and consensus specs.
+Search an operation id to get its arguments before you run it.
 Run read operations with query and, when allowed, operations with side effects with trigger.
 Before writing SQL, read the table schema with resources.read.
 How to use panda well: skill://panda/SKILL.md`
 
-const searchDescription = `Find operations and their arguments for a task, plus example queries, runbooks, EIPs and consensus specs.
-Run the operations it returns with the tool it names (query or trigger). Long documents come back as refs; read one with the resources.read operation.
+const searchDescription = `Find operations for a task, plus example queries, runbooks, EIPs and consensus specs. Operations come back as id and summary.
+Set query to one or more operation ids, separated by spaces, to get their full arguments; run them with the tool each names (query or trigger). Long documents come back as refs; read one with the resources.read operation.
 Set type to search one kind of knowledge and to use its filters: category and dataset for examples, tag for runbooks, status for eips, fork for consensus-specs.`
 
 func (s *service) newAgentMCPServer(callerFrom agentCallerFunc, opts ...mcpserver.ServerOption) *mcpserver.MCPServer {
@@ -548,7 +571,7 @@ func (s *service) newAgentMCPServer(callerFrom agentCallerFunc, opts ...mcpserve
 			mcp.WithTitleAnnotation(title),
 			mcp.WithDescription(description),
 			mcp.WithString("operation", mcp.Required(), mcp.Description("Operation id from search")),
-			mcp.WithObject("args", mcp.Description("The operation's arguments, as listed by search")),
+			mcp.WithObject("args", mcp.Description("The operation's arguments; search its id to list them")),
 			mcp.WithReadOnlyHintAnnotation(!trigger), mcp.WithDestructiveHintAnnotation(trigger), mcp.WithOpenWorldHintAnnotation(false),
 		), s.wrapToolHandler(name, func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 			caller, ok := callerFrom(ctx)
