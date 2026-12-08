@@ -16,8 +16,25 @@ MCP server: {{BASE}}/mcp (Streamable HTTP, OAuth)
 ## 1. You can add a remote MCP server to yourself
 
 Add the MCP server above through a command, your config or a connector you
-control, and complete the sign-in it opens. Your person chooses what you may
-do on panda's consent page.
+control, then start the sign-in yourself and wait for it to finish. It opens
+panda's consent page in your person's browser, where they choose what you may
+do. Approving that page is the only thing to ask of them.
+
+- Find your app's commands for adding a remote (HTTP) MCP server and signing
+  in to one in its help, for example under an mcp command. Some apps start
+  the sign-in as soon as the server is added; others have a separate login
+  or auth command.
+- Run the sign-in in the background: it exits only once your person approves.
+  If it prints the consent link instead of opening a browser, send them the
+  link.
+- If it refuses to run without a terminal, run it under script:
+  script -q /dev/null <command> on macOS, or
+  script -qc "<command>" /dev/null on Linux.
+- If your app can only sign in from a menu or command inside its own
+  interface, tell your person that one step and stop.
+
+A session that was already running may need a restart before it lists
+panda's tools.
 
 ## 2. You can't, but your person can add it in your app's settings
 
