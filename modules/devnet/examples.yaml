@@ -113,3 +113,25 @@ devnet_upgradoor:
                 devnet.request(network, "upgradoor", "POST", "/api/v1/actions/resume",
                                json={"rollout": r["id"], "reason": "roll the new image"})
                 print("approved", r["id"], r["title"])
+
+    - name: Let only one client roll automatically, and switch it off again
+      description: >-
+        Write example: upgradoor keeps an image policy per client and container
+        kind. With the devnet's default at manual, auto for one client lets
+        only that client's new images roll without approval; manual holds
+        them again and an empty policy returns the client to the default
+      query: |
+        from ethpandaops import devnet
+
+        network, client = "pq-devnet-2", "prysm"
+
+        def set_policy(policy, reason):
+            for kind in ("cl", "vc"):
+                devnet.request(network, "upgradoor", "POST", "/api/v1/actions/client-policy",
+                               json={"client": client, "kind": kind, "policy": policy, "reason": reason})
+
+        set_policy("auto", "prysm rolls by itself")
+        settings = devnet.request(network, "upgradoor", "GET", "/api/v1/settings")["settings"]
+        print(settings["policyImage"], settings["policyClients"])
+
+        set_policy("manual", "hold prysm again")

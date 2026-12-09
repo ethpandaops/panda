@@ -140,9 +140,12 @@ func (m *Module) PythonAPIDocs() map[string]types.ModuleDoc {
 				"/api/v1/test_run/{runId}/status, /api/v1/test_run/{runId}/details; " +
 				"POST /api/v1/test_runs/schedule {test_id, config, allow_duplicate}, /api/v1/test_run/{runId}/cancel. " +
 				"upgradoor: GET /api/v1/public/hosts, /api/v1/public/images, /api/v1/public/network, /api/v1/rollouts, " +
-				"/api/v1/hosts, /api/v1/hosts/{name}, /api/v1/images, /api/v1/plan, /api/v1/clients; " +
+				"/api/v1/hosts, /api/v1/hosts/{name}, /api/v1/images, /api/v1/plan, /api/v1/clients, " +
+				"/api/v1/settings (policyImage, policyKinds, policyClients); " +
 				"POST /api/v1/actions/resume {rollout, reason} (approves a rollout waiting under a manual policy), " +
 				"/api/v1/actions/pause {rollout, reason}, /api/v1/actions/abort {rollout, reason}, " +
+				"/api/v1/actions/client-policy {client, kind (el, cl, vc), policy, reason} (policy auto lets that one client's images " +
+				"roll without approval, manual holds them, empty returns it to the kind's default), " +
 				"/api/v1/actions/roll {hosts, containers, staggered}, /api/v1/actions/hold and /api/v1/actions/unhold {hosts, reason}. " +
 				"Streaming (/stream, /events) endpoints are not supported.",
 			Functions: map[string]types.FunctionDoc{

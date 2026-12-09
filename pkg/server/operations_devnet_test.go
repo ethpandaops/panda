@@ -87,7 +87,7 @@ func TestDevnetLabel(t *testing.T) {
 func TestDevnetAPIPath(t *testing.T) {
 	for _, ok := range []string{
 		"/api/spammers", "/api/v1/test_run/4/status", "/api/spammer/1/",
-		"/api/v1/rollouts", "/api/v1/public/hosts", "/api/v1/actions/resume",
+		"/api/v1/rollouts", "/api/v1/public/hosts", "/api/v1/actions/resume", "/api/v1/actions/client-policy",
 	} {
 		_, err := devnetAPIPath(ok)
 		assert.NoError(t, err, ok)
