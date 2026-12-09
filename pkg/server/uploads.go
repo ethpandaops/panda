@@ -42,9 +42,11 @@ const (
 	uploadTTL                 = time.Hour
 	uploadSweepInterval       = 5 * time.Minute
 
-	uploadLinkMaxBytes   int64 = 100_000_000
-	uploadLinkTTL              = 15 * time.Minute
-	uploadLinkMaxPending       = 256
+	uploadLinkMaxBytes         int64 = 100_000_000
+	uploadLinkTTL                    = 15 * time.Minute
+	uploadLinkMaxPending             = 256
+	uploadLinkMaxPerConnection       = 4
+	uploadLinkMaxReceiving           = 2
 )
 
 type uploadLink struct {
@@ -72,6 +74,7 @@ type uploadStore struct {
 	maxItems      int
 	maxTotalBytes int64
 	links         map[string]uploadLink
+	receiving     chan struct{}
 	ttl           time.Duration
 }
 
@@ -79,6 +82,7 @@ func newUploadStore() *uploadStore {
 	return &uploadStore{
 		items:         make(map[string]*uploadItem, uploadMaxItems),
 		links:         make(map[string]uploadLink),
+		receiving:     make(chan struct{}, uploadLinkMaxReceiving),
 		maxItems:      uploadMaxItems,
 		maxTotalBytes: uploadMaxTotalBytes,
 		ttl:           uploadTTL,
@@ -126,7 +130,10 @@ func (s *uploadStore) get(id string) (*uploadItem, bool) {
 	return it, ok
 }
 
-var errTooManyUploadLinks = errors.New("too many upload links are waiting for their files; try again in a few minutes")
+var (
+	errTooManyUploadLinks     = errors.New("too many upload links are waiting for their files; try again in a few minutes")
+	errTooManyConnectionLinks = fmt.Errorf("this connection already has %d upload links waiting for their files; use those first", uploadLinkMaxPerConnection)
+)
 
 func (s *uploadStore) addLink(link uploadLink) (string, error) {
 	s.mu.Lock()
@@ -136,6 +143,17 @@ func (s *uploadStore) addLink(link uploadLink) (string, error) {
 
 	if len(s.links) >= uploadLinkMaxPending {
 		return "", errTooManyUploadLinks
+	}
+
+	waiting := 0
+	for _, l := range s.links {
+		if l.owner == link.owner && l.grantID == link.grantID {
+			waiting++
+		}
+	}
+
+	if waiting >= uploadLinkMaxPerConnection {
+		return "", errTooManyConnectionLinks
 	}
 
 	token := rand.Text()
@@ -387,6 +405,20 @@ func (s *service) createUploadLink(rec *httptest.ResponseRecorder, r *http.Reque
 }
 
 func (s *service) handleUploadLink(w http.ResponseWriter, r *http.Request) {
+	if r.ContentLength > uploadLinkMaxBytes {
+		writeAPIError(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("the file is larger than %d bytes", uploadLinkMaxBytes))
+		return
+	}
+
+	select {
+	case s.uploads.receiving <- struct{}{}:
+		defer func() { <-s.uploads.receiving }()
+	default:
+		w.Header().Set("Retry-After", "10")
+		writeAPIError(w, http.StatusServiceUnavailable, "panda is receiving other uploads; retry this PUT in a few seconds, the link still works")
+		return
+	}
+
 	link, ok := s.uploads.takeLink(chi.URLParam(r, "token"), time.Now())
 	if !ok {
 		writeAPIError(w, http.StatusNotFound, "this upload link is unknown, used or expired; call uploads.create again for a new one")

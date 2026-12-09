@@ -577,6 +577,18 @@ func TestUploadLinkCarriesOneFileFromDisk(t *testing.T) {
 		return rec
 	}
 
+	for range uploadLinkMaxReceiving {
+		svc.uploads.receiving <- struct{}{}
+	}
+
+	if busy := put("\x1f\x8b binary log bytes"); busy.Code != http.StatusServiceUnavailable {
+		t.Fatalf("PUT while panda receives other uploads = %d, want 503", busy.Code)
+	}
+
+	for range uploadLinkMaxReceiving {
+		<-svc.uploads.receiving
+	}
+
 	first := put("\x1f\x8b binary log bytes")
 
 	var stored uploadStoredResponse
@@ -590,5 +602,12 @@ func TestUploadLinkCarriesOneFileFromDisk(t *testing.T) {
 
 	if again := put("second file"); again.Code != http.StatusNotFound {
 		t.Fatalf("second PUT on the same link = %d, want 404", again.Code)
+	}
+
+	for i := range uploadLinkMaxPerConnection + 1 {
+		text, isErr := callTool(t, c, "trigger", map[string]any{"operation": "uploads.create", "args": map[string]any{"name": "more.log"}})
+		if isErr != (i == uploadLinkMaxPerConnection) {
+			t.Fatalf("waiting link %d: isError=%v (%s), want links refused only past %d", i+1, isErr, text, uploadLinkMaxPerConnection)
+		}
 	}
 }
