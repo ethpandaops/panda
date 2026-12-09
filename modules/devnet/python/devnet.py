@@ -1,10 +1,11 @@
-"""Call devnet service APIs (spamoor, assertoor) through the proxy relay.
+"""Call devnet service APIs (spamoor, assertoor, upgradoor) through the proxy relay.
 
 The proxy acts as you on the devnet, so code here never handles a devnet
 token or cookie. Writes need devnet access (granted by the IdP, e.g. the
 ethPandaOps team); without it requests run anonymously and only public
 reads succeed — the error then says why. ``path`` is the service's own API
-route, e.g. ``/api/spammers`` (spamoor) or ``/api/v1/test_runs`` (assertoor);
+route, e.g. ``/api/spammers`` (spamoor), ``/api/v1/test_runs`` (assertoor) or
+``/api/v1/rollouts`` (upgradoor);
 ``network`` is a cartographoor network name such as ``glamsterdam-devnet-8``.
 """
 
@@ -18,7 +19,7 @@ from ethpandaops import _runtime
 
 
 def list_services() -> list[str]:
-    """Devnet services the proxy relays for you, e.g. ['assertoor', 'spamoor']."""
+    """Devnet services the proxy relays for you, e.g. ['assertoor', 'spamoor', 'upgradoor']."""
     raw = os.environ.get("ETHPANDAOPS_DEVNET_SERVICES", "").strip()
     return _json.loads(raw) if raw else []
 
@@ -32,7 +33,7 @@ def _require_relay() -> None:
 
 
 def list_networks() -> list[dict[str, Any]]:
-    """Active networks running spamoor or assertoor.
+    """Active networks running spamoor, assertoor or upgradoor.
 
     Each entry has keys: name, type, and extra.services mapping each service
     to {url, relayed}; relayed is True when this proxy relays the service.

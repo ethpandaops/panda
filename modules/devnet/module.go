@@ -1,4 +1,4 @@
-// Package devnet relays API calls to devnet services (spamoor, assertoor)
+// Package devnet relays API calls to devnet services (spamoor, assertoor, upgradoor)
 // through the proxy, which acts on the devnet as the caller. The
 // module is active when the proxy advertises at least one devnet service to
 // the caller; network-to-service resolution comes from cartographoor.
@@ -130,7 +130,7 @@ func (m *Module) Examples() map[string]types.ExampleCategory {
 func (m *Module) PythonAPIDocs() map[string]types.ModuleDoc {
 	return map[string]types.ModuleDoc{
 		"devnet": {
-			Description: "Call spamoor (transaction spammers) and assertoor (test runner) APIs on a devnet through the proxy, " +
+			Description: "Call spamoor (transaction spammers), assertoor (test runner) and upgradoor (staged image rollouts) APIs on a devnet through the proxy, " +
 				"which acts as you on the devnet: writes need devnet access (ethpandaops team), other callers run anonymously " +
 				"with public reads only. Paths are the service's own /api/... routes; " +
 				"spamoor: GET /api/spammers, /api/scenarios, /api/spammer/{id}, /api/spammer/{id}/logs, /api/clients; " +
@@ -139,10 +139,18 @@ func (m *Module) PythonAPIDocs() map[string]types.ModuleDoc {
 				"DELETE /api/spammer/{id}. assertoor: GET /api/v1/tests, /api/v1/test_runs, /api/v1/test_run/{runId}, " +
 				"/api/v1/test_run/{runId}/status, /api/v1/test_run/{runId}/details; " +
 				"POST /api/v1/test_runs/schedule {test_id, config, allow_duplicate}, /api/v1/test_run/{runId}/cancel. " +
+				"upgradoor: GET /api/v1/public/hosts, /api/v1/public/images, /api/v1/public/network, /api/v1/rollouts, " +
+				"/api/v1/hosts, /api/v1/hosts/{name}, /api/v1/images, /api/v1/plan, /api/v1/clients, " +
+				"/api/v1/settings (policyImage, policyKinds, policyClients); " +
+				"POST /api/v1/actions/resume {rollout, reason} (approves a rollout waiting under a manual policy), " +
+				"/api/v1/actions/pause {rollout, reason}, /api/v1/actions/abort {rollout, reason}, " +
+				"/api/v1/actions/client-policy {client, kind (el, cl, vc), policy, reason} (policy auto lets that one client's images " +
+				"roll without approval, manual holds them, empty returns it to the kind's default), " +
+				"/api/v1/actions/roll {hosts, containers, staggered}, /api/v1/actions/hold and /api/v1/actions/unhold {hosts, reason}. " +
 				"Streaming (/stream, /events) endpoints are not supported.",
 			Functions: map[string]types.FunctionDoc{
-				"list_services": {Signature: "list_services() -> list[str]", Description: "Devnet services the proxy relays for you (e.g. ['assertoor', 'spamoor'])"},
-				"list_networks": {Signature: "list_networks() -> list[dict]", Description: "Active networks with spamoor/assertoor: each {name, type, extra: {services: {service: {url, relayed}}}}"},
+				"list_services": {Signature: "list_services() -> list[str]", Description: "Devnet services the proxy relays for you (e.g. ['assertoor', 'spamoor', 'upgradoor'])"},
+				"list_networks": {Signature: "list_networks() -> list[dict]", Description: "Active networks with spamoor, assertoor or upgradoor: each {name, type, extra: {services: {service: {url, relayed}}}}"},
 				"request":       {Signature: "request(network, service, method, path, json=None, params=None) -> Any", Description: "Call a service API path (e.g. 'POST', '/api/spammer/12/start'); JSON responses are parsed, others return text. Raises on non-2xx"},
 			},
 		},

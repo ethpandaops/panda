@@ -2,9 +2,9 @@ devnet_spamoor:
   name: Spamoor Transaction Spammers
   description: Inspect and drive spamoor transaction spammers on a devnet through the proxy relay
   examples:
-    - name: Find devnets with spamoor and assertoor
+    - name: Find devnets with spamoor, assertoor and upgradoor
       description: >-
-        Answer "which devnets run spamoor/assertoor" and whether the relay can
+        Answer "which devnets run spamoor/assertoor/upgradoor" and whether the relay can
         reach them (relayed=True means the proxy relays the service)
       query: |
         from ethpandaops import devnet
@@ -69,3 +69,69 @@ devnet_assertoor:
             if status not in ("pending", "running"):
                 break
             time.sleep(30)
+
+devnet_upgradoor:
+  name: Upgradoor Image Rollouts
+  description: Inspect and steer upgradoor's staged image rollouts on a devnet through the proxy relay
+  examples:
+    - name: Hosts that still have an image update pending
+      description: >-
+        Public read: list the hosts whose running image is behind the tag it
+        follows, with the client image each one runs
+      query: |
+        from ethpandaops import devnet
+
+        hosts = devnet.request("pq-devnet-2", "upgradoor", "GET", "/api/v1/public/hosts")["hosts"]
+        for host in hosts:
+            if host.get("updatePending"):
+                print(host["name"], host.get("cl", {}).get("image"), host.get("cl", {}).get("revision"))
+
+    - name: Open rollouts and their approval policy
+      description: >-
+        List the rollouts upgradoor has open, with the team, the container
+        kind and whether each waits for approval (policy manual)
+      query: |
+        from ethpandaops import devnet
+
+        rollouts = devnet.request("pq-devnet-2", "upgradoor", "GET", "/api/v1/rollouts")
+        for r in rollouts["open"]:
+            print(r["id"], r.get("team", "-"), r.get("containerKind", "-"), r["policy"], r["title"])
+
+    - name: Approve a rollout that waits under a manual policy
+      description: >-
+        Write example: resume approves one open rollout, which upgradoor then
+        rolls canary first and a few hosts at a time. Writes run as you and
+        need the manage feature on the devnet (the ethPandaOps team, or
+        team_manage for a rollout of your own client)
+      query: |
+        from ethpandaops import devnet
+
+        network, team = "pq-devnet-2", "prysm"
+        rollouts = devnet.request(network, "upgradoor", "GET", "/api/v1/rollouts")["open"]
+        for r in rollouts:
+            if r.get("team") == team and r["policy"] == "manual":
+                devnet.request(network, "upgradoor", "POST", "/api/v1/actions/resume",
+                               json={"rollout": r["id"], "reason": "roll the new image"})
+                print("approved", r["id"], r["title"])
+
+    - name: Let only one client roll automatically, and switch it off again
+      description: >-
+        Write example: upgradoor keeps an image policy per client and container
+        kind. With the devnet's default at manual, auto for one client lets
+        only that client's new images roll without approval; manual holds
+        them again and an empty policy returns the client to the default
+      query: |
+        from ethpandaops import devnet
+
+        network, client = "pq-devnet-2", "prysm"
+
+        def set_policy(policy, reason):
+            for kind in ("cl", "vc"):
+                devnet.request(network, "upgradoor", "POST", "/api/v1/actions/client-policy",
+                               json={"client": client, "kind": kind, "policy": policy, "reason": reason})
+
+        set_policy("auto", "prysm rolls by itself")
+        settings = devnet.request(network, "upgradoor", "GET", "/api/v1/settings")["settings"]
+        print(settings["policyImage"], settings["policyClients"])
+
+        set_policy("manual", "hold prysm again")

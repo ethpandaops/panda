@@ -93,7 +93,7 @@ uv run python -m scripts.repl
 2. `server` builds a credential-free sandbox environment with server runtime tokens and datasource metadata
 3. sandbox code calls back into `server` for operations and storage
 4. `server` stores uploaded files locally via the storage service (`~/.panda/data/storage/`)
-5. `server` routes through the proxy client/router for credentialed upstream access to ClickHouse, Prometheus, Loki, Ethnode, Benchmarkoor, compute, and devnet services (spamoor, assertoor)
+5. `server` routes through the proxy client/router for credentialed upstream access to ClickHouse, Prometheus, Loki, Ethnode, Benchmarkoor, compute, and devnet services (spamoor, assertoor, upgradoor)
 
 ### Module System
 
@@ -108,7 +108,7 @@ Fifteen compiled-in modules are registered in `pkg/app/app.go`:
 - `cbt`
 - `benchmarkoor`
 - `compute`
-- `devnet` (spamoor/assertoor API relay; the proxy acts as the caller via an IdP token exchange)
+- `devnet` (spamoor/assertoor/upgradoor API relay; the proxy acts as the caller via an IdP token exchange)
 - `tracoor`
 - `block_archive`
 - `datasets` (dataset knowledge packs, lives in `datasets/` at the repo root)
@@ -265,7 +265,7 @@ modules/
   cbt/             # CBT module
   benchmarkoor/    # Benchmarkoor module
   compute/         # Compute module
-  devnet/          # Devnet service relay module (spamoor, assertoor)
+  devnet/          # Devnet service relay module (spamoor, assertoor, upgradoor)
   evm/             # EVM module
   tracoor/         # Tracoor module
   block_archive/   # Block archive module

@@ -209,7 +209,7 @@ loki:
 #     allowed_orgs:
 #       - ethpandaops:Core
 
-# Devnet service relay: spamoor and assertoor APIs on every devnet, reached as
+# Devnet service relay: spamoor, assertoor and upgradoor APIs on every devnet, reached as
 # https://{service}.{devnet}.{domain_suffix}. Requests run as the caller: the
 # proxy exchanges the caller's token at the IdP for a token of the identity
 # client (Authentik JWT federation; that application's policy decides who may
@@ -233,6 +233,9 @@ loki:
 #       allowed_orgs: ["*"]
 #     - name: assertoor
 #       description: "Devnet test runner"
+#       allowed_orgs: ["*"]
+#     - name: upgradoor
+#       description: "Devnet staged image rollouts"
 #       allowed_orgs: ["*"]
 
 # Ethereum node API access (beacon and execution nodes)

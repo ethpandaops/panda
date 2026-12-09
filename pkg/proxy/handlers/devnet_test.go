@@ -210,6 +210,20 @@ func TestDevnetHandlerActsAsTheCaller(t *testing.T) {
 	assert.Equal(t, "assertoor.glamsterdam-devnet-8.ethpandaops.io", upstream.seen[2].Host)
 }
 
+func TestDevnetHandlerRelaysUpgradoor(t *testing.T) {
+	upstream := &devnetUpstream{}
+	h := newTestDevnetHandler(DevnetConfig{Services: []string{"upgradoor"}, Identity: testIdentity()}, upstream)
+
+	rec := serveDevnet(h, http.MethodPost, "/devnet/upgradoor/pq-devnet-2/api/v1/actions/resume")
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+
+	out := upstream.seen[0]
+	assert.Equal(t, "upgradoor.pq-devnet-2.ethpandaops.io", out.URL.Host)
+	assert.Equal(t, "upgradoor.pq-devnet-2.ethpandaops.io", out.Host)
+	assert.Equal(t, "/api/v1/actions/resume", out.URL.Path)
+	assert.Equal(t, "Bearer jwt-1", out.Header.Get("Authorization"))
+}
+
 func TestDevnetHandlerNeverSharesTokensAcrossCallers(t *testing.T) {
 	upstream := &devnetUpstream{}
 	h := newTestDevnetHandler(DevnetConfig{Identity: testIdentity()}, upstream)
