@@ -33,7 +33,7 @@ For one validator, slot or epoch, use the `dora.*` operations. For spec constant
 
 ## Actions
 
-Use `trigger` only for an action the person asked for, such as starting a workflow, a faucet claim or an upload. Follow a workflow with `workflows.run_status` and a faucet claim with `evm.faucet_status`.
+Use `trigger` only for an action the person asked for, such as starting a workflow, a faucet claim or an upload. Follow a workflow with `workflows.run_status` and a faucet claim with `evm.faucet_status`. To upload a file from disk, call `uploads.create` with only `name`, then PUT the file to the `upload_url` it returns.
 
 ## When something fails
 

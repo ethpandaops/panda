@@ -139,6 +139,7 @@ func (s *service) buildHostedHandler() http.Handler {
 			r.Get("/u/{id}/raw", s.handleUploadServeRaw)
 			r.Post("/api/v1/uploads/publish", s.handleUploadPublish)
 		})
+		r.Put("/upload/{token}", s.handleUploadLink)
 	}
 
 	s.hosted.Routes(r)

@@ -371,7 +371,9 @@ hosted:
   enforces the grant.
 - Faucet claims (`evm.faucet_start`, `evm.faucet_status`) and upload previews
   (`uploads.create`) run in the hosted server's memory, so a person's agent
-  calls and preview links must reach the same replica. An agent's upload stays
+  calls, upload links (`<base_url>/upload/<token>`) and preview links must
+  reach the same replica, and the ingress must accept 100 MB request bodies
+  on `/upload/`. An agent's upload stays
   private until its person opens the preview link at `<base_url>/u/<id>`,
   signed in, and publishes it; the publish runs through the agent's connection,
   which must still have `uploads`. Claims wait for their receipt with node

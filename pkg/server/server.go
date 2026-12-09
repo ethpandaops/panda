@@ -399,6 +399,7 @@ func (s *service) buildHTTPHandler(routes map[string]http.Handler) http.Handler 
 	if s.cfg.UploadsEnabled() {
 		r.Get("/u/{id}", s.handleUploadPreviewPage)
 		r.Get("/u/{id}/raw", s.handleUploadServeRaw)
+		r.Put("/upload/{token}", s.handleUploadLink)
 	}
 
 	s.mountAPIRoutes(r)
