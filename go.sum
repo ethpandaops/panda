@@ -61,8 +61,8 @@ github.com/dustin/go-humanize v1.0.1 h1:GzkhY7T5VNhEkwH0PVJgjz+fX1rhBrR7pRT3mDkp
 github.com/dustin/go-humanize v1.0.1/go.mod h1:Mu1zIs6XwVuF/gI1OepvI0qD18qycQx+mFykh5fBlto=
 github.com/ebitengine/purego v0.10.1 h1:dewVBCBT2GaMu1SrNTYxQhgQBethzfhiwvZiLGP/qyY=
 github.com/ebitengine/purego v0.10.1/go.mod h1:iIjxzd6CiRiOG0UyXP+V1+jWqUXVjPKLAI0mRfJZTmQ=
-github.com/ethpandaops/cartographoor v0.0.0-20260601034537-1072505afa69 h1:uEp8rQZ9DFP+uRs9hxC3HQvSfu0KH4bCB5TXAfVWVTQ=
-github.com/ethpandaops/cartographoor v0.0.0-20260601034537-1072505afa69/go.mod h1:By1UZThVBtMHckTIPE4TuRWacAYLmoHaOpnhdcmADS0=
+github.com/ethpandaops/cartographoor v0.0.0-20261125033612-9130ae7c0fbb h1:gSS0b60QB/5jsIhwoEsDX8vSsiji+0QM8TlBGGJaDqA=
+github.com/ethpandaops/cartographoor v0.0.0-20261125033612-9130ae7c0fbb/go.mod h1:LDm9SfGn2QlYl64z6EpF1t4ADffC8kCKl1byMx34jFU=
 github.com/ethpandaops/cbt v0.1.9 h1:Pevl5/mJHy7TfSlKtrrR+/mlQ1Ep1w6vsiGI9NMQSlw=
 github.com/ethpandaops/cbt v0.1.9/go.mod h1:9/9XDgS1uMRFZCvNEujca5lunvsbgT4IY3dFQFsFDFM=
 github.com/ethpandaops/forky v1.0.4 h1:X4Gcn4yUlCDzPrdnJhI4PMgWtC1ZEfULX1y8sbZBp74=

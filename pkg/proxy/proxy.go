@@ -65,7 +65,7 @@ type Service interface {
 	// ComputeDatasourceInfo returns detailed compute datasource info.
 	ComputeDatasourceInfo() []types.DatasourceInfo
 
-	// DevnetDatasourceInfo returns the devnet services (spamoor, assertoor)
+	// DevnetDatasourceInfo returns the devnet services (spamoor, assertoor, upgradoor)
 	// the proxy relays, one datasource per service.
 	DevnetDatasourceInfo() []types.DatasourceInfo
 

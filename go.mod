@@ -7,7 +7,7 @@ require (
 	github.com/coreos/go-oidc/v3 v3.21.0
 	github.com/decred/dcrd/dcrec/secp256k1/v4 v4.4.1
 	github.com/docker/go-units v0.5.0
-	github.com/ethpandaops/cartographoor v0.0.0-20260601034537-1072505afa69
+	github.com/ethpandaops/cartographoor v0.0.0-20261125033612-9130ae7c0fbb
 	github.com/ethpandaops/cbt v0.1.9
 	github.com/ethpandaops/forky v1.0.4
 	github.com/ethpandaops/tracoor v0.1.3

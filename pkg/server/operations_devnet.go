@@ -46,6 +46,8 @@ func devnetServiceURL(network discovery.Network, service string) string {
 		return network.ServiceURLs.Spamoor
 	case "assertoor":
 		return network.ServiceURLs.Assertoor
+	case "upgradoor":
+		return network.ServiceURLs.Upgradoor
 	default:
 		return ""
 	}
