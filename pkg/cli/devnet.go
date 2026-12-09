@@ -23,7 +23,7 @@ Paths are the service's own API routes:
   assertoor  /api/v1/tests, /api/v1/test_runs, /api/v1/test_run/{id}/status,
              /api/v1/test_runs/schedule, /api/v1/test_run/{id}/cancel
   upgradoor  /api/v1/public/hosts, /api/v1/rollouts, /api/v1/hosts/{name}, /api/v1/plan,
-             /api/v1/actions/resume|pause|abort|roll|hold|unhold
+             /api/v1/settings, /api/v1/actions/resume|pause|abort|roll|hold|unhold|client-policy
 
 Examples:
   panda devnets services
@@ -33,7 +33,9 @@ Examples:
     --data '{"test_id": "deploy-eip8282-contracts"}'
   panda devnets request pq-devnet-2 upgradoor GET /api/v1/rollouts
   panda devnets request pq-devnet-2 upgradoor POST /api/v1/actions/resume \
-    --data '{"rollout": "<id from /api/v1/rollouts>", "reason": "roll the memory fix"}'`
+    --data '{"rollout": "<id from /api/v1/rollouts>", "reason": "roll the memory fix"}'
+  panda devnets request pq-devnet-2 upgradoor POST /api/v1/actions/client-policy \
+    --data '{"client": "prysm", "kind": "cl", "policy": "auto", "reason": "prysm rolls by itself"}'`
 
 var (
 	devnetRequestData  string
