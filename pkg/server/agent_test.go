@@ -550,3 +550,45 @@ func operationIDs(ops []agentSearchOperation) []string {
 
 	return ids
 }
+
+func TestUploadLinkCarriesOneFileFromDisk(t *testing.T) {
+	t.Parallel()
+
+	svc := localAgentService(t, &recordingTransport{})
+	svc.uploads = newUploadStore()
+	svc.cfg.BaseURL = "https://panda.test"
+	handler := localMCPHandler(svc)
+	c, _ := connectMCP(t, handler)
+
+	text, isErr := callTool(t, c, "trigger", map[string]any{"operation": "uploads.create", "args": map[string]any{"name": "logs.tar.gz"}})
+	if isErr {
+		t.Fatalf("uploads.create without content failed: %s", text)
+	}
+
+	var link uploadLinkResponse
+	if err := json.Unmarshal([]byte(text), &link); err != nil || link.Method != http.MethodPut || !strings.HasPrefix(link.UploadURL, "https://panda.test/upload/") {
+		t.Fatalf("uploads.create = %s, want a PUT upload_url on the server", text)
+	}
+
+	put := func(body string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, httptest.NewRequest(http.MethodPut, strings.TrimPrefix(link.UploadURL, "https://panda.test"), strings.NewReader(body)))
+
+		return rec
+	}
+
+	first := put("\x1f\x8b binary log bytes")
+
+	var stored uploadStoredResponse
+	if first.Code != http.StatusOK || json.Unmarshal(first.Body.Bytes(), &stored) != nil || !strings.HasPrefix(stored.PreviewURL, "https://panda.test/u/") {
+		t.Fatalf("first PUT = %d %s, want the stored preview", first.Code, first.Body.String())
+	}
+
+	if it, ok := svc.uploads.get(stored.ID); !ok || it.name != "logs.tar.gz" || string(it.data) != "\x1f\x8b binary log bytes" {
+		t.Fatalf("stored upload = %+v (found %v), want the PUT body under the requested name", it, ok)
+	}
+
+	if again := put("second file"); again.Code != http.StatusNotFound {
+		t.Fatalf("second PUT on the same link = %d, want 404", again.Code)
+	}
+}

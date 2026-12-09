@@ -3,6 +3,7 @@ package server
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -24,6 +25,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/ethpandaops/panda/pkg/hosted"
+	"github.com/ethpandaops/panda/pkg/proxy"
 )
 
 // maxLocalUploadBytes caps a single upload held in memory.
@@ -39,7 +41,18 @@ const (
 	uploadMaxTotalBytes int64 = 256 << 20 // 256 MiB across all held previews
 	uploadTTL                 = time.Hour
 	uploadSweepInterval       = 5 * time.Minute
+
+	uploadLinkMaxBytes   int64 = 100_000_000
+	uploadLinkTTL              = 15 * time.Minute
+	uploadLinkMaxPending       = 256
 )
+
+type uploadLink struct {
+	name    string
+	owner   string
+	grantID string
+	expires time.Time
+}
 
 type uploadItem struct {
 	name        string
@@ -58,12 +71,14 @@ type uploadStore struct {
 	totalBytes    int64
 	maxItems      int
 	maxTotalBytes int64
+	links         map[string]uploadLink
 	ttl           time.Duration
 }
 
 func newUploadStore() *uploadStore {
 	return &uploadStore{
 		items:         make(map[string]*uploadItem, uploadMaxItems),
+		links:         make(map[string]uploadLink),
 		maxItems:      uploadMaxItems,
 		maxTotalBytes: uploadMaxTotalBytes,
 		ttl:           uploadTTL,
@@ -111,10 +126,48 @@ func (s *uploadStore) get(id string) (*uploadItem, bool) {
 	return it, ok
 }
 
+var errTooManyUploadLinks = errors.New("too many upload links are waiting for their files; try again in a few minutes")
+
+func (s *uploadStore) addLink(link uploadLink) (string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.dropExpiredLinks(time.Now())
+
+	if len(s.links) >= uploadLinkMaxPending {
+		return "", errTooManyUploadLinks
+	}
+
+	token := rand.Text()
+	s.links[token] = link
+
+	return token, nil
+}
+
+func (s *uploadStore) takeLink(token string, now time.Time) (uploadLink, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	link, ok := s.links[token]
+	delete(s.links, token)
+
+	return link, ok && now.Before(link.expires)
+}
+
+func (s *uploadStore) dropExpiredLinks(now time.Time) {
+	for token, link := range s.links {
+		if !now.Before(link.expires) {
+			delete(s.links, token)
+		}
+	}
+}
+
 // sweep frees previews that have gone unused for the TTL.
 func (s *uploadStore) sweep(now time.Time) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
+	s.dropExpiredLinks(now)
 
 	for id, it := range s.items {
 		if now.Sub(it.lastAccess) > s.ttl {
@@ -253,9 +306,14 @@ func runUploadCreate(s *service, r *http.Request, args map[string]any) (*httptes
 		return rec, nil
 	}
 
-	data := []byte(stringArg(args, "content"))
+	content, encoding := stringArg(args, "content"), stringArg(args, "encoding")
+	if content == "" && encoding == "" {
+		return s.createUploadLink(rec, r, uploadName(name))
+	}
 
-	switch encoding := stringArg(args, "encoding"); encoding {
+	data := []byte(content)
+
+	switch encoding {
 	case "":
 	case "base64":
 		decoded, err := base64.StdEncoding.DecodeString(string(data))
@@ -282,15 +340,112 @@ func runUploadCreate(s *service, r *http.Request, args map[string]any) (*httptes
 	}
 
 	stored.PreviewURL = s.uploadPreviewURL(stored.ID)
-	stored.Next = "Send your person preview_url. The file stays private until they open it and click \"Make public\"."
+	stored.Next = uploadPreviewNext
 	writeJSON(rec, http.StatusOK, stored)
 
 	return rec, nil
 }
 
-func (s *service) uploadPreviewURL(id string) string {
-	path := "/u/" + id
+type uploadLinkResponse struct {
+	UploadURL string    `json:"upload_url"`
+	Method    string    `json:"method"`
+	MaxBytes  int64     `json:"max_bytes"`
+	ExpiresAt time.Time `json:"expires_at"`
+	Next      string    `json:"next"`
+}
 
+func (s *service) createUploadLink(rec *httptest.ResponseRecorder, r *http.Request, name string) (*httptest.ResponseRecorder, error) {
+	var grantID string
+	if conn, ok := hosted.CallerFrom(r.Context()); ok && conn != nil {
+		grantID = conn.GrantID
+	}
+
+	expires := time.Now().Add(uploadLinkTTL)
+
+	token, err := s.uploads.addLink(uploadLink{name: name, owner: requestOwner(r.Context()), grantID: grantID, expires: expires})
+	if err != nil {
+		writeAPIError(rec, http.StatusTooManyRequests, err.Error())
+		return rec, nil
+	}
+
+	uploadURL := s.serverURL("/upload/" + token)
+	if uploadURL == "" {
+		writeAPIError(rec, http.StatusServiceUnavailable, "this server has no public address for upload links; pass the file inline as content")
+		return rec, nil
+	}
+
+	writeJSON(rec, http.StatusOK, uploadLinkResponse{
+		UploadURL: uploadURL,
+		Method:    http.MethodPut,
+		MaxBytes:  uploadLinkMaxBytes,
+		ExpiresAt: expires.UTC().Truncate(time.Second),
+		Next: fmt.Sprintf("Send the file as the body of one HTTP PUT to upload_url before expires_at, e.g. curl -sS -T %s UPLOAD_URL. "+
+			"The link works once. Its response has preview_url: send that to your person, who makes the file public from it.", name),
+	})
+
+	return rec, nil
+}
+
+func (s *service) handleUploadLink(w http.ResponseWriter, r *http.Request) {
+	link, ok := s.uploads.takeLink(chi.URLParam(r, "token"), time.Now())
+	if !ok {
+		writeAPIError(w, http.StatusNotFound, "this upload link is unknown, used or expired; call uploads.create again for a new one")
+		return
+	}
+
+	ctx := r.Context()
+
+	if s.hosted != nil {
+		var err error
+		if ctx, err = s.hosted.WithConnection(ctx, link.owner, link.grantID); err != nil {
+			writeAPIError(w, http.StatusForbidden, "the connection that made this upload link is no longer active")
+			return
+		}
+
+		if conn, _ := hosted.CallerFrom(ctx); !conn.Permissions.Feature(proxy.FeatureUploads) {
+			hosted.RecordUse(ctx, uploadLinkOperation, false, true)
+			writeAPIError(w, http.StatusForbidden, "the connection that made this upload link may no longer upload")
+			return
+		}
+	}
+
+	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, uploadLinkMaxBytes))
+	if err != nil {
+		hosted.RecordUse(ctx, uploadLinkOperation, true, false)
+
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			writeAPIError(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("the file is larger than %d bytes", uploadLinkMaxBytes))
+			return
+		}
+
+		writeAPIError(w, http.StatusBadRequest, "reading the file: "+err.Error())
+		return
+	}
+
+	stored, status, err := s.storeUpload(link.name, data, link.owner, link.grantID)
+	hosted.RecordUse(ctx, uploadLinkOperation, err != nil, false)
+
+	if err != nil {
+		writeAPIError(w, status, err.Error())
+		return
+	}
+
+	stored.PreviewURL = s.uploadPreviewURL(stored.ID)
+	stored.Next = uploadPreviewNext
+	writeJSON(w, http.StatusOK, stored)
+}
+
+const (
+	uploadLinkOperation = "uploads.upload_link"
+	uploadPreviewNext   = "Send your person preview_url. The file stays private until they open it and click \"Make public\"."
+)
+
+func (s *service) uploadPreviewURL(id string) string {
+	return s.serverURL("/u/" + id)
+}
+
+func (s *service) serverURL(path string) string {
 	switch {
 	case s.hosted != nil:
 		return s.hosted.BaseURL() + path
