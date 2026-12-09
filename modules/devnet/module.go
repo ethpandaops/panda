@@ -1,4 +1,4 @@
-// Package devnet documents the devnet relay: spamoor and assertoor APIs on a
+// Package devnet documents the devnet relay: spamoor, assertoor and upgradoor APIs on a
 // devnet, called through the proxy, which acts on the devnet as the caller.
 // The operations live in the server (devnet.list_networks, devnet.request).
 package devnet

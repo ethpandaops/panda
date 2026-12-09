@@ -231,7 +231,7 @@ prometheus:
 #   allowed_orgs:
 #     - ethpandaops
 
-# Devnet service relay: spamoor and assertoor APIs at
+# Devnet service relay: spamoor, assertoor and upgradoor APIs at
 # https://{service}.{devnet}.{domain_suffix}/api/..., called as the caller.
 # The proxy holds no devnet credential: it exchanges the caller's token at the
 # IdP for a token of the identity client (Authentik JWT federation), presents
@@ -254,6 +254,9 @@ prometheus:
 #       allowed_orgs: ["*"]
 #     - name: assertoor
 #       description: "Devnet test runner"
+#       allowed_orgs: ["*"]
+#     - name: upgradoor
+#       description: "Devnet staged image rollouts"
 #       allowed_orgs: ["*"]
 
 # Embedding API v1 (optional — enables legacy symmetric remote embedding).

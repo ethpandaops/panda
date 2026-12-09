@@ -2,9 +2,9 @@ devnet_spamoor:
   name: Spamoor Transaction Spammers
   description: Inspect and drive spamoor transaction spammers on a devnet through the proxy relay, which acts as you on the devnet
   examples:
-    - name: Find devnets with spamoor and assertoor
+    - name: Find devnets with spamoor, assertoor and upgradoor
       description: >-
-        Answer "which devnets run spamoor/assertoor" and whether the proxy
+        Answer "which devnets run spamoor/assertoor/upgradoor" and whether the proxy
         relays them for you (relayed means writes and login-only reads work)
       query: |
         panda devnets services
@@ -49,3 +49,40 @@ devnet_assertoor:
         panda devnets request <network> assertoor POST /api/v1/test_runs/schedule \
           --data '{"test_id": "<test-id>", "allow_duplicate": false}'
         panda devnets request <network> assertoor GET /api/v1/test_run/<run-id>/status
+
+devnet_upgradoor:
+  name: Upgradoor Image Rollouts
+  description: Inspect and steer upgradoor's staged image rollouts on a devnet through the proxy relay
+  examples:
+    - name: Hosts that still have an image update pending
+      description: >-
+        Public read: every host with the client images it runs and whether
+        an update is pending (updatePending)
+      query: |
+        panda devnets request <network> upgradoor GET /api/v1/public/hosts
+
+    - name: Open rollouts and their approval policy
+      description: >-
+        List the rollouts upgradoor has open, with the team, the container
+        kind and whether each waits for approval (policy manual)
+      query: |
+        panda devnets request <network> upgradoor GET /api/v1/rollouts
+
+    - name: Approve a rollout that waits under a manual policy
+      description: >-
+        Write example: resume approves one open rollout, which upgradoor then
+        rolls canary first and a few hosts at a time. Writes run as you and
+        need the manage feature on the devnet
+      query: |
+        panda devnets request <network> upgradoor POST /api/v1/actions/resume \
+          --data '{"rollout": "<rollout-id>", "reason": "roll the new image"}'
+
+    - name: Let only one client roll automatically
+      description: >-
+        Write example: upgradoor keeps an image policy per client and container
+        kind. auto lets that client's new images roll without approval, manual
+        holds them, and an empty policy returns it to the kind's default
+      query: |
+        panda devnets request <network> upgradoor POST /api/v1/actions/client-policy \
+          --data '{"client": "prysm", "kind": "cl", "policy": "auto", "reason": "prysm rolls by itself"}'
+        panda devnets request <network> upgradoor GET /api/v1/settings

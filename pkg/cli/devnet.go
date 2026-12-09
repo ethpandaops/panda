@@ -22,13 +22,18 @@ Paths are the service's own API routes:
   spamoor    /api/spammers, /api/spammer/{id}, /api/spammer/{id}/start|pause, /api/scenarios
   assertoor  /api/v1/tests, /api/v1/test_runs, /api/v1/test_run/{id}/status,
              /api/v1/test_runs/schedule, /api/v1/test_run/{id}/cancel
+  upgradoor  /api/v1/public/hosts, /api/v1/rollouts, /api/v1/hosts/{name}, /api/v1/plan,
+             /api/v1/actions/resume|pause|abort|roll|hold|unhold
 
 Examples:
   panda devnets services
   panda devnets request glamsterdam-devnet-8 spamoor GET /api/spammers
   panda devnets request glamsterdam-devnet-8 spamoor POST /api/spammer/12/pause
   panda devnets request glamsterdam-devnet-8 assertoor POST /api/v1/test_runs/schedule \
-    --data '{"test_id": "deploy-eip8282-contracts"}'`
+    --data '{"test_id": "deploy-eip8282-contracts"}'
+  panda devnets request pq-devnet-2 upgradoor GET /api/v1/rollouts
+  panda devnets request pq-devnet-2 upgradoor POST /api/v1/actions/resume \
+    --data '{"rollout": "<id from /api/v1/rollouts>", "reason": "roll the memory fix"}'`
 
 var (
 	devnetRequestData  string
@@ -37,16 +42,16 @@ var (
 
 var devnetServicesCmd = &cobra.Command{
 	Use:   "services",
-	Short: "List active devnets running spamoor or assertoor, and whether the proxy relays them",
-	Long:  "List active devnets running spamoor or assertoor.\n\n" + devnetRelayHelp,
+	Short: "List active devnets running spamoor, assertoor or upgradoor, and whether the proxy relays them",
+	Long:  "List active devnets running spamoor, assertoor or upgradoor.\n\n" + devnetRelayHelp,
 	Args:  cobra.NoArgs,
 	RunE:  runDevnetServices,
 }
 
 var devnetRequestCmd = &cobra.Command{
 	Use:   "request <network> <service> <method> <path>",
-	Short: "Call a spamoor or assertoor API path on a devnet through the proxy",
-	Long:  "Call a spamoor or assertoor API path on a devnet through the proxy.\n\n" + devnetRelayHelp,
+	Short: "Call a spamoor, assertoor or upgradoor API path on a devnet through the proxy",
+	Long:  "Call a spamoor, assertoor or upgradoor API path on a devnet through the proxy.\n\n" + devnetRelayHelp,
 	Args:  cobra.ExactArgs(4),
 	ValidArgsFunction: func(_ *cobra.Command, args []string, _ string) ([]string, cobra.ShellCompDirective) {
 		switch len(args) {
@@ -100,7 +105,7 @@ func runDevnetServices(cmd *cobra.Command, _ []string) error {
 	}
 
 	if len(payload.Networks) == 0 {
-		fmt.Println("No active networks run spamoor or assertoor.")
+		fmt.Println("No active networks run spamoor, assertoor or upgradoor.")
 
 		return nil
 	}

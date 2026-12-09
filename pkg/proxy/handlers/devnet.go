@@ -52,7 +52,7 @@ const (
 // DevnetServiceNames are the devnet services the relay can front. Each runs
 // at https://{service}.{label}.{suffix} and authorizes writes with a bearer
 // JWT minted by the devnet's authenticatoor.
-var DevnetServiceNames = []string{"assertoor", "spamoor"}
+var DevnetServiceNames = []string{"assertoor", "spamoor", "upgradoor"}
 
 // DefaultDevnetIdentityScopes are requested in the token exchange so the
 // devnet token carries the caller's email (audit identity) and groups.
