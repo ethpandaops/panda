@@ -48,13 +48,19 @@ func (a *Auditor) Middleware() func(http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			start := time.Now()
 
+			// Datasource handlers strip their route prefix from r.URL.Path,
+			// and r shares its *url.URL with the request they receive, so
+			// record the path as it arrived.
+			path := r.URL.Path
+			datasourceType := extractDatasourceType(path)
+
 			// Tee the request body so we can audit it while still forwarding the
 			// full payload upstream. The capped buffer fills as the downstream
 			// handler reads the body.
 			var reqBody *cappedBuffer
 			// Workflow inputs are free text a caller may paste secrets into;
 			// the entry records the workflow, action and outcome instead.
-			if a.logRequestBody && r.Body != nil && extractDatasourceType(r.URL.Path) != "workflows" {
+			if a.logRequestBody && r.Body != nil && datasourceType != "workflows" {
 				reqBody = &cappedBuffer{limit: a.maxBodyBytes}
 				r.Body = readCloser{Reader: io.TeeReader(r.Body, reqBody), Closer: r.Body}
 			}
@@ -75,9 +81,9 @@ func (a *Auditor) Middleware() func(http.Handler) http.Handler {
 			// Build audit fields.
 			fields := logrus.Fields{
 				"method":          r.Method,
-				"path":            r.URL.Path,
+				"path":            path,
 				"remote_addr":     r.RemoteAddr,
-				"datasource_type": extractDatasourceType(r.URL.Path),
+				"datasource_type": datasourceType,
 				"status":          wrapped.statusCode,
 				"request_bytes":   r.ContentLength,
 				"response_bytes":  wrapped.bytesWritten,

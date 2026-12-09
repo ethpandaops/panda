@@ -3,12 +3,15 @@ package proxy
 import (
 	"bytes"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/ethpandaops/panda/pkg/attribution"
+	"github.com/ethpandaops/panda/pkg/proxy/handlers"
 
 	"github.com/sirupsen/logrus"
 	"github.com/sirupsen/logrus/hooks/test"
@@ -167,4 +170,57 @@ func TestAuditorOmitsWorkflowRequestBodies(t *testing.T) {
 	entry := lastAuditEntry(t, hook)
 	assert.NotContains(t, entry.Data, "request_body")
 	assert.Equal(t, "/workflows/dispatch", entry.Data["path"])
+}
+
+func TestAuditorRecordsRequestPathOfProxiedRequests(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("{}"))
+	}))
+	t.Cleanup(upstream.Close)
+
+	host, port, err := net.SplitHostPort(upstream.Listener.Addr().String())
+	require.NoError(t, err)
+	portNum, err := strconv.Atoi(port)
+	require.NoError(t, err)
+
+	everyone := BaseDatasourceConfig{Name: "ds", AllowedOrgs: []string{AllowAllAuthenticated}}
+	cfg := ServerConfig{
+		Auth:  AuthConfig{Mode: AuthModeNone},
+		Audit: AuditConfig{Enabled: true},
+		ClickHouse: []ClickHouseClusterConfig{{
+			BaseDatasourceConfig: everyone, Host: host, Port: portNum, Username: "u", Password: "p",
+		}},
+		Prometheus:   []PrometheusInstanceConfig{{BaseDatasourceConfig: everyone, URL: upstream.URL}},
+		Benchmarkoor: []BenchmarkoorInstanceConfig{{BaseDatasourceConfig: everyone, URL: upstream.URL}},
+	}
+
+	log, hook := test.NewNullLogger()
+	log.SetLevel(logrus.InfoLevel)
+
+	srv, err := newServer(log, cfg, "http://proxy.test", "18081")
+	require.NoError(t, err)
+
+	tests := []struct {
+		target, path, datasourceType string
+	}{
+		{target: "/clickhouse/?query=SELECT+1", path: "/clickhouse/", datasourceType: "clickhouse"},
+		{target: "/prometheus/api/v1/query?query=up", path: "/prometheus/api/v1/query", datasourceType: "prometheus"},
+		{target: "/benchmarkoor/api/v1/runs", path: "/benchmarkoor/api/v1/runs", datasourceType: "benchmarkoor"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.datasourceType, func(t *testing.T) {
+			hook.Reset()
+
+			req := httptest.NewRequest(http.MethodGet, tt.target, nil)
+			req.Header.Set(handlers.DatasourceHeader, "ds")
+			rec := httptest.NewRecorder()
+			srv.mux.ServeHTTP(rec, req)
+			require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+
+			entry := lastAuditEntry(t, hook)
+			assert.Equal(t, tt.path, entry.Data["path"])
+			assert.Equal(t, tt.datasourceType, entry.Data["datasource_type"])
+		})
+	}
 }
