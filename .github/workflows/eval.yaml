@@ -231,10 +231,3 @@ jobs:
           files: tests/eval/reports/junit.xml
           check_name: "LLM Evaluation"
           comment_mode: always
-
-      - name: Comment Langfuse trace links
-        if: ${{ always() && github.event_name == 'pull_request' && hashFiles('tests/eval/reports/langfuse_links.md') != '' }}
-        uses: marocchino/sticky-pull-request-comment@5770ad5eb8f42dd2c4f34da00c94c5381e49af88 # v3.0.5
-        with:
-          header: langfuse-traces
-          path: tests/eval/reports/langfuse_links.md

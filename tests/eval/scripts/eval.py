@@ -231,9 +231,9 @@ def _write_json(path: str, result: CandidateResult, *, cases: str, subjects: lis
 
 
 def _write_langfuse_links(path: Path, result: CandidateResult) -> None:
-    """Write a markdown list of Langfuse trace deep-links (one per run) for a PR comment.
-    No-op when Langfuse is disabled (no trace_urls). Marks failed runs so they're easy to
-    open."""
+    """Write a markdown list of Langfuse trace deep-links (one per run) into the run's
+    artifact. No-op when Langfuse is disabled (no trace_urls). Marks failed runs so
+    they're easy to open."""
     links = [
         (r.score.question_id, r.trace.trace_url, r.score.correct)
         for r in result.records
