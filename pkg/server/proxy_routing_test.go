@@ -210,13 +210,16 @@ type recordingTransport struct {
 	status      int
 	body        string
 	contentType string
+	header      http.Header
 
 	last     *http.Request
 	lastBody []byte
+	calls    int
 }
 
 func (t *recordingTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	t.last = req.Clone(req.Context())
+	t.calls++
 
 	if req.Body != nil {
 		body, err := io.ReadAll(req.Body)
@@ -231,9 +234,14 @@ func (t *recordingTransport) RoundTrip(req *http.Request) (*http.Response, error
 		status = http.StatusOK
 	}
 
+	header := t.header.Clone()
+	if header == nil {
+		header = make(http.Header)
+	}
+
 	resp := &http.Response{
 		StatusCode: status,
-		Header:     make(http.Header),
+		Header:     header,
 		Body:       io.NopCloser(bytes.NewBufferString(t.body)),
 	}
 	if t.contentType != "" {
@@ -250,11 +258,14 @@ type routingProxyClient struct {
 	clickhouse   []types.DatasourceInfo
 	prometheus   []types.DatasourceInfo
 	benchmarkoor []types.DatasourceInfo
+	devnet       []types.DatasourceInfo
 	ethnode      bool
+
+	invalidations int
 }
 
 func (c *routingProxyClient) listsDatasources() bool {
-	return c.clickhouse != nil || c.prometheus != nil || c.benchmarkoor != nil || c.ethnode
+	return c.clickhouse != nil || c.prometheus != nil || c.benchmarkoor != nil || c.devnet != nil || c.ethnode
 }
 
 // listingTransport answers GET /datasources for fake proxies that list
@@ -275,6 +286,7 @@ func (t listingTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		ClickHouseInfo:   fake.clickhouse,
 		PrometheusInfo:   fake.prometheus,
 		BenchmarkoorInfo: fake.benchmarkoor,
+		DevnetInfo:       fake.devnet,
 		EthNodeAvailable: fake.ethnode,
 	})
 	if err != nil {
@@ -293,7 +305,7 @@ func (c *routingProxyClient) Stop(_ context.Context) error     { return nil }
 func (c *routingProxyClient) URL() string                      { return c.url }
 func (c *routingProxyClient) RegisterToken() string            { return c.token }
 func (c *routingProxyClient) Ready() bool                      { return true }
-func (c *routingProxyClient) Invalidate()                      {}
+func (c *routingProxyClient) Invalidate()                      { c.invalidations++ }
 func (c *routingProxyClient) RevokeToken()                     {}
 func (c *routingProxyClient) EmbeddingAvailable() bool         { return false }
 func (c *routingProxyClient) EmbeddingModel() string           { return "" }
@@ -356,5 +368,47 @@ func TestAttributionMiddlewareLiftsHeader(t *testing.T) {
 
 	if seen != "discord:sam" {
 		t.Fatalf("attribution in context = %q, want discord:sam", seen)
+	}
+}
+
+// TestProxyRequestRetriesOnlyOnProxyRejection pins that, on the devnet relay,
+// an invalidate-and-retry happens for the proxy's own credential rejections,
+// not for upstream 401/403s relayed through it (a devnet refusing an
+// anonymous write, say). Other routes keep retrying on any 401/403.
+func TestProxyRequestRetriesOnlyOnProxyRejection(t *testing.T) {
+	tests := []struct {
+		name              string
+		path              string
+		status            int
+		header            http.Header
+		body              string
+		wantCalls         int
+		wantInvalidations int
+	}{
+		{"proxy invalid token", "/devnet/spamoor/dev-1/api/spammer/1/start", http.StatusUnauthorized,
+			http.Header{"Www-Authenticate": {`Bearer error="invalid_token", error_description="invalid token"`}}, "invalid token", 2, 1},
+		{"upstream 401", "/devnet/spamoor/dev-1/api/spammer/1/start", http.StatusUnauthorized, nil, "unauthorized", 1, 0},
+		{"proxy authorizer", "/devnet/spamoor/dev-1/api/spammer/1/start", http.StatusForbidden, nil,
+			"forbidden: insufficient org membership for this datasource\n", 2, 1},
+		{"upstream 403", "/devnet/spamoor/dev-1/api/spammer/1/start", http.StatusForbidden, nil, `{"error":"spammer is locked"}`, 1, 0},
+		{"other route 401", "/clickhouse/", http.StatusUnauthorized, nil, "unauthorized", 2, 1},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			transport := &recordingTransport{status: tt.status, body: tt.body, header: tt.header}
+			client := &routingProxyClient{url: "https://hosted.proxy", token: "hosted-token"}
+			svc := testRoutingService(t, transport, []proxy.ClientRoute{{Name: "hosted", Client: client}})
+
+			_, status, _, err := svc.proxyRequestWithService(context.Background(), client, http.MethodPost, tt.path, nil, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if status != tt.status || transport.calls != tt.wantCalls || client.invalidations != tt.wantInvalidations {
+				t.Fatalf("status=%d calls=%d invalidations=%d, want %d %d %d",
+					status, transport.calls, client.invalidations, tt.status, tt.wantCalls, tt.wantInvalidations)
+			}
+		})
 	}
 }
