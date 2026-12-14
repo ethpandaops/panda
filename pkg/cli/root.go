@@ -62,6 +62,7 @@ var skipUpdateCheckCommands = map[string]bool{
 	"completion": true,
 	"init":       true,
 	"help":       true,
+	"token":      true,
 }
 
 var rootCmd = &cobra.Command{

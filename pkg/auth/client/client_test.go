@@ -54,7 +54,7 @@ func TestDiscoverFallsBackToOAuthAuthorizationServer(t *testing.T) {
 	}
 }
 
-func TestBearerTokenFromResponsePrefersIDToken(t *testing.T) {
+func TestBearerTokenPrefersIDTokenUnlessAccessTokenPreferred(t *testing.T) {
 	t.Parallel()
 
 	resp := tokenResponse{
@@ -62,8 +62,12 @@ func TestBearerTokenFromResponsePrefersIDToken(t *testing.T) {
 		IDToken:     "id-token",
 	}
 
-	if got := bearerTokenFromResponse(resp); got != "id-token" {
+	if got := (&client{}).bearerToken(resp); got != "id-token" {
 		t.Fatalf("expected id_token to be preferred, got %q", got)
+	}
+
+	if got := (&client{cfg: Config{PreferAccessToken: true}}).bearerToken(resp); got != "access-token" {
+		t.Fatalf("expected access_token with PreferAccessToken, got %q", got)
 	}
 }
 
