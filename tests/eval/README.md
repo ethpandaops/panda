@@ -158,7 +158,8 @@ tests/eval/
 - **`eval-smoke.yaml`** — every PR + master push. A couple of fast cases against the hosted
   production proxy (as the `panda-ci` service account). Runs `scripts.eval --tags smoke`,
   publishes a check run, and posts one sticky PR comment (report link + per-question
-  results + Langfuse trace links). Each run also gets the interactive
+  results). Langfuse trace links stay in the run's artifact (`eval.json`,
+  `langfuse_links.md`), never in public outputs. Each run also gets the interactive
   report: `scripts.ci_report` builds the release-style page for the commit, with history
   assembled from the branch's previous smoke runs, the latest master run, and the most
   recent release record (restricted to the smoke questions). `scripts.ci_pages` publishes
@@ -176,8 +177,8 @@ tests/eval/
 - **`release-eval.yaml`** — every `v*` tag (releases and `-rc.N` pre-releases). Single pass
   over every case (variations included) against the hosted proxy, then
   `scripts.release_scorecard` splices a scorecard into the GitHub release description:
-  headline pass-rate/score, per-question flips vs the previous qualified release, a trend
-  chart, and Langfuse trace links. Each run's `eval-qualification.json` is attached as a
+  headline pass-rate/score, per-question flips vs the previous qualified release, and a
+  trend chart. Each run's `eval-qualification.json` is attached as a
   release asset — that's the history future runs compare against. It's a human-reviewed
   scorecard, not a gate: cut a `vX.Y.Z-rc.N` tag (published as a GitHub pre-release, so
   `panda upgrade` users never see it), read the scorecard, then push the final tag.
