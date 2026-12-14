@@ -17,7 +17,7 @@ import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))  # tests/eval on path
 
-from config.settings import DEFAULT_AGENT_MODEL, DEFAULT_AGENT_ROUTE
+from config.settings import DEFAULT_AGENT_ROUTE
 from harness.subject import OpencodeSubject
 from harness.trace import TOOLS_MARKER
 
@@ -25,7 +25,7 @@ _SUBJECTS: dict[tuple, OpencodeSubject] = {}
 
 
 def _subject(cfg: dict) -> OpencodeSubject:
-    key = (cfg.get("model", DEFAULT_AGENT_MODEL), cfg.get("route", DEFAULT_AGENT_ROUTE))
+    key = (cfg["model"], cfg.get("route", DEFAULT_AGENT_ROUTE))
     if key not in _SUBJECTS:
         _SUBJECTS[key] = OpencodeSubject(
             model=key[0], route=key[1], timeout=cfg.get("subject_timeout", 300)

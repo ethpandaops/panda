@@ -1,7 +1,8 @@
-// Pre-merge smoke test: exercise the client_credentials proxy client against
-// the real staging Authentik + panda-proxy. Run with:
+// Pre-merge smoke test: exercise the client_credentials proxy client against a
+// real proxy and its issuer. Run with:
 //
-//	PANDA_SMOKE_USERNAME=panda-ci-svc PANDA_SMOKE_PASSWORD=<app password> go run ./scripts/ccsmoke
+//	PANDA_SMOKE_PROXY_URL=<proxy URL> PANDA_SMOKE_ISSUER_URL=<issuer URL> \
+//	PANDA_SMOKE_USERNAME=<service account> PANDA_SMOKE_PASSWORD=<app password> go run ./scripts/ccsmoke
 package main
 
 import (
@@ -19,10 +20,16 @@ func main() {
 	log := logrus.New()
 	log.SetLevel(logrus.DebugLevel)
 
+	for _, name := range []string{"PANDA_SMOKE_PROXY_URL", "PANDA_SMOKE_ISSUER_URL"} {
+		if os.Getenv(name) == "" {
+			log.Fatalf("%s is not set", name)
+		}
+	}
+
 	c := proxy.NewClient(log, proxy.ClientConfig{
-		Name:              "staging",
-		URL:               "https://panda-proxy.analytics.staging.platform.ethpandaops.io",
-		IssuerURL:         "https://authentik.analytics.staging.platform.ethpandaops.io/application/o/panda-proxy/",
+		Name:              "smoke",
+		URL:               os.Getenv("PANDA_SMOKE_PROXY_URL"),
+		IssuerURL:         os.Getenv("PANDA_SMOKE_ISSUER_URL"),
 		ClientID:          "panda-proxy",
 		AuthMode:          proxy.AuthModeClientCredentials,
 		Username:          os.Getenv("PANDA_SMOKE_USERNAME"),
