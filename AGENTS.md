@@ -85,11 +85,11 @@ uv run python -m scripts.repl
 
 1. `panda` calls `server` operations over the product HTTP API; MCP clients call `search`, `query` and `trigger` on `/mcp`, which run the same server operations
 2. `server` runs the operation through the owning module
-3. `server` routes through the proxy client/router for credentialed upstream access to ClickHouse, Prometheus, Ethnode, and Benchmarkoor
+3. `server` routes through the proxy client/router for credentialed upstream access to ClickHouse, Prometheus, Ethnode, Benchmarkoor, and devnet services (spamoor, assertoor, relayed as the caller)
 
 ### Module System
 
-Eleven compiled-in modules are registered in `pkg/app/app.go`:
+Twelve compiled-in modules are registered in `pkg/app/app.go`:
 - `clickhouse`
 - `prometheus`
 - `dora`
@@ -100,6 +100,7 @@ Eleven compiled-in modules are registered in `pkg/app/app.go`:
 - `tracoor`
 - `block_archive`
 - `evm`
+- `devnet` (examples for the spamoor/assertoor relay; operations in `pkg/server/operations_devnet.go`)
 - `datasets` (dataset knowledge packs, lives in `datasets/` at the repo root)
 
 Each module implements `module.Module` in `pkg/module/module.go`. Optional capability interfaces live alongside it in `pkg/module/module.go`.
@@ -240,6 +241,7 @@ modules/
   benchmarkoor/    # Benchmarkoor module
   tracoor/         # Tracoor module
   block_archive/   # Block archive module
+  devnet/          # Devnet relay examples (spamoor, assertoor)
 runbooks/          # Embedded markdown runbooks
 tests/eval/        # LLM evaluation harness
 docs/              # Deployment architecture docs
