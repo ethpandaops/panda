@@ -75,6 +75,7 @@ type server struct {
 	ethNodeHandler      *handlers.EthNodeHandler
 	faucetHandler       *handlers.FaucetHandler
 	benchmarkoorHandler *handlers.BenchmarkoorHandler
+	devnetHandler       *handlers.DevnetHandler
 	uploadsHandler      *handlers.UploadsHandler
 	uploadsLimiter      *RateLimiter
 	embeddingService    *EmbeddingService
@@ -217,6 +218,10 @@ func newServer(log logrus.FieldLogger, cfg ServerConfig, hostURL, port string) (
 
 	if benchConfigs := cfg.ToBenchmarkoorHandlerConfigs(); len(benchConfigs) > 0 {
 		s.benchmarkoorHandler = handlers.NewBenchmarkoorHandler(log, benchConfigs)
+	}
+
+	if devnetConfig := cfg.ToDevnetHandlerConfig(); devnetConfig != nil {
+		s.devnetHandler = handlers.NewDevnetHandler(log, *devnetConfig)
 	}
 
 	if uploadsCfg := cfg.ToUploadsHandlerConfig(); uploadsCfg != nil {
@@ -395,6 +400,10 @@ func (s *server) registerRoutes() {
 		s.handleSubtreeRoute("/benchmarkoor", s.metricsMiddleware(chain(s.benchmarkoorHandler)))
 	}
 
+	if s.devnetHandler != nil {
+		s.handleSubtreeRoute("/devnet", s.metricsMiddleware(chain(s.devnetHandler)))
+	}
+
 	if s.workflowsHandler != nil {
 		s.handleSubtreeRoute("/workflows", s.metricsMiddleware(chain(s.workflowsHandler)))
 	}
@@ -464,9 +473,12 @@ func (s *server) buildMiddlewareChain() func(http.Handler) http.Handler {
 // (clickhouse/prometheus) for compatibility with older peers; that list
 // is derived from the *Info fields and never stored separately.
 type DatasourcesResponse struct {
-	ClickHouseInfo     []types.DatasourceInfo `json:"clickhouse_info,omitempty"`
-	PrometheusInfo     []types.DatasourceInfo `json:"prometheus_info,omitempty"`
-	BenchmarkoorInfo   []types.DatasourceInfo `json:"benchmarkoor_info,omitempty"`
+	ClickHouseInfo   []types.DatasourceInfo `json:"clickhouse_info,omitempty"`
+	PrometheusInfo   []types.DatasourceInfo `json:"prometheus_info,omitempty"`
+	BenchmarkoorInfo []types.DatasourceInfo `json:"benchmarkoor_info,omitempty"`
+	// DevnetInfo lists the devnet services (spamoor, assertoor) the /devnet
+	// relay serves to the caller, one entry per service.
+	DevnetInfo         []types.DatasourceInfo `json:"devnet_info,omitempty"`
 	EthNodeAvailable   bool                   `json:"ethnode_available,omitempty"`
 	EmbeddingAvailable bool                   `json:"embedding_available,omitempty"`
 	EmbeddingModel     string                 `json:"embedding_model,omitempty"`
@@ -480,6 +492,7 @@ type datasourcesResponseWire struct {
 	ClickHouseInfo     []types.DatasourceInfo `json:"clickhouse_info,omitempty"`
 	PrometheusInfo     []types.DatasourceInfo `json:"prometheus_info,omitempty"`
 	BenchmarkoorInfo   []types.DatasourceInfo `json:"benchmarkoor_info,omitempty"`
+	DevnetInfo         []types.DatasourceInfo `json:"devnet_info,omitempty"`
 	EthNodeAvailable   bool                   `json:"ethnode_available,omitempty"`
 	EmbeddingAvailable bool                   `json:"embedding_available,omitempty"`
 	EmbeddingModel     string                 `json:"embedding_model,omitempty"`
@@ -494,6 +507,7 @@ func (d DatasourcesResponse) MarshalJSON() ([]byte, error) {
 		ClickHouseInfo:     d.ClickHouseInfo,
 		PrometheusInfo:     d.PrometheusInfo,
 		BenchmarkoorInfo:   d.BenchmarkoorInfo,
+		DevnetInfo:         d.DevnetInfo,
 		EthNodeAvailable:   d.EthNodeAvailable,
 		EmbeddingAvailable: d.EmbeddingAvailable,
 		EmbeddingModel:     d.EmbeddingModel,
@@ -511,6 +525,7 @@ func (d *DatasourcesResponse) UnmarshalJSON(data []byte) error {
 	d.ClickHouseInfo = infoFromWire("clickhouse", wire.ClickHouseInfo, wire.ClickHouse)
 	d.PrometheusInfo = infoFromWire("prometheus", wire.PrometheusInfo, wire.Prometheus)
 	d.BenchmarkoorInfo = normalizeInfo("benchmarkoor", wire.BenchmarkoorInfo, "")
+	d.DevnetInfo = normalizeInfo("devnet", wire.DevnetInfo, "")
 	d.EthNodeAvailable = wire.EthNodeAvailable
 	d.EmbeddingAvailable = wire.EmbeddingAvailable
 	d.EmbeddingModel = wire.EmbeddingModel
@@ -551,6 +566,7 @@ func (s *server) handleDatasources(w http.ResponseWriter, r *http.Request) {
 		ClickHouseInfo:     s.ClickHouseDatasourceInfo(),
 		PrometheusInfo:     s.PrometheusDatasourceInfo(),
 		BenchmarkoorInfo:   s.BenchmarkoorDatasourceInfo(),
+		DevnetInfo:         s.DevnetDatasourceInfo(),
 		EthNodeAvailable:   s.EthNodeAvailable(),
 		EmbeddingAvailable: s.EmbeddingAvailable(),
 		EmbeddingModel:     s.EmbeddingModel(),
@@ -1200,6 +1216,30 @@ func (s *server) PrometheusDatasourceInfo() []types.DatasourceInfo {
 			info.Metadata = metadataValue("url", prom.Variants[0].URL)
 		}
 		result = append(result, info)
+	}
+
+	return result
+}
+
+// DevnetDatasourceInfo returns one entry per relayed devnet service. The
+// domain suffix lets the server check that a network's service URL is the
+// exact host this proxy will reach before relaying.
+func (s *server) DevnetDatasourceInfo() []types.DatasourceInfo {
+	devnetConfig := s.cfg.ToDevnetHandlerConfig()
+	if devnetConfig == nil {
+		return nil
+	}
+
+	suffix := devnetConfig.ResolvedSuffix()
+
+	result := make([]types.DatasourceInfo, 0, len(s.cfg.DevnetServices.Services))
+	for _, svc := range s.cfg.DevnetServices.Services {
+		result = append(result, types.DatasourceInfo{
+			Type:        "devnet",
+			Name:        svc.Name,
+			Description: svc.Description,
+			Metadata:    map[string]string{"domain_suffix": suffix},
+		})
 	}
 
 	return result

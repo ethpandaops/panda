@@ -204,6 +204,14 @@ func (s *server) metricsDatasourceLabel(dsType, candidate string) string {
 				return candidate
 			}
 		}
+	case "devnet":
+		if s.cfg.DevnetServices != nil {
+			for _, svc := range s.cfg.DevnetServices.Services {
+				if svc.Name == candidate {
+					return candidate
+				}
+			}
+		}
 	}
 
 	return "unknown"
@@ -276,6 +284,8 @@ func extractDatasourceType(path string) string {
 		return "uploads"
 	case "faucet":
 		return "faucet"
+	case "devnet":
+		return "devnet"
 	case "datasources":
 		return "datasources"
 	case "access":
