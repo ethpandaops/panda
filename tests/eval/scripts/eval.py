@@ -2,7 +2,7 @@
 
     uv run python -m scripts.eval --tags smoke
     uv run python -m scripts.eval                      # every case in cases/*.yaml
-    uv run python -m scripts.eval --tags mev,blobs --subject litellm/starflinger-anthropic:cli
+    uv run python -m scripts.eval --tags mev,blobs --subject litellm/<model>:cli
 
 Runs each case (single- or multi-turn) against the agent subject(s) via promptfoo, grades
 with the case's ``assert:`` blocks, prints a table, and writes JUnit XML (``--junit``) so CI
@@ -33,7 +33,7 @@ from rich.console import Console
 from rich.table import Table
 
 from cases.loader import load_test_cases
-from config.settings import DEFAULT_EVALUATOR_MODEL, DEFAULT_SUBJECTS, grader_for
+from config.settings import DEFAULT_EVALUATOR_MODEL, default_subjects, grader_for
 from harness.logsetup import setup_logging
 from harness.promptfoo_eval import measure_candidate, scrub_secrets
 from harness.runner import CandidateResult, Question
@@ -62,7 +62,7 @@ def _parse_args() -> argparse.Namespace:
         help="drop cases carrying any of these tags (repeatable, comma-ok)",
     )
     ap.add_argument(
-        "--subject", action="append", default=[], help="provider/model:route (repeatable)"
+        "--subject", action="append", default=[], help="provider/model:route (repeatable; default $EVAL_SUBJECT)"
     )
     ap.add_argument("--question-id", action="append", default=[], help="restrict to case id(s)")
     ap.add_argument(
@@ -285,7 +285,7 @@ def main() -> None:
     if not questions:
         raise SystemExit(f"no cases matched ({selection})")
 
-    subject_specs = args.subject or DEFAULT_SUBJECTS
+    subject_specs = args.subject or default_subjects()
     grader = args.grader or grader_for(args.judge_model)
     os.environ.setdefault("PROMPTFOO_PYTHON", sys.executable)
     # Langfuse trace name for this run's traces (workflows override it with a more

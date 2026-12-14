@@ -1,6 +1,14 @@
 """grader_for routes judge specs to the right promptfoo grading provider."""
 
-from config.settings import CODEX_JUDGE_REASONING_EFFORT, DEFAULT_GRADER, grader_for
+import pytest
+
+from config.settings import (
+    CODEX_JUDGE_REASONING_EFFORT,
+    DEFAULT_GRADER,
+    SUBJECT_ENVAR,
+    default_subjects,
+    grader_for,
+)
 
 
 def test_ef_prefix_uses_ef_inference_with_reasoning_on():
@@ -59,3 +67,14 @@ def test_legacy_colon_prefix_no_longer_routes_to_codex():
     g = grader_for("codex:gpt-5.4")
     assert g["id"] == "openai:chat:codex:gpt-5.4"
     assert "apiKeyEnvar" in g["config"]
+
+
+def test_default_subject_comes_from_the_environment(monkeypatch):
+    monkeypatch.setenv(SUBJECT_ENVAR, " litellm/example-model:cli ")
+    assert default_subjects() == ["litellm/example-model:cli"]
+
+
+def test_missing_default_subject_names_the_variable(monkeypatch):
+    monkeypatch.delenv(SUBJECT_ENVAR, raising=False)
+    with pytest.raises(SystemExit, match="EVAL_SUBJECT"):
+        default_subjects()

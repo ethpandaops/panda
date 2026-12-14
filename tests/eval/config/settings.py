@@ -15,19 +15,24 @@ CODEX_JUDGE_REASONING_EFFORT = "low"
 
 # Default values - single source of truth. Everything else references these; don't
 # re-hardcode the strings at call sites.
-# The subjects rode opencode-go/deepseek-v4-flash until 2026-08, when it went opt-in
-# provider-side and started answering with nothing at all; they ride the LiteLLM proxy
-# (LITELLM_PROXY_URL / LITELLM_PROXY_API_KEY) now.
-DEFAULT_AGENT_MODEL = "litellm/starflinger-anthropic"
 DEFAULT_AGENT_ROUTE = "cli"
-# A subject spec is "<provider>/<model>:<route>".
-DEFAULT_SUBJECT = f"{DEFAULT_AGENT_MODEL}:{DEFAULT_AGENT_ROUTE}"
-# The loop optimizes across every subject listed here, so a harness improvement has to help
-# all of them (it can't overfit to one). Only one for now: the proxy's other chat model is
-# not wanted as a subject, and starflinger-openai currently answers "No fallback model
-# group found". Add a second non-Claude model here when one is available — with a single
-# subject a harness change can pass by suiting one vendor.
-DEFAULT_SUBJECTS = [DEFAULT_SUBJECT]
+# A subject spec is "<provider>/<model>:<route>". Runs without --subject use EVAL_SUBJECT:
+# the model is whatever the deployment's gateway serves, so there is no built-in one.
+# The harden loop optimizes across every subject it is given, so pass more than one
+# --subject to keep a harness change from passing by suiting one vendor.
+SUBJECT_ENVAR = "EVAL_SUBJECT"
+
+
+def default_subjects() -> list[str]:
+    """The subjects to run when none are given on the command line."""
+    subject = os.environ.get(SUBJECT_ENVAR, "").strip()
+    if not subject:
+        raise SystemExit(
+            f"no subject: pass --subject or set {SUBJECT_ENVAR} to a <provider>/<model>:<route> spec"
+        )
+    return [subject]
+
+
 # Judge quality matters more than judge cost: a flaky judge contaminates the harden
 # gates, so the judge must be a reliable rubric-follower AND family-distinct from the
 # subjects (a judge scoring its own family is a self-preference risk — that rules out the
@@ -156,9 +161,9 @@ class EvalSettings(BaseSettings):
 
     # Model under test
     model: str = Field(
-        default=DEFAULT_AGENT_MODEL,
+        default="",
         description="Model under test as an opencode '<provider>/<model>' "
-        "(e.g. litellm/starflinger-anthropic).",
+        "(e.g. litellm/<model>), set from the subject spec.",
     )
     opencode_route: str = Field(
         default=DEFAULT_AGENT_ROUTE,

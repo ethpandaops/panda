@@ -25,7 +25,7 @@ uv sync                  # Python deps
 # single-pass eval: tags select cases (no flags = every case in cases/*.yaml)
 uv run python -m scripts.eval --tags smoke
 uv run python -m scripts.eval                      # the whole suite
-uv run python -m scripts.eval --tags mev,blobs --subject litellm/starflinger-anthropic:cli
+uv run python -m scripts.eval --tags mev,blobs --subject litellm/<model>:cli
 
 # build + run a local scratch server from the current source, then eval against it
 uv run python -m scripts.eval --tags smoke --scratch
@@ -38,8 +38,10 @@ uv run python -m scripts.repl
 ```
 
 Required environment:
-- `LITELLM_PROXY_URL` + `LITELLM_PROXY_API_KEY` — the default subject
-  (`litellm/starflinger-anthropic:cli`) and any other `litellm/<model>` subject or judge,
+- `EVAL_SUBJECT` — the subject to run when no `--subject` is given, as
+  `<provider>/<model>:<route>` (for example `litellm/<model>:cli`). There is no built-in
+  default; without either, `scripts.eval` and `scripts.harden` stop and name this variable.
+- `LITELLM_PROXY_URL` + `LITELLM_PROXY_API_KEY` — any `litellm/<model>` subject or judge,
   which ride an OpenAI-compatible LiteLLM proxy instead of the zen gateway.
 - `EF_INFERENCE_API_KEY` — the default judge (`ef/deepseek-v4.1-flash`).
 - `OPENCODE_GO_API_KEY` — only for `opencode-go/<model>` subjects or bare-name judges.
