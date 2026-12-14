@@ -57,9 +57,9 @@ permissions:
   pull-requests: write   # ...and posts results on PRs
 
 env:
-  # Hosted production proxy + its Authentik issuer (dual-issuer: Dex humans + Authentik CI).
+  # Hosted proxy, and the OIDC issuer the CI service account signs in to it with.
   PANDA_PROXY_URL: ${{ vars.PANDA_PROXY_URL || 'https://panda-proxy.ethpandaops.io' }}
-  PANDA_PROXY_OIDC_ISSUER: ${{ vars.PANDA_PROXY_OIDC_ISSUER || 'https://authentik.analytics.production.platform.ethpandaops.io/application/o/panda-proxy/' }}
+  PANDA_PROXY_OIDC_ISSUER: ${{ vars.PANDA_PROXY_OIDC_ISSUER }}
 
 jobs:
   evaluate:
