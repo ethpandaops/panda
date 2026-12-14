@@ -36,9 +36,9 @@ permissions:
   pull-requests: write   # ...and posts the smoke results comment on PRs
 
 env:
-  # Hosted production proxy + its Authentik issuer (dual-issuer: Dex humans + Authentik CI).
+  # Hosted proxy, and the OIDC issuer the CI service account signs in to it with.
   PANDA_PROXY_URL: ${{ vars.PANDA_PROXY_URL || 'https://panda-proxy.ethpandaops.io' }}
-  PANDA_PROXY_OIDC_ISSUER: ${{ vars.PANDA_PROXY_OIDC_ISSUER || 'https://authentik.analytics.production.platform.ethpandaops.io/application/o/panda-proxy/' }}
+  PANDA_PROXY_OIDC_ISSUER: ${{ vars.PANDA_PROXY_OIDC_ISSUER }}
   # Where the gh-pages CI report viewer is served from (eval/ci/ on the gh-pages
   # branch — one shared page that fetches per-commit payload JSONs).
   EVAL_PAGES_URL: ${{ vars.EVAL_PAGES_URL || 'https://ethpandaops.github.io/panda/eval/ci/' }}
@@ -214,6 +214,7 @@ jobs:
           # The subject rides the LiteLLM proxy: zen's deepseek-v4-flash went opt-in
           # provider-side and returns nothing.
           LITELLM_PROXY_URL: ${{ vars.LITELLM_PROXY_URL }}
+          EVAL_SUBJECT: ${{ vars.EVAL_SUBJECT }}
           LITELLM_PROXY_API_KEY: ${{ secrets.LITELLM_PROXY_API_KEY }}
           # promptfoo grades each case's llm-rubric asserts via the judge model on EF
           # inference: a separate gateway from the subject, and a family-distinct (DeepSeek)
@@ -222,8 +223,8 @@ jobs:
           MCP_EVAL_REASONING_EFFORT: high
           MCP_EVAL_OPENCODE_TIMEOUT: "120"
           MCP_EVAL_RUN_LABEL: smoke
-          # Ship traces to the dedicated prod Langfuse (shitpit-backed). Enables when
-          # the LANGFUSE_HOST repo var + keys are set. GitHub auto-sets the GITHUB_*
+          # Ship traces to Langfuse when the LANGFUSE_HOST repo var + keys are set.
+          # GitHub auto-sets the GITHUB_*
           # vars the agent turns into the trace's ci_run_url link.
           MCP_EVAL_LANGFUSE_ENABLED: ${{ vars.LANGFUSE_HOST != '' && 'true' || 'false' }}
           MCP_EVAL_LANGFUSE_HOST: ${{ vars.LANGFUSE_HOST }}
@@ -246,7 +247,7 @@ jobs:
           uv run python -m scripts.eval \
             --tags smoke --no-variations --concurrency 1 \
             --min-pass 0.7 \
-            --subject litellm/starflinger-anthropic:cli \
+            --subject "${EVAL_SUBJECT:?set the EVAL_SUBJECT repository variable}" \
             --subject-timeout 600 \
             --save-dir reports/run \
             --junit reports/junit.xml --json reports/eval.json
