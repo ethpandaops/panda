@@ -3,16 +3,14 @@ package server
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"strings"
 	"testing"
 
 	"github.com/sirupsen/logrus"
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 
 	"github.com/ethpandaops/panda/pkg/attribution"
 	"github.com/ethpandaops/panda/pkg/proxy"
@@ -88,21 +86,21 @@ func TestDatasourceProxyRequestRoutesByTypeAndName(t *testing.T) {
 			Name:  "local",
 			Local: true,
 			Client: &routingProxyClient{
-				url:   "https://local.proxy",
-				token: "local-token",
-				loki:  []types.DatasourceInfo{{Name: "logs"}},
+				url:          "https://local.proxy",
+				token:        "local-token",
+				benchmarkoor: []types.DatasourceInfo{{Name: "bench"}},
 			},
 		},
 	})
 
 	_, status, _, err := svc.proxyDatasourceRequest(
 		context.Background(),
-		"loki",
-		"logs",
+		"benchmarkoor",
+		"bench",
 		http.MethodGet,
-		"/loki/loki/api/v1/query?query=up",
+		benchmarkoorAPIPrefix+"/index/query/runs",
 		nil,
-		http.Header{handlers.DatasourceHeader: []string{"logs"}},
+		http.Header{handlers.DatasourceHeader: []string{"bench"}},
 	)
 	if err != nil {
 		t.Fatalf("proxyDatasourceRequest error = %v", err)
@@ -194,10 +192,17 @@ func testRoutingService(t *testing.T, transport http.RoundTripper, routes []prox
 	log := logrus.New()
 	log.SetOutput(io.Discard)
 
+	proxies := make(map[string]*routingProxyClient, len(routes))
+	for _, route := range routes {
+		if fake, ok := route.Client.(*routingProxyClient); ok {
+			proxies[strings.TrimRight(fake.url, "/")] = fake
+		}
+	}
+
 	return &service{
 		log:          log,
 		proxyService: proxy.NewRouter(log, routes),
-		httpClient:   &http.Client{Transport: transport},
+		httpClient:   &http.Client{Transport: listingTransport{next: transport, proxies: proxies}},
 	}
 }
 
@@ -205,16 +210,13 @@ type recordingTransport struct {
 	status      int
 	body        string
 	contentType string
-	header      http.Header
 
 	last     *http.Request
 	lastBody []byte
-	calls    int
 }
 
 func (t *recordingTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	t.last = req.Clone(req.Context())
-	t.calls++
 
 	if req.Body != nil {
 		body, err := io.ReadAll(req.Body)
@@ -229,14 +231,9 @@ func (t *recordingTransport) RoundTrip(req *http.Request) (*http.Response, error
 		status = http.StatusOK
 	}
 
-	header := t.header.Clone()
-	if header == nil {
-		header = make(http.Header)
-	}
-
 	resp := &http.Response{
 		StatusCode: status,
-		Header:     header,
+		Header:     make(http.Header),
 		Body:       io.NopCloser(bytes.NewBufferString(t.body)),
 	}
 	if t.contentType != "" {
@@ -250,73 +247,59 @@ type routingProxyClient struct {
 	url   string
 	token string
 
-	invalidations int
-
 	clickhouse   []types.DatasourceInfo
 	prometheus   []types.DatasourceInfo
-	loki         []types.DatasourceInfo
 	benchmarkoor []types.DatasourceInfo
-	compute      []types.DatasourceInfo
-	devnet       []types.DatasourceInfo
+	ethnode      bool
 }
 
-func (c *routingProxyClient) Start(_ context.Context) error { return nil }
-func (c *routingProxyClient) Stop(_ context.Context) error  { return nil }
-func (c *routingProxyClient) URL() string                   { return c.url }
-func (c *routingProxyClient) RegisterToken() string         { return c.token }
-func (c *routingProxyClient) Ready() bool                   { return true }
-func (c *routingProxyClient) Invalidate()                   { c.invalidations++ }
-func (c *routingProxyClient) RevokeToken()                  {}
-func (c *routingProxyClient) ClickHouseDatasources() []string {
-	return datasourceNames(c.ClickHouseDatasourceInfo())
-}
-func (c *routingProxyClient) ClickHouseDatasourceInfo() []types.DatasourceInfo {
-	return append([]types.DatasourceInfo(nil), c.clickhouse...)
-}
-func (c *routingProxyClient) PrometheusDatasources() []string {
-	return datasourceNames(c.PrometheusDatasourceInfo())
-}
-func (c *routingProxyClient) PrometheusDatasourceInfo() []types.DatasourceInfo {
-	return append([]types.DatasourceInfo(nil), c.prometheus...)
-}
-func (c *routingProxyClient) LokiDatasources() []string {
-	return datasourceNames(c.LokiDatasourceInfo())
-}
-func (c *routingProxyClient) LokiDatasourceInfo() []types.DatasourceInfo {
-	return append([]types.DatasourceInfo(nil), c.loki...)
-}
-func (c *routingProxyClient) BenchmarkoorDatasourceInfo() []types.DatasourceInfo {
-	return append([]types.DatasourceInfo(nil), c.benchmarkoor...)
-}
-func (c *routingProxyClient) ComputeDatasourceInfo() []types.DatasourceInfo {
-	return append([]types.DatasourceInfo(nil), c.compute...)
+func (c *routingProxyClient) listsDatasources() bool {
+	return c.clickhouse != nil || c.prometheus != nil || c.benchmarkoor != nil || c.ethnode
 }
 
-func (c *routingProxyClient) DevnetDatasourceInfo() []types.DatasourceInfo {
-	return append([]types.DatasourceInfo(nil), c.devnet...)
+// listingTransport answers GET /datasources for fake proxies that list
+// datasources, as those proxies would for any caller, and passes every other
+// request to next.
+type listingTransport struct {
+	next    http.RoundTripper
+	proxies map[string]*routingProxyClient
 }
-func (c *routingProxyClient) EthNodeAvailable() bool { return false }
-func (c *routingProxyClient) EthNodeDatasourceInfo() []types.DatasourceInfo {
-	return nil
+
+func (t listingTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	fake, ok := t.proxies[req.URL.Scheme+"://"+req.URL.Host]
+	if !ok || req.URL.Path != "/datasources" || !fake.listsDatasources() {
+		return t.next.RoundTrip(req)
+	}
+
+	body, err := json.Marshal(proxy.DatasourcesResponse{
+		ClickHouseInfo:   fake.clickhouse,
+		PrometheusInfo:   fake.prometheus,
+		BenchmarkoorInfo: fake.benchmarkoor,
+		EthNodeAvailable: fake.ethnode,
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return &http.Response{
+		StatusCode: http.StatusOK,
+		Header:     http.Header{"Content-Type": []string{"application/json"}},
+		Body:       io.NopCloser(bytes.NewReader(body)),
+	}, nil
 }
+
+func (c *routingProxyClient) Start(_ context.Context) error    { return nil }
+func (c *routingProxyClient) Stop(_ context.Context) error     { return nil }
+func (c *routingProxyClient) URL() string                      { return c.url }
+func (c *routingProxyClient) RegisterToken() string            { return c.token }
+func (c *routingProxyClient) Ready() bool                      { return true }
+func (c *routingProxyClient) Invalidate()                      {}
+func (c *routingProxyClient) RevokeToken()                     {}
 func (c *routingProxyClient) EmbeddingAvailable() bool         { return false }
 func (c *routingProxyClient) EmbeddingModel() string           { return "" }
 func (c *routingProxyClient) Discover(_ context.Context) error { return nil }
 func (c *routingProxyClient) EnsureAuthenticated(_ context.Context) error {
 	return nil
-}
-
-func (c *routingProxyClient) ClickHouseQuery(_ context.Context, _, _ string, _ url.Values) ([]byte, error) {
-	return nil, nil
-}
-
-func datasourceNames(infos []types.DatasourceInfo) []string {
-	names := make([]string, 0, len(infos))
-	for _, info := range infos {
-		names = append(names, info.Name)
-	}
-
-	return names
 }
 
 var _ proxy.Client = (*routingProxyClient)(nil)
@@ -373,39 +356,5 @@ func TestAttributionMiddlewareLiftsHeader(t *testing.T) {
 
 	if seen != "discord:sam" {
 		t.Fatalf("attribution in context = %q, want discord:sam", seen)
-	}
-}
-
-// TestProxyRequestRetriesOnlyOnProxyRejection pins that an invalidate-and-retry
-// happens for the proxy's own credential rejections, not for upstream
-// 401/403s relayed through it (a devnet refusing an anonymous write, say).
-func TestProxyRequestRetriesOnlyOnProxyRejection(t *testing.T) {
-	tests := []struct {
-		name          string
-		status        int
-		header        http.Header
-		body          string
-		wantCalls     int
-		wantInvalidat int
-	}{
-		{"proxy invalid token", http.StatusUnauthorized,
-			http.Header{"Www-Authenticate": {`Bearer error="invalid_token", error_description="invalid token"`}}, "invalid token", 2, 1},
-		{"upstream 401", http.StatusUnauthorized, nil, "unauthorized", 1, 0},
-		{"proxy authorizer", http.StatusForbidden, nil, "forbidden: insufficient org membership for this datasource\n", 2, 1},
-		{"upstream 403", http.StatusForbidden, nil, `{"error":"spammer is locked"}`, 1, 0},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			transport := &recordingTransport{status: tt.status, body: tt.body, header: tt.header}
-			client := &routingProxyClient{url: "https://hosted.proxy", token: "hosted-token"}
-			svc := testRoutingService(t, transport, []proxy.ClientRoute{{Name: "hosted", Client: client}})
-
-			_, status, _, err := svc.proxyRequestWithService(context.Background(), client, http.MethodPost, "/devnet/spamoor/dev-1/api/spammer/1/start", nil, nil)
-			require.NoError(t, err)
-			assert.Equal(t, tt.status, status)
-			assert.Equal(t, tt.wantCalls, transport.calls)
-			assert.Equal(t, tt.wantInvalidat, client.invalidations)
-		})
 	}
 }

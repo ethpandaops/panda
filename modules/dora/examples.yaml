@@ -5,109 +5,26 @@ dora_network_health:
     - name: Get network overview
       description: Get current network health and statistics from Dora
       query: |
-        from ethpandaops import dora
-
-        # List available networks with Dora explorers
-        networks = dora.list_networks()
-        print(f"Available networks: {[n['name'] for n in networks]}")
-
-        # Get network overview for a specific network
-        network = "sepolia"
-        overview = dora.get_network_overview(network)
-        print(f"Current epoch: {overview['current_epoch']}")
-        print(f"Current slot: {overview.get('current_slot', 'unavailable')}")
-        print(f"Active validators: {overview['active_validator_count']}")
+        panda dora networks
+        panda dora overview sepolia
 
     - name: Check network finality
       description: Check if the network is finalizing properly
       query: |
-        from ethpandaops import dora
-
-        overview = dora.get_network_overview("sepolia")
-        finalized_epoch = overview.get("finalized_epoch", 0)
-        current_epoch = overview.get("current_epoch", 0)
-
-        epochs_behind = current_epoch - finalized_epoch
-        if epochs_behind <= 2:
-            print(f"Network is finalizing normally (finalized epoch: {finalized_epoch})")
-        else:
-            print(f"Warning: Network is {epochs_behind} epochs behind finality")
-
-    - name: Detect network splits
-      description: Check if the network has split into multiple forks, detect consensus splits and fork detection
-      query: |
-        from ethpandaops import dora
-        import httpx
-
-        network = "sepolia"
-        base_url = dora.get_base_url(network)
-
-        with httpx.Client(timeout=30) as client:
-            resp = client.get(f"{base_url}/forks", headers={"Accept": "application/json"})
-            resp.raise_for_status()
-            forks = resp.json()
-
-        print(f"Number of forks: {len(forks)}")
-        if len(forks) <= 1:
-            print("Network is on a single canonical fork (healthy)")
-        else:
-            print("WARNING: Network has split into multiple forks!")
-            for fork in forks:
-                print(fork)
+        panda dora overview sepolia --json | jq '.data | {
+          current_epoch,
+          finalized_epoch,
+          epochs_behind: ((.current_epoch | tonumber) - (.finalized_epoch | tonumber))
+        }'
 
 dora_validator_queries:
   name: Validator Queries
-  description: Look up validator information and generate explorer links
+  description: Look up validator information
   examples:
     - name: Get validator details
-      description: Look up a validator by index and generate a Dora link
+      description: Look up a validator by index or pubkey
       query: |
-        from ethpandaops import dora
-
-        # Look up validator by index
-        validator = dora.get_validator("sepolia", "12345")
-        print(f"Validator 12345:")
-        print(f"  Status: {validator['status']}")
-        print(f"  Balance: {validator['balance']} gwei")
-        print(f"  Activation epoch: {validator.get('activation_epoch', 'N/A')}")
-
-        # Generate a link to view in Dora
-        link = dora.link_validator("sepolia", "12345")
-        print(f"  View in Dora: {link}")
-
-    - name: Get validators by status
-      description: List validators filtered by status
-      query: |
-        from ethpandaops import dora
-
-        # Get active validators (limited)
-        validators = dora.get_validators("sepolia", status="active", limit=10)
-        print(f"Sample of active validators:")
-        for v in validators[:5]:
-            print(f"  - Index {v['index']}: balance {v['balance']} gwei")
-
-    - name: Find offline attesters
-      description: Find offline validators and attesters grouped by node, detect inactive or underperforming validators
-      query: |
-        from ethpandaops import dora
-        import httpx
-
-        network = "sepolia"
-        base_url = dora.get_base_url(network)
-
-        # group=3 groups by node name, order=offline-d sorts by offline count descending
-        with httpx.Client(timeout=30) as client:
-            resp = client.get(f"{base_url}/api/v1/validators/activity", params={
-                "group": 3,
-                "order": "offline-d",
-                "limit": 100,
-            })
-            resp.raise_for_status()
-            offline_attesters = resp.json()
-
-        print(f"Offline attesters (grouped by node, sorted by offline count):")
-        for entry in offline_attesters:
-            print(entry)
+        panda dora validator sepolia 12345 | jq '.data | {validatorindex, status, balance, activationepoch}'
 
 dora_slot_epoch_queries:
   name: Slot and Epoch Queries
@@ -116,167 +33,30 @@ dora_slot_epoch_queries:
     - name: Get slot details
       description: Get information about a specific slot
       query: |
-        from ethpandaops import dora
-
-        # Get latest slot info from overview
-        overview = dora.get_network_overview("sepolia")
-        current_slot = overview.get("current_slot")
-        if current_slot is None:
-            raise RuntimeError(f"Current slot unavailable: {overview.get('data_quality_warnings', [])}")
-
-        # Get details for a specific slot
-        slot_info = dora.get_slot("sepolia", str(current_slot - 10))
-        print(f"Slot {slot_info['slot']}:")
-        print(f"  Proposer: {slot_info.get('proposer', 'N/A')}")
-        print(f"  Status: {slot_info.get('status', 'N/A')}")
-
-        # Generate link to view slot
-        print(f"  View in Dora: {dora.link_slot('sepolia', str(current_slot - 10))}")
+        current_slot=$(panda dora overview sepolia --json | jq '.data.current_slot')
+        panda dora slot sepolia $((current_slot - 10)) | jq '.data | {slot, proposer, status}'
 
     - name: Get epoch summary
-      description: Get summary information for an epoch
+      description: Get summary information for the last completed epoch
       query: |
-        from ethpandaops import dora
-
-        overview = dora.get_network_overview("sepolia")
-        current_epoch = overview["current_epoch"]
-
-        # Get epoch details (previous epoch for complete data)
-        epoch_info = dora.get_epoch("sepolia", current_epoch - 1)
-        print(f"Epoch {current_epoch - 1}:")
-        print(f"  Participation rate: {epoch_info.get('validator_participation', 'N/A')}")
-        print(f"  Finalized: {epoch_info.get('finalized', False)}")
-
-        print(f"  View in Dora: {dora.link_epoch('sepolia', current_epoch - 1)}")
-
-    - name: Find missing proposers
-      description: Find missed slots and missing block proposers, detect offline proposers
-      query: |
-        from ethpandaops import dora
-        import httpx
-
-        network = "sepolia"
-        base_url = dora.get_base_url(network)
-        overview = dora.get_network_overview(network)
-        current_slot = overview.get("current_slot")
-        if current_slot is None:
-            raise RuntimeError(f"Current slot unavailable: {overview.get('data_quality_warnings', [])}")
-
-        # with_missing=2 returns only missing/orphaned slots
-        slot_lookback = 300  # ~1 hour
-        with httpx.Client(timeout=30) as client:
-            resp = client.get(f"{base_url}/api/v1/slots", params={
-                "with_missing": 2,
-                "min_slot": current_slot - slot_lookback,
-                "limit": 500,
-            })
-            resp.raise_for_status()
-            missing_slots = resp.json()
-
-        print(f"Missing slots (last {slot_lookback} slots):")
-        for slot in missing_slots:
-            print(slot)
-
-    - name: Find ePBS missing payload candidates
-      description: On a Gloas/ePBS network, find recent canonical Dora slots without an execution block as a fast first pass before confirming with PTC payload_attestations.
-      query: |
-        from ethpandaops import dora, ethnode
-        import httpx
-
-        network = "<network>"
-        instance = "<instance-name>"
-
-        base_url = dora.get_base_url(network)
-        head_slot = int(ethnode.get_beacon_headers(network, instance)["data"]["header"]["message"]["slot"])
-        lo = head_slot - 100
-
-        with httpx.Client(timeout=40) as client:
-            resp = client.get(
-                f"{base_url}/api/v1/slots",
-                params={"min_slot": lo, "limit": 200},
-            )
-            resp.raise_for_status()
-            payload = resp.json()
-
-        rows = payload["data"]["slots"]
-        rows = sorted([r for r in rows if lo <= int(r["slot"]) <= head_slot], key=lambda r: int(r["slot"]))
-
-        missed_blocks = [r for r in rows if r["status"] == "Missing"]
-        missing_payload_candidates = [
-            r for r in rows
-            if r["status"] != "Missing" and not r.get("with_eth_block")
-        ]
-
-        print("Missed beacon blocks:")
-        for row in missed_blocks:
-            print(row)
-
-        print("Missing payload candidates:")
-        for row in missing_payload_candidates:
-            print(row)
-
-dora_deep_links:
-  name: Deep Links
-  description: Generate Dora explorer links for various entities
-  examples:
-    - name: Generate various explorer links
-      description: Create deep links to Dora for validators, slots, addresses
-      query: |
-        from ethpandaops import dora
-
-        # Validator link
-        print(f"Validator: {dora.link_validator('sepolia', '12345')}")
-
-        # Slot link
-        print(f"Slot: {dora.link_slot('sepolia', '1000000')}")
-
-        # Epoch link
-        print(f"Epoch: {dora.link_epoch('sepolia', 250000)}")
-
-        # Address link (execution layer)
-        print(f"Address: {dora.link_address('sepolia', '0x742d35Cc6634C0532925a3b844Bc9e7595f1c1')}")
-
-        # Block link (execution layer)
-        print(f"Block: {dora.link_block('sepolia', '1000000')}")
+        current_epoch=$(panda dora overview sepolia --json | jq '.data.current_epoch')
+        panda dora epoch sepolia $((current_epoch - 1)) | jq '.data | {epoch, globalparticipationrate, finalized}'
 
 dora_combined_workflows:
   name: Combined Workflows
   description: Combine Dora with other data sources for comprehensive analysis
   examples:
     - name: Network health dashboard
-      description: Combine Dora network status with Xatu data
+      description: Combine Dora network status with recent blocks from the xatu-raw dataset
       query: |
-        from ethpandaops import dora, clickhouse
+        panda dora overview sepolia
 
-        # Get network status from Dora
-        network = "sepolia"
-        overview = dora.get_network_overview(network)
-
-        print(f"=== {network.upper()} Network Status ===")
-        print(f"Current slot: {overview.get('current_slot', 'unavailable')}")
-        print(f"Current epoch: {overview['current_epoch']}")
-        print(f"Active validators: {overview['active_validator_count']}")
-
-        # Resolve the datasource that holds the xatu-raw dataset
-        datasource = next(
-            s["name"] for s in clickhouse.list_datasources()
-            if any(b.get("dataset") == "xatu-raw"
-                   for b in (s.get("extra") or {}).get("datasets") or [])
-        )
-
-        # Get recent blocks from Xatu for deeper analysis
-        df = clickhouse.query(datasource, f'''
-            SELECT
-                slot,
-                block_root,
-                proposer_index
-            FROM beacon_api_eth_v1_events_block
-            WHERE meta_network_name = '{network}'
-            ORDER BY slot DESC
-            LIMIT 5
-        ''')
-
-        print(f"\nRecent blocks from Xatu:")
-        for _, row in df.iterrows():
-            link = dora.link_slot(network, str(row['slot']))
-            print(f"  Slot {row['slot']}: proposer {row['proposer_index']} - {link}")
+        # The xatu-raw placement names the ClickHouse datasource to query
+        panda datasets xatu-raw
+        panda clickhouse query <datasource> "
+          SELECT slot, block_root, proposer_index
+          FROM canonical_beacon_block
+          WHERE meta_network_name = 'sepolia'
+            AND slot_start_date_time >= now() - INTERVAL 1 DAY
+          ORDER BY slot DESC
+          LIMIT 5"

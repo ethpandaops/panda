@@ -1,10 +1,13 @@
 package handlers
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -207,11 +210,13 @@ func TestDeletableKeyCoversBothPrefixes(t *testing.T) {
 }
 
 // fakeS3 is a minimal path-style S3 backend: enough of HEAD/PUT/DELETE for the
-// uploads handler, keeping only each object's x-amz-meta-* headers. beforePut,
-// when set, runs once ahead of the next PUT to stage a concurrent writer.
+// uploads handler, keeping only each object's x-amz-meta-* headers and size.
+// beforePut, when set, runs once ahead of the next PUT to stage a concurrent
+// writer.
 type fakeS3 struct {
 	mu        sync.Mutex
 	objects   map[string]http.Header
+	puts      int
 	beforePut func(objects map[string]http.Header, path string)
 }
 
@@ -237,7 +242,12 @@ func (f *fakeS3) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Last-Modified", time.Now().UTC().Format(http.TimeFormat))
 		w.Header().Set("ETag", `"etag"`)
 	case http.MethodPut:
+		f.puts++
 		_, _ = io.Copy(io.Discard, r.Body)
+		size := r.ContentLength
+		if decoded := r.Header.Get("X-Amz-Decoded-Content-Length"); decoded != "" {
+			size, _ = strconv.ParseInt(decoded, 10, 64)
+		}
 		if f.beforePut != nil {
 			f.beforePut(f.objects, r.URL.Path)
 			f.beforePut = nil
@@ -247,7 +257,7 @@ func (f *fakeS3) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			_, _ = io.WriteString(w, `<Error><Code>PreconditionFailed</Code><Message>At least one of the pre-conditions you specified did not hold</Message></Error>`)
 			return
 		}
-		meta := http.Header{}
+		meta := http.Header{"Content-Length": {strconv.FormatInt(size, 10)}}
 		for k, v := range r.Header {
 			if strings.HasPrefix(k, "X-Amz-Meta-") {
 				meta[k] = v
@@ -361,7 +371,7 @@ func TestUploadsHandlerDeleteRefusesObjectWithoutUploader(t *testing.T) {
 func TestUploadsHandlerRepublishDoesNotAdoptOwnerlessObject(t *testing.T) {
 	h, backend := fakeS3UploadsHandler(t)
 	key := uploadAs(t, h, "alice", "<p>legacy</p>")
-	backend.objects["/test-bucket/"+key] = http.Header{}
+	backend.objects["/test-bucket/"+key] = http.Header{"Content-Length": {"13"}}
 
 	uploadAs(t, h, "mallory", "<p>legacy</p>")
 
@@ -375,7 +385,7 @@ func TestUploadsHandlerConcurrentFirstPublishKeepsFirstOwner(t *testing.T) {
 
 	// alice's identical publish lands between mallory's stat and put.
 	backend.beforePut = func(objects map[string]http.Header, path string) {
-		objects[path] = http.Header{"X-Amz-Meta-Uploader": {"alice"}}
+		objects[path] = http.Header{"X-Amz-Meta-Uploader": {"alice"}, "Content-Length": {"13"}}
 	}
 	key := uploadAs(t, h, "mallory", "<p>shared</p>")
 
@@ -385,5 +395,32 @@ func TestUploadsHandlerConcurrentFirstPublishKeepsFirstOwner(t *testing.T) {
 
 	if got := deleteAs(h, "alice", key); got != http.StatusNoContent {
 		t.Fatalf("delete as race winner: status = %d, want 204", got)
+	}
+}
+
+func TestUploadsHandlerNeverOverwritesAPublishedKey(t *testing.T) {
+	h, backend := fakeS3UploadsHandler(t)
+	body := "<p>published</p>"
+	key := uploadAs(t, h, "alice", body)
+
+	sum := sha256.Sum256([]byte(body))
+	if want := "uploads/" + hex.EncodeToString(sum[:]) + "/report.html"; key != want {
+		t.Fatalf("key = %q, want the full digest %q", key, want)
+	}
+
+	uploadAs(t, h, "bob", body)
+
+	if backend.puts != 1 {
+		t.Fatalf("PUTs = %d, want 1: a published key must not be written again", backend.puts)
+	}
+
+	backend.objects["/test-bucket/"+key]["Content-Length"] = []string{"3"}
+
+	req := httptest.NewRequest(http.MethodPost, "/uploads?name=report.html", strings.NewReader(body))
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req.WithContext(WithUploader(req.Context(), "bob")))
+
+	if rec.Code == http.StatusOK || backend.puts != 1 {
+		t.Fatalf("publish over an object of another size: status = %d, PUTs = %d, want an error and no PUT", rec.Code, backend.puts)
 	}
 }

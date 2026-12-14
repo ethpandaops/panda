@@ -9,18 +9,13 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/go-chi/chi/v5"
 
 	"github.com/ethpandaops/panda/pkg/attribution"
-	"github.com/ethpandaops/panda/pkg/auth"
-	"github.com/ethpandaops/panda/pkg/execsvc"
 	"github.com/ethpandaops/panda/pkg/module"
 	"github.com/ethpandaops/panda/pkg/proxy"
 	"github.com/ethpandaops/panda/pkg/serverapi"
-	"github.com/ethpandaops/panda/pkg/storage"
-	"github.com/ethpandaops/panda/pkg/surface"
 	"github.com/ethpandaops/panda/pkg/types"
 )
 
@@ -36,14 +31,13 @@ func (s *service) mountAPIRoutes(r chi.Router) {
 		r.Get("/search/runbooks", s.handleAPISearchRunbooks)
 		r.Get("/search/eips", s.handleAPISearchEIPs)
 		r.Get("/search/consensus-specs", s.handleAPISearchSpecs)
-		r.Post("/execute", s.handleAPIExecute)
-		r.Get("/sessions", s.handleAPIListSessions)
-		r.Post("/sessions", s.handleAPICreateSession)
-		r.Delete("/sessions/{sessionID}", s.handleAPIDestroySession)
 		r.Get("/resources", s.handleAPIListResources)
 		r.Get("/resources/read", s.handleAPIReadResource)
 		r.Post("/build/trigger", s.handleAPIBuildTrigger)
 		r.Post("/build/status", s.handleAPIBuildStatus)
+		r.Get("/workflows", s.handleAPIWorkflowList)
+		r.Post("/workflows/dispatch", s.handleAPIWorkflowDispatch)
+		r.Post("/workflows/run-status", s.handleAPIWorkflowRunStatus)
 		r.HandleFunc("/operations/{operationID}", s.handleAPIOperation)
 		if !s.cfg.UploadsEnabled() {
 			// Explicit refusal (not a bare 404) so `panda upload` explains itself.
@@ -54,23 +48,8 @@ func (s *service) mountAPIRoutes(r chi.Router) {
 			r.Post("/uploads/publish", s.handleUploadPublish)
 			r.Delete("/uploads/published", s.handleUploadDeletePublished)
 		}
-
-		// Public file serving (no auth — same as MinIO anonymous download).
-		r.Get("/storage/files/*", s.handleStorageServeFile)
-
-		r.Route("/runtime", func(r chi.Router) {
-			r.Use(s.runtimeAuthMiddleware)
-			r.HandleFunc("/operations/{operationID}", s.handleAPIOperation)
-			r.Post("/storage/upload", s.handleRuntimeStorageUpload)
-			r.Get("/storage/files", s.handleRuntimeStorageList)
-			r.Get("/storage/url", s.handleRuntimeStorageURL)
-		})
 	})
 }
-
-type runtimeContextKey string
-
-const runtimeExecutionIDKey runtimeContextKey = "runtime_execution_id"
 
 // attributionMiddleware lifts the caller attribution header into the
 // request context; proxy-bound requests forward it for audit.
@@ -84,38 +63,6 @@ func attributionMiddleware(next http.Handler) http.Handler {
 	})
 }
 
-func (s *service) runtimeAuthMiddleware(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if s.runtimeTokens == nil {
-			writeAPIError(w, http.StatusServiceUnavailable, "runtime token service is unavailable")
-			return
-		}
-
-		authHeader := strings.TrimSpace(r.Header.Get("Authorization"))
-		if !strings.HasPrefix(authHeader, "Bearer ") {
-			writeAPIError(w, http.StatusUnauthorized, "missing runtime Authorization header")
-			return
-		}
-
-		token := strings.TrimSpace(strings.TrimPrefix(authHeader, "Bearer "))
-		executionID := s.runtimeTokens.Validate(token)
-		if executionID == "" {
-			writeAPIError(w, http.StatusUnauthorized, "invalid or expired runtime token")
-			return
-		}
-
-		ctx := context.WithValue(r.Context(), runtimeExecutionIDKey, executionID)
-
-		// Sandbox callbacks inherit the attribution of the execution that
-		// spawned them, so proxy-bound requests stay attributed end to end.
-		if s.execService != nil {
-			ctx = attribution.WithValue(ctx, s.execService.Attribution(executionID))
-		}
-
-		next.ServeHTTP(w, r.WithContext(ctx))
-	})
-}
-
 func (s *service) handleAPIProxyAuthMetadata(w http.ResponseWriter, _ *http.Request) {
 	if s.proxyAuthMetadata == nil {
 		writeJSON(w, http.StatusOK, serverapi.ProxyAuthMetadataResponse{})
@@ -126,23 +73,19 @@ func (s *service) handleAPIProxyAuthMetadata(w http.ResponseWriter, _ *http.Requ
 }
 
 func (s *service) handleAPIDatasources(w http.ResponseWriter, r *http.Request) {
-	if s.moduleRegistry == nil {
-		writeAPIError(w, http.StatusServiceUnavailable, "module registry is unavailable")
+	view, err := s.view(r.Context())
+	if err != nil {
+		writeAPIError(w, http.StatusBadGateway, err.Error())
 		return
 	}
 
-	filterType := strings.TrimSpace(r.URL.Query().Get("type"))
-	all := s.moduleRegistry.DatasourceInfo()
+	all := view.datasources
+	if filterType := strings.TrimSpace(r.URL.Query().Get("type")); filterType != "" {
+		all = view.ofType(filterType)
+	}
 
-	if filterType != "" {
-		filtered := make([]types.DatasourceInfo, 0, len(all))
-		for _, info := range all {
-			if info.Type == filterType {
-				filtered = append(filtered, info)
-			}
-		}
-
-		all = filtered
+	if all == nil {
+		all = []types.DatasourceInfo{}
 	}
 
 	writeJSON(w, http.StatusOK, serverapi.DatasourcesResponse{Datasources: all})
@@ -258,134 +201,6 @@ func (s *service) handleAPISearchSpecs(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, resp)
 }
 
-func (s *service) handleAPIExecute(w http.ResponseWriter, r *http.Request) {
-	if s.execService == nil {
-		writeAPIError(w, http.StatusServiceUnavailable, "execute service is unavailable")
-		return
-	}
-
-	var req serverapi.ExecuteRequest
-	if err := decodeJSON(r, &req); err != nil {
-		writeAPIError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-
-	ownerID := authOwnerID(r)
-	result, err := s.execService.Execute(r.Context(), execsvc.ExecuteRequest{
-		Code:      req.Code,
-		Timeout:   req.Timeout,
-		SessionID: req.SessionID,
-		OwnerID:   ownerID,
-	})
-	if err != nil {
-		writeAPIError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-
-	resp := serverapi.ExecuteResponse{
-		Stdout:          result.Stdout,
-		Stderr:          result.Stderr,
-		ExitCode:        result.ExitCode,
-		ExecutionID:     result.ExecutionID,
-		OutputFiles:     result.OutputFiles,
-		Metrics:         result.Metrics,
-		DurationSeconds: result.DurationSeconds,
-		SessionID:       result.SessionID,
-		SessionFiles:    result.SessionFiles,
-	}
-	if result.SessionTTLRemaining > 0 {
-		resp.SessionTTLRemaining = result.SessionTTLRemaining.Round(time.Second).String()
-	}
-
-	writeJSON(w, http.StatusOK, resp)
-}
-
-func (s *service) handleAPIListSessions(w http.ResponseWriter, r *http.Request) {
-	if s.execService == nil {
-		writeAPIError(w, http.StatusServiceUnavailable, "execute service is unavailable")
-		return
-	}
-
-	if !s.execService.SessionsEnabled() {
-		writeAPIError(w, http.StatusBadRequest, "sessions are disabled")
-		return
-	}
-
-	sessions, maxSessions, err := s.execService.ListSessions(r.Context(), authOwnerID(r))
-	if err != nil {
-		writeAPIError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-
-	resp := serverapi.ListSessionsResponse{
-		Sessions:    make([]serverapi.SessionResponse, 0, len(sessions)),
-		Total:       len(sessions),
-		MaxSessions: maxSessions,
-	}
-	for _, session := range sessions {
-		resp.Sessions = append(resp.Sessions, serverapi.SessionResponse{
-			SessionID:      session.ID,
-			CreatedAt:      session.CreatedAt,
-			LastUsed:       session.LastUsed,
-			TTLRemaining:   session.TTLRemaining.Round(time.Second).String(),
-			WorkspaceFiles: session.WorkspaceFiles,
-		})
-	}
-
-	writeJSON(w, http.StatusOK, resp)
-}
-
-func (s *service) handleAPICreateSession(w http.ResponseWriter, r *http.Request) {
-	if s.execService == nil {
-		writeAPIError(w, http.StatusServiceUnavailable, "execute service is unavailable")
-		return
-	}
-
-	if !s.execService.SessionsEnabled() {
-		writeAPIError(w, http.StatusBadRequest, "sessions are disabled")
-		return
-	}
-
-	ownerID := authOwnerID(r)
-	sessionID, err := s.execService.CreateSession(r.Context(), ownerID)
-	if err != nil {
-		writeAPIError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-
-	resp := serverapi.CreateSessionResponse{SessionID: sessionID}
-	if sessions, _, err := s.execService.ListSessions(r.Context(), ownerID); err == nil {
-		for _, session := range sessions {
-			if session.ID == sessionID {
-				resp.TTLRemaining = session.TTLRemaining.Round(time.Second).String()
-				break
-			}
-		}
-	}
-
-	writeJSON(w, http.StatusCreated, resp)
-}
-
-func (s *service) handleAPIDestroySession(w http.ResponseWriter, r *http.Request) {
-	if s.execService == nil {
-		writeAPIError(w, http.StatusServiceUnavailable, "execute service is unavailable")
-		return
-	}
-
-	sessionID := chi.URLParam(r, "sessionID")
-	if strings.TrimSpace(sessionID) == "" {
-		writeAPIError(w, http.StatusBadRequest, "sessionID is required")
-		return
-	}
-
-	if err := s.execService.DestroySession(r.Context(), sessionID, authOwnerID(r)); err != nil {
-		writeAPIError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-
-	w.WriteHeader(http.StatusNoContent)
-}
-
 func (s *service) handleAPIListResources(w http.ResponseWriter, _ *http.Request) {
 	if s.resourceRegistry == nil {
 		writeAPIError(w, http.StatusServiceUnavailable, "resource registry is unavailable")
@@ -434,9 +249,7 @@ func (s *service) handleAPIReadResource(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	surf := surface.FromKey(strings.TrimSpace(r.URL.Query().Get(surface.QueryParam)))
-
-	content, mimeType, err := s.resourceRegistry.Read(r.Context(), uri, surf)
+	content, mimeType, err := s.resourceRegistry.Read(r.Context(), uri)
 	if err != nil {
 		// On a miss, attach ranked path candidates so the caller can resolve the
 		// right path instead of dead-ending on "unknown resource URI".
@@ -489,109 +302,9 @@ func (s *service) handleAPIOperation(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (s *service) handleRuntimeStorageUpload(w http.ResponseWriter, r *http.Request) {
-	if s.storageService == nil {
-		writeAPIError(w, http.StatusServiceUnavailable, "storage is unavailable")
-		return
-	}
-
-	name := strings.TrimSpace(r.URL.Query().Get("name"))
-	name = strings.TrimLeft(name, "/")
-	if name == "" {
-		writeAPIError(w, http.StatusBadRequest, "name is required")
-		return
-	}
-
-	executionID := runtimeExecutionID(r.Context())
-	if executionID == "" {
-		writeAPIError(w, http.StatusUnauthorized, "runtime execution ID is missing")
-		return
-	}
-
-	result, err := s.storageService.Upload(runtimeStorageScope(r, executionID), name, r.Body)
-	if err != nil {
-		writeAPIError(w, http.StatusInternalServerError, fmt.Sprintf("upload failed: %v", err))
-		return
-	}
-
-	writeJSON(w, http.StatusOK, serverapi.RuntimeStorageUploadResponse{
-		Key:  result.Key,
-		URL:  result.URL,
-		Path: result.Path,
-	})
-}
-
-func (s *service) handleRuntimeStorageList(w http.ResponseWriter, r *http.Request) {
-	if s.storageService == nil {
-		writeAPIError(w, http.StatusServiceUnavailable, "storage is unavailable")
-		return
-	}
-
-	executionID := runtimeExecutionID(r.Context())
-	if executionID == "" {
-		writeAPIError(w, http.StatusUnauthorized, "runtime execution ID is missing")
-		return
-	}
-
-	prefix := strings.TrimSpace(r.URL.Query().Get("prefix"))
-
-	storageFiles, err := s.storageService.List(runtimeStorageScope(r, executionID), prefix)
-	if err != nil {
-		writeAPIError(w, http.StatusInternalServerError, fmt.Sprintf("listing files failed: %v", err))
-		return
-	}
-
-	files := make([]serverapi.RuntimeStorageFile, 0, len(storageFiles))
-	for _, f := range storageFiles {
-		files = append(files, serverapi.RuntimeStorageFile{
-			Key:          f.Key,
-			Size:         f.Size,
-			LastModified: f.LastModified,
-			URL:          f.URL,
-		})
-	}
-
-	writeJSON(w, http.StatusOK, serverapi.RuntimeStorageListResponse{Files: files})
-}
-
-func (s *service) handleRuntimeStorageURL(w http.ResponseWriter, r *http.Request) {
-	if s.storageService == nil {
-		writeAPIError(w, http.StatusServiceUnavailable, "storage is unavailable")
-		return
-	}
-
-	executionID := runtimeExecutionID(r.Context())
-	if executionID == "" {
-		writeAPIError(w, http.StatusUnauthorized, "runtime execution ID is missing")
-		return
-	}
-
-	key := strings.TrimSpace(r.URL.Query().Get("key"))
-	if key == "" {
-		writeAPIError(w, http.StatusBadRequest, "key is required")
-		return
-	}
-
-	writeJSON(w, http.StatusOK, serverapi.RuntimeStorageURLResponse{
-		Key: key,
-		URL: s.storageService.GetURL(runtimeStorageScope(r, executionID), key),
-	})
-}
-
-func (s *service) handleStorageServeFile(w http.ResponseWriter, r *http.Request) {
-	if s.storageService == nil {
-		http.NotFound(w, r)
-		return
-	}
-
-	filePath := strings.TrimPrefix(r.URL.Path, "/api/v1/storage/files/")
-	if filePath == "" {
-		http.NotFound(w, r)
-		return
-	}
-
-	s.storageService.ServeFile(w, r, filePath)
-}
+// imageBuildWorkflow is the github.workflows id `panda build` dispatches
+// through. Proxies without it are served by the legacy /github route.
+const imageBuildWorkflow = "client-image-build"
 
 func (s *service) handleAPIBuildTrigger(w http.ResponseWriter, r *http.Request) {
 	if s.proxyService == nil {
@@ -610,7 +323,6 @@ func (s *service) handleAPIBuildTrigger(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	// Build the proxy request: map client name to workflow filename.
 	workflow := fmt.Sprintf("build-push-%s.yml", req.Client)
 
 	inputs := make(map[string]string)
@@ -624,33 +336,30 @@ func (s *service) handleAPIBuildTrigger(w http.ResponseWriter, r *http.Request) 
 		inputs["docker_tag"] = req.DockerTag
 	}
 
-	proxyReq := map[string]any{
-		"repository": "ethpandaops/eth-client-docker-image-builder",
-		"workflow":   workflow,
-		"ref":        "master",
-		"inputs":     inputs,
+	dispatchInputs := map[string]string{"client": req.Client}
+	for name, value := range inputs {
+		dispatchInputs[name] = value
 	}
 
-	body, err := json.Marshal(proxyReq)
-	if err != nil {
-		writeAPIError(w, http.StatusInternalServerError, "failed to marshal proxy request")
-		return
+	data, status, err := s.proxyJSON(r, "/workflows/dispatch", map[string]any{
+		"workflow": imageBuildWorkflow,
+		"inputs":   dispatchInputs,
+	})
+	if err == nil && status == http.StatusNotFound {
+		data, status, err = s.proxyJSON(r, "/github/actions/trigger", map[string]any{
+			"repository": "ethpandaops/eth-client-docker-image-builder",
+			"workflow":   workflow,
+			"ref":        "master",
+			"inputs":     inputs,
+		})
 	}
 
-	data, status, _, err := s.proxyRequest(
-		r.Context(),
-		http.MethodPost,
-		"/github/actions/trigger",
-		bytes.NewReader(body),
-		http.Header{"Content-Type": []string{"application/json"}},
-	)
 	if err != nil {
 		writeAPIError(w, http.StatusBadGateway, fmt.Sprintf("proxy request failed: %v", err))
 		return
 	}
 
 	if status < 200 || status >= 300 {
-		// Forward the proxy error.
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(status)
 		_, _ = w.Write(data)
@@ -694,24 +403,17 @@ func (s *service) handleAPIBuildStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	proxyReq := map[string]any{
-		"repository": "ethpandaops/eth-client-docker-image-builder",
-		"run_id":     req.RunID,
+	data, status, err := s.proxyJSON(r, "/workflows/run-status", map[string]any{
+		"workflow": imageBuildWorkflow,
+		"run_id":   req.RunID,
+	})
+	if err == nil && status == http.StatusNotFound && !strings.Contains(string(data), "is not a run of workflow") {
+		data, status, err = s.proxyJSON(r, "/github/actions/run-status", map[string]any{
+			"repository": "ethpandaops/eth-client-docker-image-builder",
+			"run_id":     req.RunID,
+		})
 	}
 
-	body, err := json.Marshal(proxyReq)
-	if err != nil {
-		writeAPIError(w, http.StatusInternalServerError, "failed to marshal proxy request")
-		return
-	}
-
-	data, status, _, err := s.proxyRequest(
-		r.Context(),
-		http.MethodPost,
-		"/github/actions/run-status",
-		bytes.NewReader(body),
-		http.Header{"Content-Type": []string{"application/json"}},
-	)
 	if err != nil {
 		writeAPIError(w, http.StatusBadGateway, fmt.Sprintf("proxy request failed: %v", err))
 		return
@@ -732,6 +434,23 @@ func (s *service) handleAPIBuildStatus(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusOK, proxyResp)
+}
+
+func (s *service) proxyJSON(r *http.Request, path string, payload any) ([]byte, int, error) {
+	body, err := json.Marshal(payload)
+	if err != nil {
+		return nil, 0, err
+	}
+
+	data, status, _, err := s.proxyRequest(
+		r.Context(),
+		http.MethodPost,
+		path,
+		bytes.NewReader(body),
+		http.Header{"Content-Type": []string{"application/json"}},
+	)
+
+	return data, status, err
 }
 
 func (s *service) proxyRequest(
@@ -758,7 +477,7 @@ func (s *service) proxyDatasourceRequest(
 	body io.Reader,
 	headers http.Header,
 ) ([]byte, int, http.Header, error) {
-	proxySvc, status, err := s.proxyServiceForDatasource(datasourceType, datasourceName)
+	proxySvc, status, err := s.proxyServiceForDatasource(ctx, datasourceType, datasourceName)
 	if err != nil {
 		return nil, status, nil, err
 	}
@@ -787,6 +506,13 @@ func (s *service) proxyRequestWithService(
 		return nil, http.StatusServiceUnavailable, nil, fmt.Errorf("proxy URL is unavailable")
 	}
 
+	delegated := s.delegatedHeaders != nil
+
+	audience, accepts := s.delegationAudiences[baseURL]
+	if delegated && !accepts {
+		return nil, http.StatusForbidden, nil, fmt.Errorf("this proxy does not accept agents")
+	}
+
 	targetURL := baseURL + requestPath
 
 	// Buffer the body so the request can be replayed on an auth retry.
@@ -802,13 +528,19 @@ func (s *service) proxyRequestWithService(
 
 	defer proxySvc.RevokeToken()
 
+	client := *s.httpClient
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+
 	send := func() ([]byte, int, http.Header, error) {
 		var reqBody io.Reader
 		if bodyBytes != nil {
 			reqBody = bytes.NewReader(bodyBytes)
 		}
 
-		req, err := http.NewRequestWithContext(ctx, method, targetURL, reqBody)
+		reqCtx, cancel := context.WithCancel(ctx)
+		defer cancel()
+
+		req, err := http.NewRequestWithContext(reqCtx, method, targetURL, reqBody)
 		if err != nil {
 			return nil, http.StatusInternalServerError, nil, fmt.Errorf("creating proxy request: %w", err)
 		}
@@ -819,24 +551,47 @@ func (s *service) proxyRequestWithService(
 			}
 		}
 		req.Header.Del("Authorization")
+		req.Header.Del(proxy.DelegationHeader)
 
 		if v := attribution.FromContext(ctx); v != "" {
 			req.Header.Set(attribution.Header, v)
 		}
 
-		if token := proxySvc.RegisterToken(); token != "" && token != proxy.NoAuthToken {
+		if delegated {
+			headers, err := s.delegatedHeaders(ctx, audience)
+			if err != nil {
+				return nil, http.StatusUnauthorized, nil, err
+			}
+
+			for key, values := range headers {
+				req.Header[key] = values
+			}
+		} else if token := proxySvc.RegisterToken(); token != "" && token != proxy.NoAuthToken {
 			req.Header.Set("Authorization", "Bearer "+token)
 		}
 
-		resp, err := s.httpClient.Do(req)
+		resp, err := client.Do(req)
 		if err != nil {
 			return nil, http.StatusBadGateway, nil, err
 		}
 		defer func() { _ = resp.Body.Close() }()
 
-		data, err := io.ReadAll(resp.Body)
+		if resp.StatusCode >= 300 && resp.StatusCode < 400 && resp.StatusCode != http.StatusNotModified {
+			return nil, http.StatusBadGateway, nil, fmt.Errorf("proxy answered with redirect %d; redirects are not followed", resp.StatusCode)
+		}
+
+		var respBody io.Reader = resp.Body
+		if delegated {
+			respBody = io.LimitReader(resp.Body, hostedProxyResponseLimit+1)
+		}
+
+		data, err := io.ReadAll(respBody)
 		if err != nil {
 			return nil, resp.StatusCode, resp.Header.Clone(), fmt.Errorf("reading proxy response: %w", err)
+		}
+
+		if delegated && len(data) > hostedProxyResponseLimit {
+			return nil, http.StatusBadGateway, nil, fmt.Errorf("result too large: more than %d bytes; narrow the query or add LIMIT", hostedProxyResponseLimit)
 		}
 
 		return data, resp.StatusCode, resp.Header.Clone(), nil
@@ -849,28 +604,13 @@ func (s *service) proxyRequestWithService(
 
 	// One invalidate-and-retry on auth rejection covers a token revoked
 	// server-side before the local refresh buffer kicks in.
-	if proxyRejectedCredentials(status, header, data) {
+	if !delegated && (status == http.StatusUnauthorized || status == http.StatusForbidden) {
 		proxySvc.Invalidate()
 
 		return send()
 	}
 
 	return data, status, header, nil
-}
-
-// proxyRejectedCredentials reports a rejection by the proxy itself, as opposed
-// to an upstream status relayed through it (a devnet service refusing an
-// anonymous write, say). The proxy's authenticators answer 401 with an RFC
-// 6750 invalid_token challenge; its authorizer answers 403 with a fixed body.
-func proxyRejectedCredentials(status int, header http.Header, body []byte) bool {
-	switch status {
-	case http.StatusUnauthorized:
-		return strings.Contains(header.Get("WWW-Authenticate"), `error="invalid_token"`)
-	case http.StatusForbidden:
-		return bytes.HasPrefix(body, []byte("forbidden:"))
-	default:
-		return false
-	}
 }
 
 func (s *service) primaryProxyService() (proxy.Service, error) {
@@ -890,54 +630,24 @@ func (s *service) primaryProxyService() (proxy.Service, error) {
 	return s.proxyService, nil
 }
 
-func (s *service) proxyServiceForDatasource(datasourceType, datasourceName string) (proxy.Service, int, error) {
-	if s.proxyService == nil {
-		return nil, http.StatusServiceUnavailable, fmt.Errorf("proxy service is unavailable")
-	}
-
+func (s *service) proxyServiceForDatasource(ctx context.Context, datasourceType, datasourceName string) (proxy.Service, int, error) {
 	datasourceType = strings.TrimSpace(datasourceType)
 	datasourceName = strings.TrimSpace(datasourceName)
 	if datasourceType == "" || datasourceName == "" {
 		return nil, http.StatusBadRequest, fmt.Errorf("datasource type and name are required")
 	}
 
-	if router, ok := s.proxyService.(proxy.Router); ok {
-		client, found := router.ClientForDatasource(datasourceType, datasourceName)
-		if !found {
-			return nil, http.StatusNotFound, fmt.Errorf("%s datasource %q not found", datasourceType, datasourceName)
-		}
-
-		return client, http.StatusOK, nil
+	view, err := s.view(ctx)
+	if err != nil {
+		return nil, http.StatusBadGateway, err
 	}
 
-	return s.proxyService, http.StatusOK, nil
-}
-
-func runtimeExecutionID(ctx context.Context) string {
-	value, _ := ctx.Value(runtimeExecutionIDKey).(string)
-	return value
-}
-
-// runtimeStorageScope builds the storage scope for a runtime request. The
-// execution ID is authoritative (recovered from the runtime token), while the
-// session ID is reported by the sandbox via the session_id query parameter so
-// a multi-turn session's outputs land under one directory.
-func runtimeStorageScope(r *http.Request, executionID string) storage.Scope {
-	return storage.Scope{
-		SessionID:   strings.TrimSpace(r.URL.Query().Get("session_id")),
-		ExecutionID: executionID,
-	}
-}
-
-func authOwnerID(r *http.Request) string {
-	if user := auth.GetAuthUser(r.Context()); user != nil {
-		return fmt.Sprintf("%d", user.GitHubID)
+	owner, ok := view.owner(datasourceType, datasourceName)
+	if !ok {
+		return nil, http.StatusNotFound, fmt.Errorf("%s datasource %q not found", datasourceType, datasourceName)
 	}
 
-	// Fall back to caller attribution so sessions are owner-scoped even when
-	// the server runs unauthenticated (e.g. local mode, the eval harness).
-	// Empty when no attribution is present, preserving prior behavior.
-	return attribution.FromContext(r.Context())
+	return owner, http.StatusOK, nil
 }
 
 func parseOptionalInt(r *http.Request, key string) (int, error) {

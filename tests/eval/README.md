@@ -25,7 +25,7 @@ uv sync                  # Python deps
 # single-pass eval: tags select cases (no flags = every case in cases/*.yaml)
 uv run python -m scripts.eval --tags smoke
 uv run python -m scripts.eval                      # the whole suite
-uv run python -m scripts.eval --tags mev,blobs --subject litellm/starflinger-anthropic:cli
+uv run python -m scripts.eval --tags mev,blobs --subject litellm/<model>:cli
 
 # build + run a local scratch server from the current source, then eval against it
 uv run python -m scripts.eval --tags smoke --scratch
@@ -33,13 +33,15 @@ uv run python -m scripts.eval --tags smoke --scratch
 # the optimization loop (throwaway worktree/branch — it commits/reverts)
 uv run python -m scripts.harden --rounds 3
 
-# interactive sandbox REPL
+# interactive REPL
 uv run python -m scripts.repl
 ```
 
 Required environment:
-- `LITELLM_PROXY_URL` + `LITELLM_PROXY_API_KEY` — the default subject
-  (`litellm/starflinger-anthropic:cli`) and any other `litellm/<model>` subject or judge,
+- `EVAL_SUBJECT` — the subject to run when no `--subject` is given, as
+  `<provider>/<model>:<route>` (for example `litellm/<model>:cli`). There is no built-in
+  default; without either, `scripts.eval` and `scripts.harden` stop and name this variable.
+- `LITELLM_PROXY_URL` + `LITELLM_PROXY_API_KEY` — any `litellm/<model>` subject or judge,
   which ride an OpenAI-compatible LiteLLM proxy instead of the zen gateway.
 - `EF_INFERENCE_API_KEY` — the default judge (`ef/deepseek-v4.1-flash`).
 - `OPENCODE_GO_API_KEY` — only for `opencode-go/<model>` subjects or bare-name judges.
@@ -101,7 +103,7 @@ can be specific about the expected answer without leaking the method into the ha
     - type: llm-rubric
       value: >
         Breaks arrival times down per consensus client with mean + p95, and produces a
-        box plot (must provide the storage URL of the uploaded chart).
+        box plot (the path of the saved image, or the link `panda upload` printed).
 ```
 
 The loader flattens `steps` into `input` + `followups`; multi-turn runs share one session
@@ -148,7 +150,7 @@ tests/eval/
 │   ├── harden.py           # optimization loop
 │   ├── _panda_env.py       # scratch-server build/run
 │   ├── ci_auth.py          # mint the panda-ci service-account token
-│   ├── repl.py             # interactive sandbox REPL
+│   ├── repl.py             # interactive REPL
 │   └── langfuse.py         # local Langfuse docker-compose helper
 └── tests/            # harness + harden unit tests
 ```
@@ -158,7 +160,8 @@ tests/eval/
 - **`eval-smoke.yaml`** — every PR + master push. A couple of fast cases against the hosted
   production proxy (as the `panda-ci` service account). Runs `scripts.eval --tags smoke`,
   publishes a check run, and posts one sticky PR comment (report link + per-question
-  results + Langfuse trace links). Each run also gets the interactive
+  results). Langfuse trace links stay in the run's artifact (`eval.json`,
+  `langfuse_links.md`), never in public outputs. Each run also gets the interactive
   report: `scripts.ci_report` builds the release-style page for the commit, with history
   assembled from the branch's previous smoke runs, the latest master run, and the most
   recent release record (restricted to the smoke questions). `scripts.ci_pages` publishes
@@ -176,8 +179,8 @@ tests/eval/
 - **`release-eval.yaml`** — every `v*` tag (releases and `-rc.N` pre-releases). Single pass
   over every case (variations included) against the hosted proxy, then
   `scripts.release_scorecard` splices a scorecard into the GitHub release description:
-  headline pass-rate/score, per-question flips vs the previous qualified release, a trend
-  chart, and Langfuse trace links. Each run's `eval-qualification.json` is attached as a
+  headline pass-rate/score, per-question flips vs the previous qualified release, and a
+  trend chart. Each run's `eval-qualification.json` is attached as a
   release asset — that's the history future runs compare against. It's a human-reviewed
   scorecard, not a gate: cut a `vX.Y.Z-rc.N` tag (published as a GitHub pre-release, so
   `panda upgrade` users never see it), read the scorecard, then push the final tag.

@@ -2,25 +2,34 @@ package server
 
 import (
 	"bytes"
+	"context"
+	"crypto/rand"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"html/template"
 	"io"
 	"mime"
+	"net"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"path"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
+
+	"github.com/ethpandaops/panda/pkg/hosted"
+	"github.com/ethpandaops/panda/pkg/proxy"
 )
 
 // maxLocalUploadBytes caps a single upload held in memory.
-const maxLocalUploadBytes int64 = 100 << 20
+const maxLocalUploadBytes int64 = 1 << 30
 
 // Private uploads live only in memory for the server's lifetime ("just for the
 // session") — nothing touches disk or leaves the machine until the user
@@ -32,7 +41,20 @@ const (
 	uploadMaxTotalBytes int64 = 256 << 20 // 256 MiB across all held previews
 	uploadTTL                 = time.Hour
 	uploadSweepInterval       = 5 * time.Minute
+
+	uploadLinkMaxBytes         int64 = 100_000_000
+	uploadLinkTTL                    = 15 * time.Minute
+	uploadLinkMaxPending             = 256
+	uploadLinkMaxPerConnection       = 4
+	uploadLinkMaxReceiving           = 2
 )
+
+type uploadLink struct {
+	name    string
+	owner   string
+	grantID string
+	expires time.Time
+}
 
 type uploadItem struct {
 	name        string
@@ -40,6 +62,8 @@ type uploadItem struct {
 	data        []byte
 	seq         uint64
 	lastAccess  time.Time
+	owner       string
+	grantID     string
 }
 
 type uploadStore struct {
@@ -49,12 +73,16 @@ type uploadStore struct {
 	totalBytes    int64
 	maxItems      int
 	maxTotalBytes int64
+	links         map[string]uploadLink
+	receiving     chan struct{}
 	ttl           time.Duration
 }
 
 func newUploadStore() *uploadStore {
 	return &uploadStore{
 		items:         make(map[string]*uploadItem, uploadMaxItems),
+		links:         make(map[string]uploadLink),
+		receiving:     make(chan struct{}, uploadLinkMaxReceiving),
 		maxItems:      uploadMaxItems,
 		maxTotalBytes: uploadMaxTotalBytes,
 		ttl:           uploadTTL,
@@ -62,12 +90,16 @@ func newUploadStore() *uploadStore {
 }
 
 func (s *uploadStore) put(name, contentType string, data []byte) string {
+	return s.putOwned(name, contentType, data, "", "")
+}
+
+func (s *uploadStore) putOwned(name, contentType string, data []byte, owner, grantID string) string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	s.seq++
 	id := uuid.NewString()
-	s.items[id] = &uploadItem{name: name, contentType: contentType, data: data, seq: s.seq, lastAccess: time.Now()}
+	s.items[id] = &uploadItem{name: name, contentType: contentType, data: data, seq: s.seq, lastAccess: time.Now(), owner: owner, grantID: grantID}
 	s.totalBytes += int64(len(data))
 
 	// Evict oldest past either bound, but never the item we just added.
@@ -98,10 +130,62 @@ func (s *uploadStore) get(id string) (*uploadItem, bool) {
 	return it, ok
 }
 
+var (
+	errTooManyUploadLinks     = errors.New("too many upload links are waiting for their files; try again in a few minutes")
+	errTooManyConnectionLinks = fmt.Errorf("this connection already has %d upload links waiting for their files; use those first", uploadLinkMaxPerConnection)
+)
+
+func (s *uploadStore) addLink(link uploadLink) (string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.dropExpiredLinks(time.Now())
+
+	if len(s.links) >= uploadLinkMaxPending {
+		return "", errTooManyUploadLinks
+	}
+
+	waiting := 0
+	for _, l := range s.links {
+		if l.owner == link.owner && l.grantID == link.grantID {
+			waiting++
+		}
+	}
+
+	if waiting >= uploadLinkMaxPerConnection {
+		return "", errTooManyConnectionLinks
+	}
+
+	token := rand.Text()
+	s.links[token] = link
+
+	return token, nil
+}
+
+func (s *uploadStore) takeLink(token string, now time.Time) (uploadLink, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	link, ok := s.links[token]
+	delete(s.links, token)
+
+	return link, ok && now.Before(link.expires)
+}
+
+func (s *uploadStore) dropExpiredLinks(now time.Time) {
+	for token, link := range s.links {
+		if !now.Before(link.expires) {
+			delete(s.links, token)
+		}
+	}
+}
+
 // sweep frees previews that have gone unused for the TTL.
 func (s *uploadStore) sweep(now time.Time) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
+	s.dropExpiredLinks(now)
 
 	for id, it := range s.items {
 		if now.Sub(it.lastAccess) > s.ttl {
@@ -133,6 +217,17 @@ type uploadStoredResponse struct {
 	Name        string `json:"name"`
 	ContentType string `json:"content_type"`
 	PreviewPath string `json:"preview_path"`
+	PreviewURL  string `json:"preview_url,omitempty"`
+	Next        string `json:"next,omitempty"`
+}
+
+func (s *service) ownedUpload(ctx context.Context, id string) (*uploadItem, bool) {
+	it, ok := s.uploads.get(id)
+	if !ok || it.owner != requestOwner(ctx) {
+		return nil, false
+	}
+
+	return it, true
 }
 
 func uploadName(raw string) string {
@@ -177,9 +272,18 @@ func (s *service) handleUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if len(data) == 0 {
-		writeAPIError(w, http.StatusBadRequest, "empty body")
+	stored, status, err := s.storeUpload(name, data, "", "")
+	if err != nil {
+		writeAPIError(w, status, err.Error())
 		return
+	}
+
+	writeJSON(w, http.StatusOK, stored)
+}
+
+func (s *service) storeUpload(name string, data []byte, owner, grantID string) (uploadStoredResponse, int, error) {
+	if len(data) == 0 {
+		return uploadStoredResponse{}, http.StatusBadRequest, errors.New("empty body")
 	}
 
 	ct := uploadContentType(name)
@@ -190,21 +294,205 @@ func (s *service) handleUpload(w http.ResponseWriter, r *http.Request) {
 	if isMarkdown(name) {
 		htmlName, htmlData, err := renderMarkdown(name, data)
 		if err != nil {
-			writeAPIError(w, http.StatusBadRequest, fmt.Sprintf("rendering markdown: %v", err))
-			return
+			return uploadStoredResponse{}, http.StatusBadRequest, fmt.Errorf("rendering markdown: %w", err)
 		}
 
 		name, data, ct = htmlName, htmlData, "text/html; charset=utf-8"
 	}
 
-	id := s.uploads.put(name, ct, data)
+	id := s.uploads.putOwned(name, ct, data, owner, grantID)
 
-	writeJSON(w, http.StatusOK, uploadStoredResponse{
+	return uploadStoredResponse{
 		ID:          id,
 		Name:        name,
 		ContentType: ct,
 		PreviewPath: "/u/" + id,
+	}, http.StatusOK, nil
+}
+
+func runUploadCreate(s *service, r *http.Request, args map[string]any) (*httptest.ResponseRecorder, error) {
+	rec := httptest.NewRecorder()
+
+	if !s.cfg.UploadsEnabled() {
+		s.handleUploadsDisabled(rec, r)
+		return rec, nil
+	}
+
+	name := strings.TrimSpace(stringArg(args, "name"))
+	if name == "" {
+		writeAPIError(rec, http.StatusBadRequest, "name is required, e.g. report.html")
+		return rec, nil
+	}
+
+	content, encoding := stringArg(args, "content"), stringArg(args, "encoding")
+	if content == "" && encoding == "" {
+		return s.createUploadLink(rec, r, uploadName(name))
+	}
+
+	data := []byte(content)
+
+	switch encoding {
+	case "":
+	case "base64":
+		decoded, err := base64.StdEncoding.DecodeString(string(data))
+		if err != nil {
+			writeAPIError(rec, http.StatusBadRequest, "content is not valid base64")
+			return rec, nil
+		}
+
+		data = decoded
+	default:
+		writeAPIError(rec, http.StatusBadRequest, fmt.Sprintf("unknown encoding %q; omit it for text or use base64", encoding))
+		return rec, nil
+	}
+
+	var grantID string
+	if conn, ok := hosted.CallerFrom(r.Context()); ok && conn != nil {
+		grantID = conn.GrantID
+	}
+
+	stored, status, err := s.storeUpload(uploadName(name), data, requestOwner(r.Context()), grantID)
+	if err != nil {
+		writeAPIError(rec, status, err.Error())
+		return rec, nil
+	}
+
+	stored.PreviewURL = s.uploadPreviewURL(stored.ID)
+	stored.Next = uploadPreviewNext
+	writeJSON(rec, http.StatusOK, stored)
+
+	return rec, nil
+}
+
+type uploadLinkResponse struct {
+	UploadURL string    `json:"upload_url"`
+	Method    string    `json:"method"`
+	MaxBytes  int64     `json:"max_bytes"`
+	ExpiresAt time.Time `json:"expires_at"`
+	Next      string    `json:"next"`
+}
+
+func (s *service) createUploadLink(rec *httptest.ResponseRecorder, r *http.Request, name string) (*httptest.ResponseRecorder, error) {
+	var grantID string
+	if conn, ok := hosted.CallerFrom(r.Context()); ok && conn != nil {
+		grantID = conn.GrantID
+	}
+
+	expires := time.Now().Add(uploadLinkTTL)
+
+	token, err := s.uploads.addLink(uploadLink{name: name, owner: requestOwner(r.Context()), grantID: grantID, expires: expires})
+	if err != nil {
+		writeAPIError(rec, http.StatusTooManyRequests, err.Error())
+		return rec, nil
+	}
+
+	uploadURL := s.serverURL("/upload/" + token)
+	if uploadURL == "" {
+		writeAPIError(rec, http.StatusServiceUnavailable, "this server has no public address for upload links; pass the file inline as content")
+		return rec, nil
+	}
+
+	writeJSON(rec, http.StatusOK, uploadLinkResponse{
+		UploadURL: uploadURL,
+		Method:    http.MethodPut,
+		MaxBytes:  uploadLinkMaxBytes,
+		ExpiresAt: expires.UTC().Truncate(time.Second),
+		Next: fmt.Sprintf("Send the file as the body of one HTTP PUT to upload_url before expires_at, e.g. curl -sS -T %s UPLOAD_URL. "+
+			"The link works once. Its response has preview_url: send that to your person, who makes the file public from it.", name),
 	})
+
+	return rec, nil
+}
+
+func (s *service) handleUploadLink(w http.ResponseWriter, r *http.Request) {
+	if r.ContentLength > uploadLinkMaxBytes {
+		writeAPIError(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("the file is larger than %d bytes", uploadLinkMaxBytes))
+		return
+	}
+
+	select {
+	case s.uploads.receiving <- struct{}{}:
+		defer func() { <-s.uploads.receiving }()
+	default:
+		w.Header().Set("Retry-After", "10")
+		writeAPIError(w, http.StatusServiceUnavailable, "panda is receiving other uploads; retry this PUT in a few seconds, the link still works")
+		return
+	}
+
+	link, ok := s.uploads.takeLink(chi.URLParam(r, "token"), time.Now())
+	if !ok {
+		writeAPIError(w, http.StatusNotFound, "this upload link is unknown, used or expired; call uploads.create again for a new one")
+		return
+	}
+
+	ctx := r.Context()
+
+	if s.hosted != nil {
+		var err error
+		if ctx, err = s.hosted.WithConnection(ctx, link.owner, link.grantID); err != nil {
+			writeAPIError(w, http.StatusForbidden, "the connection that made this upload link is no longer active")
+			return
+		}
+
+		if conn, _ := hosted.CallerFrom(ctx); !conn.Permissions.Feature(proxy.FeatureUploads) {
+			hosted.RecordUse(ctx, uploadLinkOperation, false, true)
+			writeAPIError(w, http.StatusForbidden, "the connection that made this upload link may no longer upload")
+			return
+		}
+	}
+
+	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, uploadLinkMaxBytes))
+	if err != nil {
+		hosted.RecordUse(ctx, uploadLinkOperation, true, false)
+
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			writeAPIError(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("the file is larger than %d bytes", uploadLinkMaxBytes))
+			return
+		}
+
+		writeAPIError(w, http.StatusBadRequest, "reading the file: "+err.Error())
+		return
+	}
+
+	stored, status, err := s.storeUpload(link.name, data, link.owner, link.grantID)
+	hosted.RecordUse(ctx, uploadLinkOperation, err != nil, false)
+
+	if err != nil {
+		writeAPIError(w, status, err.Error())
+		return
+	}
+
+	stored.PreviewURL = s.uploadPreviewURL(stored.ID)
+	stored.Next = uploadPreviewNext
+	writeJSON(w, http.StatusOK, stored)
+}
+
+const (
+	uploadLinkOperation = "uploads.upload_link"
+	uploadPreviewNext   = "Send your person preview_url. The file stays private until they open it and click \"Make public\"."
+)
+
+func (s *service) uploadPreviewURL(id string) string {
+	return s.serverURL("/u/" + id)
+}
+
+func (s *service) serverURL(path string) string {
+	switch {
+	case s.hosted != nil:
+		return s.hosted.BaseURL() + path
+	case s.cfg.BaseURL != "":
+		return strings.TrimRight(s.cfg.BaseURL, "/") + path
+	case s.cfg.Port != 0:
+		host := s.cfg.Host
+		if host == "" || host == "0.0.0.0" || host == "::" {
+			host = "localhost"
+		}
+
+		return "http://" + net.JoinHostPort(host, strconv.Itoa(s.cfg.Port)) + path
+	default:
+		return ""
+	}
 }
 
 // previewCSP mirrors the panda-uploads Worker's serving policy so the preview
@@ -234,14 +522,19 @@ func previewCSP(contentType string) string {
 // under the same policy the published Worker URL will apply, so the preview is
 // a faithful render of the eventual public page.
 func (s *service) handleUploadServeRaw(w http.ResponseWriter, r *http.Request) {
-	it, ok := s.uploads.get(chi.URLParam(r, "id"))
+	it, ok := s.ownedUpload(r.Context(), chi.URLParam(r, "id"))
 	if !ok {
 		http.NotFound(w, r)
 		return
 	}
 
+	csp := previewCSP(it.contentType)
+	if s.hosted != nil {
+		csp = strings.TrimPrefix(csp+"; frame-ancestors 'self'", "; ")
+	}
+
 	w.Header().Set("Content-Type", it.contentType)
-	if csp := previewCSP(it.contentType); csp != "" {
+	if csp != "" {
 		w.Header().Set("Content-Security-Policy", csp)
 	}
 	w.Header().Set("X-Content-Type-Options", "nosniff")
@@ -260,10 +553,22 @@ func (s *service) handleUploadPublish(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	it, ok := s.uploads.get(req.ID)
+	it, ok := s.ownedUpload(r.Context(), req.ID)
 	if !ok {
 		writeAPIError(w, http.StatusNotFound, "upload not found")
 		return
+	}
+
+	ctx := r.Context()
+
+	if s.hosted != nil {
+		principal, _ := hosted.PersonFrom(ctx)
+
+		var err error
+		if ctx, err = s.hosted.WithConnection(ctx, principal, it.grantID); err != nil {
+			writeAPIError(w, http.StatusForbidden, "the agent connection that prepared this upload was revoked or has expired")
+			return
+		}
 	}
 
 	// Route through the shared proxy helper so publish gets the same treatment as
@@ -275,7 +580,7 @@ func (s *service) handleUploadPublish(w http.ResponseWriter, r *http.Request) {
 	}
 	headers := http.Header{"Content-Type": {"application/octet-stream"}}
 
-	data, status, header, err := s.proxyRequest(r.Context(), http.MethodPost, requestPath, bytes.NewReader(it.data), headers)
+	data, status, header, err := s.proxyRequest(ctx, http.MethodPost, requestPath, bytes.NewReader(it.data), headers)
 	if err != nil {
 		writeAPIError(w, http.StatusBadGateway, fmt.Sprintf("publish failed: %v", err))
 		return
@@ -317,7 +622,7 @@ func (s *service) handleUploadDeletePublished(w http.ResponseWriter, r *http.Req
 func (s *service) handleUploadPreviewPage(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 
-	it, ok := s.uploads.get(id)
+	it, ok := s.ownedUpload(r.Context(), id)
 	if !ok {
 		http.NotFound(w, r)
 		return
@@ -331,6 +636,14 @@ func (s *service) handleUploadPreviewPage(w http.ResponseWriter, r *http.Request
 		RawURL:  "/u/" + id + "/raw",
 		IsImage: strings.HasPrefix(ct, "image/") && ct != "image/svg+xml",
 		IsFrame: strings.HasPrefix(ct, "application/pdf") || strings.HasPrefix(ct, "text/"),
+		Where:   "this machine",
+	}
+
+	if s.hosted != nil {
+		data.Where = "panda, visible only to you"
+
+		w.Header().Set("Content-Security-Policy", "frame-ancestors 'none'")
+		w.Header().Set("X-Frame-Options", "DENY")
 	}
 
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -345,6 +658,7 @@ type uploadPreviewData struct {
 	RawURL  string
 	IsImage bool
 	IsFrame bool
+	Where   string
 }
 
 // The preview page is the published page plus an injected header bar: the
@@ -386,7 +700,7 @@ var uploadPreviewTmpl = template.Must(template.New("preview").Parse(`<!doctype h
 <body>
 <header>
  <span class="name">{{.Name}}</span>
- <span class="meta" id="status">Private · in memory on this machine</span>
+ <span class="meta" id="status">Private · in memory on {{.Where}}</span>
  <span class="spacer"></span>
  <span id="out"></span>
  <button id="team" data-id="{{.ID}}" class="secondary">Share with ethPandaOps</button>
@@ -404,7 +718,7 @@ async function publish(btn,visibility,statusText){
  const other=btn===pub?team:pub, label=btn.textContent;
  btn.disabled=true;other.disabled=true;btn.textContent='Publishing…';
  try{
-  const r=await fetch('/api/v1/uploads/publish',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:btn.dataset.id,visibility})});
+  const r=await fetch('/api/v1/uploads/publish',{method:'POST',headers:{'Content-Type':'application/json','X-Panda-CSRF':'1'},body:JSON.stringify({id:btn.dataset.id,visibility})});
   if(!r.ok){throw new Error((await r.text())||('HTTP '+r.status))}
   const d=await r.json();
   status.textContent=statusText;

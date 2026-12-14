@@ -1,7 +1,7 @@
 ---
 name: dataviz
 description: Use this skill whenever you are about to create ANY chart, graph, plot, dashboard, or data visualization, in ANY output medium — an HTML or React artifact, inline SVG, plotting code in any library (matplotlib, plotly, d3, Recharts, …), an image/PNG you will render and upload, or a chart shared into Slack. Read it BEFORE writing the first line of chart code, choosing chart colors, building a stat tile / meter / KPI row, or laying out a dashboard. When the destination is a first-party document connector (host-designated, never self-described) that renders live charts, hand it the rows (inline, or as an uploaded data file the chart cites) rather than a rendered PNG/SVG — a picture of a chart loses hover, data inspection and per-value comments. Produces visualizations that read as one system — elegant, accessible, consistent in light and dark — using a brand-neutral placeholder palette you swap for your own. Teaches a design-system-agnostic method: a form heuristic, a color formula with a runnable validator, mark specs, and interaction rules. A validated default palette is documented in `references/palette.md` — swap that file's values for your brand's. Triggers on: "chart", "graph", "plot", "data viz", "visualization", "dashboard", "analytics", "visualize data", "categorical colors", "sequential / diverging palette", "stat tile", "sparkline", "heatmap", "legend", "axis", "tooltip", "chart colors", "color by series",
-"chartkit", "render a chart", "plot the results".
+"render a chart", "plot the results".
 ---
 
 # Data Visualization
@@ -21,51 +21,25 @@ brand, read that file's structure and substitute its values - touch nothing else
 > The single most important habit: **the color part is computable, so compute it.**
 > Never eyeball whether a palette is colorblind-safe - run `scripts/validate_palette.js`.
 
-## In this repository: two chart media
+## In this repository: interactive HTML reports
 
-ethpandaops/panda has two distinct chart media — apply the method to the one you're
-producing:
-
-**1. chartkit PNG charts.** The sandbox Python library renders publication-quality
-**static PNGs via librsvg** (`sandbox/ethpandaops/ethpandaops/chartkit/GUIDE.md`,
-reachable in-sandbox via `ck.guide()`, plus `panda docs chartkit`). The library owns
-marks, axes, ticks, and layout, so the generic procedure collapses to:
-
-| Generic step | In chartkit |
-|---|---|
-| 1. Pick the form | Pick the `ck.*` function: distribution → `histogram`/`box` · over time → `line`/`area` · compare categories → `bar` · 2-D density → `heatmap` · correlation → `scatter` · spans → `waterfall` · headline → `stats=[...]` · escape hatch → `custom()` |
-| 2–3. Assign & validate color | **Don't hand-pick colors.** The theme presets (default, `warm`, `dim`) own the palette. Only run the validator when defining a *new* multi-series categorical palette — and prefer secondary encoding (direct labels, which chartkit supplies) over color-alone identity |
-| 4. Mark specs | Enforced by the library — pass raw data, never coordinates |
-| 5. Hover layer | **N/A for the image** — a chartkit chart is a static PNG; invest in `title` (the finding), `chart_title`, `subtitle`, `stats`, `notes` instead |
-| 6. Dark mode | `theme="dim"` preset — never an automatic flip |
-| 7. Render and look | `.save(path)`, then open the PNG and eyeball it |
-
-chartkit-owned facts (two titles, `scope=`/`source=` provenance, units on axes,
-no relative time, no data duplication) are owned by the chartkit GUIDE — follow
-`ck.guide()`; chartkit-specific design guidance (form choice, color jobs,
-anti-patterns) is owned by `runbooks/chartkit_chart_design.md`.
-
-**2. Hand-built interactive HTML reports.** Self-contained HTML pages with inline
+panda's data commands return rows (`--json`); charts are drawn by you, with whatever
+tools you have, from that output. The chart medium built in this repository is the
+**hand-built interactive HTML report**: self-contained HTML pages with inline
 SVG charts, filter chips, sortable tables, stat-tile/KPI rows, and light/dark theme
 toggles. Three worked instances live in this repo: `tests/eval/scripts/report_template.html`
 (the eval qualification report — trend/scatter/swarm/matrix renderers, shared
 tooltip, dark tokens kept in sync with light; iterate on it with this skill),
-`runbooks/devnet_bug_board_html.md` (the devnet bug board, sandbox-rendered), and
-narrative investigation teardowns (editorial headline, annotated diagram-SVGs and
-fully direct-labeled comparison panels, published via storage — e.g. the
-glamsterdam-devnet-8 teardown; those figures sit in interaction.md's
+`runbooks/devnet_bug_board_html.md` (the devnet bug board, rendered by a local
+script), and narrative investigation teardowns (editorial headline, annotated
+diagram-SVGs and fully direct-labeled comparison panels, shared with `panda upload` —
+e.g. the glamsterdam-devnet-8 teardown; those figures sit in interaction.md's
 published-snapshot exemption). Here the generic method below applies **in full**: the
 form heuristic, the color formula with the validator, mark specs for the inline SVG
 marks, the interaction layer (crosshair/tooltip, filters, hit targets), and dark mode
-as its own selected palette. chartkit PNGs embedded in a report stay static —
+as its own selected palette. Static chart images embedded in a report stay static —
 interactivity lives in the report shell (filters, tables, theme toggle), never inside
-the chart images.
-
-Validated with `scripts/validate_palette.js`: chartkit's network palette
-(`#2f6db0 #8e44ad #cf6a1a #1f9b7a`, order as coded) FAILS CVD separation for the
-adjacent purple↔blue pair (deutan ΔE 1.1). Reordered
-`#2f6db0 #cf6a1a #8e44ad #1f9b7a` passes all checks — when building a multi-series
-chart that needs all four, use the passing order or direct-label every series.
+the images.
 
 ## The procedure - do these in order
 

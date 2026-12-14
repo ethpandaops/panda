@@ -79,7 +79,6 @@ func activeNetworksTestServer(t *testing.T) *httptest.Server {
 		}
 
 		assert.Equal(t, "networks://active", r.URL.Query().Get("uri"))
-		assert.Equal(t, "cli", r.URL.Query().Get("client_context"))
 
 		w.Header().Set("Content-Type", "application/json")
 		err := json.NewEncoder(w).Encode(activeNetworksResponse{

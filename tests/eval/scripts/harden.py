@@ -15,9 +15,8 @@ clean tree.
 
 It builds panda from the candidate source and runs it as a LOCAL scratch server (default
 :2481), derived from your ~/.config/panda/config.yaml (hosted proxy + datasources work as
-is; sandbox callbacks go via host.docker.internal). Embeddings cache under ~/.panda/harden
-so restarts are ~7s and offline. Go edits rebuild+restart the server; sandbox-API edits
-rebuild the image and are picked up live. Your real stack on :2480 is untouched.
+is). Embeddings cache under ~/.panda/harden so restarts are ~7s and offline. Go edits
+rebuild+restart the server. Your real stack on :2480 is untouched.
 """
 
 from __future__ import annotations
@@ -31,7 +30,7 @@ import time
 from pathlib import Path
 
 from cases.loader import load_test_cases
-from config.settings import DEFAULT_EVALUATOR_MODEL, DEFAULT_SUBJECTS, grader_for
+from config.settings import DEFAULT_EVALUATOR_MODEL, default_subjects, grader_for
 from harden.auditor import CodexAuditor
 from harden.journal import DEFAULT_NAME as JOURNAL_NAME
 from harden.journal import Journal
@@ -161,7 +160,7 @@ def main() -> None:
         help="drop cases carrying any of these tags (repeatable, comma-ok)",
     )
     ap.add_argument(
-        "--subject", action="append", default=[], help="provider/model:route (repeatable)"
+        "--subject", action="append", default=[], help="provider/model:route (repeatable; default $EVAL_SUBJECT)"
     )
     ap.add_argument("--proposer-model", default="gpt-5.5")
     ap.add_argument("--reasoning-effort", default="xhigh")
@@ -315,7 +314,7 @@ def main() -> None:
     os.environ.setdefault("PROMPTFOO_PYTHON", sys.executable)
     eval_dir = str(Path(__file__).resolve().parents[1])
 
-    subject_specs = args.subject or DEFAULT_SUBJECTS
+    subject_specs = args.subject or default_subjects()
     grader = args.grader or grader_for(args.judge_model)
     proposer = CodexProposer(
         repo_dir,

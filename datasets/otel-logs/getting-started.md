@@ -1,4 +1,4 @@
-OpenTelemetry logs stored in ClickHouse, table `{db}.otel_logs`. The database differs per deployment: resolve `{db}` from the datasource's otel-logs dataset params (`database: ...` in `datasources://` or the sandbox datasource env), falling back to the datasource's default database.
+OpenTelemetry logs stored in ClickHouse, table `{db}.otel_logs`. The database differs per deployment: resolve `{db}` from the datasource's otel-logs dataset params (`database: ...` in `datasources://` or `panda datasets`), falling back to the datasource's default database.
 
 How the rows are keyed depends on the deployment shape (the live placement
 section above shows which datasources carry this dataset here):

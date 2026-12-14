@@ -64,7 +64,7 @@ Possible fixes, in rough order of impact:
 
 - **Examples** (`modules/clickhouse/examples.yaml`) — add a query example showing the correct table and pattern. Best for "which table do I use for X?" ambiguities.
 - **Runbooks** (`runbooks/*.md`) — add or update a runbook with procedural guidance. Best for multi-step cross-cluster workflows.
-- **Search tool / Python API docs** — if the model can't discover the right content, the platform itself might need changes (search behavior, tool descriptions, etc).
+- **Search tool / CLI help / resources** — if the model can't discover the right content, the platform itself might need changes (search behavior, command help text, resource content, etc).
 - **Schema comments** — if a table's purpose is unclear, the fix might be upstream in the CBT/`clickhouse-refined` pipeline, not here. Flag it.
 
 For examples specifically:

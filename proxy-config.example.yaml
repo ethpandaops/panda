@@ -1,5 +1,5 @@
 # Example configuration for the ethpandaops proxy server.
-# The proxy holds datasource credentials and proxies requests from sandbox containers.
+# The proxy holds datasource credentials and proxies datasource requests from panda servers.
 #
 # Usage:
 #   Local dev:  panda-proxy --config proxy-config.yaml
@@ -20,6 +20,14 @@
 #                          (e.g. "ethpandaops" or "ethpandaops:Core")
 # The proxy logs a warning at startup for each entry left unreachable. With
 # auth mode "none" there is no user, so allowed_orgs is not enforced.
+#
+# Each allowed_orgs entry becomes a Cedar permit policy. `authorization.policies`
+# adds Cedar policies of your own; see docs/deployments.md for the schema.
+# authorization:
+#   policies: |
+#     @id("members-only")
+#     forbid (principal, action, resource)
+#       unless { principal in Group::"example-access" };
 
 server:
   # Address to listen on
@@ -53,6 +61,18 @@ auth:
   #     client_id: "panda-proxy"
   #   - issuer_url: "https://authentik.example.com/application/o/panda-proxy/"
   #     client_id: "panda-eval"
+  #     # Trust this issuer's principal_type/principal_id claims as the
+  #     # identity policies name (docs/deployments.md). "optional" falls back
+  #     # to the subject for tokens without them; "required" rejects those.
+  #     principal_claims: optional
+  #     # Tokens for this client must carry a delegation assertion from hosted
+  #     # panda; its permissions cap every decision (docs/deployments.md). A
+  #     # token whose audiences also match a client without delegation is
+  #     # rejected.
+  #     # delegation:
+  #     #   issuer: "https://panda.example.com"
+  #     #   jwks_url: "https://panda.example.com/keys"
+  #     #   audience: "panda-proxy"
 
   # GitHub OAuth app config (required when mode is "oauth")
   # github:
@@ -93,7 +113,9 @@ auth:
   #   default:
   #     tagline: "You can close this window and return to your terminal."
 
-# ClickHouse clusters
+# ClickHouse clusters. Every request is sent with readonly=2 (reads and
+# settings changes only), which ClickHouse refuses for a user whose profile
+# has readonly=1: use a user with readonly=0 or readonly=2.
 clickhouse:
   - name: clickhouse-raw
     description: "Raw ClickHouse cluster with raw Ethereum event data"
@@ -160,7 +182,8 @@ clickhouse:
   #       params: { database: otel }
   #       notes: "Local Kurtosis devnet logs."
 
-# Prometheus instances
+# Prometheus instances. Only the query and metadata read APIs are forwarded
+# (docs/deployments.md).
 prometheus:
   - name: platform
     description: "Platform Prometheus/VictoriaMetrics instance"
@@ -178,16 +201,6 @@ prometheus:
     allowed_orgs:
       - ethpandaops
 
-# Loki instances
-loki:
-  - name: primary
-    description: "Primary Loki instance"
-    url: "${LOKI_URL}"
-    username: "${LOKI_USERNAME}"
-    password: "${LOKI_PASSWORD}"
-    allowed_orgs:
-      - ethpandaops
-
 # Benchmarkoor: execution-client benchmark results (read-only API key, bmk_...)
 # benchmarkoor:
 #   - name: production
@@ -197,43 +210,6 @@ loki:
 #     api_key: "${BENCHMARKOOR_API_KEY}"
 #     allowed_orgs:
 #       - "*"
-
-# Compute: ephemeral-sandbox control plane (core ethpandaops members only).
-# The proxy verifies the caller's OIDC token, gates access via allowed_orgs, and
-# forwards that same token to the backend, which validates it directly and
-# derives the user from it. No service token is configured here.
-# compute:
-#   - name: production
-#     description: "ethPandaOps compute sandboxes"
-#     url: "${COMPUTE_URL}"
-#     allowed_orgs:
-#       - ethpandaops:Core
-
-# Devnet service relay: spamoor and assertoor APIs on every devnet, reached as
-# https://{service}.{devnet}.{domain_suffix}. Requests run as the caller: the
-# proxy exchanges the caller's token at the IdP for a token of the identity
-# client (Authentik JWT federation; that application's policy decides who may
-# get a devnet token at all), then trades it for the devnet authenticatoor's
-# JWT at auth.{devnet}/{authenticatoor_provider}/token, where the devnet's
-# grants decide which services and features it unlocks. Callers the IdP or
-# the devnet refuses, and devnets without oidc.bearer, are relayed anonymously
-# (public reads only). The proxy holds no devnet credential. Without identity,
-# every request is anonymous. allowed_orgs decides who may use the relay at all
-# ("*": every authenticated user; empty: nobody).
-# devnet_services:
-#   # domain_suffix: "ethpandaops.io"
-#   identity:
-#     token_url: "https://authentik.example/application/o/token/"
-#     client_id: "devnet-authenticatoor"
-#     # authenticatoor_provider: "authentik"
-#     # scopes: [openid, email, profile, groups]
-#   services:
-#     - name: spamoor
-#       description: "Devnet transaction spammers"
-#       allowed_orgs: ["*"]
-#     - name: assertoor
-#       description: "Devnet test runner"
-#       allowed_orgs: ["*"]
 
 # Ethereum node API access (beacon and execution nodes)
 # Single credential pair for all bn-*.srv.*.ethpandaops.io and rpc-*.srv.*.ethpandaops.io endpoints
@@ -277,10 +253,56 @@ loki:
 #     # redis_url: "redis://localhost:6379"
 
 # GitHub API (optional — enables triggering GitHub Actions workflows)
+# Authenticate with either a token or a GitHub App; if both are set, token is
+# used. The App needs the "Actions: read and write" repository permission and
+# must be installed on ethpandaops/eth-client-docker-image-builder. The proxy
+# mints installation tokens limited to that repository with actions:write,
+# caches them, and refreshes them 5 minutes before they expire.
 # github:
 #   token: "${GITHUB_TOKEN}"  # PAT or app token with actions:write permission
+#   # app:
+#   #   app_id: "${GITHUB_APP_ID}"
+#   #   installation_id: "${GITHUB_APP_INSTALLATION_ID}"
+#   #   # PEM or base64-encoded PEM. A PEM with newlines cannot be substituted
+#   #   # into a quoted value, so pass it base64-encoded or use private_key_file.
+#   #   private_key: "${GITHUB_APP_PRIVATE_KEY}"
+#   #   # private_key_file: /etc/panda-proxy/github-app.pem
 #   allowed_orgs:             # who may trigger builds/workflows
 #     - ethpandaops
+#   # Workflows served on /workflows (`panda workflow`). Nothing else can be
+#   # dispatched there: each entry pins the repository, workflow file and ref,
+#   # and callers may pass only the inputs listed, each with exactly one of
+#   # value (fixed), enum, pattern (whole value) or schema (JSON Schema, with
+#   # format json or yaml). Unlisted inputs keep the workflow's default.
+#   # Repositories must belong to the App installation's owner. Who may
+#   # dispatch or read each workflow is set in authorization.policies, e.g.
+#   #   permit (principal in Group::"example-org:Core",
+#   #           action in [Action::"dispatch", Action::"read"],
+#   #           resource == Workflow::"integration-tests");
+#   workflows:
+#     - id: integration-tests
+#       description: Run the integration suite against chosen client images
+#       repository: example-org/tests
+#       workflow: integration.yaml
+#       ref: main
+#       inputs:
+#         tool_version: { value: "example-org/tool@main" }
+#         mode: { enum: ["fast", "full"] }
+#         client_config:
+#           format: yaml
+#           max_length: 8192
+#           schema:
+#             type: array
+#             items:
+#               type: object
+#               required: [client]
+#               additionalProperties: false
+#               properties:
+#                 client: { type: string }
+#                 build_args:
+#                   type: object
+#                   additionalProperties: false
+#                   properties: { baseimage: { type: string }, tag: { type: string } }
 
 # Uploads (optional — the publish target for `panda upload`). Private previews
 # stay in the local server; this bucket holds only files the user chose to make

@@ -52,7 +52,9 @@ func (a *Auditor) Middleware() func(http.Handler) http.Handler {
 			// full payload upstream. The capped buffer fills as the downstream
 			// handler reads the body.
 			var reqBody *cappedBuffer
-			if a.logRequestBody && r.Body != nil {
+			// Workflow inputs are free text a caller may paste secrets into;
+			// the entry records the workflow, action and outcome instead.
+			if a.logRequestBody && r.Body != nil && extractDatasourceType(r.URL.Path) != "workflows" {
 				reqBody = &cappedBuffer{limit: a.maxBodyBytes}
 				r.Body = readCloser{Reader: io.TeeReader(r.Body, reqBody), Closer: r.Body}
 			}
@@ -63,6 +65,9 @@ func (a *Auditor) Middleware() func(http.Handler) http.Handler {
 			if a.logResponseBody {
 				wrapped.bodyCapture = &cappedBuffer{limit: a.maxBodyBytes}
 			}
+
+			ctx, decision := withAuthzDecision(r.Context())
+			r = r.WithContext(ctx)
 
 			// Call next handler.
 			next.ServeHTTP(wrapped, r)
@@ -87,6 +92,12 @@ func (a *Auditor) Middleware() func(http.Handler) http.Handler {
 				if len(proxyUser.Groups) > 0 {
 					fields["groups"] = proxyUser.Groups
 				}
+
+				if d := proxyUser.Delegation; d != nil {
+					fields["delegation_client"] = d.Client
+					fields["delegation_grant"] = d.Grant
+					fields["delegation_permissions"] = d.Permissions
+				}
 			} else if authUser := simpleauth.GetAuthUser(r.Context()); authUser != nil {
 				fields["subject"] = authUser.Subject
 				fields["username"] = authUser.Username
@@ -94,6 +105,14 @@ func (a *Auditor) Middleware() func(http.Handler) http.Handler {
 				if len(authUser.Groups) > 0 {
 					fields["groups"] = authUser.Groups
 				}
+			}
+
+			if decision.Action != "" {
+				fields["authz_principal"] = decision.Principal
+				fields["authz_action"] = decision.Action
+				fields["authz_resource"] = decision.Resource
+				fields["authz_allowed"] = decision.Allowed
+				fields["authz_policies"] = decision.Policies
 			}
 
 			if ds := r.Header.Get(handlers.DatasourceHeader); ds != "" {

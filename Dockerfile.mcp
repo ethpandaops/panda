@@ -43,8 +43,8 @@ COPY --from=builder /ethpandaops-panda-server /usr/local/bin/ethpandaops-panda-s
 RUN addgroup -g 1000 panda && \
     adduser -u 1000 -G panda -D panda
 
-# Pre-create data directories with correct ownership.
-RUN mkdir -p /data/storage /data/cache && chown panda:panda /data/storage /data/cache
+# Pre-create the cache directory with correct ownership.
+RUN mkdir -p /data/cache && chown panda:panda /data/cache
 
 # Entrypoint runs as root to fix volume ownership, then drops to panda.
 COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh

@@ -1,6 +1,6 @@
 ---
 name: Check Devnet Health with Prometheus
-description: Read the metrics lane of devnet health — discover Prometheus datasources and metric names (prometheus.list_datasources, get_label_values on __name__), scope every selector to the shared devnets datasource's network label (network="<devnet>"), inspect labels before filtering, then run bounded PromQL (query, query_range) for service liveness (up), peer counts, restarts, and CPU/memory/disk pressure. Use when a devnet question is about metrics — is a node scraped and up, how many peers, is a service resource-starved — rather than chain state or logs.
+description: Read the metrics lane of devnet health — discover Prometheus datasources and metric names (panda prometheus list-datasources, label-values on __name__), scope every selector to the shared devnets datasource's network label (network="<devnet>"), inspect labels before filtering, then run bounded PromQL (query, query-range) for service liveness (up), peer counts, restarts, and CPU/memory/disk pressure. Use when a devnet question is about metrics — is a node scraped and up, how many peers, is a service resource-starved — rather than chain state or logs.
 tags: [prometheus, promql, metrics, devnet, health, monitoring]
 triggers:
   - check devnet node metrics with prometheus
@@ -29,14 +29,15 @@ Cited metric readings and what they support — each reading is an evidence item
 
 ```yaml
 - source: prometheus
-  ref: "query_range(ds, 'up{network=\"glamsterdam-devnet-6\",job=\"beacon\"}', '30s', start='2026-07-01T10:40:00Z', end='2026-07-01T11:40:00Z')"
+  ref: "panda prometheus query-range devnets 'up{network=\"glamsterdam-devnet-6\",job=\"beacon\"}' --step 30s --start 2026-07-01T10:40:00Z --end 2026-07-01T11:40:00Z"
   at: "2026-07-01T10:40Z-11:40Z"
   detail: "cl-3 target up==0 from 10:41Z; all other targets up==1"
 ```
 
 ## Procedure
 
-Python below is a shape to adapt — substitute the datasource, terms, and window.
+Commands below are a shape to adapt — substitute the datasource, terms, and window.
+Add `--json` to any of them to pipe the result into `jq`.
 
 1. **Discover the datasource, then the network label.** Never assume one exists or
    guess its name — list them first. Public devnets are NOT one datasource per
@@ -46,33 +47,30 @@ Python below is a shape to adapt — substitute the datasource, terms, and windo
    mixes networks. If more than one datasource plausibly matches, stop and surface the
    candidates.
 
-   ```python
-   from ethpandaops import prometheus
-   names = [d["name"] for d in prometheus.list_datasources()]
-   datasource = "devnets"                                   # the shared devnet datasource; stop if ambiguous
-   network = "glamsterdam-devnet-6"                          # confirm it exists as a label value:
-   prometheus.get_label_values(datasource, "network", contains=network, limit=20)
+   ```bash
+   panda prometheus list-datasources                       # pick the shared devnet datasource; stop if ambiguous
+   panda prometheus label-values devnets network --contains glamsterdam-devnet-6 --limit 20   # confirm the network label value exists
    ```
 
 2. **Discover metric names before writing PromQL.** Client metric names differ per
    client and version — filter `__name__` by the concept, don't recall names from
    memory:
 
-   ```python
-   prometheus.get_label_values(datasource, "__name__", contains="peer", limit=50)
+   ```bash
+   panda prometheus label-values devnets __name__ --contains peer --limit 50
    ```
 
 3. **Inspect labels before filtering** so selectors use labels that exist in this
-   deployment: `prometheus.get_labels(datasource)`, then
-   `prometheus.get_label_values(datasource, "<label>")`.
+   deployment: `panda prometheus labels <datasource>`, then
+   `panda prometheus label-values <datasource> <label>`.
 
-4. **Query bounded.** `prometheus.query(datasource, promql)` for current state;
-   `prometheus.query_range(datasource, promql, step, start=start, end=end)` for
-   trends — `step` comes before the window bounds, and `start`/`end` take RFC3339
-   timestamps or `now`-relative forms like `"now-1h"` (a bare offset like `"-1h"` is
-   rejected); prefer RFC3339 in citations so the evidence re-derives. Keep the window to the
-   incident, and search the examples index for "prometheus" query patterns rather
-   than inventing them.
+4. **Query bounded.** `panda prometheus query <datasource> '<promql>'` for current
+   state; `panda prometheus query-range <datasource> '<promql>' --step 30s --start
+   <start> --end <end>` for trends — `--step` is required, and `--start`/`--end` take
+   RFC3339 timestamps, unix seconds, or `now`-relative forms like `now-1h` (a bare
+   offset like `-1h` is rejected); prefer RFC3339 in citations so the evidence
+   re-derives. Keep the window to the incident, and search the examples index for
+   "prometheus" query patterns rather than inventing them.
 
 5. **Start from `up`.** It is the universal scrape-liveness signal, but on the shared
    datasource always scope it: `up{network="<devnet>"}` — a bare `up` mixes every
@@ -80,7 +78,7 @@ Python below is a shape to adapt — substitute the datasource, terms, and windo
    missing series means the target isn't configured or the metric never existed.
    Counter resets on `process_*`/uptime-style metrics indicate restarts. `up` (and
    other universal metrics) are known signals — you don't need to rediscover them, and
-   a `contains="up"` filter buries the exact `up` among many names that contain it.
+   a `--contains up` filter buries the exact `up` among many names that contain it.
 
 ## Rules
 

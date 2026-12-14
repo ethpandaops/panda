@@ -4,34 +4,32 @@ This file provides guidance to coding agents working in this repository.
 
 ## Project Overview
 
-ethpandaops/panda is a server + proxy system for Ethereum analytics. The server is the only product API boundary, runs sandboxed Python locally, and delegates credentialed upstream access to a separate proxy.
+ethpandaops/panda is a server + proxy system for Ethereum analytics. The server is the only product API boundary for `panda` and MCP clients, and delegates credentialed upstream access to a separate proxy.
 
 The architecture is:
 - `panda` talks to `server`
 - `server` routes through `proxy`/`proxies`
 - each `proxy` talks to the datasources it advertises
 
-Modules provide integration-specific metadata and behavior for ClickHouse, Prometheus, Loki, Dora, Forky, Ethnode, CBT, and block archive.
+Modules provide integration-specific metadata and behavior for ClickHouse, Prometheus, Dora, Forky, Ethnode, EVM, CBT, Benchmarkoor, Tracoor, and block archive.
 
 See `docs/architecture.md` for the canonical boundary definition.
 
 ## Architectural Guardrails
 
-- `server` is the only public/runtime API boundary for `panda`, MCP clients, and sandbox code
-- sandboxed Python calls back into `server`, never directly into `proxy`
+- `server` is the product API boundary for `panda` and MCP clients
 - `proxy` is a thin credentialed upstream gateway, not a product operations API
-- module behavior is exposed through `execute_python`, resources, docs, and search; do not add per-module MCP tools
-- datasource identity is owned by the proxy route that advertised it; modules initialize from proxy discovery
-- rendered content never branches on caller identity: resource handlers receive a `surface.Dialect` and spell invocations through its vocabulary (`pkg/surface`); never add `if cli/mcp` conditionals to content code
+- module behavior is exposed through server operations, CLI commands, examples, resources, and search; agents reach it through the operation catalog, never through new MCP tools
+- datasource identity is owned by the proxy route that advertised it; the server has no datasource view of its own and reads every datasource as the caller of the request
+- rendered content (resources, examples, getting-started, error hints) is written in CLI voice: it tells the reader which `panda` command to run
 
 ## Supported Deployment Modes
 
-Only two deployment modes are supported:
+Three deployment modes are supported:
 
 1. all local: `panda -> local server -> local proxy`
 2. local server + hosted proxy: `panda -> local server -> hosted proxy`
-
-In both modes, sandbox code still executes locally and calls back into local `server`.
+3. hosted panda for agents: `agent -> hosted server -> proxy` (see `docs/architecture.md`)
 
 ## Commands
 
@@ -40,13 +38,12 @@ In both modes, sandbox code still executes locally and calls back into local `se
 make build                    # Build panda-server + panda
 make build-proxy             # Build standalone proxy binary
 make docker                   # Build Docker image
-make docker-sandbox           # Build sandbox container image
 make install                  # Install panda-server + panda binaries into GOBIN
 
 # Test
 make test                     # Run tests with race detector
 make test-coverage            # Run tests with coverage report
-go test -race -v ./pkg/sandbox/...  # Run tests for a single package
+go test -race -v ./pkg/server/...   # Run tests for a single package
 
 # Lint and format
 make lint                     # Run golangci-lint (v2 config)
@@ -61,9 +58,8 @@ docker compose up -d          # Full local stack: server + proxy
 # CLI (requires a running server)
 ./panda datasources                          # List available datasources
 ./panda schema                               # Show ClickHouse table schemas
-./panda docs                                 # Show Python API docs
-./panda execute --code 'print("hello")'      # Execute Python in sandbox
-./panda session list                         # Manage sandbox sessions
+./panda clickhouse query-raw <datasource> "SELECT 1"  # Run a ClickHouse query
+./panda upload report.html                   # Share a file via a preview page
 ./panda search examples "block count"        # Semantic search examples
 ./panda search runbooks "finality delay"     # Semantic search runbooks
 
@@ -79,72 +75,64 @@ uv run python -m scripts.repl
 
 ### Key Components
 
-- **App kernel** (`pkg/app/`): Shared server-side initialization for the module registry, proxy client, sandbox, cartographoor, and search indices
-- **Server** (`pkg/server/`, `cmd/server/`): Control plane for MCP (SSE + streamable-http), product HTTP API, resource/tool registration, and sandbox orchestration
+- **App kernel** (`pkg/app/`): Shared server-side initialization for the module registry, proxy client, cartographoor, and search indices
+- **Server** (`pkg/server/`, `cmd/server/`): Product HTTP API for `panda`, the MCP endpoint (SSE + streamable-http), and resource/tool registration
 - **CLI** (`pkg/cli/`, `cmd/panda/`): HTTP client for the server API with human-friendly output
 - **Credential proxy** (`pkg/proxy/`, `cmd/proxy/`): Trust boundary that holds datasource credentials and executes raw upstream requests on behalf of the server
-- **Storage** (`pkg/storage/`): Local file storage for sandbox outputs, backed by afero filesystem
-- **Sandbox** (`pkg/sandbox/`): Data plane that executes Python in isolated containers (Docker for dev, gVisor for production, `none` to disable execution)
 - **Modules** (`modules/`): Per-integration packages that provide config, examples, docs, resources, and server-side operation behavior
 
 ### Data Flow
 
-1. `panda` or an MCP client connects to `server`
-2. `server` builds a credential-free sandbox environment with server runtime tokens and datasource metadata
-3. sandbox code calls back into `server` for operations and storage
-4. `server` stores uploaded files locally via the storage service (`~/.panda/data/storage/`)
-5. `server` routes through the proxy client/router for credentialed upstream access to ClickHouse, Prometheus, Loki, Ethnode, Benchmarkoor, compute, and devnet services (spamoor, assertoor)
+1. `panda` calls `server` operations over the product HTTP API; MCP clients call `search`, `query` and `trigger` on `/mcp`, which run the same server operations
+2. `server` runs the operation through the owning module
+3. `server` routes through the proxy client/router for credentialed upstream access to ClickHouse, Prometheus, Ethnode, and Benchmarkoor
 
 ### Module System
 
-Fifteen compiled-in modules are registered in `pkg/app/app.go`:
+Eleven compiled-in modules are registered in `pkg/app/app.go`:
 - `clickhouse`
 - `prometheus`
-- `loki`
 - `dora`
 - `forky`
 - `ethnode`
-- `evm`
 - `cbt`
 - `benchmarkoor`
-- `compute`
-- `devnet` (spamoor/assertoor API relay; the proxy acts as the caller via an IdP token exchange)
 - `tracoor`
 - `block_archive`
+- `evm`
 - `datasets` (dataset knowledge packs, lives in `datasets/` at the repo root)
-- `chartkit` (docs-only; surfaces the chartkit sandbox charting library's Python docs + examples)
 
 Each module implements `module.Module` in `pkg/module/module.go`. Optional capability interfaces live alongside it in `pkg/module/module.go`.
-- `ProxyAware` — receives proxy client for proxy-backed operations
-- `ProxyDiscoverable` — initializes from discovered datasources
+- `CallerAware` — receives `module.Caller`, which lists the caller's datasources and runs ClickHouse queries as the caller
 - `CartographoorAware` — receives network discovery client
-- `DefaultEnabled` — activates without explicit config (e.g., dora)
-- provider interfaces such as sandbox env, datasource info, examples, Python docs, and resources are optional and capability-based
+- provider interfaces such as examples and resources are optional and capability-based
 
-Datasource identity is owned by the proxy that advertised it. Modules that implement `ProxyDiscoverable` initialize from discovered datasources. The proxy client refreshes datasource info every 60 seconds by default (the embedded local proxy polls every 5 seconds).
+Every compiled-in module is initialized. Datasource identity is owned by the proxy that advertised it. The server asks each proxy's `GET /datasources` as the caller of a request, caches the answer per caller for 15 seconds, and routes each datasource request to the proxy that lists it for that caller; a datasource more than one proxy lists is unavailable.
 
 ### Server Startup Order
 
 1. Module registry (register all compiled-in modules, no init yet)
-2. Sandbox service
-3. Proxy client/router (initial datasource discovery + background refresh every 60s by default; embedded local proxy every 5s)
-4. Module initialization (proxy discovery or DefaultEnabled)
-5. Inject proxy into `ProxyAware` modules and start modules
-6. Cartographoor client
-7. Semantic search runtime
-8. MCP tool registry: `execute_python`, `manage_session`, `search`
-9. MCP resource registry
-10. Background discovery refresh armed (module activation/resource registration for datasources that appear later; inert during build)
-11. Product HTTP API
+2. Proxy client/router (reachability and embedding discovery with the server's own credentials, refreshed every 60s by default; embedded local proxy every 5s)
+3. Module initialization (every compiled-in module) and start
+4. Cartographoor client
+5. Semantic search runtime
+6. `module.Caller` wired into `CallerAware` modules, then the MCP resource registry
+7. Product HTTP API and the agent MCP surface (`search`, `query`, `trigger`)
 
 ### Public Surfaces
 
-MCP tools (exactly 3 — this is intentional and must not be expanded; do not add new MCP tools):
-- `execute_python`
-- `manage_session`
-- `search`
+MCP tools are exactly these three in every mode, with the same names, schemas, annotations and server instructions, built by one function (`newAgentMCPServer` in `pkg/server/agent.go`):
+- `search` — catalog operations with their arguments, plus examples, runbooks, EIPs and consensus specs; optional `type`, `category`, `dataset`, `tag`, `status`, `fork` and `limit` narrow the knowledge results
+- `query` — run a read operation from the catalog
+- `trigger` — run an operation with side effects, such as starting a workflow
 
-All module functionality is exposed to MCP clients through `execute_python`. Modules that want to be usable in an MCP context must provide Python libraries, examples, and documentation so that the LLM can generate Python code that queries the module's datasources via the sandbox. There are no per-module MCP tools — the Python sandbox is the universal interface.
+Do not add MCP tools. A new agent capability is a new entry in `operationCatalog` (`pkg/server/agent.go`) backed by a server operation, marked `Trigger` when it has side effects and with the resource a hosted connection needs (a datasource type, Ethereum nodes, workflows, or the `faucet` or `uploads` feature); agents find it with `search` and run it with `query` or `trigger`. Deleting published uploads stays in the `panda` CLI, where it is confirmed interactively.
+
+Who an agent acts for depends on the mode:
+- local (no `hosted:` config): the person running the server. Read and trigger are allowed, `trigger` is always listed, nothing is recorded, and operations run with the server's own proxy credentials. The local server also serves MCP resources.
+- hosted (`hosted:` config): the agent's connection. Operations run as the person, capped by the permissions the person granted the connection (all data or chosen datasources, workflows, and the `ethnode`, `faucet` and `uploads` features); `search` offers only operations the connection can use, calls outside them fail with 403 before reaching the proxy, and `trigger` is listed only for connections with a workflow, `faucet` or `uploads`; every call is recorded on the connection; requests without a connection fail. The same operations are on `/api/v1/search` and `/api/v1/operations/{id}`.
+
+Module behavior is exposed through server operations, CLI commands, examples, resources, and search, and rendered content tells the reader which `panda` command to run. There are no per-module MCP tools.
 
 CLI commands and groups include:
 - `auth`
@@ -156,24 +144,25 @@ CLI commands and groups include:
 - `config`
 - `datasets`
 - `datasources`
-- `docs`
+- `devnets`
 - `dora`
 - `ethnode`
-- `execute`
+- `evm` (faucet claims and local wallets)
 - `forky`
 - `getting-started`
 - `init`
-- `loki`
+- `networks`
 - `prometheus`
+- `read`
 - `resources`
 - `schema`
 - `search`
 - `server`
-- `session`
 - `tracoor`
 - `upgrade`
 - `upload`
 - `version`
+- `workflow` (dispatch allowlisted GitHub Actions workflows)
 
 The proxy is a separate binary, built with `make build-proxy`.
 
@@ -214,17 +203,6 @@ local_proxy:
       database: "otel"
       autodiscover: true
       autodiscover_interval: 10s
-
-storage:
-  base_dir: "~/.panda/data/storage"
-
-sandbox:
-  backend: docker|gvisor|none   # "none" disables execute_python (no runtime; image not required)
-  image: "ethpandaops-panda-sandbox:latest"
-  sessions:
-    enabled: true
-    ttl: 30m
-    max_sessions: 50
 ```
 
 Environment variables are substituted using `${VAR_NAME}` or `${VAR_NAME:-default}` syntax.
@@ -244,11 +222,7 @@ pkg/
   module/          # Module interface and registry
   server/          # Server builder, HTTP API, MCP transport
   proxy/           # Proxy client/server, auth, handlers
-  storage/         # Local file storage (afero-backed)
-  sandbox/         # Sandboxed execution backends and sessions
-  tool/            # MCP tool definitions and handlers
   resource/        # MCP resource definitions
-  surface/         # Client surface dialects (MCP, CLI) for rendered content
   auth/            # OAuth/JWT client and storage
   embedding/       # Remote embedding client for semantic search
   config/          # Configuration loading and validation
@@ -258,19 +232,15 @@ datasets/          # Dataset knowledge packs (content-only module)
 modules/
   clickhouse/      # ClickHouse module
   prometheus/      # Prometheus module
-  loki/            # Loki module
   dora/            # Dora module
   forky/           # Forky module
   ethnode/         # Ethnode module
+  evm/             # EVM module (faucet, wallets)
   cbt/             # CBT module
   benchmarkoor/    # Benchmarkoor module
-  compute/         # Compute module
-  devnet/          # Devnet service relay module (spamoor, assertoor)
-  evm/             # EVM module
   tracoor/         # Tracoor module
   block_archive/   # Block archive module
 runbooks/          # Embedded markdown runbooks
-sandbox/           # Sandbox Docker image
 tests/eval/        # LLM evaluation harness
 docs/              # Deployment architecture docs
 ```
@@ -279,15 +249,13 @@ docs/              # Deployment architecture docs
 
 1. `cp config.example.yaml config.yaml`
 2. `cp proxy-config.example.yaml proxy-config.yaml`
-3. `make docker-sandbox`
-4. `docker compose up -d`
+3. `docker compose up -d`
 
 Main local stack (`docker-compose.yaml`):
 - `server` on port `2480`
 - `proxy` on port `18081`
 
 By default docker compose publishes those ports on `127.0.0.1`.
-File storage is local to the server process (`~/.panda/data/storage/` by default).
 
 ## Deployment
 

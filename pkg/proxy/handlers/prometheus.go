@@ -3,6 +3,7 @@ package handlers
 import (
 	"net/http/httputil"
 	"net/url"
+	"regexp"
 
 	"github.com/sirupsen/logrus"
 )
@@ -17,6 +18,18 @@ type PrometheusConfig struct {
 	Password    string
 }
 
+var prometheusReadEndpoints = &readEndpoints{
+	acceptsPost: map[string]bool{
+		"/api/v1/query":            true,
+		"/api/v1/query_range":      true,
+		"/api/v1/series":           true,
+		"/api/v1/labels":           true,
+		"/api/v1/metadata":         false,
+		"/api/v1/status/buildinfo": false,
+	},
+	labelValues: regexp.MustCompile(`^/api/v1/label/([^/]+)/values$`),
+}
+
 // PrometheusHandler handles requests to Prometheus datasources.
 // The datasource is specified via the X-Datasource header.
 type PrometheusHandler struct {
@@ -28,6 +41,7 @@ func NewPrometheusHandler(log logrus.FieldLogger, configs []PrometheusConfig) *P
 	h := &PrometheusHandler{
 		datasourceHandler: newDatasourceHandler(log, "prometheus", "/prometheus"),
 	}
+	h.endpoints = prometheusReadEndpoints
 
 	for _, cfg := range configs {
 		h.datasources[handlerRouteName(cfg.Name, cfg.RouteName)] = h.createDatasource(cfg)
@@ -50,7 +64,7 @@ func (h *PrometheusHandler) createDatasource(cfg PrometheusConfig) *datasourcePr
 		pr.SetURL(targetURL)
 		pr.SetXForwarded()
 
-		// Remove the sandbox's Authorization header (Bearer token) before adding our own.
+		// Remove the caller's Authorization header (Bearer token) before adding our own.
 		pr.Out.Header.Del("Authorization")
 
 		// Add basic auth if configured.

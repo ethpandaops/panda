@@ -9,15 +9,43 @@ permissions:
   contents: read
 
 jobs:
+  web:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+
+      - name: Enable pnpm
+        run: corepack enable
+
+      - name: Build web app
+        run: make build-web
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: web-dist
+          path: web/dist/
+          retention-days: 1
+          if-no-files-found: error
+
   release:
-    runs-on:
-      - self-hosted-ghr
-      - size-l-x64
+    needs: web
+    runs-on: ubuntu-latest
     permissions:
       contents: write       # create the GitHub release
       packages: write        # push images
       id-token: write        # keyless cosign signing + provenance via OIDC
       attestations: write    # actions/attest-build-provenance
+    outputs:
+      image: ${{ steps.attest.outputs.image }}
+      digests: ${{ steps.attest.outputs.digests }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -37,6 +65,11 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: go.mod
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: web-dist
+          path: web/dist/
 
       - name: Verify module checksums
         run: go mod verify
@@ -59,29 +92,12 @@ jobs:
       # Syft for SBOM generation (GoReleaser shells out to it).
       - uses: anchore/sbom-action/download-syft@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3
 
-      - name: Login to DockerHub
+      - name: Login to GHCR
         uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
         with:
-          username: ${{ secrets.DOCKERHUB_USERNAME }}
-          password: ${{ secrets.DOCKERHUB_TOKEN }}
-
-      - name: Build and push sandbox image
-        run: |
-          TAG=${GITHUB_REF#refs/tags/}
-          # Strip the leading "v" so sandbox tags match goreleaser's
-          # {{ .Version }} convention used for the server and proxy images
-          # (e.g. sandbox-0.31.0, not sandbox-v0.31.0).
-          VERSION=${TAG#v}
-          SHORT_SHA=${GITHUB_SHA::7}
-          LATEST_TAG=${{ steps.meta.outputs.latest_tag }}
-
-          docker buildx build \
-            --platform linux/amd64,linux/arm64 \
-            --file sandbox/Dockerfile \
-            --tag "ethpandaops/panda:sandbox-${VERSION}" \
-            --tag "ethpandaops/panda:sandbox-${VERSION}-${SHORT_SHA}" \
-            --tag "ethpandaops/panda:sandbox-${LATEST_TAG}" \
-            --push .
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
 
       - name: Run GoReleaser
         uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
@@ -115,10 +131,34 @@ jobs:
           TAG=${GITHUB_REF#refs/tags/}
           VERSION=${TAG#v}
           for ref in \
-            "ethpandaops/panda:${VERSION}" \
-            "ethpandaops/panda:server-${VERSION}" \
-            "ethpandaops/panda:proxy-${VERSION}" \
-            "ethpandaops/panda:sandbox-${VERSION}"; do
+            "ghcr.io/ethpandaops/panda:${VERSION}" \
+            "ghcr.io/ethpandaops/panda:server-${VERSION}" \
+            "ghcr.io/ethpandaops/panda:proxy-${VERSION}"; do
             echo "Signing ${ref}"
             cosign sign --recursive "${ref}"
           done
+
+      - name: Attest images
+        id: attest
+        uses: ethpandaops/actions/mirror-image@738aeadbcdc54f1c9af659d35f8ef29dd5c0fae6
+        with:
+          goreleaser-artifacts: dist/artifacts.json
+          mirror: "false"
+
+  # Separate job, so "Re-run failed jobs" retries only the mirror and never
+  # rebuilds the images.
+  mirror:
+    needs: release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+      id-token: write
+    steps:
+      - name: Mirror to Docker Hub
+        uses: ethpandaops/actions/mirror-image@738aeadbcdc54f1c9af659d35f8ef29dd5c0fae6
+        with:
+          image: ${{ needs.release.outputs.image }}
+          tags: ${{ needs.release.outputs.digests }}
+          attest: "false"
+          mirror-url: ${{ secrets.IMAGE_MIRROR_URL }}

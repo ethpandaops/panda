@@ -4,9 +4,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"path"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -40,9 +43,12 @@ type GlobalTriggerRateLimiter interface {
 	Allow(key string) bool
 }
 
-// GitHubConfig holds GitHub API proxy configuration.
+// GitHubConfig holds GitHub API proxy configuration. Token, when set, is
+// sent as-is on every request. Otherwise App is used to mint installation
+// access tokens limited to defaultAllowedRepository with actions:write.
 type GitHubConfig struct {
 	Token string
+	App   *GitHubAppConfig
 }
 
 // GitHubTriggerRequest is the request body for triggering a workflow.
@@ -85,14 +91,21 @@ type gitHubWorkflowRun struct {
 	Conclusion string `json:"conclusion"`
 	HTMLURL    string `json:"html_url"`
 	CreatedAt  string `json:"created_at"`
+	Path       string `json:"path"`
 }
 
 // GitHubHandler handles GitHub API requests.
 type GitHubHandler struct {
 	log           logrus.FieldLogger
+	apiBase       string
 	token         string
+	appTokens     *githubAppTokenSource
 	httpClient    *http.Client
 	globalLimiter GlobalTriggerRateLimiter
+	repositories  map[string]struct{}
+	// guessRunByTime keeps the pre-run-details behaviour of matching the run
+	// by creation time when GitHub returns no run.
+	guessRunByTime bool
 
 	mu          sync.Mutex
 	lastTrigger map[string]time.Time // workflow -> last trigger time
@@ -101,21 +114,110 @@ type GitHubHandler struct {
 // NewGitHubHandler creates a new GitHub handler. globalLimiter enforces the
 // cross-workflow trigger budget; it may be nil to disable that budget.
 func NewGitHubHandler(log logrus.FieldLogger, cfg GitHubConfig, globalLimiter GlobalTriggerRateLimiter) *GitHubHandler {
-	return &GitHubHandler{
-		log:           log.WithField("handler", "github"),
-		token:         cfg.Token,
-		httpClient:    &http.Client{},
-		globalLimiter: globalLimiter,
-		lastTrigger:   make(map[string]time.Time),
-	}
+	h := newGitHubHandler(log.WithField("handler", "github"), cfg, []string{defaultAllowedRepository}, globalLimiter)
+	h.guessRunByTime = true
+
+	return h
 }
 
-// checkWorkflowCooldown returns an error message if the same workflow was
-// triggered within workflowCooldown.
-func (h *GitHubHandler) checkWorkflowCooldown(workflow string) string {
+// newGitHubHandler builds a handler that dispatches only to repositories, all
+// of which must belong to the App installation's owner.
+func newGitHubHandler(log logrus.FieldLogger, cfg GitHubConfig, repositories []string, globalLimiter GlobalTriggerRateLimiter) *GitHubHandler {
+	h := &GitHubHandler{
+		log:           log,
+		apiBase:       githubAPIBase,
+		token:         cfg.Token,
+		httpClient:    &http.Client{CheckRedirect: sameOriginRedirects},
+		globalLimiter: globalLimiter,
+		repositories:  make(map[string]struct{}, len(repositories)),
+		lastTrigger:   make(map[string]time.Time),
+	}
+
+	names := make([]string, 0, len(repositories))
+	for _, repository := range repositories {
+		if _, seen := h.repositories[repository]; !seen {
+			names = append(names, path.Base(repository))
+		}
+
+		h.repositories[repository] = struct{}{}
+	}
+
+	switch {
+	case cfg.Token != "" && cfg.App != nil:
+		h.log.Warn("Both github.token and github.app are configured; using github.token")
+	case cfg.App != nil:
+		h.appTokens = newGitHubAppTokenSource(
+			h.log,
+			*cfg.App,
+			githubAPIBase,
+			names,
+			map[string]string{"actions": "write"},
+			h.httpClient,
+		)
+	}
+
+	return h
+}
+
+func (h *GitHubHandler) repositoryAllowed(repository string) bool {
+	_, ok := h.repositories[repository]
+
+	return ok
+}
+
+// authorize sets the Authorization header on a GitHub API request, using the
+// static token or a GitHub App installation token.
+func (h *GitHubHandler) authorize(ctx context.Context, req *http.Request) error {
+	token := h.token
+
+	if h.appTokens != nil {
+		appToken, err := h.appTokens.Token(ctx)
+		if err != nil {
+			return fmt.Errorf("getting GitHub App installation token: %w", err)
+		}
+
+		token = appToken
+	}
+
+	req.Header.Set("Authorization", "Bearer "+token)
+
+	return nil
+}
+
+// reserveWorkflowCooldown atomically checks the cooldown and, when it has
+// passed, starts a new one. release undoes the reservation after a failed
+// dispatch.
+func (h *GitHubHandler) reserveWorkflowCooldown(workflow string) (release func(), reason string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 
+	if reason := h.cooldownReason(workflow); reason != "" {
+		return nil, reason
+	}
+
+	previous, hadPrevious := h.lastTrigger[workflow]
+	reserved := time.Now()
+	h.lastTrigger[workflow] = reserved
+
+	return func() {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+
+		if !h.lastTrigger[workflow].Equal(reserved) {
+			return
+		}
+
+		if hadPrevious {
+			h.lastTrigger[workflow] = previous
+		} else {
+			delete(h.lastTrigger, workflow)
+		}
+	}, ""
+}
+
+// cooldownReason returns why workflow is still cooling down, or "" when it
+// may be triggered. The caller holds h.mu.
+func (h *GitHubHandler) cooldownReason(workflow string) string {
 	now := time.Now()
 
 	last, ok := h.lastTrigger[workflow]
@@ -177,30 +279,48 @@ func (h *GitHubHandler) handleTriggerWorkflow(w http.ResponseWriter, r *http.Req
 		req.Ref = "master"
 	}
 
-	if req.Repository != defaultAllowedRepository {
+	if !h.repositoryAllowed(req.Repository) {
 		writeError(w, http.StatusForbidden, "repository %q is not allowed", req.Repository)
 		return
 	}
 
+	triggerResp, status, err := h.trigger(r.Context(), req)
+	if err != nil {
+		writeError(w, status, "%s", err.Error())
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	_ = json.NewEncoder(w).Encode(triggerResp)
+}
+
+// trigger dispatches req, enforcing the per-workflow cooldown and the global
+// trigger budget. On failure it returns the HTTP status to report.
+func (h *GitHubHandler) trigger(ctx context.Context, req GitHubTriggerRequest) (GitHubTriggerResponse, int, error) {
 	// Per-workflow cooldown.
-	if reason := h.checkWorkflowCooldown(req.Workflow); reason != "" {
+	release, reason := h.reserveWorkflowCooldown(req.Workflow)
+	if reason != "" {
 		h.log.WithFields(logrus.Fields{
 			"workflow": req.Workflow,
 			"reason":   reason,
 		}).Warn("Build trigger rate limited")
 
-		writeError(w, http.StatusTooManyRequests, "%s", reason)
-
-		return
+		return GitHubTriggerResponse{}, http.StatusTooManyRequests, errors.New(reason)
 	}
+
+	dispatched := false
+	defer func() {
+		if !dispatched {
+			release()
+		}
+	}()
 
 	// Cross-workflow trigger budget.
 	if h.globalLimiter != nil && !h.globalLimiter.Allow(globalTriggerKey) {
 		h.log.WithField("workflow", req.Workflow).Warn("Build trigger rate limited: global trigger budget exhausted")
 
-		writeError(w, http.StatusTooManyRequests, "global trigger limit reached, try again later")
-
-		return
+		return GitHubTriggerResponse{}, http.StatusTooManyRequests, errors.New("global trigger limit reached, try again later")
 	}
 
 	// Record time before dispatch so we can find the run.
@@ -208,36 +328,39 @@ func (h *GitHubHandler) handleTriggerWorkflow(w http.ResponseWriter, r *http.Req
 
 	// Build GitHub API request.
 	body := map[string]any{
-		"ref":    req.Ref,
-		"inputs": req.Inputs,
+		"ref":                req.Ref,
+		"inputs":             req.Inputs,
+		"return_run_details": true,
 	}
 
 	jsonBody, err := json.Marshal(body)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to marshal request: %v", err)
-		return
+		return GitHubTriggerResponse{}, http.StatusInternalServerError, fmt.Errorf("failed to marshal request: %w", err)
 	}
 
-	dispatchURL := fmt.Sprintf("%s/repos/%s/actions/workflows/%s/dispatches", githubAPIBase, req.Repository, req.Workflow)
+	dispatchURL := fmt.Sprintf("%s/repos/%s/actions/workflows/%s/dispatches", h.apiBase, req.Repository, req.Workflow)
 
-	ghReq, err := http.NewRequestWithContext(r.Context(), http.MethodPost, dispatchURL, bytes.NewReader(jsonBody))
+	ghReq, err := http.NewRequestWithContext(ctx, http.MethodPost, dispatchURL, bytes.NewReader(jsonBody))
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to create request: %v", err)
-		return
+		return GitHubTriggerResponse{}, http.StatusInternalServerError, fmt.Errorf("failed to create request: %w", err)
 	}
 
 	ghReq.Header.Set("Accept", "application/vnd.github.v3+json")
-	ghReq.Header.Set("Authorization", "Bearer "+h.token)
 	ghReq.Header.Set("Content-Type", "application/json")
+
+	if err := h.authorize(ctx, ghReq); err != nil {
+		h.log.WithError(err).Error("GitHub authentication failed")
+
+		return GitHubTriggerResponse{}, http.StatusBadGateway, fmt.Errorf("github authentication failed: %w", err)
+	}
 
 	resp, err := h.httpClient.Do(ghReq)
 	if err != nil {
-		writeError(w, http.StatusBadGateway, "github request failed: %v", err)
-		return
+		return GitHubTriggerResponse{}, http.StatusBadGateway, fmt.Errorf("github request failed: %w", err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 
-	if resp.StatusCode != http.StatusNoContent {
+	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusNoContent {
 		respBody, _ := io.ReadAll(resp.Body)
 
 		h.log.WithFields(logrus.Fields{
@@ -247,36 +370,49 @@ func (h *GitHubHandler) handleTriggerWorkflow(w http.ResponseWriter, r *http.Req
 			"response":   string(respBody),
 		}).Error("GitHub workflow dispatch failed")
 
-		writeError(w, http.StatusBadGateway, "github returned status %d: %s", resp.StatusCode, string(respBody))
-
-		return
+		return GitHubTriggerResponse{}, http.StatusBadGateway, fmt.Errorf("github returned status %d: %s", resp.StatusCode, string(respBody))
 	}
 
-	// Record successful trigger for rate limiting.
-	h.recordTrigger(req.Workflow)
+	dispatched = true
+
+	triggerResp := GitHubTriggerResponse{
+		WorkflowURL: fmt.Sprintf("https://github.com/%s/actions/workflows/%s", req.Repository, req.Workflow),
+	}
+
+	var details struct {
+		WorkflowRunID int64  `json:"workflow_run_id"`
+		HTMLURL       string `json:"html_url"`
+	}
+
+	if resp.StatusCode == http.StatusOK && json.NewDecoder(resp.Body).Decode(&details) == nil && details.WorkflowRunID > 0 {
+		triggerResp.RunID = details.WorkflowRunID
+		triggerResp.RunURL = details.HTMLURL
+	} else if h.guessRunByTime {
+		// GitHub did not return the run, so fall back to the newest run
+		// created after the dispatch, which a concurrent dispatch can win.
+		if run := h.findTriggeredRun(ctx, req.Repository, req.Workflow, dispatchTime); run != nil {
+			triggerResp.RunID = run.ID
+			triggerResp.RunURL = run.HTMLURL
+		}
+	}
+
+	inputNames := make([]string, 0, len(req.Inputs))
+	for name := range req.Inputs {
+		inputNames = append(inputNames, name)
+	}
+
+	sort.Strings(inputNames)
 
 	h.log.WithFields(logrus.Fields{
 		"repository": req.Repository,
 		"workflow":   req.Workflow,
 		"ref":        req.Ref,
-		"inputs":     req.Inputs,
+		"inputs":     inputNames,
+		"run_id":     triggerResp.RunID,
+		"run_url":    triggerResp.RunURL,
 	}).Info("Triggered GitHub workflow")
 
-	workflowURL := fmt.Sprintf("https://github.com/%s/actions/workflows/%s", req.Repository, req.Workflow)
-
-	triggerResp := GitHubTriggerResponse{
-		WorkflowURL: workflowURL,
-	}
-
-	// Try to find the workflow run that was just triggered.
-	if run := h.findTriggeredRun(r.Context(), req.Repository, req.Workflow, dispatchTime); run != nil {
-		triggerResp.RunID = run.ID
-		triggerResp.RunURL = run.HTMLURL
-	}
-
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusOK)
-	_ = json.NewEncoder(w).Encode(triggerResp)
+	return triggerResp, http.StatusOK, nil
 }
 
 func (h *GitHubHandler) handleRunStatus(w http.ResponseWriter, r *http.Request) {
@@ -291,7 +427,7 @@ func (h *GitHubHandler) handleRunStatus(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	if req.Repository != defaultAllowedRepository {
+	if !h.repositoryAllowed(req.Repository) {
 		writeError(w, http.StatusForbidden, "repository %q is not allowed", req.Repository)
 		return
 	}
@@ -319,7 +455,7 @@ func (h *GitHubHandler) findTriggeredRun(ctx context.Context, repo, workflow str
 	deadline := time.After(runFindTimeout)
 	listURL := fmt.Sprintf(
 		"%s/repos/%s/actions/workflows/%s/runs?event=workflow_dispatch&per_page=5",
-		githubAPIBase, repo, workflow,
+		h.apiBase, repo, workflow,
 	)
 
 	for {
@@ -338,7 +474,11 @@ func (h *GitHubHandler) findTriggeredRun(ctx context.Context, repo, workflow str
 		}
 
 		req.Header.Set("Accept", "application/vnd.github.v3+json")
-		req.Header.Set("Authorization", "Bearer "+h.token)
+
+		if err := h.authorize(ctx, req); err != nil {
+			h.log.WithError(err).Warn("GitHub authentication failed while finding triggered run")
+			return nil
+		}
 
 		resp, err := h.httpClient.Do(req)
 		if err != nil {
@@ -382,7 +522,7 @@ func (h *GitHubHandler) findTriggeredRun(ctx context.Context, repo, workflow str
 
 // getRun fetches a specific workflow run by ID.
 func (h *GitHubHandler) getRun(ctx context.Context, repo string, runID int64) (*gitHubWorkflowRun, error) {
-	url := fmt.Sprintf("%s/repos/%s/actions/runs/%d", githubAPIBase, repo, runID)
+	url := fmt.Sprintf("%s/repos/%s/actions/runs/%d", h.apiBase, repo, runID)
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
@@ -390,7 +530,10 @@ func (h *GitHubHandler) getRun(ctx context.Context, repo string, runID int64) (*
 	}
 
 	req.Header.Set("Accept", "application/vnd.github.v3+json")
-	req.Header.Set("Authorization", "Bearer "+h.token)
+
+	if err := h.authorize(ctx, req); err != nil {
+		return nil, err
+	}
 
 	resp, err := h.httpClient.Do(req)
 	if err != nil {

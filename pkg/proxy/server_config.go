@@ -1,14 +1,17 @@
 package proxy
 
 import (
+	"encoding/base64"
+	"encoding/json"
 	"fmt"
-	"net/url"
 	"os"
 	"regexp"
-	"slices"
+	"strconv"
 	"strings"
 	"time"
 
+	"github.com/golang-jwt/jwt/v5"
+	"github.com/google/jsonschema-go/jsonschema"
 	"gopkg.in/yaml.v3"
 
 	"github.com/ethpandaops/panda/pkg/auth"
@@ -26,14 +29,18 @@ type ServerConfig struct {
 	// Auth holds authentication configuration.
 	Auth AuthConfig `yaml:"auth"`
 
+	// Authorization holds Cedar policies evaluated alongside allowed_orgs.
+	Authorization AuthorizationConfig `yaml:"authorization,omitempty"`
+
 	// ClickHouse holds ClickHouse cluster configurations.
 	ClickHouse []ClickHouseClusterConfig `yaml:"clickhouse,omitempty"`
 
 	// Prometheus holds Prometheus instance configurations.
 	Prometheus []PrometheusInstanceConfig `yaml:"prometheus,omitempty"`
 
-	// Loki holds Loki instance configurations.
-	Loki []LokiInstanceConfig `yaml:"loki,omitempty"`
+	// Loki is no longer supported. A config that still sets it starts with a
+	// warning and the block is ignored.
+	Loki any `yaml:"loki,omitempty"`
 
 	// EthNode holds Ethereum node API access configuration.
 	EthNode *EthNodeInstanceConfig `yaml:"ethnode,omitempty"`
@@ -47,13 +54,6 @@ type ServerConfig struct {
 
 	// Benchmarkoor holds benchmarkoor API instance configurations.
 	Benchmarkoor []BenchmarkoorInstanceConfig `yaml:"benchmarkoor,omitempty"`
-
-	// Compute holds compute API instance configurations.
-	Compute []ComputeInstanceConfig `yaml:"compute,omitempty"`
-
-	// DevnetServices configures the /devnet relay to devnet service APIs
-	// (spamoor, assertoor).
-	DevnetServices *DevnetServicesConfig `yaml:"devnet_services,omitempty"`
 
 	// RateLimiting holds rate limiting configuration.
 	RateLimiting RateLimitConfig `yaml:"rate_limiting"`
@@ -135,15 +135,291 @@ func normalizeKeyPrefix(p string) string {
 	return strings.TrimRight(p, "/") + "/"
 }
 
-// GitHubAPIConfig holds GitHub API configuration for the proxy.
+// AuthorizationConfig holds the Cedar policies the proxy evaluates on every
+// request, together with the permits compiled from allowed_orgs. Policies are
+// validated against PolicySchema at startup.
+type AuthorizationConfig struct {
+	Policies string `yaml:"policies,omitempty"`
+}
+
+// GitHubAPIConfig holds GitHub API configuration for the proxy. Set either
+// Token or App; when both are set, Token is used.
 type GitHubAPIConfig struct {
 	// Token is a GitHub personal access token or app token with actions:write permission.
 	Token string `yaml:"token"`
+
+	// App authenticates as a GitHub App installation instead of with Token.
+	App *GitHubAppAuthConfig `yaml:"app,omitempty"`
 
 	// AllowedOrgs lists the groups allowed to use /github (builds and
 	// workflow triggers). Empty denies every authenticated user; "*" allows
 	// all of them.
 	AllowedOrgs []string `yaml:"allowed_orgs,omitempty"`
+
+	// Workflows are the only workflows /workflows can dispatch. Who may
+	// dispatch or read each one is decided by authorization.policies on
+	// Workflow::"<id>".
+	Workflows []GitHubWorkflowConfig `yaml:"workflows,omitempty"`
+}
+
+// GitHubWorkflowConfig is one dispatchable workflow.
+type GitHubWorkflowConfig struct {
+	ID          string                               `yaml:"id"`
+	Description string                               `yaml:"description,omitempty"`
+	Repository  string                               `yaml:"repository"`
+	Workflow    string                               `yaml:"workflow"`
+	Ref         string                               `yaml:"ref"`
+	Inputs      map[string]GitHubWorkflowInputConfig `yaml:"inputs,omitempty"`
+}
+
+// GitHubWorkflowInputConfig constrains one workflow_dispatch input. Set
+// exactly one of Value, Enum, Pattern or Schema. Inputs that are not listed
+// cannot be passed and keep the workflow's default.
+type GitHubWorkflowInputConfig struct {
+	Description string `yaml:"description,omitempty"`
+	Required    bool   `yaml:"required,omitempty"`
+	// MaxLength caps the value in bytes (default 4096).
+	MaxLength int `yaml:"max_length,omitempty"`
+	// Value is always sent; callers may omit it or pass the same value.
+	Value *string `yaml:"value,omitempty"`
+	// Enum lists the allowed values.
+	Enum []string `yaml:"enum,omitempty"`
+	// Pattern is a regular expression the whole value must match.
+	Pattern string `yaml:"pattern,omitempty"`
+	// Schema is a JSON Schema the value must satisfy once parsed as Format.
+	Schema map[string]any `yaml:"schema,omitempty"`
+	// Format is "json" (default) or "yaml", and only applies with Schema.
+	Format string `yaml:"format,omitempty"`
+}
+
+var (
+	workflowIDPattern         = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
+	workflowRepositoryPattern = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
+	workflowFilePattern       = regexp.MustCompile(`^[A-Za-z0-9_.-]+\.ya?ml$`)
+	workflowSelectorPattern   = regexp.MustCompile(`\{([a-z_][a-z0-9_]*)\}`)
+)
+
+// ToWorkflows validates the workflows and converts them for the handler.
+func (c *GitHubAPIConfig) ToWorkflows() ([]handlers.Workflow, error) {
+	if c == nil {
+		return nil, nil
+	}
+
+	workflows := make([]handlers.Workflow, 0, len(c.Workflows))
+	seen := make(map[string]struct{}, len(c.Workflows))
+	owner := ""
+
+	for _, cfg := range c.Workflows {
+		if !workflowIDPattern.MatchString(cfg.ID) {
+			return nil, fmt.Errorf("github.workflows: id %q must match %s", cfg.ID, workflowIDPattern)
+		}
+
+		if _, dup := seen[cfg.ID]; dup {
+			return nil, fmt.Errorf("github.workflows: duplicate id %q", cfg.ID)
+		}
+
+		seen[cfg.ID] = struct{}{}
+
+		if !workflowRepositoryPattern.MatchString(cfg.Repository) {
+			return nil, fmt.Errorf("github.workflows[%s]: repository must be owner/name", cfg.ID)
+		}
+
+		repoOwner := strings.SplitN(cfg.Repository, "/", 2)[0]
+		if owner != "" && !strings.EqualFold(owner, repoOwner) && c.App.IsSet() {
+			return nil, fmt.Errorf("github.workflows[%s]: every repository must belong to the App installation's owner %q", cfg.ID, owner)
+		}
+
+		owner = repoOwner
+
+		selector := ""
+		if placeholders := workflowSelectorPattern.FindAllStringSubmatch(cfg.Workflow, -1); len(placeholders) > 0 {
+			if len(placeholders) > 1 {
+				return nil, fmt.Errorf("github.workflows[%s]: workflow may contain at most one {input}", cfg.ID)
+			}
+
+			selector = placeholders[0][1]
+
+			input, declared := cfg.Inputs[selector]
+			if !declared || (len(input.Enum) == 0 && input.Pattern == "") {
+				return nil, fmt.Errorf("github.workflows[%s]: {%s} must name an input with enum or pattern", cfg.ID, selector)
+			}
+		}
+
+		if !workflowFilePattern.MatchString(workflowSelectorPattern.ReplaceAllString(cfg.Workflow, "x")) {
+			return nil, fmt.Errorf("github.workflows[%s]: workflow must be a file name under .github/workflows", cfg.ID)
+		}
+
+		if strings.TrimSpace(cfg.Ref) == "" {
+			return nil, fmt.Errorf("github.workflows[%s]: ref is required", cfg.ID)
+		}
+
+		inputs := make(map[string]handlers.WorkflowInput, len(cfg.Inputs))
+
+		for name, inputCfg := range cfg.Inputs {
+			input, err := inputCfg.toWorkflowInput()
+			if err != nil {
+				return nil, fmt.Errorf("github.workflows[%s].inputs.%s: %w", cfg.ID, name, err)
+			}
+
+			if name == selector {
+				input.Required = true
+			}
+
+			inputs[name] = input
+		}
+
+		workflows = append(workflows, handlers.Workflow{
+			ID:          cfg.ID,
+			Description: cfg.Description,
+			Repository:  cfg.Repository,
+			File:        cfg.Workflow,
+			Selector:    selector,
+			Ref:         cfg.Ref,
+			Inputs:      inputs,
+		})
+	}
+
+	return workflows, nil
+}
+
+func (c GitHubWorkflowInputConfig) toWorkflowInput() (handlers.WorkflowInput, error) {
+	input := handlers.WorkflowInput{
+		Description: c.Description,
+		Required:    c.Required,
+		MaxLength:   c.MaxLength,
+		Value:       c.Value,
+		Enum:        c.Enum,
+		Format:      c.Format,
+	}
+
+	constraints := 0
+	for _, set := range []bool{c.Value != nil, len(c.Enum) > 0, c.Pattern != "", c.Schema != nil} {
+		if set {
+			constraints++
+		}
+	}
+
+	if constraints != 1 {
+		return input, fmt.Errorf("set exactly one of value, enum, pattern or schema")
+	}
+
+	if c.MaxLength < 0 {
+		return input, fmt.Errorf("max_length must not be negative")
+	}
+
+	if c.Format != "" && c.Schema == nil {
+		return input, fmt.Errorf("format only applies with schema")
+	}
+
+	if c.Format != "" && c.Format != "json" && c.Format != "yaml" {
+		return input, fmt.Errorf("format must be json or yaml")
+	}
+
+	if c.Pattern != "" {
+		pattern, err := regexp.Compile(`^(?:` + c.Pattern + `)$`)
+		if err != nil {
+			return input, fmt.Errorf("pattern: %w", err)
+		}
+
+		input.Pattern = pattern
+	}
+
+	if c.Schema != nil {
+		raw, err := json.Marshal(c.Schema)
+		if err != nil {
+			return input, fmt.Errorf("schema: %w", err)
+		}
+
+		var schema jsonschema.Schema
+		if err := json.Unmarshal(raw, &schema); err != nil {
+			return input, fmt.Errorf("schema: %w", err)
+		}
+
+		resolved, err := schema.Resolve(nil)
+		if err != nil {
+			return input, fmt.Errorf("schema: %w", err)
+		}
+
+		input.Schema = resolved
+	}
+
+	return input, nil
+}
+
+// GitHubAppAuthConfig holds GitHub App credentials. The App needs the
+// "Actions: read and write" repository permission and must be installed on the
+// repository the proxy dispatches workflows to.
+type GitHubAppAuthConfig struct {
+	// AppID is the GitHub App's numeric ID.
+	AppID string `yaml:"app_id"`
+
+	// InstallationID is the numeric ID of the App's installation on the org.
+	InstallationID string `yaml:"installation_id"`
+
+	// PrivateKey is the App's private key, either PEM or base64-encoded PEM.
+	PrivateKey string `yaml:"private_key,omitempty"`
+
+	// PrivateKeyFile is a path to a PEM file holding the App's private key.
+	PrivateKeyFile string `yaml:"private_key_file,omitempty"`
+}
+
+// IsSet reports whether any App setting is present.
+func (c *GitHubAppAuthConfig) IsSet() bool {
+	return c != nil && (strings.TrimSpace(c.AppID) != "" ||
+		strings.TrimSpace(c.InstallationID) != "" ||
+		strings.TrimSpace(c.PrivateKey) != "" ||
+		strings.TrimSpace(c.PrivateKeyFile) != "")
+}
+
+// ToHandlerConfig parses the App settings into the handler config, loading and
+// parsing the private key.
+func (c *GitHubAppAuthConfig) ToHandlerConfig() (*handlers.GitHubAppConfig, error) {
+	appID, err := strconv.ParseInt(strings.TrimSpace(c.AppID), 10, 64)
+	if err != nil || appID <= 0 {
+		return nil, fmt.Errorf("github.app.app_id must be a positive integer")
+	}
+
+	installationID, err := strconv.ParseInt(strings.TrimSpace(c.InstallationID), 10, 64)
+	if err != nil || installationID <= 0 {
+		return nil, fmt.Errorf("github.app.installation_id must be a positive integer")
+	}
+
+	keyPEM := strings.TrimSpace(c.PrivateKey)
+	keyFile := strings.TrimSpace(c.PrivateKeyFile)
+
+	switch {
+	case keyPEM != "" && keyFile != "":
+		return nil, fmt.Errorf("github.app.private_key and github.app.private_key_file are mutually exclusive")
+	case keyFile != "":
+		data, err := os.ReadFile(keyFile)
+		if err != nil {
+			return nil, fmt.Errorf("reading github.app.private_key_file: %w", err)
+		}
+
+		keyPEM = strings.TrimSpace(string(data))
+	case keyPEM == "":
+		return nil, fmt.Errorf("github.app.private_key or github.app.private_key_file is required")
+	}
+
+	if !strings.HasPrefix(keyPEM, "-----BEGIN") {
+		decoded, err := base64.StdEncoding.DecodeString(keyPEM)
+		if err != nil {
+			return nil, fmt.Errorf("github.app private key is neither PEM nor base64-encoded PEM")
+		}
+
+		keyPEM = string(decoded)
+	}
+
+	key, err := jwt.ParseRSAPrivateKeyFromPEM([]byte(keyPEM))
+	if err != nil {
+		return nil, fmt.Errorf("parsing github.app private key: %w", err)
+	}
+
+	return &handlers.GitHubAppConfig{
+		AppID:          appID,
+		InstallationID: installationID,
+		PrivateKey:     key,
+	}, nil
 }
 
 // HTTPServerConfig holds HTTP server configuration.
@@ -229,10 +505,8 @@ func (b BaseDatasourceConfig) DatasourceAllowedOrgs() []string { return b.Allowe
 var (
 	_ DatasourceConfig = ClickHouseClusterConfig{}
 	_ DatasourceConfig = PrometheusInstanceConfig{}
-	_ DatasourceConfig = LokiInstanceConfig{}
 	_ DatasourceConfig = EthNodeInstanceConfig{}
 	_ DatasourceConfig = BenchmarkoorInstanceConfig{}
-	_ DatasourceConfig = ComputeInstanceConfig{}
 )
 
 // ClickHouseClusterConfig holds ClickHouse cluster configuration.
@@ -289,6 +563,10 @@ func bindingsToInfo(bindings []DatasetBindingConfig) []types.DatasetBinding {
 
 // ClickHouseClusterVariantConfig holds one selectable ClickHouse backend.
 type ClickHouseClusterVariantConfig struct {
+	// Name identifies the variant in authorization policies as
+	// Datasource::"<kind>/<datasource>#<name>". Unnamed variants use their
+	// index, which changes when variants are reordered.
+	Name        string   `yaml:"name,omitempty"`
 	AllowedOrgs []string `yaml:"allowed_orgs,omitempty"`
 	Host        string   `yaml:"host"`
 	Port        int      `yaml:"port"`
@@ -311,23 +589,10 @@ type PrometheusInstanceConfig struct {
 
 // PrometheusInstanceVariantConfig holds one selectable Prometheus backend.
 type PrometheusInstanceVariantConfig struct {
-	AllowedOrgs []string `yaml:"allowed_orgs,omitempty"`
-	URL         string   `yaml:"url"`
-	Username    string   `yaml:"username,omitempty"`
-	Password    string   `yaml:"password,omitempty"`
-}
-
-// LokiInstanceConfig holds Loki instance configuration.
-type LokiInstanceConfig struct {
-	BaseDatasourceConfig `yaml:",inline"`
-	URL                  string                      `yaml:"url"`
-	Username             string                      `yaml:"username,omitempty"`
-	Password             string                      `yaml:"password,omitempty"`
-	Variants             []LokiInstanceVariantConfig `yaml:"variants,omitempty"`
-}
-
-// LokiInstanceVariantConfig holds one selectable Loki backend.
-type LokiInstanceVariantConfig struct {
+	// Name identifies the variant in authorization policies as
+	// Datasource::"<kind>/<datasource>#<name>". Unnamed variants use their
+	// index, which changes when variants are reordered.
+	Name        string   `yaml:"name,omitempty"`
 	AllowedOrgs []string `yaml:"allowed_orgs,omitempty"`
 	URL         string   `yaml:"url"`
 	Username    string   `yaml:"username,omitempty"`
@@ -380,35 +645,6 @@ type BenchmarkoorInstanceConfig struct {
 	// UIURL is the public benchmarkoor web UI, used to build deep links to
 	// runs and suites. The UI host is not derivable from the API URL.
 	UIURL string `yaml:"ui_url,omitempty"`
-}
-
-// ComputeInstanceConfig holds compute API instance configuration. The compute
-// backend manages ephemeral sandboxes and snapshots; it validates the caller's
-// OIDC bearer token directly, so the proxy forwards that token unchanged (after
-// verifying it and enforcing allowed_orgs) — no service token is injected.
-type ComputeInstanceConfig struct {
-	BaseDatasourceConfig `yaml:",inline"`
-	URL                  string `yaml:"url"`
-}
-
-// DevnetServicesConfig configures the /devnet relay. Each service entry is a
-// datasource named after the service, so allowed_orgs can gate who may use
-// the relay at all; who may write is decided by the IdP through Identity.
-type DevnetServicesConfig struct {
-	DomainSuffix string                 `yaml:"domain_suffix,omitempty"`
-	Identity     *DevnetIdentityConfig  `yaml:"identity,omitempty"`
-	Services     []BaseDatasourceConfig `yaml:"services"`
-}
-
-// DevnetIdentityConfig lets the relay act as the caller on devnets: it
-// exchanges the caller's token at the IdP (TokenURL, for ClientID) and uses
-// the result at the devnet authenticatoor's oidc.bearer endpoint. Without it every
-// request is relayed anonymously. See handlers.DevnetIdentityConfig.
-type DevnetIdentityConfig struct {
-	TokenURL               string   `yaml:"token_url"`
-	ClientID               string   `yaml:"client_id"`
-	Scopes                 []string `yaml:"scopes,omitempty"`
-	AuthenticatoorProvider string   `yaml:"authenticatoor_provider,omitempty"`
 }
 
 // RateLimitConfig holds rate limiting configuration.
@@ -664,14 +900,27 @@ func (c *ServerConfig) Validate() error {
 		}
 	}
 
-	// Validate at least one datasource is configured.
-	if len(c.ClickHouse) == 0 && len(c.Prometheus) == 0 && len(c.Loki) == 0 && c.EthNode == nil &&
-		len(c.Benchmarkoor) == 0 && len(c.Compute) == 0 && c.DevnetServices == nil {
-		return fmt.Errorf("at least one datasource (clickhouse, prometheus, loki, ethnode, benchmarkoor, compute, or devnet_services) must be configured")
+	if c.GitHub != nil && c.GitHub.App.IsSet() {
+		if _, err := c.GitHub.App.ToHandlerConfig(); err != nil {
+			return err
+		}
 	}
 
-	if err := c.DevnetServices.validate(); err != nil {
+	if _, err := c.GitHub.ToWorkflows(); err != nil {
 		return err
+	}
+
+	if c.GitHub != nil && len(c.GitHub.Workflows) > 0 && (c.Auth.Mode == AuthModeNone || c.Auth.Mode == "") {
+		return fmt.Errorf("github.workflows requires authentication: with auth mode none anyone who can reach the proxy could dispatch them")
+	}
+
+	if _, err := ParsePolicies(c.Authorization.Policies); err != nil {
+		return fmt.Errorf("authorization.policies: %w", err)
+	}
+
+	// Validate at least one datasource is configured.
+	if len(c.ClickHouse) == 0 && len(c.Prometheus) == 0 && c.EthNode == nil && len(c.Benchmarkoor) == 0 {
+		return fmt.Errorf("at least one datasource (clickhouse, prometheus, ethnode, or benchmarkoor) must be configured")
 	}
 
 	// Validate ClickHouse configs.
@@ -704,10 +953,17 @@ func (c *ServerConfig) Validate() error {
 				return fmt.Errorf("clickhouse[%d] %q cannot mix top-level backend fields with variants", i, ch.Name)
 			}
 
+			names := make([]string, 0, len(ch.Variants))
 			for j, variant := range ch.Variants {
 				if variant.Host == "" {
 					return fmt.Errorf("clickhouse[%d].variants[%d].host is required", i, j)
 				}
+
+				names = append(names, variant.Name)
+			}
+
+			if err := validateVariantNames(fmt.Sprintf("clickhouse[%d]", i), names); err != nil {
+				return err
 			}
 
 			continue
@@ -737,10 +993,17 @@ func (c *ServerConfig) Validate() error {
 				return fmt.Errorf("prometheus[%d] %q cannot mix top-level backend fields with variants", i, prom.Name)
 			}
 
+			names := make([]string, 0, len(prom.Variants))
 			for j, variant := range prom.Variants {
 				if variant.URL == "" {
 					return fmt.Errorf("prometheus[%d].variants[%d].url is required", i, j)
 				}
+
+				names = append(names, variant.Name)
+			}
+
+			if err := validateVariantNames(fmt.Sprintf("prometheus[%d]", i), names); err != nil {
+				return err
 			}
 
 			continue
@@ -762,137 +1025,7 @@ func (c *ServerConfig) Validate() error {
 		}
 	}
 
-	// Validate compute configs.
-	for i, comp := range c.Compute {
-		if comp.Name == "" {
-			return fmt.Errorf("compute[%d].name is required", i)
-		}
-
-		if comp.URL == "" {
-			return fmt.Errorf("compute[%d].url is required", i)
-		}
-	}
-
-	// Validate Loki configs.
-	for i, loki := range c.Loki {
-		if loki.Name == "" {
-			return fmt.Errorf("loki[%d].name is required", i)
-		}
-
-		if len(loki.Variants) > 0 {
-			if len(loki.AllowedOrgs) > 0 {
-				return fmt.Errorf("loki[%d] %q cannot set top-level allowed_orgs with variants", i, loki.Name)
-			}
-
-			if loki.URL != "" || loki.Username != "" || loki.Password != "" {
-				return fmt.Errorf("loki[%d] %q cannot mix top-level backend fields with variants", i, loki.Name)
-			}
-
-			for j, variant := range loki.Variants {
-				if variant.URL == "" {
-					return fmt.Errorf("loki[%d].variants[%d].url is required", i, j)
-				}
-			}
-
-			continue
-		}
-
-		if loki.URL == "" {
-			return fmt.Errorf("loki[%d].url is required", i)
-		}
-	}
-
 	return nil
-}
-
-// devnetDomainSuffix matches a DNS zone such as "ethpandaops.io".
-var devnetDomainSuffix = regexp.MustCompile(`^[a-z0-9-]+(\.[a-z0-9-]+)+$`)
-
-// devnetProviderName matches an authenticatoor provider instance name.
-var devnetProviderName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,31}$`)
-
-func (d *DevnetServicesConfig) validate() error {
-	if d == nil {
-		return nil
-	}
-
-	if d.DomainSuffix != "" && !devnetDomainSuffix.MatchString(d.DomainSuffix) {
-		return fmt.Errorf("devnet_services.domain_suffix %q is not a DNS zone", d.DomainSuffix)
-	}
-
-	if err := d.Identity.validate(); err != nil {
-		return err
-	}
-
-	if len(d.Services) == 0 {
-		return fmt.Errorf("devnet_services.services must list at least one of %v", handlers.DevnetServiceNames)
-	}
-
-	seen := make(map[string]struct{}, len(d.Services))
-	for i, svc := range d.Services {
-		if !slices.Contains(handlers.DevnetServiceNames, svc.Name) {
-			return fmt.Errorf("devnet_services.services[%d].name %q is not one of %v", i, svc.Name, handlers.DevnetServiceNames)
-		}
-
-		if _, dup := seen[svc.Name]; dup {
-			return fmt.Errorf("devnet_services.services[%d].name %q is duplicated", i, svc.Name)
-		}
-
-		seen[svc.Name] = struct{}{}
-	}
-
-	return nil
-}
-
-func (i *DevnetIdentityConfig) validate() error {
-	if i == nil {
-		return nil
-	}
-
-	u, err := url.Parse(i.TokenURL)
-	if err != nil || u.Host == "" || (u.Scheme != "https" && u.Scheme != "http") {
-		return fmt.Errorf("devnet_services.identity.token_url %q must be an absolute http(s) URL", i.TokenURL)
-	}
-
-	if strings.TrimSpace(i.ClientID) == "" {
-		return fmt.Errorf("devnet_services.identity.client_id is required")
-	}
-
-	if i.AuthenticatoorProvider != "" && !devnetProviderName.MatchString(i.AuthenticatoorProvider) {
-		return fmt.Errorf("devnet_services.identity.authenticatoor_provider %q must match %s",
-			i.AuthenticatoorProvider, devnetProviderName.String())
-	}
-
-	return nil
-}
-
-// ToDevnetHandlerConfig converts the devnet_services block to the handler
-// config, or nil when the relay is not configured.
-func (c *ServerConfig) ToDevnetHandlerConfig() *handlers.DevnetConfig {
-	if c.DevnetServices == nil {
-		return nil
-	}
-
-	names := make([]string, 0, len(c.DevnetServices.Services))
-	for _, svc := range c.DevnetServices.Services {
-		names = append(names, svc.Name)
-	}
-
-	cfg := &handlers.DevnetConfig{
-		Services:     names,
-		DomainSuffix: c.DevnetServices.DomainSuffix,
-	}
-
-	if id := c.DevnetServices.Identity; id != nil {
-		cfg.Identity = &handlers.DevnetIdentityConfig{
-			TokenURL:               id.TokenURL,
-			ClientID:               id.ClientID,
-			Scopes:                 id.Scopes,
-			AuthenticatoorProvider: id.AuthenticatoorProvider,
-		}
-	}
-
-	return cfg
 }
 
 // ToBenchmarkoorHandlerConfigs converts the benchmarkoor instance configs to
@@ -915,27 +1048,8 @@ func (c *ServerConfig) ToBenchmarkoorHandlerConfigs() []handlers.BenchmarkoorCon
 	return configs
 }
 
-// ToComputeHandlerConfigs converts the compute instance configs to handler
-// configs.
-func (c *ServerConfig) ToComputeHandlerConfigs() []handlers.ComputeConfig {
-	if len(c.Compute) == 0 {
-		return nil
-	}
-
-	configs := make([]handlers.ComputeConfig, 0, len(c.Compute))
-	for _, comp := range c.Compute {
-		configs = append(configs, handlers.ComputeConfig{
-			Name:        comp.Name,
-			Description: comp.Description,
-			URL:         comp.URL,
-		})
-	}
-
-	return configs
-}
-
 // ToHandlerConfigs converts the server config to handler configs.
-func (c *ServerConfig) ToHandlerConfigs() ([]handlers.ClickHouseConfig, []handlers.PrometheusConfig, []handlers.LokiConfig, *handlers.EthNodeConfig) {
+func (c *ServerConfig) ToHandlerConfigs() ([]handlers.ClickHouseConfig, []handlers.PrometheusConfig, *handlers.EthNodeConfig) {
 	// Convert ClickHouse configs.
 	chConfigs := make([]handlers.ClickHouseConfig, 0, len(c.ClickHouse))
 	for _, ch := range c.ClickHouse {
@@ -1004,33 +1118,6 @@ func (c *ServerConfig) ToHandlerConfigs() ([]handlers.ClickHouseConfig, []handle
 		})
 	}
 
-	// Convert Loki configs.
-	lokiConfigs := make([]handlers.LokiConfig, 0, len(c.Loki))
-	for _, loki := range c.Loki {
-		if len(loki.Variants) > 0 {
-			for i, variant := range loki.Variants {
-				lokiConfigs = append(lokiConfigs, handlers.LokiConfig{
-					Name:        loki.Name,
-					RouteName:   datasourceVariantRouteName(loki.Name, i),
-					Description: loki.Description,
-					URL:         variant.URL,
-					Username:    variant.Username,
-					Password:    variant.Password,
-				})
-			}
-
-			continue
-		}
-
-		lokiConfigs = append(lokiConfigs, handlers.LokiConfig{
-			Name:        loki.Name,
-			Description: loki.Description,
-			URL:         loki.URL,
-			Username:    loki.Username,
-			Password:    loki.Password,
-		})
-	}
-
 	// Convert EthNode config.
 	var ethNodeConfig *handlers.EthNodeConfig
 	if c.EthNode != nil && c.EthNode.Username != "" {
@@ -1040,7 +1127,7 @@ func (c *ServerConfig) ToHandlerConfigs() ([]handlers.ClickHouseConfig, []handle
 		}
 	}
 
-	return chConfigs, promConfigs, lokiConfigs, ethNodeConfig
+	return chConfigs, promConfigs, ethNodeConfig
 }
 
 func defaultClickHousePort(secure bool) int {
@@ -1049,6 +1136,30 @@ func defaultClickHousePort(secure bool) int {
 	}
 
 	return 8123
+}
+
+var variantNamePattern = regexp.MustCompile(`^[a-z][a-z0-9-]{0,62}$`)
+
+func validateVariantNames(field string, names []string) error {
+	seen := make(map[string]struct{}, len(names))
+
+	for j, name := range names {
+		if name == "" {
+			continue
+		}
+
+		if !variantNamePattern.MatchString(name) {
+			return fmt.Errorf("%s.variants[%d].name %q must match %s", field, j, name, variantNamePattern)
+		}
+
+		if _, dup := seen[name]; dup {
+			return fmt.Errorf("%s.variants[%d].name %q is not unique", field, j, name)
+		}
+
+		seen[name] = struct{}{}
+	}
+
+	return nil
 }
 
 func datasourceVariantRouteName(name string, index int) string {

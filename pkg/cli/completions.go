@@ -101,25 +101,6 @@ func completeEthNodeArgs(cmd *cobra.Command, args []string, _ string) ([]string,
 	return names, cobra.ShellCompDirectiveNoFileComp
 }
 
-// completeSessionIDs completes the first positional arg with session IDs.
-func completeSessionIDs(cmd *cobra.Command, args []string, _ string) ([]string, cobra.ShellCompDirective) {
-	if len(args) > 0 {
-		return nil, cobra.ShellCompDirectiveNoFileComp
-	}
-
-	response, err := listSessions(commandContext(cmd))
-	if err != nil {
-		return nil, cobra.ShellCompDirectiveNoFileComp
-	}
-
-	ids := make([]string, 0, len(response.Sessions))
-	for _, s := range response.Sessions {
-		ids = append(ids, s.SessionID)
-	}
-
-	return ids, cobra.ShellCompDirectiveNoFileComp
-}
-
 // completeSchemaArgs completes the "schema" positional args, narrowing from
 // cluster (arg 0) to database (arg 1) to table (arg 2).
 func completeSchemaArgs(cmd *cobra.Command, args []string, _ string) ([]string, cobra.ShellCompDirective) {

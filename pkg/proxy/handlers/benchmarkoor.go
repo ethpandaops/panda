@@ -63,7 +63,7 @@ func (h *BenchmarkoorHandler) createDatasource(cfg BenchmarkoorConfig) *datasour
 		pr.SetURL(targetURL)
 		pr.SetXForwarded()
 
-		// Remove the sandbox's Authorization header (Bearer token) before adding our own.
+		// Remove the caller's Authorization header (Bearer token) before adding our own.
 		pr.Out.Header.Del("Authorization")
 
 		// Strip any caller cookies so a forwarded benchmarkoor session can

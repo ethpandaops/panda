@@ -93,6 +93,16 @@ func (a *authServerAuthenticator) Middleware() func(http.Handler) http.Handler {
 	return a.svc.Middleware()
 }
 
+func stripCallerCredentials(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r = r.Clone(r.Context())
+		r.Header.Del("Authorization")
+		r.Header.Del(DelegationHeader)
+
+		next.ServeHTTP(w, r)
+	})
+}
+
 // GetUserID extracts the authenticated user ID from the request context.
 func GetUserID(ctx context.Context) string {
 	user := GetAuthUser(ctx)

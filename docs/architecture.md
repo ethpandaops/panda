@@ -6,15 +6,14 @@ This document defines the supported architecture and responsibility boundaries f
 
 ```text
 panda / MCP client -> server -> proxy router -> proxy/proxies -> upstream datasources
-                     |                 |
-                     |                 -> embedded local proxy -> local datasources
-                     -> sandbox -> server
+                                       |
+                                       -> embedded local proxy -> local datasources
 ```
 
 - `panda` and MCP clients are the only user or agent entry points.
 - `server` is the only product API boundary.
 - `proxy` is not a product API. It is an internal credentialed gateway, and the server may route across multiple configured proxies plus an embedded local proxy.
-- sandboxed Python never talks to `proxy` directly.
+- MCP clients get the same three tools in every mode: `search`, `query` and `trigger`, over one catalog of server operations.
 
 ## Responsibilities
 
@@ -23,9 +22,7 @@ panda / MCP client -> server -> proxy router -> proxy/proxies -> upstream dataso
 `server` owns all product behavior:
 
 - MCP transports and HTTP API
-- `execute_python`, `manage_session`, and `search`
-- sandbox lifecycle and execution routing
-- runtime session tokens for sandbox-to-server calls
+- the agent MCP surface: `search`, `query` and `trigger` over the operation catalog
 - server-owned operation semantics and response shaping
 - module lifecycle, docs, examples, resources, and availability
 - semantic search runtime and indices
@@ -41,7 +38,7 @@ If a change affects product semantics, defaults, validation, output shape, or th
 - datasource discovery via `GET /datasources` (authenticated, returns metadata without credentials)
 - hosted auth control plane for remote users
 - proxy-scoped bearer token validation
-- raw upstream relay to ClickHouse, Prometheus, Loki, and Ethereum nodes
+- raw upstream relay to ClickHouse, Prometheus, and Ethereum nodes
 - rate limiting and audit logging
 
 `proxy` must not own user-facing operation semantics.
@@ -54,49 +51,66 @@ If a change affects product semantics, defaults, validation, output shape, or th
 - local auth bootstrap UX (`panda auth ...`)
 - output formatting
 - no local module bootstrapping
-- no sandbox ownership
 - no direct datasource or proxy logic
-
-### sandbox runtime
-
-The Python runtime inside the sandbox is server-facing only:
-
-- uses `ETHPANDAOPS_API_URL`
-- uses `ETHPANDAOPS_API_TOKEN`
-- calls `server` runtime endpoints for operations and storage
-- never receives datasource credentials
-- never receives proxy auth tokens
 
 ## Deployment Modes
 
-Only two deployment modes are supported.
+Three deployment modes are supported.
 
 ### 1. All local
 
 ```text
 panda -> local server -> local proxy -> upstreams
-              |
-              -> local sandbox -> local server
 ```
 
 - intended for trusted local operation
 - no hosted auth requirement
-- the sandbox-to-`proxy` isolation is a convention here, not a network boundary: in the default `docker compose` stack the sandbox shares a network with the proxy and proxy auth defaults to `none`. Sandbox code is expected to reach `server` only; if the local proxy holds privileged or shared credentials, enforce the boundary with a sandbox-only network or proxy auth.
 
 ### 2. Local server + hosted proxy
 
 ```text
 panda -> local server -> hosted proxy -> upstreams
-              |
-              -> local sandbox -> local server
 ```
 
-- code still executes on the user's machine
+- the server still runs on the user's machine
 - hosted proxy keeps credentials remote
 - `panda auth login` bootstraps access to the hosted proxy
-- the sandbox cannot reach the hosted proxy (remote and authenticated), so the sandbox-to-`proxy` boundary is enforced by topology in this mode
 
-There is no supported hosted-server product topology in this repo.
+### 3. Hosted panda for agents
+
+```text
+agent (MCP or HTTP) -> hosted server -> proxy -> upstreams
+person (browser)    -> hosted server web app
+```
+
+- the server runs as a shared service with a `hosted:` config block
+- it is an OAuth 2.1 authorization server for agents; people sign in through
+  an upstream OIDC identity provider and approve each agent on a consent page
+- every agent request is authenticated by the agent's access token, and the
+  server calls the proxy with the person's own upstream token plus a short
+  delegation assertion carrying the agent's grant and the permissions the
+  person chose for it: all data or specific datasources, workflows, and the
+  `ethnode`, `faucet` and `uploads` features
+- the person can only grant what the proxy's `GET /access` says they may use,
+  and the proxy authorizes with the person's grants capped by the delegated
+  permissions, so an agent never exceeds what the person may do or allowed
+- MCP exposes the same `search`, `query` and `trigger` tools as a local server;
+  `search` offers only operations the connection can use, `trigger` is listed
+  only for connections with a workflow, `faucet` or `uploads`, and the same
+  operations are on `/api/v1`
+- `pkg/hosted` owns sign-in, grants and tokens; `web/` is the web app
+
+## Agent MCP Surface
+
+Every server, local or hosted, exposes the same MCP tools with the same schemas and instructions, built by one function (`pkg/server/agent.go`) over one operation catalog (`pkg/server/catalog.go`):
+
+- `search` finds catalog operations as id and summary, plus examples, runbooks, EIPs and consensus specs; searching operation ids returns their full arguments, and an empty query lists every operation the caller may use
+- `query` runs a read operation
+- `trigger` runs an operation with side effects, such as starting a workflow, claiming from a faucet or preparing an upload
+
+Who an agent acts for depends on the mode. Locally it is the person running the server: everything is allowed, `trigger` is always listed, and operations use the server's own proxy credentials. Hosted, it is the agent's connection: operations run as the person within the connection's permissions, each call is recorded on the connection, and a request without a connection is refused. Each catalog operation names the resource it needs: a datasource (from its `datasource` argument), Ethereum nodes, a workflow (from its `workflow` argument), or the `faucet` or `uploads` feature. The server checks it to filter `search` and to refuse calls early with a clear message; the proxy is still the enforcement point. A local server also serves MCP resources.
+
+Uploads from agents keep the CLI's private preview: `uploads.create` returns a preview link, and nothing is published until the person opens it and clicks "Make public" (hosted, signed in, through the connection that prepared it). Small files go inline in the call. For a file on the agent's disk, `uploads.create` without `content` returns a one-time `upload_url` that takes one HTTP PUT of up to 100 MB within 15 minutes and answers with the preview link; hosted, it is bound to the connection, which must still be active and have `uploads` when the file arrives. Deleting published uploads stays in the `panda` CLI, where it is confirmed interactively.
 
 ## Module Model
 
@@ -113,29 +127,25 @@ Base contract:
 
 Optional capabilities are declared explicitly in `pkg/module/module.go`, for example:
 
-- sandbox env
-- datasource metadata
 - examples
-- Python API docs
 - custom resources
-- proxy-aware startup
-- proxy-discoverable
+- acting for the caller (`CallerAware`)
 - cartographoor-aware startup
 
-Modules are server-side integrations. They do not define new MCP tools.
+Modules are server-side integrations. They expose behavior through server operations, CLI commands, examples, resources, and search; they do not define new MCP tools. To give agents a module capability, add the server operation to the operation catalog.
 
 ### Datasource Discovery
 
 Datasource identity (name, description, metadata) is owned by whichever proxy advertised it.
 The server builds a proxy router from every configured `proxies:` entry and, when enabled, an embedded loopback `local_proxy` route.
-Queries are routed to the proxy that owns the requested datasource.
-Modules that implement `ProxyDiscoverable` initialize from discovered datasources.
-The proxy client refreshes datasource info every 60 seconds by default (the embedded local proxy polls every 5 seconds).
+
+The server has no datasource view of its own. What exists is what the caller of a request can see: locally the person whose login the server uses, and in hosted mode the person behind the agent. For each caller the server asks every proxy's `GET /datasources` as that caller and caches the answer for 15 seconds. Queries go to the proxy that lists the datasource for that caller (a datasource more than one proxy lists is unavailable), and modules read datasources and run schema queries through `module.Caller`.
+
+The server's own proxy credentials are used only to check that each proxy is reachable and to embed the search corpus; they need no access to any data.
 
 ## Guardrails
 
-- do not add new MCP tools for modules
-- do not make sandbox code talk to `proxy`
+- do not add MCP tools; agent capabilities are entries in the operation catalog
 - do not move product semantics back into `proxy`
 - do not make `panda` reconstruct server state locally
 - datasource identity belongs to the proxy route that advertised it; modules must not define their own datasource config

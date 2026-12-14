@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -52,9 +53,6 @@ type Server interface {
 
 	// PrometheusDatasources returns the list of Prometheus datasource names.
 	PrometheusDatasources() []string
-
-	// LokiDatasources returns the list of Loki datasource names.
-	LokiDatasources() []string
 }
 
 // server implements the Server interface.
@@ -74,17 +72,15 @@ type server struct {
 
 	clickhouseHandler   *handlers.ClickHouseHandler
 	prometheusHandler   *handlers.PrometheusHandler
-	lokiHandler         *handlers.LokiHandler
 	ethNodeHandler      *handlers.EthNodeHandler
 	faucetHandler       *handlers.FaucetHandler
 	benchmarkoorHandler *handlers.BenchmarkoorHandler
-	devnetHandler       *handlers.DevnetHandler
-	computeHandler      *handlers.ComputeHandler
 	uploadsHandler      *handlers.UploadsHandler
 	uploadsLimiter      *RateLimiter
 	embeddingService    *EmbeddingService
 	embeddingServiceV2  *EmbeddingService
 	githubHandler       *handlers.GitHubHandler
+	workflowsHandler    *handlers.WorkflowsHandler
 
 	autodiscoverHTTPClient   *http.Client
 	autodiscoverPortResolver publishedPortResolver
@@ -187,10 +183,15 @@ func newServer(log logrus.FieldLogger, cfg ServerConfig, hostURL, port string) (
 	}
 
 	// Create authorizer for per-datasource access control.
-	s.authorizer = NewAuthorizer(log, cfg)
+	authorizer, err := NewAuthorizer(log, cfg)
+	if err != nil {
+		return nil, err
+	}
+
+	s.authorizer = authorizer
 
 	// Create handlers from config.
-	chConfigs, promConfigs, lokiConfigs, ethNodeConfig := cfg.ToHandlerConfigs()
+	chConfigs, promConfigs, ethNodeConfig := cfg.ToHandlerConfigs()
 	s.staticClickHouseNames = clickHouseConfigNameSet(chConfigs)
 	s.dynamicClickHouseNames = make(map[string]struct{})
 	s.staticAutodiscoverWarns = make(map[string]struct{})
@@ -201,10 +202,6 @@ func newServer(log logrus.FieldLogger, cfg ServerConfig, hostURL, port string) (
 
 	if len(promConfigs) > 0 {
 		s.prometheusHandler = handlers.NewPrometheusHandler(log, promConfigs)
-	}
-
-	if len(lokiConfigs) > 0 {
-		s.lokiHandler = handlers.NewLokiHandler(log, lokiConfigs)
 	}
 
 	if ethNodeConfig != nil {
@@ -222,14 +219,6 @@ func newServer(log logrus.FieldLogger, cfg ServerConfig, hostURL, port string) (
 		s.benchmarkoorHandler = handlers.NewBenchmarkoorHandler(log, benchConfigs)
 	}
 
-	if computeConfigs := cfg.ToComputeHandlerConfigs(); len(computeConfigs) > 0 {
-		s.computeHandler = handlers.NewComputeHandler(log, computeConfigs)
-	}
-
-	if devnetConfig := cfg.ToDevnetHandlerConfig(); devnetConfig != nil {
-		s.devnetHandler = handlers.NewDevnetHandler(log, *devnetConfig)
-	}
-
 	if uploadsCfg := cfg.ToUploadsHandlerConfig(); uploadsCfg != nil {
 		uploadsHandler, err := handlers.NewUploadsHandler(log, *uploadsCfg)
 		if err != nil {
@@ -241,6 +230,10 @@ func newServer(log logrus.FieldLogger, cfg ServerConfig, hostURL, port string) (
 			RequestsPerMinute: uploadsRefillPerMinute,
 			BurstSize:         uploadsBurst,
 		})
+	}
+
+	if cfg.Loki != nil {
+		log.Warn("loki is no longer supported; ignoring the loki config block")
 	}
 
 	// Create embedding service if configured.
@@ -286,15 +279,34 @@ func newServer(log logrus.FieldLogger, cfg ServerConfig, hostURL, port string) (
 	}
 
 	// Create GitHub handler if configured.
-	if cfg.GitHub != nil && cfg.GitHub.Token != "" {
+	if cfg.GitHub != nil && (cfg.GitHub.Token != "" || cfg.GitHub.App.IsSet()) {
+		githubCfg := handlers.GitHubConfig{Token: cfg.GitHub.Token}
+
+		if cfg.GitHub.App.IsSet() {
+			appCfg, err := cfg.GitHub.App.ToHandlerConfig()
+			if err != nil {
+				return nil, fmt.Errorf("configuring GitHub App: %w", err)
+			}
+
+			githubCfg.App = appCfg
+		}
+
 		s.githubTriggerLimiter = NewRateLimiter(log, RateLimiterConfig{
 			RequestsPerMinute: githubTriggerRefillPerMinute,
 			BurstSize:         githubTriggerBurst,
 		})
 
-		s.githubHandler = handlers.NewGitHubHandler(log, handlers.GitHubConfig{
-			Token: cfg.GitHub.Token,
-		}, s.githubTriggerLimiter)
+		s.githubHandler = handlers.NewGitHubHandler(log, githubCfg, s.githubTriggerLimiter)
+
+		workflows, err := cfg.GitHub.ToWorkflows()
+		if err != nil {
+			return nil, err
+		}
+
+		if len(workflows) > 0 {
+			s.workflowsHandler = handlers.NewWorkflowsHandler(log, githubCfg, workflows, s.githubTriggerLimiter, s.authorizer.AuthorizeWorkflow)
+			s.authorizer.githubDenied = http.HandlerFunc(s.workflowsHandler.ServeGitHubActions)
+		}
 	}
 
 	if s.url == "" {
@@ -336,7 +348,7 @@ func (s *server) registerRoutes() {
 	// Auth metadata endpoint (no auth required) — lets clients discover auth settings.
 	s.mux.HandleFunc("/auth/metadata", s.handleAuthMetadata)
 
-	// Datasources info endpoint (for discovery by MCP server and Python modules).
+	// Datasources info endpoint (for discovery by the panda server).
 	// Build middleware chain.
 	chain := s.buildMiddlewareChain()
 
@@ -345,6 +357,7 @@ func (s *server) registerRoutes() {
 	}
 
 	s.mux.Handle("/datasources", s.metricsMiddleware(chain(http.HandlerFunc(s.handleDatasources))))
+	s.mux.Method(http.MethodGet, "/access", s.metricsMiddleware(chain(http.HandlerFunc(s.handleAccess))))
 
 	if s.embeddingService != nil {
 		s.mux.Method(http.MethodPost, "/embed", s.metricsMiddleware(chain(http.HandlerFunc(s.handleEmbed))))
@@ -367,10 +380,6 @@ func (s *server) registerRoutes() {
 		s.handleSubtreeRoute("/prometheus", s.metricsMiddleware(chain(s.prometheusHandler)))
 	}
 
-	if s.lokiHandler != nil {
-		s.handleSubtreeRoute("/loki", s.metricsMiddleware(chain(s.lokiHandler)))
-	}
-
 	if s.ethNodeHandler != nil {
 		s.handleSubtreeRoute("/beacon", s.metricsMiddleware(chain(s.ethNodeHandler)))
 		s.handleSubtreeRoute("/execution", s.metricsMiddleware(chain(s.ethNodeHandler)))
@@ -386,12 +395,8 @@ func (s *server) registerRoutes() {
 		s.handleSubtreeRoute("/benchmarkoor", s.metricsMiddleware(chain(s.benchmarkoorHandler)))
 	}
 
-	if s.computeHandler != nil {
-		s.handleSubtreeRoute("/compute", s.metricsMiddleware(chain(s.computeHandler)))
-	}
-
-	if s.devnetHandler != nil {
-		s.handleSubtreeRoute("/devnet", s.metricsMiddleware(chain(s.devnetHandler)))
+	if s.workflowsHandler != nil {
+		s.handleSubtreeRoute("/workflows", s.metricsMiddleware(chain(s.workflowsHandler)))
 	}
 
 	if s.githubHandler != nil {
@@ -442,6 +447,8 @@ func (s *server) buildMiddlewareChain() func(http.Handler) http.Handler {
 			h = s.auditor.Middleware()(h)
 		}
 
+		h = stripCallerCredentials(h)
+
 		// Authentication (outermost).
 		h = s.authenticator.Middleware()(h)
 
@@ -454,15 +461,12 @@ func (s *server) buildMiddlewareChain() func(http.Handler) http.Handler {
 //
 // Datasource identity is carried solely by the *Info fields. The wire format
 // additionally emits and accepts a parallel name-only list per type
-// (clickhouse/prometheus/loki) for compatibility with older peers; that list
+// (clickhouse/prometheus) for compatibility with older peers; that list
 // is derived from the *Info fields and never stored separately.
 type DatasourcesResponse struct {
 	ClickHouseInfo     []types.DatasourceInfo `json:"clickhouse_info,omitempty"`
 	PrometheusInfo     []types.DatasourceInfo `json:"prometheus_info,omitempty"`
-	LokiInfo           []types.DatasourceInfo `json:"loki_info,omitempty"`
 	BenchmarkoorInfo   []types.DatasourceInfo `json:"benchmarkoor_info,omitempty"`
-	ComputeInfo        []types.DatasourceInfo `json:"compute_info,omitempty"`
-	DevnetInfo         []types.DatasourceInfo `json:"devnet_info,omitempty"`
 	EthNodeAvailable   bool                   `json:"ethnode_available,omitempty"`
 	EmbeddingAvailable bool                   `json:"embedding_available,omitempty"`
 	EmbeddingModel     string                 `json:"embedding_model,omitempty"`
@@ -473,13 +477,9 @@ type DatasourcesResponse struct {
 type datasourcesResponseWire struct {
 	ClickHouse         []string               `json:"clickhouse,omitempty"`
 	Prometheus         []string               `json:"prometheus,omitempty"`
-	Loki               []string               `json:"loki,omitempty"`
 	ClickHouseInfo     []types.DatasourceInfo `json:"clickhouse_info,omitempty"`
 	PrometheusInfo     []types.DatasourceInfo `json:"prometheus_info,omitempty"`
-	LokiInfo           []types.DatasourceInfo `json:"loki_info,omitempty"`
 	BenchmarkoorInfo   []types.DatasourceInfo `json:"benchmarkoor_info,omitempty"`
-	ComputeInfo        []types.DatasourceInfo `json:"compute_info,omitempty"`
-	DevnetInfo         []types.DatasourceInfo `json:"devnet_info,omitempty"`
 	EthNodeAvailable   bool                   `json:"ethnode_available,omitempty"`
 	EmbeddingAvailable bool                   `json:"embedding_available,omitempty"`
 	EmbeddingModel     string                 `json:"embedding_model,omitempty"`
@@ -491,13 +491,9 @@ func (d DatasourcesResponse) MarshalJSON() ([]byte, error) {
 	return json.Marshal(datasourcesResponseWire{
 		ClickHouse:         datasourceNames(d.ClickHouseInfo),
 		Prometheus:         datasourceNames(d.PrometheusInfo),
-		Loki:               datasourceNames(d.LokiInfo),
 		ClickHouseInfo:     d.ClickHouseInfo,
 		PrometheusInfo:     d.PrometheusInfo,
-		LokiInfo:           d.LokiInfo,
 		BenchmarkoorInfo:   d.BenchmarkoorInfo,
-		ComputeInfo:        d.ComputeInfo,
-		DevnetInfo:         d.DevnetInfo,
 		EthNodeAvailable:   d.EthNodeAvailable,
 		EmbeddingAvailable: d.EmbeddingAvailable,
 		EmbeddingModel:     d.EmbeddingModel,
@@ -514,10 +510,7 @@ func (d *DatasourcesResponse) UnmarshalJSON(data []byte) error {
 
 	d.ClickHouseInfo = infoFromWire("clickhouse", wire.ClickHouseInfo, wire.ClickHouse)
 	d.PrometheusInfo = infoFromWire("prometheus", wire.PrometheusInfo, wire.Prometheus)
-	d.LokiInfo = infoFromWire("loki", wire.LokiInfo, wire.Loki)
 	d.BenchmarkoorInfo = normalizeInfo("benchmarkoor", wire.BenchmarkoorInfo, "")
-	d.ComputeInfo = normalizeInfo("compute", wire.ComputeInfo, "")
-	d.DevnetInfo = normalizeInfo("devnet", wire.DevnetInfo, "")
 	d.EthNodeAvailable = wire.EthNodeAvailable
 	d.EmbeddingAvailable = wire.EmbeddingAvailable
 	d.EmbeddingModel = wire.EmbeddingModel
@@ -557,10 +550,7 @@ func (s *server) handleDatasources(w http.ResponseWriter, r *http.Request) {
 	info := DatasourcesResponse{
 		ClickHouseInfo:     s.ClickHouseDatasourceInfo(),
 		PrometheusInfo:     s.PrometheusDatasourceInfo(),
-		LokiInfo:           s.LokiDatasourceInfo(),
 		BenchmarkoorInfo:   s.BenchmarkoorDatasourceInfo(),
-		ComputeInfo:        s.ComputeDatasourceInfo(),
-		DevnetInfo:         s.DevnetDatasourceInfo(),
 		EthNodeAvailable:   s.EthNodeAvailable(),
 		EmbeddingAvailable: s.EmbeddingAvailable(),
 		EmbeddingModel:     s.EmbeddingModel(),
@@ -575,6 +565,93 @@ func (s *server) handleDatasources(w http.ResponseWriter, r *http.Request) {
 
 	if err := json.NewEncoder(w).Encode(info); err != nil {
 		s.log.WithError(err).Error("Failed to encode datasources response")
+	}
+}
+
+// AccessResponse is the body of GET /access: what the authenticated person
+// may grant an agent. A delegated caller gets its person's access, not the
+// delegation's.
+type AccessResponse struct {
+	Datasources []AccessDatasource `json:"datasources"`
+	Workflows   []AccessWorkflow   `json:"workflows"`
+	// Features lists FeatureEthNode, FeatureFaucet and FeatureUploads.
+	Features []string `json:"features"`
+}
+
+// AccessDatasource is a datasource the person may query. ID is the
+// "<type>/<name>" used in DelegatedPermissions.Datasources.
+type AccessDatasource struct {
+	ID          string   `json:"id"`
+	Type        string   `json:"type"`
+	Name        string   `json:"name"`
+	Description string   `json:"description,omitempty"`
+	Datasets    []string `json:"datasets,omitempty"`
+}
+
+// AccessWorkflow is a workflow the person may dispatch.
+type AccessWorkflow struct {
+	ID          string `json:"id"`
+	Description string `json:"description,omitempty"`
+}
+
+func (s *server) handleAccess(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	if user := GetAuthUser(ctx); user != nil && user.Delegation != nil {
+		person := *user
+		person.Delegation = nil
+		ctx = withAuthUser(ctx, &person)
+	}
+
+	info := DatasourcesResponse{
+		ClickHouseInfo:   s.ClickHouseDatasourceInfo(),
+		PrometheusInfo:   s.PrometheusDatasourceInfo(),
+		BenchmarkoorInfo: s.BenchmarkoorDatasourceInfo(),
+		EthNodeAvailable: s.EthNodeAvailable(),
+	}
+	info = s.authorizer.FilterDatasources(ctx, info)
+
+	resp := AccessResponse{Datasources: []AccessDatasource{}, Workflows: []AccessWorkflow{}, Features: []string{}}
+
+	for _, list := range [][]types.DatasourceInfo{info.ClickHouseInfo, info.PrometheusInfo, info.BenchmarkoorInfo} {
+		for _, ds := range list {
+			resp.Datasources = append(resp.Datasources, AccessDatasource{
+				ID:          ds.Type + "/" + ds.Name,
+				Type:        ds.Type,
+				Name:        ds.Name,
+				Description: ds.Description,
+				Datasets:    datasetNames(ds.Contents),
+			})
+		}
+	}
+
+	if s.workflowsHandler != nil {
+		for _, workflow := range s.cfg.GitHub.Workflows {
+			if s.authorizer.AuthorizeWorkflow(ctx, handlers.WorkflowActionDispatch, workflow.ID, false) {
+				resp.Workflows = append(resp.Workflows, AccessWorkflow{
+					ID:          workflow.ID,
+					Description: workflow.Description,
+				})
+			}
+		}
+	}
+
+	if info.EthNodeAvailable {
+		resp.Features = append(resp.Features, FeatureEthNode)
+	}
+
+	if s.faucetHandler != nil && s.authorizer.featureAllowed(ctx, FeatureFaucet) {
+		resp.Features = append(resp.Features, FeatureFaucet)
+	}
+
+	if s.uploadsHandler != nil && s.authorizer.featureAllowed(ctx, FeatureUploads) {
+		resp.Features = append(resp.Features, FeatureUploads)
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+
+	if err := json.NewEncoder(w).Encode(resp); err != nil {
+		s.log.WithError(err).Error("Failed to encode access response")
 	}
 }
 
@@ -1128,43 +1205,6 @@ func (s *server) PrometheusDatasourceInfo() []types.DatasourceInfo {
 	return result
 }
 
-// LokiDatasources returns the list of Loki datasource names.
-func (s *server) LokiDatasources() []string {
-	if len(s.cfg.Loki) == 0 {
-		return nil
-	}
-
-	names := make([]string, 0, len(s.cfg.Loki))
-	for _, cfg := range s.cfg.Loki {
-		names = append(names, cfg.Name)
-	}
-
-	return names
-}
-
-// LokiDatasourceInfo returns detailed Loki datasource info.
-func (s *server) LokiDatasourceInfo() []types.DatasourceInfo {
-	if len(s.cfg.Loki) == 0 {
-		return nil
-	}
-
-	result := make([]types.DatasourceInfo, 0, len(s.cfg.Loki))
-	for _, loki := range s.cfg.Loki {
-		info := types.DatasourceInfo{
-			Type:        "loki",
-			Name:        loki.Name,
-			Description: loki.Description,
-		}
-		info.Metadata = metadataValue("url", loki.URL)
-		if len(loki.Variants) > 0 {
-			info.Metadata = metadataValue("url", loki.Variants[0].URL)
-		}
-		result = append(result, info)
-	}
-
-	return result
-}
-
 // BenchmarkoorDatasourceInfo returns detailed benchmarkoor datasource info.
 func (s *server) BenchmarkoorDatasourceInfo() []types.DatasourceInfo {
 	if len(s.cfg.Benchmarkoor) == 0 {
@@ -1194,59 +1234,9 @@ func (s *server) BenchmarkoorDatasourceInfo() []types.DatasourceInfo {
 	return result
 }
 
-// ComputeDatasourceInfo returns detailed compute datasource info.
-func (s *server) ComputeDatasourceInfo() []types.DatasourceInfo {
-	if len(s.cfg.Compute) == 0 {
-		return nil
-	}
-
-	result := make([]types.DatasourceInfo, 0, len(s.cfg.Compute))
-
-	for _, comp := range s.cfg.Compute {
-		// The upstream URL is deliberately omitted: it is the proxy's private
-		// backend address and exposing it would leak internal topology to
-		// callers and undercut the neutral "compute" alias.
-		result = append(result, types.DatasourceInfo{
-			Type:        "compute",
-			Name:        comp.Name,
-			Description: comp.Description,
-		})
-	}
-
-	return result
-}
-
-// DevnetDatasourceInfo returns one datasource per relayed devnet service.
-func (s *server) DevnetDatasourceInfo() []types.DatasourceInfo {
-	if s.cfg.DevnetServices == nil {
-		return nil
-	}
-
-	// The domain suffix lets the server check a network's service URL is the
-	// exact host this proxy will reach before relaying.
-	suffix := s.cfg.ToDevnetHandlerConfig().ResolvedSuffix()
-
-	result := make([]types.DatasourceInfo, 0, len(s.cfg.DevnetServices.Services))
-	for _, svc := range s.cfg.DevnetServices.Services {
-		result = append(result, types.DatasourceInfo{
-			Type:        "devnet",
-			Name:        svc.Name,
-			Description: svc.Description,
-			Metadata:    map[string]string{"domain_suffix": suffix},
-		})
-	}
-
-	return result
-}
-
 // EthNodeAvailable returns true if the ethnode handler is configured.
 func (s *server) EthNodeAvailable() bool {
 	return s.ethNodeHandler != nil
-}
-
-// EthNodeDatasourceInfo returns the ethnode datasource info when configured.
-func (s *server) EthNodeDatasourceInfo() []types.DatasourceInfo {
-	return ethNodeDatasourceInfo(s.EthNodeAvailable())
 }
 
 // EmbeddingAvailable returns true if either embedding service is configured.
@@ -1300,4 +1290,16 @@ func urlFromListenerAddr(addr net.Addr, fallback string) string {
 	}
 
 	return "http://" + net.JoinHostPort(host, port)
+}
+
+func datasetNames(contents []types.DatasetBinding) []string {
+	var names []string
+
+	for _, binding := range contents {
+		if !slices.Contains(names, binding.Dataset) {
+			names = append(names, binding.Dataset)
+		}
+	}
+
+	return names
 }
