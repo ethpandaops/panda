@@ -11,8 +11,8 @@ name: Eval Smoke
 # gh-pages, where a single shared viewer page fetches per-commit payload JSONs —
 # walking commits never re-downloads the UI.
 #
-# Triggers: `pull_request` covers PR branches (checks + the results/Langfuse-trace
-# comments); `push` is master-only so we don't double-run every PR commit (a push to
+# Triggers: `pull_request` covers PR branches (checks + the results comment);
+# `push` is master-only so we don't double-run every PR commit (a push to
 # a PR branch already fires pull_request) — the master run also populates the embedding
 # cache that PR runs restore.
 on:
@@ -318,7 +318,6 @@ jobs:
                 --history-dir "$GITHUB_WORKSPACE/report-history"
                 --baseline "$GITHUB_WORKSPACE/report-baselines/master.json"
                 --baseline "$GITHUB_WORKSPACE/report-baselines/release.json"
-                --langfuse-links reports/langfuse_links.md
                 --out-dir reports/ci)
           [ "$PUBLISH" = "true" ] && ARGS+=(--pages-url "$EVAL_PAGES_URL")
           uv run python -m scripts.ci_report "${ARGS[@]}"
@@ -411,8 +410,8 @@ jobs:
           retention-days: 14
 
       - name: Publish smoke results check
-        # Check run only — the PR comment below carries the results, the report
-        # link, and the trace links in one place.
+        # Check run only — the PR comment below carries the results and the report
+        # link in one place.
         uses: EnricoMi/publish-unit-test-result-action@7622c5bf3d112a72ab4fa3951c2aa5723d8ab92d # v2.25.0
         if: always()
         with:
@@ -420,7 +419,7 @@ jobs:
           check_name: "Eval Smoke"
           comment_mode: "off"
 
-      - name: Comment smoke results (report link + per-question results + traces)
+      - name: Comment smoke results (report link + per-question results)
         if: ${{ always() && github.event_name == 'pull_request' && hashFiles('tests/eval/reports/ci/pr_comment.md') != '' }}
         uses: marocchino/sticky-pull-request-comment@5770ad5eb8f42dd2c4f34da00c94c5381e49af88 # v3.0.5
         with:

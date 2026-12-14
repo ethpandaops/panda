@@ -3,8 +3,8 @@ name: Release Qualification
 # Full-suite eval for every release and pre-release tag: a single pass over every
 # case in cases/*.yaml (every question + its paraphrase variations) against the
 # hosted production proxy — the same path a released CLI uses. The scorecard (headline
-# numbers, per-question flips vs the previous qualified release, trend chart,
-# Langfuse traces) is spliced into the GitHub release description, and the run's
+# numbers, per-question flips vs the previous qualified release, trend chart) is
+# spliced into the GitHub release description, and the run's
 # eval-qualification.json is attached as a release asset so future runs compare
 # against it.
 #
@@ -224,7 +224,7 @@ jobs:
         run: |
           ARGS=(--eval-json reports/eval.json --tag "$TAG" --commit "$GITHUB_SHA"
                 --history-dir "$GITHUB_WORKSPACE/history" --out-dir reports/release
-                --langfuse-links reports/langfuse_links.md --repo "$GITHUB_REPOSITORY"
+                --repo "$GITHUB_REPOSITORY"
                 --report-url "https://ethpandaops.github.io/panda/eval/ci/?run=releases/${TAG}")
           [ "$PRERELEASE" = "true" ] && ARGS+=(--prerelease)
           uv run python -m scripts.release_scorecard "${ARGS[@]}"
