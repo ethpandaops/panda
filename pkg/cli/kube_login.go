@@ -77,6 +77,11 @@ func runKubeLogin(cmd *cobra.Command, _ []string) error {
 		return err
 	}
 
+	if countClusters(entries) == 0 {
+		return errors.New("no Kubernetes clusters to add: sign in with 'panda auth login' so the proxy can list them, " +
+			"or add them to the access section of config.user.yaml")
+	}
+
 	if entries, err = selectClusters(entries, kubeLoginClusters); err != nil {
 		return err
 	}
@@ -144,23 +149,10 @@ func planKubeLogin(entries []access.Entry, envCommand, command string, prompt io
 			continue
 		}
 
-		subjectCommand := envCommand
-		if subjectCommand == "" {
-			subjectCommand = entry.SubjectTokenCommand
-		}
-
-		issuer, clientID := entry.ExchangeClient(subjectCommand != "")
-		s := &session{
-			issuer:         issuer,
-			clientID:       clientID,
-			scopes:         entry.EffectiveScopes(),
-			subjectCommand: subjectCommand,
-			prompt:         prompt,
-			openBrowser:    !kubeLoginNoBrowser,
-		}
+		s := entrySession(entry, envCommand, prompt, !kubeLoginNoBrowser)
 
 		for _, cluster := range entry.Kubernetes {
-			args := []string{"kube", "token", "--issuer", issuer, "--client-id", clientID, "--audience", cluster.Audience}
+			args := []string{"kube", "token", "--issuer", s.issuer, "--client-id", s.clientID, "--audience", cluster.Audience}
 			for _, scope := range s.scopes {
 				args = append(args, "--scope", scope)
 			}
@@ -182,6 +174,24 @@ func planKubeLogin(entries []access.Entry, envCommand, command string, prompt io
 	}
 
 	return groups, kubeEntries
+}
+
+func entrySession(entry access.Entry, envCommand string, prompt io.Writer, openBrowser bool) *session {
+	subjectCommand := envCommand
+	if subjectCommand == "" {
+		subjectCommand = entry.SubjectTokenCommand
+	}
+
+	issuer, clientID := entry.ExchangeClient(subjectCommand != "")
+
+	return &session{
+		issuer:         issuer,
+		clientID:       clientID,
+		scopes:         entry.EffectiveScopes(),
+		subjectCommand: subjectCommand,
+		prompt:         prompt,
+		openBrowser:    openBrowser,
+	}
 }
 
 func getClusterTokens(ctx context.Context, groups []kubeLoginGroup) map[string]error {
@@ -240,11 +250,6 @@ func loadAccessList(ctx context.Context, warn io.Writer) ([]access.Entry, error)
 	merged := access.Merge(served, local)
 	if err := access.Validate(merged); err != nil {
 		return nil, fmt.Errorf("access list: %w", err)
-	}
-
-	if countClusters(merged) == 0 {
-		return nil, errors.New("no Kubernetes clusters to add: sign in with 'panda auth login' so the proxy can list them, " +
-			"or add them to the access section of config.user.yaml")
 	}
 
 	return merged, nil

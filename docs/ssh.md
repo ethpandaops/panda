@@ -1,0 +1,83 @@
+# SSH access
+
+`panda ssh` logs in to a host with a short-lived SSH certificate for that one host, signed by a [step-ca](https://smallstep.com/docs/step-ca/) SSH CA, through a jump host. It uses the same access list and the same sign-in as `panda kube login` ([docs/kube.md](kube.md)), so with a panda server that serves the list, it needs no configuration.
+
+```text
+panda ssh [-l USER] [--lifetime DURATION] [USER@]HOST.DOMAIN [COMMAND...]
+panda ssh cert [-l USER] [--lifetime DURATION] [USER@]HOST.DOMAIN
+panda ssh setup [--ssh-config PATH]
+```
+
+`panda ssh` stops reading flags at the destination, so `panda ssh web-1.prod-eu ls -la` runs `ls -la` on the host. Use `panda ssh setup` and plain `ssh` for scp, rsync and port forwards.
+
+## The access entry's ssh block says where to go
+
+```yaml
+access:
+  - issuer_url: https://id.example.com/o/people/
+    client_id: people
+    ssh:
+      ca_url: https://ca.example.com          # step-ca, reached over HTTPS verified by the system roots
+      audience: ssh-ca                        # the CA's OIDC provisioner client
+      jump: jump@ssh.example.com:2222
+      jump_host_key: ssh-ed25519 AAAA...      # the jump host's key, which ssh requires
+      domains: [prod-eu]                      # panda ssh handles HOST.prod-eu
+      user: root                              # default account; -l or USER@ overrides it
+      lifetime: 1h                            # leave out to use the CA's default
+```
+
+| Field | Meaning |
+| --- | --- |
+| `ca_url`, `audience` | Required. panda exchanges a token for `audience` and sends it to `POST {ca_url}/1.0/ssh/sign`. |
+| `jump`, `jump_host_key` | `[USER@]HOST[:PORT]` of the jump host and its public key, in `authorized_keys` form. panda refuses to use a jump host without a key. Leave both out to connect directly. |
+| `domains` | The first entry with a domain that the destination ends in handles it. |
+| `user` | The account when neither `-l` nor `USER@` names one. Defaults to your local user name. |
+| `lifetime` | A Go duration, sent as the certificate's `validBefore`. `--lifetime` overrides it. |
+
+## Each certificate is for one host
+
+panda asks for a user certificate whose single principal is `USER@HOST.DOMAIN`, with the host name lowercased, and checks that the CA signed exactly that, for its key. The CA, and the jump host that forwards only to the certificate's host, decide what that principal may do.
+
+1. panda gets a token for `ssh.audience` the way `kube login` gets one for a cluster: the output of `$PANDA_SUBJECT_TOKEN_COMMAND` or the entry's `subject_token_command`, exchanged at the subject token client, or a person's device login at `client_id`. step-ca accepts each token once, so panda never caches it.
+2. panda generates an ed25519 key in memory and sends `{"publicKey", "ott", "certType": "user", "principals", "validBefore"}` to the CA.
+3. It writes the key with mode 0600, and the certificate next to it, to `<user cache>/panda/ssh/<hash of ca_url>/USER@HOST.DOMAIN` and `…-cert.pub`. It holds a lock per principal, so parallel runs sign once, and deletes expired neighbours.
+4. It reuses the key and certificate until 30 seconds before the certificate expires, since a certificate only has to be valid when ssh connects.
+
+Tokens never appear on a command line: panda sends them over HTTPS, and the `ssh` it runs gets only file paths.
+
+`panda ssh` exits with ssh's status. Before ssh runs, it exits 1 with a reason when no entry handles the domain, the sign-in fails, or the CA refuses: 401 means it rejected the token, 403 that its policy refused the principal or lifetime. `panda ssh cert` prints the key's path once a valid certificate is in place.
+
+## Host keys: the jump host is pinned, hosts behind it are trusted on first use
+
+`panda ssh` runs:
+
+```text
+ssh -i KEY -o CertificateFile=KEY-cert.pub -o IdentitiesOnly=yes \
+    -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=<config dir>/panda/ssh_known_hosts \
+    -o ProxyCommand='ssh -W %h:%p -p PORT -i KEY -o CertificateFile=KEY-cert.pub -o IdentitiesOnly=yes
+                     -o StrictHostKeyChecking=yes -o UserKnownHostsFile=<cache>/jump_known_hosts
+                     -o GlobalKnownHostsFile=/dev/null JUMPUSER@JUMPHOST' \
+    USER@HOST.DOMAIN [COMMAND...]
+```
+
+- **The jump host** must present `jump_host_key`. panda writes that key alone into its own known_hosts file before every connection, and the inner ssh checks strictly against it, so a different key stops the connection.
+- **Hosts behind it** are recorded the first time you connect, in `ssh_known_hosts` in panda's config directory (`~/.config/panda/` by default), and must present the same key after that. panda never writes `~/.ssh/known_hosts`.
+- The jump hop uses ProxyCommand rather than `-J`, because the ssh that ProxyJump starts gets neither `-i` nor `-o`, and the jump host needs the same certificate.
+
+## ssh setup lets plain ssh, scp and rsync in
+
+`panda ssh setup` writes `ssh_config` in panda's config directory and makes `Include` of it the first line of `~/.ssh/config` (or `--ssh-config`). ssh keeps the first value it reads for each option, and an Include after a `Host` line would only apply inside that block. Nothing else in your ssh config changes, and running setup again rewrites panda's file.
+
+```text
+Host *.prod-eu
+  User root
+Match host "*.prod-eu" exec "panda ssh cert %r@%h"
+  IdentityFile <cache>/panda/ssh/<ca>/%r@%h
+  CertificateFile <cache>/panda/ssh/<ca>/%r@%h-cert.pub
+  IdentitiesOnly yes
+  StrictHostKeyChecking accept-new
+  UserKnownHostsFile <config dir>/panda/ssh_known_hosts
+  ProxyCommand ssh -W %h:%p -p 2222 -i <cache>/panda/ssh/<ca>/%r@%h ... jump@ssh.example.com
+```
+
+ssh loads its certificate files before it connects, so the certificate comes from the `exec` hook, which runs `panda ssh cert` for every connection to a matching host and no other. `%r` is the `User` above unless the command line names one. Run setup again when the list's SSH domains, jump hosts or CAs change.

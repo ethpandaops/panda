@@ -24,7 +24,7 @@ access:
         server: https://prod-eu.kube.example.com
         audience: kubernetes-prod-eu
         # certificate_authority_data: LS0t...  # leave out when the server has a public certificate
-    ssh:                                    # read by a later 'panda ssh'; kube login ignores it
+    ssh:                                    # read by 'panda ssh' (docs/ssh.md); kube login ignores it
       ca_url: https://ca.example.com
       audience: ssh-ca
       jump: jump@ssh.example.com:2222
@@ -41,7 +41,7 @@ access:
 | `scopes` | Scopes requested on every exchange. Default `[openid]`. |
 | `subject_token_command` | Shell command that prints a subject token, run with `PANDA_SUBJECT_AUDIENCE` set to the exchanging issuer. Only read from local config. |
 | `kubernetes[]` | `name`, `server` and `audience` are required. Names are unique across the list. |
-| `ssh` | `ca_url` and `audience` are required when set. |
+| `ssh` | The SSH CA and jump host for `panda ssh`; see [docs/ssh.md](ssh.md). `ca_url` and `audience` are required when set. |
 
 ### The proxy serves it to signed-in clients
 

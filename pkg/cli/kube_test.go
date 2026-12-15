@@ -162,6 +162,7 @@ func isolateKubeState(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("HOME", dir)
 	t.Setenv("XDG_CACHE_HOME", dir+"/cache")
+	t.Setenv("XDG_CONFIG_HOME", dir+"/.config")
 	t.Setenv("KUBERNETES_EXEC_INFO", "")
 }
 

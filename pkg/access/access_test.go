@@ -130,6 +130,7 @@ func TestValidate(t *testing.T) {
 		{name: "bad CA data", entries: []Entry{{IssuerURL: "https://id.example.com/", ClientID: "c", Kubernetes: []Cluster{{Name: "eu", Server: "https://eu.example.com", Audience: "a", CertificateAuthorityData: "not base64!"}}}}, want: "certificate_authority_data is not base64"},
 		{name: "ssh without audience", entries: []Entry{{IssuerURL: "https://id.example.com/", ClientID: "c", SSH: &SSH{CAURL: "https://ca.example.com", Lifetime: "1h"}}}, want: "access[0].ssh.audience is required"},
 		{name: "ssh bad lifetime", entries: []Entry{{IssuerURL: "https://id.example.com/", ClientID: "c", SSH: &SSH{CAURL: "https://ca.example.com", Audience: "ssh", Lifetime: "an hour"}}}, want: "access[0].ssh.lifetime"},
+		{name: "ssh jump host key from a keyscan comment", entries: []Entry{{IssuerURL: "https://id.example.com/", ClientID: "c", SSH: &SSH{CAURL: "https://ca.example.com", Audience: "ssh", JumpHostKey: "# ssh.example.com:2222 SSH-2.0-OpenSSH_9.9"}}}, want: "access[0].ssh.jump_host_key is not an SSH public key"},
 	}
 
 	for _, tt := range tests {
@@ -142,5 +143,7 @@ func TestValidate(t *testing.T) {
 		})
 	}
 
-	require.NoError(t, Validate([]Entry{valid}))
+	withSSH := valid
+	withSSH.SSH = &SSH{CAURL: "https://ca.example.com", Audience: "ssh", JumpHostKey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAvZlzxGwO/yt8P5NWMCd3tASvsxutNQZjgai+23Bg88"}
+	require.NoError(t, Validate([]Entry{withSSH}))
 }
