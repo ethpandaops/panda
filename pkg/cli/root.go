@@ -124,6 +124,8 @@ func executeWithSignals() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	bindDevnetNetwork(os.Args[1:])
+
 	cmd, err := rootCmd.ExecuteContextC(ctx)
 	if err == nil {
 		return nil

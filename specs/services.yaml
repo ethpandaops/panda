@@ -1,0 +1,11 @@
+services:
+  - name: upgradoor
+    title: client image rollout controller
+    spec: upgradoor.openapi.yaml
+    tables:
+      listRollouts:
+        rows: [open]
+        columns: [id, title, team, containerKind, state, policy, approved, paused]
+      listSSHLogins:
+        rows: [groups]
+        columns: [host, identity, user, from, firstLogin, sessions]

@@ -59,14 +59,14 @@ devnet_upgradoor:
         Public read: every host with the client images it runs and whether
         an update is pending (updatePending)
       query: |
-        panda devnets request <network> upgradoor GET /api/v1/public/hosts
+        panda upgradoor <network> get-public-hosts
 
     - name: Open rollouts and their approval policy
       description: >-
         List the rollouts upgradoor has open, with the team, the container
         kind and whether each waits for approval (policy manual)
       query: |
-        panda devnets request <network> upgradoor GET /api/v1/rollouts
+        panda upgradoor <network> list-rollouts
 
     - name: Approve a rollout that waits under a manual policy
       description: >-
@@ -74,8 +74,7 @@ devnet_upgradoor:
         rolls canary first and a few hosts at a time. Writes run as you and
         need the manage feature on the devnet
       query: |
-        panda devnets request <network> upgradoor POST /api/v1/actions/resume \
-          --data '{"rollout": "<rollout-id>", "reason": "roll the new image"}'
+        panda upgradoor <network> resume --rollout <rollout-id> --reason "roll the new image"
 
     - name: Let only one client roll automatically
       description: >-
@@ -83,6 +82,5 @@ devnet_upgradoor:
         kind. auto lets that client's new images roll without approval, manual
         holds them, and an empty policy returns it to the kind's default
       query: |
-        panda devnets request <network> upgradoor POST /api/v1/actions/client-policy \
-          --data '{"client": "prysm", "kind": "cl", "policy": "auto", "reason": "prysm rolls by itself"}'
-        panda devnets request <network> upgradoor GET /api/v1/settings
+        panda upgradoor <network> client-policy --client prysm --kind cl --policy auto --reason "prysm rolls by itself"
+        panda upgradoor <network> get-settings

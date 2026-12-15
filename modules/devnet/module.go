@@ -1,6 +1,7 @@
-// Package devnet documents the devnet relay: spamoor, assertoor and upgradoor APIs on a
-// devnet, called through the proxy, which acts on the devnet as the caller.
-// The operations live in the server (devnet.list_networks, devnet.request).
+// Package devnet documents the devnet relay: spamoor, assertoor and upgradoor
+// APIs on a devnet, called through the proxy, which acts on the devnet as the
+// caller. Services holds the operations generated from each service's API
+// spec in specs/; the server runs them and the CLI makes each a command.
 package devnet
 
 import (
@@ -33,7 +34,7 @@ func (m *Module) Validate() error { return nil }
 
 // Examples returns query examples for the devnet relay.
 func (m *Module) Examples() map[string]types.ExampleCategory {
-	result := make(map[string]types.ExampleCategory, len(queryExamples))
+	result := commandExamples()
 	maps.Copy(result, queryExamples)
 
 	return result
