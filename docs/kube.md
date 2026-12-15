@@ -43,6 +43,8 @@ access:
 | `kubernetes[]` | `name`, `server` and `audience` are required. Names are unique across the list. |
 | `ssh` | The SSH CA and jump host for `panda ssh`; see [docs/ssh.md](ssh.md). `ca_url` and `audience` are required when set. |
 
+URLs must be `https`, or `http` on a loopback address such as `127.0.0.1` or `localhost`, and no field may hold a control character. panda refuses a list that breaks these rules.
+
 ### The proxy serves it to signed-in clients
 
 A deployment lists its clusters once, in panda-proxy's config, under the same `access` key:

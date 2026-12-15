@@ -147,6 +147,10 @@ func resolveSSHTarget(ctx context.Context, prompt io.Writer, destination string)
 	}
 
 	host = strings.ToLower(host)
+	if !access.ValidHostname(host) {
+		return nil, fmt.Errorf("destination %q: %q is not a host name", destination, host)
+	}
+
 	if !strings.Contains(host, ".") {
 		return nil, fmt.Errorf("destination %q has no domain: use HOST.DOMAIN", destination)
 	}
@@ -176,6 +180,10 @@ func resolveSSHTarget(ctx context.Context, prompt io.Writer, destination string)
 		}
 
 		name = current.Username
+	}
+
+	if !access.ValidAccount(name) {
+		return nil, fmt.Errorf("%q is not an account name: use letters, digits, '.', '_' and '-', or pass -l USER", name)
 	}
 
 	lifetime := sshLifetime
@@ -511,7 +519,7 @@ func (t *sshTarget) sshArgs(files sshFiles, command []string) []string {
 		args = append(args, "-o", "ProxyCommand="+proxyCommand(t.ssh.Jump, files))
 	}
 
-	return append(append(args, t.principal()), command...)
+	return append(append(args, "--", t.principal()), command...)
 }
 
 // The jump hop is a ProxyCommand rather than ProxyJump: the ssh that ProxyJump
