@@ -8,9 +8,13 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"net"
 	"net/url"
+	"regexp"
+	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	cryptossh "golang.org/x/crypto/ssh"
 )
@@ -187,8 +191,11 @@ func cloneClusters(clusters []Cluster) []Cluster {
 }
 
 // Validate checks that every entry names its issuer and client, that every
-// cluster and ssh block is complete, and that no issuer and client pair or
-// cluster name appears twice.
+// cluster and ssh block is complete, that no issuer and client pair or cluster
+// name appears twice, and that no field holds a control character. URLs must
+// be https, or http on a loopback address. The ssh block's user, domains and
+// jump host must be account and host names that panda can write into an ssh
+// config and command line as they are.
 func Validate(entries []Entry) error {
 	var errs []error
 
@@ -198,15 +205,20 @@ func Validate(entries []Entry) error {
 	for i, entry := range entries {
 		at := fmt.Sprintf("access[%d]", i)
 
-		errs = append(errs, checkURL(at+".issuer_url", entry.IssuerURL, true))
-		errs = append(errs, checkURL(at+".subject_token_issuer_url", entry.SubjectTokenIssuerURL, false))
+		errs = append(errs,
+			checkURL(at+".issuer_url", entry.IssuerURL, true),
+			checkURL(at+".subject_token_issuer_url", entry.SubjectTokenIssuerURL, false),
+			checkText(at+".client_id", entry.ClientID),
+			checkText(at+".subject_token_client_id", entry.SubjectTokenClientID),
+			checkText(at+".scopes", entry.Scopes...),
+		)
 
 		if strings.TrimSpace(entry.ClientID) == "" {
 			errs = append(errs, fmt.Errorf("%s.client_id is required", at))
 		}
 
 		if keys[entry.key()] {
-			errs = append(errs, fmt.Errorf("%s repeats issuer %s with client %s", at, entry.IssuerURL, entry.ClientID))
+			errs = append(errs, fmt.Errorf("%s repeats issuer %q with client %q", at, entry.IssuerURL, entry.ClientID))
 		}
 
 		keys[entry.key()] = true
@@ -222,7 +234,11 @@ func Validate(entries []Entry) error {
 
 			names[cluster.Name] = true
 
-			errs = append(errs, checkURL(cat+".server", cluster.Server, true))
+			errs = append(errs,
+				checkText(cat+".name", cluster.Name),
+				checkText(cat+".audience", cluster.Audience),
+				checkURL(cat+".server", cluster.Server, true),
+			)
 
 			if strings.TrimSpace(cluster.Audience) == "" {
 				errs = append(errs, fmt.Errorf("%s.audience is required", cat))
@@ -244,7 +260,12 @@ func Validate(entries []Entry) error {
 }
 
 func validateSSH(at string, ssh SSH) error {
-	errs := []error{checkURL(at+".ca_url", ssh.CAURL, true)}
+	errs := []error{
+		checkURL(at+".ca_url", ssh.CAURL, true),
+		checkText(at+".audience", ssh.Audience),
+		checkText(at+".jump_host_key", ssh.JumpHostKey),
+		checkText(at+".lifetime", ssh.Lifetime),
+	}
 
 	if strings.TrimSpace(ssh.Audience) == "" {
 		errs = append(errs, fmt.Errorf("%s.audience is required", at))
@@ -262,7 +283,71 @@ func validateSSH(at string, ssh SSH) error {
 		}
 	}
 
+	if ssh.User != "" && !ValidAccount(ssh.User) {
+		errs = append(errs, fmt.Errorf("%s.user %q is not an account name: use letters, digits, '.', '_' and '-'", at, ssh.User))
+	}
+
+	for i, domain := range ssh.Domains {
+		if !ValidHostname(domain) {
+			errs = append(errs, fmt.Errorf("%s.domains[%d] %q is not a DNS name", at, i, domain))
+		}
+	}
+
+	if ssh.Jump != "" {
+		errs = append(errs, checkJump(at+".jump", ssh.Jump))
+	}
+
 	return errors.Join(errs...)
+}
+
+var (
+	accountName = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9._-]*$`)
+	dnsName     = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*$`)
+)
+
+// ValidAccount reports whether name is an account name: letters, digits,
+// '.', '_' and '-', starting with a letter, digit or '_'.
+func ValidAccount(name string) bool {
+	return accountName.MatchString(name)
+}
+
+// ValidHostname reports whether name is a DNS name: labels of letters, digits
+// and inner '-', joined by dots.
+func ValidHostname(name string) bool {
+	return len(name) <= 253 && dnsName.MatchString(name)
+}
+
+func checkJump(field, jump string) error {
+	user, hostPort, hasUser := strings.Cut(jump, "@")
+	if !hasUser {
+		hostPort = jump
+	}
+
+	host, port, err := net.SplitHostPort(hostPort)
+	if err != nil {
+		host, port = hostPort, "22"
+	}
+
+	n, err := strconv.Atoi(port)
+
+	switch {
+	case hasUser && !ValidAccount(user),
+		!ValidHostname(host) && net.ParseIP(host) == nil,
+		err != nil || n < 1 || n > 65535:
+		return fmt.Errorf("%s must be [USER@]HOST[:PORT] with an account name, a host name or IP address, and a numeric port, got %q", field, jump)
+	}
+
+	return nil
+}
+
+func checkText(field string, values ...string) error {
+	for _, value := range values {
+		if strings.ContainsFunc(value, unicode.IsControl) {
+			return fmt.Errorf("%s has a control character: %q", field, value)
+		}
+	}
+
+	return nil
 }
 
 func checkURL(field, value string, required bool) error {
@@ -274,10 +359,18 @@ func checkURL(field, value string, required bool) error {
 		return nil
 	}
 
+	if err := checkText(field, value); err != nil {
+		return err
+	}
+
 	u, err := url.Parse(value)
-	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
-		return fmt.Errorf("%s must be an http or https URL, got %q", field, value)
+	if err != nil || u.Host == "" || (u.Scheme != "https" && (u.Scheme != "http" || !isLoopback(u.Hostname()))) {
+		return fmt.Errorf("%s must be an https URL, or http on a loopback address, got %q", field, value)
 	}
 
 	return nil
+}
+
+func isLoopback(host string) bool {
+	return host == "localhost" || net.ParseIP(host).IsLoopback()
 }

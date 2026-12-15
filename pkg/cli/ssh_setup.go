@@ -104,7 +104,7 @@ func renderSSHConfig(entries []access.Entry, panda string) (string, []string, er
 		certCommand += " --config " + shellQuote(abs)
 	}
 
-	certCommand += " ssh cert %r@%h"
+	certCommand += " ssh cert -- '%r@%h'"
 
 	var (
 		b        strings.Builder

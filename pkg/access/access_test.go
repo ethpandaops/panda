@@ -123,7 +123,23 @@ func TestValidate(t *testing.T) {
 		want    string
 	}{
 		{name: "missing client", entries: []Entry{{IssuerURL: "https://id.example.com/"}}, want: "access[0].client_id is required"},
-		{name: "issuer not a URL", entries: []Entry{{IssuerURL: "id.example.com", ClientID: "c"}}, want: "access[0].issuer_url must be an http or https URL"},
+		{name: "issuer not a URL", entries: []Entry{{IssuerURL: "id.example.com", ClientID: "c"}}, want: "access[0].issuer_url must be an https URL"},
+		{name: "plain http issuer", entries: []Entry{{IssuerURL: "http://id.example.com/", ClientID: "c"}}, want: "access[0].issuer_url must be an https URL, or http on a loopback address"},
+		{name: "plain http cluster", entries: []Entry{{IssuerURL: "https://id.example.com/", ClientID: "c", Kubernetes: []Cluster{cluster("eu", "http://eu.example.com")}}}, want: "access[0].kubernetes[0].server must be an https URL"},
+		{name: "plain http CA", entries: []Entry{{IssuerURL: "https://id.example.com/", ClientID: "c", SSH: &SSH{CAURL: "http://10.0.0.1", Audience: "ssh"}}}, want: "access[0].ssh.ca_url must be an https URL"},
+		{name: "control character in client", entries: []Entry{{IssuerURL: "https://id.example.com/", ClientID: "c\x1b[2J"}}, want: `access[0].client_id has a control character: "c\x1b[2J"`},
+		{name: "C1 control character in cluster name", entries: []Entry{{IssuerURL: "https://id.example.com/", ClientID: "c", Kubernetes: []Cluster{cluster("eu\u009b31m", "https://eu.example.com")}}}, want: "access[0].kubernetes[0].name has a control character"},
+		{name: "line break in issuer", entries: []Entry{{IssuerURL: "https://id.example.com/\n", ClientID: "c"}}, want: "access[0].issuer_url has a control character"},
+		{name: "ssh user with a line break", entries: []Entry{{IssuerURL: "https://id.example.com/", ClientID: "c", SSH: &SSH{CAURL: "https://ca.example.com", Audience: "ssh", User: "root\nHost *"}}}, want: `access[0].ssh.user "root\nHost *" is not an account name`},
+		{name: "ssh user with shell syntax", entries: []Entry{{IssuerURL: "https://id.example.com/", ClientID: "c", SSH: &SSH{CAURL: "https://ca.example.com", Audience: "ssh", User: "$(id)"}}}, want: "access[0].ssh.user"},
+		{name: "ssh user that is an option", entries: []Entry{{IssuerURL: "https://id.example.com/", ClientID: "c", SSH: &SSH{CAURL: "https://ca.example.com", Audience: "ssh", User: "-oProxyCommand=x"}}}, want: "access[0].ssh.user"},
+		{name: "ssh user with a path", entries: []Entry{{IssuerURL: "https://id.example.com/", ClientID: "c", SSH: &SSH{CAURL: "https://ca.example.com", Audience: "ssh", User: "../../x"}}}, want: "access[0].ssh.user"},
+		{name: "ssh domain with a quote", entries: []Entry{{IssuerURL: "https://id.example.com/", ClientID: "c", SSH: &SSH{CAURL: "https://ca.example.com", Audience: "ssh", Domains: []string{"lab", `lab" exec "x`}}}}, want: "access[0].ssh.domains[1]"},
+		{name: "ssh domain wildcard", entries: []Entry{{IssuerURL: "https://id.example.com/", ClientID: "c", SSH: &SSH{CAURL: "https://ca.example.com", Audience: "ssh", Domains: []string{"*"}}}}, want: `access[0].ssh.domains[0] "*" is not a DNS name`},
+		{name: "ssh domain empty", entries: []Entry{{IssuerURL: "https://id.example.com/", ClientID: "c", SSH: &SSH{CAURL: "https://ca.example.com", Audience: "ssh", Domains: []string{""}}}}, want: "access[0].ssh.domains[0]"},
+		{name: "ssh jump with a line break", entries: []Entry{{IssuerURL: "https://id.example.com/", ClientID: "c", SSH: &SSH{CAURL: "https://ca.example.com", Audience: "ssh", Jump: "jump.example.com\nHost *"}}}, want: "access[0].ssh.jump must be [USER@]HOST[:PORT]"},
+		{name: "ssh jump with a named port", entries: []Entry{{IssuerURL: "https://id.example.com/", ClientID: "c", SSH: &SSH{CAURL: "https://ca.example.com", Audience: "ssh", Jump: "jump@jump.example.com:ssh"}}}, want: "access[0].ssh.jump"},
+		{name: "ssh jump user that is an option", entries: []Entry{{IssuerURL: "https://id.example.com/", ClientID: "c", SSH: &SSH{CAURL: "https://ca.example.com", Audience: "ssh", Jump: "-oProxyCommand=x@jump.example.com"}}}, want: "access[0].ssh.jump"},
 		{name: "same issuer and client twice", entries: []Entry{valid, {IssuerURL: "https://id.example.com", ClientID: "people"}}, want: "access[1] repeats issuer"},
 		{name: "cluster name used twice across entries", entries: []Entry{valid, {IssuerURL: "https://other.example.com/", ClientID: "o", Kubernetes: []Cluster{cluster("eu", "https://eu2.example.com")}}}, want: `access[1].kubernetes[0].name "eu" is used by another cluster`},
 		{name: "cluster without audience", entries: []Entry{{IssuerURL: "https://id.example.com/", ClientID: "c", Kubernetes: []Cluster{{Name: "eu", Server: "https://eu.example.com"}}}}, want: "access[0].kubernetes[0].audience is required"},
@@ -144,6 +160,21 @@ func TestValidate(t *testing.T) {
 	}
 
 	withSSH := valid
-	withSSH.SSH = &SSH{CAURL: "https://ca.example.com", Audience: "ssh", JumpHostKey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAvZlzxGwO/yt8P5NWMCd3tASvsxutNQZjgai+23Bg88"}
+	withSSH.SSH = &SSH{
+		CAURL:       "https://ca.example.com",
+		Audience:    "ssh",
+		Jump:        "jump_user@jump-1.example.com:2222",
+		JumpHostKey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAvZlzxGwO/yt8P5NWMCd3tASvsxutNQZjgai+23Bg88",
+		Domains:     []string{"prod-eu", "Lab.Example.com"},
+		User:        "deploy.bot-1",
+	}
 	require.NoError(t, Validate([]Entry{withSSH}))
+
+	loopback := Entry{
+		IssuerURL:  "http://127.0.0.1:8080/",
+		ClientID:   "c",
+		Kubernetes: []Cluster{cluster("local", "http://localhost:6443"), cluster("v6", "http://[::1]:6443")},
+		SSH:        &SSH{CAURL: "http://127.0.0.1:9000", Audience: "ssh", Jump: "10.0.0.1"},
+	}
+	require.NoError(t, Validate([]Entry{loopback}), "plain http is fine on a loopback address")
 }

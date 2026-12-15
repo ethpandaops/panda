@@ -29,10 +29,12 @@ access:
 | Field | Meaning |
 | --- | --- |
 | `ca_url`, `audience` | Required. panda exchanges a token for `audience` and sends it to `POST {ca_url}/1.0/ssh/sign`. |
-| `jump`, `jump_host_key` | `[USER@]HOST[:PORT]` of the jump host and its public key, in `authorized_keys` form. panda refuses to use a jump host without a key. Leave both out to connect directly. |
-| `domains` | The first entry with a domain that the destination ends in handles it. |
+| `jump`, `jump_host_key` | `[USER@]HOST[:PORT]` of the jump host, with a numeric port, and its public key, in `authorized_keys` form. panda refuses to use a jump host without a key. Leave both out to connect directly. |
+| `domains` | DNS names, such as `prod-eu` or `hosts.example.com`. The first entry with a domain that the destination ends in handles it. |
 | `user` | The account when neither `-l` nor `USER@` names one. Defaults to your local user name. |
 | `lifetime` | A Go duration, sent as the certificate's `validBefore`. `--lifetime` overrides it. |
+
+panda writes these values into an ssh config and an ssh command line, so it checks them first, in your config and in the list the server serves alike. Account names, in `user`, in `jump` and on the command line, use only letters, digits, `.`, `_` and `-`, and don't start with `-` or `.`. Domains, jump hosts and the host you type are DNS names, or an IP address for the jump host. `ca_url` must be `https`, or `http` on a loopback address, and no field may hold a control character. panda refuses an access list that breaks these rules, and a destination or `-l` that does.
 
 ## Each certificate is for one host
 
@@ -57,7 +59,7 @@ ssh -i KEY -o CertificateFile=KEY-cert.pub -o IdentitiesOnly=yes \
     -o ProxyCommand='ssh -W %h:%p -p PORT -i KEY -o CertificateFile=KEY-cert.pub -o IdentitiesOnly=yes
                      -o StrictHostKeyChecking=yes -o UserKnownHostsFile=<cache>/jump_known_hosts
                      -o GlobalKnownHostsFile=/dev/null JUMPUSER@JUMPHOST' \
-    USER@HOST.DOMAIN [COMMAND...]
+    -- USER@HOST.DOMAIN [COMMAND...]
 ```
 
 - **The jump host** must present `jump_host_key`. panda writes that key alone into its own known_hosts file before every connection, and the inner ssh checks strictly against it, so a different key stops the connection.
@@ -71,7 +73,7 @@ ssh -i KEY -o CertificateFile=KEY-cert.pub -o IdentitiesOnly=yes \
 ```text
 Host *.prod-eu
   User root
-Match host "*.prod-eu" exec "panda ssh cert %r@%h"
+Match host "*.prod-eu" exec "panda ssh cert -- '%r@%h'"
   IdentityFile <cache>/panda/ssh/<ca>/%r@%h
   CertificateFile <cache>/panda/ssh/<ca>/%r@%h-cert.pub
   IdentitiesOnly yes

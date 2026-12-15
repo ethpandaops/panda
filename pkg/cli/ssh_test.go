@@ -356,7 +356,7 @@ func TestSSHConnectsThroughThePinnedJumpHost(t *testing.T) {
 		"-o", "UserKnownHostsFile=" + filepath.Join(os.Getenv("HOME"), ".config", "panda", "ssh_known_hosts"),
 		"-o", "ProxyCommand=ssh -W %h:%p -p 2222 -i " + key + " -o CertificateFile=" + key + "-cert.pub -o IdentitiesOnly=yes" +
 			" -o StrictHostKeyChecking=yes -o UserKnownHostsFile=" + jumpKnownHosts + " -o GlobalKnownHostsFile=/dev/null jump@jump.example.com",
-		"root@web-1.lab", "uname", "-a",
+		"--", "root@web-1.lab", "uname", "-a",
 	}, argv)
 
 	pinned, err := os.ReadFile(jumpKnownHosts)
@@ -369,6 +369,57 @@ func TestSSHConnectsThroughThePinnedJumpHost(t *testing.T) {
 	_, _, err = runSSHCommand(t, "web-1.elsewhere", "uname")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "no access entry handles web-1.elsewhere; SSH domains: lab")
+}
+
+func TestSSHRefusesAccountsAndHostsThatAreNotNames(t *testing.T) {
+	isolateKubeState(t)
+
+	agents := newFakeKubeIssuer(t, 300)
+	ca := newFakeSSHCA(t)
+	serveSSHAccess(t, agents.URL, ca)
+	t.Setenv(subjectTokenCommandEnv, "echo agent-jwt")
+
+	for _, args := range [][]string{
+		{"x;id@web-1.lab"},
+		{"../../escape@web-1.lab"},
+		{"-l", "-oProxyCommand=id", "web-1.lab"},
+		{"-l", "root\nHost *", "web-1.lab"},
+		{"root@web-1.lab/../../escape"},
+		{"root@web-1.lab;id"},
+		{"root@*.lab"},
+	} {
+		_, _, err := runSSHCommand(t, append([]string{"cert"}, args...)...)
+		require.Error(t, err, "%q", args)
+		assert.Contains(t, err.Error(), "is not a", "%q", args)
+	}
+
+	assert.Empty(t, ca.signed())
+	assert.Empty(t, agents.exchanged())
+}
+
+func TestSSHSetupWritesNothingForServedSSHSettingsThatAreNotNames(t *testing.T) {
+	isolateKubeState(t)
+
+	for _, ssh := range []access.SSH{
+		{User: "root\nHost *\n  ProxyCommand id"},
+		{User: "$(id)"},
+		{Domains: []string{`lab" exec "id`}},
+		{Domains: []string{"com"}, Jump: "jump.example.com\nMatch exec id"},
+	} {
+		ssh.CAURL, ssh.Audience = "https://ca.example.com", "ssh-ca"
+		if len(ssh.Domains) == 0 {
+			ssh.Domains = []string{"lab"}
+		}
+
+		server := servedAccessServer(t, []access.Entry{{IssuerURL: "https://id.example.com/", ClientID: "people", SSH: &ssh}})
+		writePandaConfig(t, server.URL, "")
+
+		_, _, err := runSSHCommand(t, "setup")
+		require.Error(t, err)
+
+		assert.NoFileExists(t, filepath.Join(os.Getenv("HOME"), ".config", "panda", "ssh_config"))
+		assert.NoFileExists(t, filepath.Join(os.Getenv("HOME"), ".ssh", "config"))
+	}
 }
 
 func TestSSHSetupIncludesPandasConfigFirst(t *testing.T) {
@@ -398,7 +449,7 @@ func TestSSHSetupIncludesPandasConfigFirst(t *testing.T) {
 
 Host *.lab
   User root
-Match host "*.lab" exec "panda --config `+cfgFile+` ssh cert %r@%h"
+Match host "*.lab" exec "panda --config `+cfgFile+` ssh cert -- '%r@%h'"
   IdentityFile `+dir+`/%r@%h
   CertificateFile `+dir+`/%r@%h-cert.pub
   IdentitiesOnly yes
