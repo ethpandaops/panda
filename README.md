@@ -170,6 +170,13 @@ short-lived tokens from `panda kube token`. `panda kubectl` runs kubectl 1.31 or
 newer, downloading a pinned, checksummed kubectl when yours is older. See
 [docs/kube.md](docs/kube.md).
 
+### SSH
+
+When the access list has SSH domains, `panda ssh HOST.DOMAIN` connects through
+the jump host with a short-lived certificate from the SSH CA, and needs no
+OpenSSH. `panda ssh setup` adds one `Include` line to `~/.ssh/config` so plain
+`ssh`, `scp` and `rsync` reach the same hosts. See [docs/ssh.md](docs/ssh.md).
+
 ## Server Management
 
 ```bash

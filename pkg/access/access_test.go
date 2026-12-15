@@ -22,7 +22,7 @@ func TestMergeLocalOverridesServed(t *testing.T) {
 			SubjectTokenClientID: "agents",
 			Scopes:               []string{"openid", "kubernetes"},
 			Kubernetes:           []Cluster{cluster("eu", "https://eu.example.com"), cluster("us", "https://us.example.com"), cluster("ap", "https://ap.example.com")},
-			SSH:                  &SSH{CAURL: "https://ca.example.com", Audience: "ssh-ca"},
+			SSH:                  sshFor("eu"),
 		},
 		{
 			IssuerURL:  "https://other.example.com/",
@@ -130,6 +130,10 @@ func TestValidate(t *testing.T) {
 		{name: "bad CA data", entries: []Entry{{IssuerURL: "https://id.example.com/", ClientID: "c", Kubernetes: []Cluster{{Name: "eu", Server: "https://eu.example.com", Audience: "a", CertificateAuthorityData: "not base64!"}}}}, want: "certificate_authority_data is not base64"},
 		{name: "ssh without audience", entries: []Entry{{IssuerURL: "https://id.example.com/", ClientID: "c", SSH: &SSH{CAURL: "https://ca.example.com", Lifetime: "1h"}}}, want: "access[0].ssh.audience is required"},
 		{name: "ssh bad lifetime", entries: []Entry{{IssuerURL: "https://id.example.com/", ClientID: "c", SSH: &SSH{CAURL: "https://ca.example.com", Audience: "ssh", Lifetime: "an hour"}}}, want: "access[0].ssh.lifetime"},
+		{name: "ssh without domains", entries: []Entry{{IssuerURL: "https://id.example.com/", ClientID: "c", SSH: &SSH{CAURL: "https://ca.example.com", Audience: "ssh"}}}, want: "access[0].ssh.domains needs at least one domain"},
+		{name: "ssh domain in two entries", entries: []Entry{{IssuerURL: "https://id.example.com/", ClientID: "c", SSH: sshFor("eu")}, {IssuerURL: "https://id.example.com/", ClientID: "d", SSH: sshFor("us", "eu")}}, want: `access[1].ssh.domains[1] "eu" is used by another entry`},
+		{name: "ssh jump with a bad port", entries: []Entry{{IssuerURL: "https://id.example.com/", ClientID: "c", SSH: &SSH{CAURL: "https://ca.example.com", Audience: "ssh", Domains: []string{"eu"}, Jump: "jump@ssh.example.com:ssh"}}}, want: "access[0].ssh.jump"},
+		{name: "ssh jump host key not a key", entries: []Entry{{IssuerURL: "https://id.example.com/", ClientID: "c", SSH: &SSH{CAURL: "https://ca.example.com", Audience: "ssh", Domains: []string{"eu"}, JumpHostKey: "ssh-ed25519 AAAA"}}}, want: "access[0].ssh.jump_host_key is not an SSH public key"},
 	}
 
 	for _, tt := range tests {
@@ -143,4 +147,28 @@ func TestValidate(t *testing.T) {
 	}
 
 	require.NoError(t, Validate([]Entry{valid}))
+}
+
+func sshFor(domains ...string) *SSH {
+	return &SSH{CAURL: "https://ca.example.com", Audience: "ssh-ca", Domains: domains}
+}
+
+func TestJumpHost(t *testing.T) {
+	t.Parallel()
+
+	for jump, want := range map[string][2]string{
+		"jump@ssh.example.com:2222": {"jump", "ssh.example.com:2222"},
+		"ssh.example.com":           {"", "ssh.example.com:22"},
+		"jump@[2001:db8::1]:2222":   {"jump", "[2001:db8::1]:2222"},
+		"2001:db8::1":               {"", "[2001:db8::1]:22"},
+	} {
+		user, address, err := SSH{Jump: jump}.JumpHost()
+		require.NoError(t, err, jump)
+		assert.Equal(t, want, [2]string{user, address}, jump)
+	}
+
+	for _, jump := range []string{"jump@", "ssh.example.com:0", "bad user@ssh.example.com", "ssh.example.com:22:22"} {
+		_, _, err := SSH{Jump: jump}.JumpHost()
+		assert.Error(t, err, jump)
+	}
 }

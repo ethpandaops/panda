@@ -1190,7 +1190,8 @@ access:
       ca_url: https://ca.example.com
       audience: ssh-ca
       jump: jump@ssh.example.com:2222
-      jump_host_key: ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExample
+      jump_host_key: ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFmTKfR5ZvGcgDVLhv+53WXIK8N61avxGTxfJyV0JHCg
+      domains: [eu]
 `), 0o600))
 
 	cfg, err := LoadServerConfig(path)
@@ -1227,7 +1228,7 @@ access:
 		"subject_token_client_id":"agents",
 		"scopes":["openid","kubernetes"],
 		"kubernetes":[{"name":"eu","server":"https://eu.kube.example.com","audience":"kubernetes-eu"}],
-		"ssh":{"ca_url":"https://ca.example.com","audience":"ssh-ca","jump":"jump@ssh.example.com:2222","jump_host_key":"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExample"}
+		"ssh":{"ca_url":"https://ca.example.com","audience":"ssh-ca","jump":"jump@ssh.example.com:2222","jump_host_key":"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFmTKfR5ZvGcgDVLhv+53WXIK8N61avxGTxfJyV0JHCg","domains":["eu"]}
 	}]}`, rec.Body.String())
 }
 

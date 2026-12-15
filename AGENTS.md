@@ -160,6 +160,7 @@ CLI commands and groups include:
 - `schema`
 - `search`
 - `server`
+- `ssh` (SSH to `HOST.DOMAIN` through the access list's jump host with short-lived step-ca certificates, using an SSH client built into panda; `ssh setup` makes plain ssh do the same through an `Include` in `~/.ssh/config`; see `docs/ssh.md`)
 - `tracoor`
 - `upgrade`
 - `upload`

@@ -8,13 +8,23 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"net"
 	"net/url"
+	"regexp"
+	"strconv"
 	"strings"
 	"time"
+
+	gossh "golang.org/x/crypto/ssh"
 )
 
 // DefaultScope is requested on exchanges when an entry sets no scopes.
 const DefaultScope = "openid"
+
+var (
+	hostnamePattern = regexp.MustCompile(`^[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)*$`)
+	userPattern     = regexp.MustCompile(`^[A-Za-z0-9._][A-Za-z0-9._-]*$`)
+)
 
 // Entry is one sign-in at an OIDC issuer and the targets it reaches. People
 // sign in at IssuerURL with ClientID using the device flow. A subject-token
@@ -185,13 +195,14 @@ func cloneClusters(clusters []Cluster) []Cluster {
 }
 
 // Validate checks that every entry names its issuer and client, that every
-// cluster and ssh block is complete, and that no issuer and client pair or
-// cluster name appears twice.
+// cluster and ssh block is complete, and that no issuer and client pair,
+// cluster name or SSH domain appears twice.
 func Validate(entries []Entry) error {
 	var errs []error
 
 	keys := make(map[string]bool, len(entries))
 	names := make(map[string]bool)
+	domains := make(map[string]bool)
 
 	for i, entry := range entries {
 		at := fmt.Sprintf("access[%d]", i)
@@ -234,27 +245,83 @@ func Validate(entries []Entry) error {
 		}
 
 		if entry.SSH != nil {
-			errs = append(errs, validateSSH(at+".ssh", *entry.SSH))
+			errs = append(errs, validateSSH(at+".ssh", *entry.SSH, domains))
 		}
 	}
 
 	return errors.Join(errs...)
 }
 
-func validateSSH(at string, ssh SSH) error {
+func validateSSH(at string, ssh SSH, domains map[string]bool) error {
 	errs := []error{checkURL(at+".ca_url", ssh.CAURL, true)}
 
 	if strings.TrimSpace(ssh.Audience) == "" {
 		errs = append(errs, fmt.Errorf("%s.audience is required", at))
 	}
 
+	if len(ssh.Domains) == 0 {
+		errs = append(errs, fmt.Errorf("%s.domains needs at least one domain", at))
+	}
+
+	for j, domain := range ssh.Domains {
+		switch {
+		case !hostnamePattern.MatchString(domain):
+			errs = append(errs, fmt.Errorf("%s.domains[%d] %q is not a domain name", at, j, domain))
+		case domains[domain]:
+			errs = append(errs, fmt.Errorf("%s.domains[%d] %q is used by another entry", at, j, domain))
+		}
+
+		domains[domain] = true
+	}
+
+	if ssh.User != "" && !userPattern.MatchString(ssh.User) {
+		errs = append(errs, fmt.Errorf("%s.user %q is not a user name", at, ssh.User))
+	}
+
+	if ssh.Jump != "" {
+		if _, _, err := ssh.JumpHost(); err != nil {
+			errs = append(errs, fmt.Errorf("%s.jump: %w", at, err))
+		}
+	}
+
+	if ssh.JumpHostKey != "" {
+		if _, _, _, _, err := gossh.ParseAuthorizedKey([]byte(ssh.JumpHostKey)); err != nil {
+			errs = append(errs, fmt.Errorf("%s.jump_host_key is not an SSH public key: %w", at, err))
+		}
+	}
+
 	if ssh.Lifetime != "" {
-		if _, err := time.ParseDuration(ssh.Lifetime); err != nil {
-			errs = append(errs, fmt.Errorf("%s.lifetime: %w", at, err))
+		if d, err := time.ParseDuration(ssh.Lifetime); err != nil || d <= 0 {
+			errs = append(errs, fmt.Errorf("%s.lifetime must be a positive duration, got %q", at, ssh.Lifetime))
 		}
 	}
 
 	return errors.Join(errs...)
+}
+
+// JumpHost splits Jump, [user@]host[:port], into its user and its host:port.
+// The port defaults to 22 and the user to empty.
+func (s SSH) JumpHost() (user, address string, err error) {
+	user, host, found := strings.Cut(s.Jump, "@")
+	if !found {
+		user, host = "", s.Jump
+	}
+
+	if _, _, err := net.SplitHostPort(host); err != nil {
+		host = net.JoinHostPort(strings.Trim(host, "[]"), "22")
+	}
+
+	name, port, err := net.SplitHostPort(host)
+	number, portErr := strconv.Atoi(port)
+
+	switch {
+	case err != nil, portErr != nil, number < 1, number > 65535,
+		!hostnamePattern.MatchString(name) && net.ParseIP(name) == nil,
+		found && !userPattern.MatchString(user):
+		return "", "", fmt.Errorf("%q is not [user@]host[:port]", s.Jump)
+	}
+
+	return user, host, nil
 }
 
 func checkURL(field, value string, required bool) error {
