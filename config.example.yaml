@@ -65,6 +65,19 @@ proxies:
 #       autodiscover: true
 #       autodiscover_interval: 10s
 
+# Kubernetes access for `panda kube login` (optional). The proxy serves the
+# list after `panda auth login`; entries here, usually in config.user.yaml,
+# override and extend it. The server ignores this section. See docs/kube.md.
+# access:
+#   - issuer_url: "https://id.example.com/o/people/"
+#     client_id: "people"
+#     scopes: ["openid"]
+#     # subject_token_command: 'workload-id --audience "$PANDA_SUBJECT_AUDIENCE"'
+#     kubernetes:
+#       - name: "prod-eu"
+#         server: "https://prod-eu.kube.example.com"
+#         audience: "kubernetes-prod-eu"
+
 # Consensus specs configuration (optional).
 # By default, fetches the latest release from ethereum/consensus-specs.
 # consensus_specs:

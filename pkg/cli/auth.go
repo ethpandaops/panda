@@ -117,6 +117,11 @@ func authLogin(ctx context.Context) error {
 		case serverapi.AuthLoginAuthenticated:
 			fmt.Println("Authenticated.")
 
+			if entries, err := servedAccess(ctx); err == nil && countClusters(entries) > 0 {
+				fmt.Printf("\nThe proxy lists %d Kubernetes clusters for you. Run 'panda kube login' to add them to your kubeconfig.\n",
+					countClusters(entries))
+			}
+
 			return nil
 		case serverapi.AuthLoginError:
 			return fmt.Errorf("login failed: %s", state.Error)

@@ -85,21 +85,22 @@ func init() {
 }
 
 func runKubeToken(cmd *cobra.Command, _ []string) error {
-	ctx := commandContext(cmd)
-
-	source := "device"
-	if kubeSubjectCommand != "" {
-		source = "command\n" + kubeSubjectCommand
+	s := &session{
+		issuer:         kubeIssuer,
+		clientID:       kubeClientID,
+		scopes:         kubeScopes,
+		subjectCommand: kubeSubjectCommand,
+		prompt:         cmd.ErrOrStderr(),
 	}
 
-	cachePath, err := kubeTokenCachePath(source)
+	cachePath, err := kubeTokenCachePath(s, kubeAudience)
 	if err != nil {
 		return err
 	}
 
 	tokens := loadKubeToken(cachePath)
 	if tokens == nil || client.ShouldRefresh(time.Now(), tokens.ExpiresAt, tokens.ExpiresIn, kubeRefreshBuffer, client.DefaultRefreshFraction) {
-		if tokens, err = exchangeKubeToken(ctx, cmd.ErrOrStderr()); err != nil {
+		if tokens, err = s.Exchange(commandContext(cmd), kubeAudience); err != nil {
 			return err
 		}
 
@@ -111,58 +112,134 @@ func runKubeToken(cmd *cobra.Command, _ []string) error {
 	return writeExecCredential(cmd.OutOrStdout(), tokens)
 }
 
-func exchangeKubeToken(ctx context.Context, prompt io.Writer) (*client.Tokens, error) {
-	exchanger := client.New(log, client.Config{IssuerURL: kubeIssuer, ClientID: kubeClientID, Scopes: kubeScopes})
+// session gets subject tokens for one sign-in, an issuer and client, and
+// exchanges them (RFC 8693) for tokens with other audiences. With a subject
+// token command it runs the command for every token and keeps nothing;
+// without one it uses the device login it keeps for this machine.
+type session struct {
+	issuer         string
+	clientID       string
+	scopes         []string
+	subjectCommand string
+	prompt         io.Writer
+	openBrowser    bool
+}
 
-	if kubeSubjectCommand != "" {
-		subject, err := runSubjectTokenCommand(ctx)
-		if err != nil {
-			return nil, err
+// SubjectToken returns a token to exchange and its RFC 8693 type: the subject
+// token command's output, or the stored device login, refreshed when it can
+// be, or a new device login when it can't.
+func (s *session) SubjectToken(ctx context.Context) (token, tokenType string, err error) {
+	if s.subjectCommand != "" {
+		token, err = s.runSubjectTokenCommand(ctx)
+
+		return token, client.TokenTypeJWT, err
+	}
+
+	if token, err := s.logins().GetAccessToken(); err == nil {
+		return token, client.TokenTypeAccessToken, nil
+	}
+
+	token, err = s.SignIn(ctx)
+
+	return token, client.TokenTypeAccessToken, err
+}
+
+// SignIn runs the device flow now, replaces the stored login with the new
+// one, and returns its access token.
+func (s *session) SignIn(ctx context.Context) (string, error) {
+	device := s.deviceClient()
+
+	auth, err := device.BeginDeviceLogin(ctx)
+	if err != nil {
+		return "", fmt.Errorf("starting device login: %w", err)
+	}
+
+	verify := auth.VerificationURIComplete
+	if verify == "" {
+		verify = auth.VerificationURI
+	}
+
+	_, _ = fmt.Fprintf(s.prompt, "panda needs a sign-in at %s.\n"+
+		"Open %s and confirm the code %s.\nWaiting for approval...\n", s.issuer, verify, auth.UserCode)
+
+	if s.openBrowser {
+		_ = openBrowser(verify)
+	}
+
+	tokens, err := device.PollDeviceLogin(ctx, auth)
+	if err != nil {
+		return "", fmt.Errorf("device login: %w", err)
+	}
+
+	logins := s.logins()
+
+	if err := logins.Clear(); err != nil {
+		return "", fmt.Errorf("replacing device login: %w", err)
+	}
+
+	if err := logins.Save(tokens); err != nil {
+		return "", fmt.Errorf("saving device login: %w", err)
+	}
+
+	return tokens.AccessToken, nil
+}
+
+// Exchange trades a subject token for a token whose audience is audience,
+// without caching it. When the issuer refuses the stored device login, it
+// signs in again and retries once.
+func (s *session) Exchange(ctx context.Context, audience string) (*client.Tokens, error) {
+	if s.subjectCommand == "" {
+		if stored, err := s.logins().GetAccessToken(); err == nil {
+			tokens, err := s.exchange(ctx, stored, client.TokenTypeAccessToken, audience)
+			if err == nil || !strings.Contains(err.Error(), "invalid_grant") {
+				return tokens, err
+			}
+
+			log.WithError(err).Debug("Issuer refused the device login; signing in again")
+
+			subject, err := s.SignIn(ctx)
+			if err != nil {
+				return nil, err
+			}
+
+			return s.exchange(ctx, subject, client.TokenTypeAccessToken, audience)
 		}
-
-		return exchanger.ExchangeToken(ctx, client.TokenExchange{
-			SubjectToken:     subject,
-			SubjectTokenType: client.TokenTypeJWT,
-			Audience:         kubeAudience,
-		})
 	}
 
-	device := client.New(log, client.Config{
-		IssuerURL:         kubeIssuer,
-		ClientID:          kubeClientID,
-		Scopes:            []string{"openid", "offline_access"},
-		PreferAccessToken: true,
-	})
-	logins := store.New(log, store.Config{IssuerURL: kubeIssuer, ClientID: kubeClientID, AuthClient: device})
-
-	exchange := func(subject string) (*client.Tokens, error) {
-		return exchanger.ExchangeToken(ctx, client.TokenExchange{
-			SubjectToken:     subject,
-			SubjectTokenType: client.TokenTypeAccessToken,
-			Audience:         kubeAudience,
-		})
-	}
-
-	if subject, err := logins.GetAccessToken(); err == nil {
-		tokens, err := exchange(subject)
-		if err == nil || !strings.Contains(err.Error(), "invalid_grant") {
-			return tokens, err
-		}
-
-		log.WithError(err).Debug("Issuer refused the device login; signing in again")
-	}
-
-	subject, err := deviceLogin(ctx, device, logins, prompt)
+	subject, subjectType, err := s.SubjectToken(ctx)
 	if err != nil {
 		return nil, err
 	}
 
-	return exchange(subject)
+	return s.exchange(ctx, subject, subjectType, audience)
 }
 
-func runSubjectTokenCommand(ctx context.Context) (string, error) {
-	cmd := exec.CommandContext(ctx, "sh", "-c", kubeSubjectCommand)
-	cmd.Env = append(os.Environ(), subjectAudienceEnv+"="+kubeIssuer)
+func (s *session) exchange(ctx context.Context, subject, subjectType, audience string) (*client.Tokens, error) {
+	exchanger := client.New(log, client.Config{IssuerURL: s.issuer, ClientID: s.clientID, Scopes: s.scopes})
+
+	return exchanger.ExchangeToken(ctx, client.TokenExchange{
+		SubjectToken:     subject,
+		SubjectTokenType: subjectType,
+		Audience:         audience,
+	})
+}
+
+func (s *session) deviceClient() client.Client {
+	return client.New(log, client.Config{
+		IssuerURL:         s.issuer,
+		ClientID:          s.clientID,
+		Scopes:            []string{"openid", "offline_access"},
+		PreferAccessToken: true,
+	})
+}
+
+func (s *session) logins() store.Store {
+	return store.New(log, store.Config{IssuerURL: s.issuer, ClientID: s.clientID, AuthClient: s.deviceClient()})
+}
+
+func (s *session) runSubjectTokenCommand(ctx context.Context) (string, error) {
+	cmd := exec.CommandContext(ctx, "sh", "-c", s.subjectCommand)
+	cmd.Env = append(os.Environ(), subjectAudienceEnv+"="+s.issuer)
 	cmd.Stderr = os.Stderr
 
 	out, err := cmd.Output()
@@ -178,43 +255,18 @@ func runSubjectTokenCommand(ctx context.Context) (string, error) {
 	return subject, nil
 }
 
-func deviceLogin(ctx context.Context, device client.Client, logins store.Store, prompt io.Writer) (string, error) {
-	auth, err := device.BeginDeviceLogin(ctx)
-	if err != nil {
-		return "", fmt.Errorf("starting device login: %w", err)
-	}
-
-	verify := auth.VerificationURIComplete
-	if verify == "" {
-		verify = auth.VerificationURI
-	}
-
-	_, _ = fmt.Fprintf(prompt, "panda needs a sign-in at %s.\n"+
-		"Open %s and confirm the code %s.\nWaiting for approval...\n", kubeIssuer, verify, auth.UserCode)
-
-	tokens, err := device.PollDeviceLogin(ctx, auth)
-	if err != nil {
-		return "", fmt.Errorf("device login: %w", err)
-	}
-
-	if err := logins.Clear(); err != nil {
-		return "", fmt.Errorf("replacing device login: %w", err)
-	}
-
-	if err := logins.Save(tokens); err != nil {
-		return "", fmt.Errorf("saving device login: %w", err)
-	}
-
-	return tokens.AccessToken, nil
-}
-
-func kubeTokenCachePath(source string) (string, error) {
+func kubeTokenCachePath(s *session, audience string) (string, error) {
 	dir, err := os.UserCacheDir()
 	if err != nil {
 		return "", fmt.Errorf("finding cache directory: %w", err)
 	}
 
-	key := store.CredentialNamespaceKey(kubeIssuer, kubeClientID, kubeAudience+"\n"+source)
+	source := "device"
+	if s.subjectCommand != "" {
+		source = "command\n" + s.subjectCommand
+	}
+
+	key := store.CredentialNamespaceKey(s.issuer, s.clientID, audience+"\n"+source)
 
 	return filepath.Join(dir, "panda", "kube", key+".json"), nil
 }
@@ -243,23 +295,7 @@ func saveKubeToken(path string, tokens *client.Tokens) error {
 		return err
 	}
 
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".token-*.tmp")
-	if err != nil {
-		return err
-	}
-	defer func() { _ = os.Remove(tmp.Name()) }()
-
-	if _, err := tmp.Write(data); err != nil {
-		_ = tmp.Close()
-
-		return err
-	}
-
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-
-	return os.Rename(tmp.Name(), path)
+	return writeFileAtomic(path, data)
 }
 
 func writeExecCredential(w io.Writer, tokens *client.Tokens) error {

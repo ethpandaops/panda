@@ -14,6 +14,7 @@ import (
 	"github.com/google/jsonschema-go/jsonschema"
 	"gopkg.in/yaml.v3"
 
+	"github.com/ethpandaops/panda/pkg/access"
 	"github.com/ethpandaops/panda/pkg/auth"
 	"github.com/ethpandaops/panda/pkg/configpath"
 	"github.com/ethpandaops/panda/pkg/proxy/handlers"
@@ -77,6 +78,11 @@ type ServerConfig struct {
 	// Uploads holds optional R2 (S3-compatible) object-store config backing the
 	// /uploads route (`panda upload`).
 	Uploads *UploadsConfig `yaml:"uploads,omitempty"`
+
+	// Access is the list GET /infrastructure serves to signed-in clients for
+	// 'panda kube login': issuers, clients, clusters and SSH settings, and no
+	// credentials.
+	Access []access.Entry `yaml:"access,omitempty"`
 }
 
 // UploadsConfig configures the R2 bucket that backs the /uploads route.
@@ -916,6 +922,16 @@ func (c *ServerConfig) Validate() error {
 
 	if _, err := ParsePolicies(c.Authorization.Policies); err != nil {
 		return fmt.Errorf("authorization.policies: %w", err)
+	}
+
+	if err := access.Validate(c.Access); err != nil {
+		return err
+	}
+
+	for i, entry := range c.Access {
+		if entry.SubjectTokenCommand != "" {
+			return fmt.Errorf("access[%d].subject_token_command is local only: clients never run a command the proxy serves", i)
+		}
 	}
 
 	// Validate at least one datasource is configured.

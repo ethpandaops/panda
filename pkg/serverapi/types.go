@@ -3,11 +3,18 @@ package serverapi
 import (
 	"time"
 
+	"github.com/ethpandaops/panda/pkg/access"
 	"github.com/ethpandaops/panda/pkg/types"
 )
 
 type DatasourcesResponse struct {
 	Datasources []types.DatasourceInfo `json:"datasources"`
+}
+
+// InfrastructureResponse lists how to sign in to the clusters and SSH hosts
+// the configured proxies serve to the caller.
+type InfrastructureResponse struct {
+	Access []access.Entry `json:"access"`
 }
 
 type ProxyAuthMetadataResponse struct {

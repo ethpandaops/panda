@@ -348,10 +348,11 @@ func (a *Authorizer) routeName(ctx context.Context, dsType, dsName string) (stri
 	decision, _ := ctx.Value(authzDecisionKey{}).(*AuthzDecision)
 
 	switch dsType {
-	case "datasources", "access", "embed", "workflows":
-		// No datasource data: the listings are filtered in their handlers and
-		// embeddings are infrastructure. Open to any authenticated user.
-		// The workflows handler authorizes each workflow itself.
+	case "datasources", "access", "infrastructure", "embed", "workflows":
+		// No datasource data: the listings are filtered in their handlers,
+		// the infrastructure access list holds no credentials, and embeddings
+		// are infrastructure. Open to any authenticated user. The workflows
+		// handler authorizes each workflow itself.
 		return "", true
 	case "ethnode", "github", "uploads", "faucet":
 		// Type-level rules (no per-name granularity).
