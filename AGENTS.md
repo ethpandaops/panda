@@ -151,6 +151,7 @@ CLI commands and groups include:
 - `forky`
 - `getting-started`
 - `init`
+- `kube` (Kubernetes credentials: `kube token` is kubectl's exec credential plugin and exchanges a session token, or a device-flow login, for a cluster token)
 - `networks`
 - `prometheus`
 - `read`

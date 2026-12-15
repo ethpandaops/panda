@@ -38,6 +38,30 @@ type Client interface {
 	// (client_id + username + password). No refresh token is issued;
 	// callers re-mint before expiry.
 	ClientCredentials(ctx context.Context) (*Tokens, error)
+
+	// ExchangeToken trades a token the caller holds for an access token using
+	// the RFC 8693 token exchange grant, requesting the configured scopes. No
+	// refresh token is issued; callers exchange again before expiry.
+	ExchangeToken(ctx context.Context, exchange TokenExchange) (*Tokens, error)
+}
+
+// RFC 8693 token type identifiers.
+const (
+	TokenTypeAccessToken = "urn:ietf:params:oauth:token-type:access_token"
+	TokenTypeJWT         = "urn:ietf:params:oauth:token-type:jwt"
+)
+
+// TokenExchange is an RFC 8693 token exchange request.
+type TokenExchange struct {
+	// SubjectToken is the token being exchanged.
+	SubjectToken string
+
+	// SubjectTokenType identifies SubjectToken, such as TokenTypeJWT.
+	SubjectTokenType string
+
+	// Audience names the client the issued token is for. Empty asks for a
+	// token for this client.
+	Audience string
 }
 
 // Tokens contains the authentication tokens.
@@ -122,6 +146,11 @@ type Config struct {
 	// Headless uses the device authorization flow (RFC 8628) instead of
 	// the local callback server. Use for SSH or headless environments.
 	Headless bool
+
+	// PreferAccessToken keeps the OAuth access token in Tokens.AccessToken
+	// when the provider also returns an ID token. Token exchange needs the
+	// access token.
+	PreferAccessToken bool
 }
 
 // client implements the Client interface.
@@ -270,7 +299,7 @@ func (c *client) Refresh(ctx context.Context, refreshToken string) (*Tokens, err
 	}
 
 	return &Tokens{
-		AccessToken:          bearerTokenFromResponse(tokenResp),
+		AccessToken:          c.bearerToken(tokenResp),
 		RefreshToken:         resolvedRefreshToken,
 		TokenType:            tokenResp.TokenType,
 		ExpiresIn:            tokenResp.ExpiresIn,
@@ -306,6 +335,67 @@ func (c *client) ClientCredentials(ctx context.Context) (*Tokens, error) {
 
 	if c.cfg.Resource != "" {
 		data.Set("resource", c.cfg.Resource)
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.oidc.TokenEndpoint, strings.NewReader(data.Encode()))
+	if err != nil {
+		return nil, fmt.Errorf("creating request: %w", err)
+	}
+
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("making request: %w", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	if resp.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
+		return nil, fmt.Errorf("token endpoint returned status %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+	}
+
+	var tokenResp tokenResponse
+	if err := json.NewDecoder(resp.Body).Decode(&tokenResp); err != nil {
+		return nil, fmt.Errorf("decoding response: %w", err)
+	}
+
+	if tokenResp.AccessToken == "" {
+		return nil, fmt.Errorf("token endpoint returned no access token")
+	}
+
+	return &Tokens{
+		AccessToken: tokenResp.AccessToken,
+		TokenType:   tokenResp.TokenType,
+		ExpiresIn:   tokenResp.ExpiresIn,
+		ExpiresAt:   time.Now().Add(time.Duration(tokenResp.ExpiresIn) * time.Second),
+	}, nil
+}
+
+// ExchangeToken trades exchange.SubjectToken for an access token at the
+// issuer's token endpoint using the RFC 8693 token exchange grant.
+func (c *client) ExchangeToken(ctx context.Context, exchange TokenExchange) (*Tokens, error) {
+	if exchange.SubjectToken == "" || exchange.SubjectTokenType == "" {
+		return nil, fmt.Errorf("token exchange requires a subject token and its type")
+	}
+
+	if err := c.discover(ctx); err != nil {
+		return nil, fmt.Errorf("discovering OIDC config: %w", err)
+	}
+
+	data := url.Values{
+		"grant_type":         {"urn:ietf:params:oauth:grant-type:token-exchange"},
+		"client_id":          {c.cfg.ClientID},
+		"subject_token":      {exchange.SubjectToken},
+		"subject_token_type": {exchange.SubjectTokenType},
+	}
+
+	if scopes := scopesWithoutOfflineAccess(c.cfg.Scopes); len(scopes) > 0 {
+		data.Set("scope", strings.Join(scopes, " "))
+	}
+
+	if exchange.Audience != "" {
+		data.Set("audience", exchange.Audience)
 	}
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.oidc.TokenEndpoint, strings.NewReader(data.Encode()))
@@ -514,7 +604,7 @@ func (c *client) exchangeDeviceCode(ctx context.Context, deviceCode string) (tok
 		}
 
 		return &Tokens{
-			AccessToken:          bearerTokenFromResponse(tokenResp),
+			AccessToken:          c.bearerToken(tokenResp),
 			RefreshToken:         tokenResp.RefreshToken,
 			TokenType:            tokenResp.TokenType,
 			ExpiresIn:            tokenResp.ExpiresIn,
@@ -555,8 +645,8 @@ type tokenResponse struct {
 	ExpiresIn    int    `json:"expires_in"`
 }
 
-func bearerTokenFromResponse(resp tokenResponse) string {
-	if resp.IDToken != "" {
+func (c *client) bearerToken(resp tokenResponse) string {
+	if resp.IDToken != "" && !c.cfg.PreferAccessToken {
 		return resp.IDToken
 	}
 

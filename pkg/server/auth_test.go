@@ -61,6 +61,10 @@ func (f *fakeAuthClient) Refresh(_ context.Context, _ string) (*authclient.Token
 	return nil, errors.New("unused")
 }
 
+func (f *fakeAuthClient) ExchangeToken(_ context.Context, _ authclient.TokenExchange) (*authclient.Tokens, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (f *fakeAuthClient) ClientCredentials(_ context.Context) (*authclient.Tokens, error) {
 	return nil, errors.New("unused")
 }
