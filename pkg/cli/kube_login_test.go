@@ -1,0 +1,292 @@
+package cli
+
+import (
+	"bytes"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/ethpandaops/panda/pkg/access"
+	"github.com/ethpandaops/panda/pkg/serverapi"
+)
+
+// pandaOnPath puts this test binary on PATH as "panda", so kube login writes
+// "panda" as the kubeconfig command, as an installed CLI does.
+func pandaOnPath(t *testing.T) {
+	t.Helper()
+
+	self, err := os.Executable()
+	require.NoError(t, err)
+
+	dir := t.TempDir()
+	require.NoError(t, os.Symlink(self, filepath.Join(dir, "panda")))
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+}
+
+func servedAccessServer(t *testing.T, entries []access.Entry) *httptest.Server {
+	t.Helper()
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v1/infrastructure" {
+			http.NotFound(w, r)
+
+			return
+		}
+
+		_ = json.NewEncoder(w).Encode(serverapi.InfrastructureResponse{Access: entries})
+	}))
+	t.Cleanup(server.Close)
+
+	return server
+}
+
+func writePandaConfig(t *testing.T, serverURL, userConfig string) {
+	t.Helper()
+
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.yaml")
+
+	require.NoError(t, os.WriteFile(path, []byte("server:\n  url: "+serverURL+"\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "config.user.yaml"), []byte(userConfig), 0o600))
+
+	original := cfgFile
+	cfgFile = path
+
+	t.Cleanup(func() { cfgFile = original })
+}
+
+func runKubeLoginCommand(t *testing.T, args ...string) (stdout, stderr string, err error) {
+	t.Helper()
+
+	var out, errOut bytes.Buffer
+
+	rootCmd.SetOut(&out)
+	rootCmd.SetErr(&errOut)
+	rootCmd.SetArgs(append([]string{"kube", "login"}, args...))
+
+	t.Cleanup(func() {
+		rootCmd.SetOut(nil)
+		rootCmd.SetErr(nil)
+		rootCmd.SetArgs(nil)
+	})
+
+	err = rootCmd.Execute()
+
+	return out.String(), errOut.String(), err
+}
+
+func userArgs(t *testing.T, k testKubeconfig, name string) []string {
+	t.Helper()
+
+	for _, user := range k.Users {
+		if user.Name == name {
+			assert.Equal(t, "panda", user.User.Exec.Command)
+
+			return user.User.Exec.Args
+		}
+	}
+
+	t.Fatalf("kubeconfig has no user %q", name)
+
+	return nil
+}
+
+func TestKubeLoginExchangesAtTheSubjectTokenClient(t *testing.T) {
+	isolateKubeState(t)
+	pandaOnPath(t)
+	t.Setenv(subjectTokenCommandEnv, "")
+
+	people := newFakeKubeIssuer(t, 3600)
+	agents := newFakeKubeIssuer(t, 3600)
+	agents.refuse = "kubernetes-refused"
+
+	server := servedAccessServer(t, []access.Entry{{
+		IssuerURL:             people.URL + "/",
+		ClientID:              "people",
+		SubjectTokenIssuerURL: agents.URL + "/",
+		SubjectTokenClientID:  "agents",
+		Scopes:                []string{"openid", "kubernetes"},
+		Kubernetes: []access.Cluster{
+			{Name: "eu", Server: "https://eu.example.com", Audience: "kubernetes-eu"},
+			{Name: "refused", Server: "https://refused.example.com", Audience: "kubernetes-refused"},
+		},
+	}})
+
+	command := `test "$PANDA_SUBJECT_AUDIENCE" = "` + agents.URL + `/" && echo agent-jwt`
+	writePandaConfig(t, server.URL, `access:
+  - issuer_url: `+people.URL+`
+    client_id: people
+    subject_token_command: '`+command+`'
+    kubernetes:
+      - {name: lab, server: https://lab.example.com, audience: kubernetes-lab}
+`)
+
+	kubeconfig := filepath.Join(t.TempDir(), "config")
+
+	stdout, stderr, err := runKubeLoginCommand(t, "--kubeconfig", kubeconfig)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "1 of 3 clusters gave no token")
+	assert.Contains(t, stderr, "refused: no token")
+	assert.Contains(t, stdout, "Added 3 Kubernetes contexts")
+
+	assert.Zero(t, people.deviceLogins(), "a subject token command signs nobody in")
+	assert.Empty(t, people.exchanged())
+
+	exchanges := agents.exchanged()
+	require.Len(t, exchanges, 2)
+
+	for i, audience := range []string{"kubernetes-eu", "kubernetes-lab"} {
+		assert.Equal(t, audience, exchanges[i].Get("audience"))
+		assert.Equal(t, "agents", exchanges[i].Get("client_id"))
+		assert.Equal(t, "agent-jwt", exchanges[i].Get("subject_token"))
+		assert.Equal(t, "urn:ietf:params:oauth:token-type:jwt", exchanges[i].Get("subject_token_type"))
+		assert.Equal(t, "openid kubernetes", exchanges[i].Get("scope"))
+	}
+
+	k := readTestKubeconfig(t, kubeconfig)
+	require.Len(t, k.Users, 3, "a refused cluster still gets its entries")
+
+	args := userArgs(t, k, "eu")
+	assert.Equal(t, []string{
+		"kube", "token", "--issuer", agents.URL + "/", "--client-id", "agents", "--audience", "kubernetes-eu",
+		"--scope", "openid", "--scope", "kubernetes", "--subject-token-command", command,
+	}, args)
+
+	stdout, _ = runKubeTokenCommand(t, args[2:]...)
+	assert.Equal(t, "cluster-token-1", execCredentialToken(t, stdout), "kube token uses the token kube login cached")
+	assert.Len(t, agents.exchanged(), 2)
+}
+
+func TestKubeLoginKeepsAnEnvironmentCommandOutOfTheKubeconfig(t *testing.T) {
+	isolateKubeState(t)
+	pandaOnPath(t)
+
+	agents := newFakeKubeIssuer(t, 3600)
+	t.Setenv(subjectTokenCommandEnv, "echo env-jwt")
+
+	server := servedAccessServer(t, []access.Entry{{
+		IssuerURL:             "https://people.example.com/",
+		ClientID:              "people",
+		SubjectTokenIssuerURL: agents.URL,
+		SubjectTokenClientID:  "agents",
+		Kubernetes:            []access.Cluster{{Name: "eu", Server: "https://eu.example.com", Audience: "kubernetes-eu"}},
+	}})
+	writePandaConfig(t, server.URL, "")
+
+	kubeconfig := filepath.Join(t.TempDir(), "config")
+
+	_, _, err := runKubeLoginCommand(t, "--kubeconfig", kubeconfig)
+	require.NoError(t, err)
+
+	assert.Equal(t, "env-jwt", agents.exchanged()[0].Get("subject_token"))
+	assert.Equal(t, []string{"kube", "token", "--issuer", agents.URL, "--client-id", "agents", "--audience", "kubernetes-eu", "--scope", "openid"},
+		userArgs(t, readTestKubeconfig(t, kubeconfig), "eu"))
+}
+
+func TestKubeLoginSignsInOncePerIssuer(t *testing.T) {
+	isolateKubeState(t)
+	pandaOnPath(t)
+	t.Setenv(subjectTokenCommandEnv, "")
+
+	people := newFakeKubeIssuer(t, 3600)
+
+	server := servedAccessServer(t, []access.Entry{{
+		IssuerURL:            people.URL,
+		ClientID:             "people",
+		SubjectTokenClientID: "agents",
+		Scopes:               []string{"openid", "kubernetes"},
+		Kubernetes: []access.Cluster{
+			{Name: "eu", Server: "https://eu.example.com", Audience: "kubernetes-eu"},
+			{Name: "us", Server: "https://us.example.com", Audience: "kubernetes-us"},
+		},
+	}})
+	writePandaConfig(t, server.URL, "")
+
+	kubeconfig := filepath.Join(t.TempDir(), "config")
+
+	stdout, stderr, err := runKubeLoginCommand(t, "--kubeconfig", kubeconfig, "--no-browser")
+	require.NoError(t, err, stderr)
+	assert.Contains(t, stdout, "Added 2 Kubernetes contexts")
+	assert.Contains(t, stderr, people.URL+"/activate?code=123456")
+	assert.Equal(t, 1, people.deviceLogins(), "one browser sign-in covers every cluster at the issuer")
+
+	exchanges := people.exchanged()
+	require.Len(t, exchanges, 2)
+
+	for _, exchange := range exchanges {
+		assert.Equal(t, "people", exchange.Get("client_id"))
+		assert.Equal(t, "device-access-token", exchange.Get("subject_token"))
+		assert.Equal(t, "urn:ietf:params:oauth:token-type:access_token", exchange.Get("subject_token_type"))
+	}
+
+	k := readTestKubeconfig(t, kubeconfig)
+	assert.Equal(t, []string{"kube", "token", "--issuer", people.URL, "--client-id", "people", "--audience", "kubernetes-us", "--scope", "openid", "--scope", "kubernetes"},
+		userArgs(t, k, "us"), "people keep their own client, and the kubeconfig names no command")
+
+	stdout, _, err = runKubeLoginCommand(t, "--kubeconfig", kubeconfig, "--no-browser")
+	require.NoError(t, err)
+	assert.Equal(t, 1, people.deviceLogins(), "a second run reuses the stored login")
+	assert.Contains(t, stdout, "already has these 2 Kubernetes contexts")
+}
+
+func TestKubeLoginFallsBackToLocalAccess(t *testing.T) {
+	isolateKubeState(t)
+	pandaOnPath(t)
+	t.Setenv(subjectTokenCommandEnv, "")
+
+	issuer := newFakeKubeIssuer(t, 3600)
+
+	gone := httptest.NewServer(http.NotFoundHandler())
+	gone.Close()
+
+	writePandaConfig(t, gone.URL, `access:
+  - issuer_url: `+issuer.URL+`
+    client_id: agents
+    subject_token_command: echo agent-jwt
+    kubernetes:
+      - {name: lab, server: https://lab.example.com, audience: kubernetes-lab}
+`)
+
+	kubeconfig := filepath.Join(t.TempDir(), "config")
+
+	_, stderr, err := runKubeLoginCommand(t, "--kubeconfig", kubeconfig)
+	require.NoError(t, err)
+	assert.Contains(t, stderr, "Could not get the access list from the panda server")
+	assert.Len(t, readTestKubeconfig(t, kubeconfig).Users, 1)
+}
+
+func TestKubeLoginStopsBeforeSigningInOnAConflict(t *testing.T) {
+	isolateKubeState(t)
+	pandaOnPath(t)
+	t.Setenv(subjectTokenCommandEnv, "")
+
+	people := newFakeKubeIssuer(t, 3600)
+
+	server := servedAccessServer(t, []access.Entry{{
+		IssuerURL:  people.URL,
+		ClientID:   "people",
+		Kubernetes: []access.Cluster{{Name: "eu", Server: "https://eu.example.com", Audience: "kubernetes-eu"}},
+	}})
+	writePandaConfig(t, server.URL, "")
+
+	existing := "users:\n- name: eu\n  user:\n    exec: {command: kubectl, args: [oidc-login, get-token]}\n"
+	kubeconfig := filepath.Join(t.TempDir(), "config")
+	require.NoError(t, os.WriteFile(kubeconfig, []byte(existing), 0o600))
+
+	_, _, err := runKubeLoginCommand(t, "--kubeconfig", kubeconfig, "--no-browser")
+	require.Error(t, err)
+	assert.True(t, strings.Contains(err.Error(), `user "eu"`), err.Error())
+	assert.Zero(t, people.deviceLogins())
+	assert.Empty(t, people.exchanged())
+
+	data, err := os.ReadFile(kubeconfig)
+	require.NoError(t, err)
+	assert.Equal(t, existing, string(data))
+}

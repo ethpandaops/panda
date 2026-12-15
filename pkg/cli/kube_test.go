@@ -9,6 +9,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/spf13/cobra"
 )
 
 type fakeKubeIssuer struct {
@@ -16,7 +18,9 @@ type fakeKubeIssuer struct {
 
 	mu        sync.Mutex
 	exchanges []url.Values
+	devices   int
 	expiresIn int
+	refuse    string
 }
 
 func newFakeKubeIssuer(t *testing.T, expiresIn int) *fakeKubeIssuer {
@@ -32,6 +36,10 @@ func newFakeKubeIssuer(t *testing.T, expiresIn int) *fakeKubeIssuer {
 				"device_authorization_endpoint": f.URL + "/device",
 			})
 		case "/device":
+			f.mu.Lock()
+			f.devices++
+			f.mu.Unlock()
+
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"device_code":               "device-code",
 				"user_code":                 "123456",
@@ -53,6 +61,13 @@ func newFakeKubeIssuer(t *testing.T, expiresIn int) *fakeKubeIssuer {
 					"expires_in":    3600,
 				})
 			case "urn:ietf:params:oauth:grant-type:token-exchange":
+				if r.PostForm.Get("audience") == f.refuse {
+					w.WriteHeader(http.StatusBadRequest)
+					_, _ = w.Write([]byte(`{"error":"invalid_target"}`))
+
+					return
+				}
+
 				f.mu.Lock()
 				f.exchanges = append(f.exchanges, r.PostForm)
 				n := len(f.exchanges)
@@ -77,6 +92,13 @@ func newFakeKubeIssuer(t *testing.T, expiresIn int) *fakeKubeIssuer {
 	return f
 }
 
+func (f *fakeKubeIssuer) deviceLogins() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	return f.devices
+}
+
 func (f *fakeKubeIssuer) exchanged() []url.Values {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -88,6 +110,10 @@ func runKubeTokenCommand(t *testing.T, args ...string) (stdout, stderr string) {
 	t.Helper()
 
 	kubeSubjectCommand = ""
+
+	fresh := &cobra.Command{}
+	fresh.Flags().StringSliceVar(&kubeScopes, "scope", []string{"openid"}, "")
+	kubeTokenCmd.Flags().Lookup("scope").Value = fresh.Flags().Lookup("scope").Value
 
 	var out, errOut bytes.Buffer
 

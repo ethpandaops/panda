@@ -12,6 +12,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/ethpandaops/panda/pkg/access"
 	"github.com/ethpandaops/panda/pkg/attribution"
 	"github.com/ethpandaops/panda/pkg/module"
 	"github.com/ethpandaops/panda/pkg/proxy"
@@ -23,6 +24,7 @@ func (s *service) mountAPIRoutes(r chi.Router) {
 	r.Route("/api/v1", func(r chi.Router) {
 		r.Get("/datasources", s.handleAPIDatasources)
 		r.Get("/proxy/auth", s.handleAPIProxyAuthMetadata)
+		r.Get("/infrastructure", s.handleAPIInfrastructure)
 		r.Get("/auth/status", s.handleAuthStatus)
 		r.Post("/auth/login", s.handleAuthLogin)
 		r.Get("/auth/login", s.handleAuthLoginState)
@@ -70,6 +72,40 @@ func (s *service) handleAPIProxyAuthMetadata(w http.ResponseWriter, _ *http.Requ
 	}
 
 	writeJSON(w, http.StatusOK, s.proxyAuthMetadata)
+}
+
+// handleAPIInfrastructure joins every proxy's GET /infrastructure, asked as
+// the caller. A proxy without the route is skipped; any other failure fails
+// the request, so the client never mistakes part of the list for all of it.
+func (s *service) handleAPIInfrastructure(w http.ResponseWriter, r *http.Request) {
+	entries := []access.Entry{}
+
+	for _, route := range s.proxyRoutes() {
+		data, status, _, err := s.proxyRequestWithService(r.Context(), route.Client, http.MethodGet, "/infrastructure", nil, nil)
+		if err == nil && status == http.StatusNotFound {
+			continue
+		}
+
+		if err == nil && status != http.StatusOK {
+			err = fmt.Errorf("status %d", status)
+		}
+
+		var listed proxy.InfrastructureResponse
+		if err == nil {
+			err = json.Unmarshal(data, &listed)
+		}
+
+		if err != nil {
+			s.log.WithError(err).WithField("proxy", route.Name).Debug("Listing infrastructure access failed")
+			writeAPIError(w, http.StatusBadGateway, fmt.Sprintf("proxy %q could not list your infrastructure access: %v", route.Name, err))
+
+			return
+		}
+
+		entries = append(entries, listed.Access...)
+	}
+
+	writeJSON(w, http.StatusOK, serverapi.InfrastructureResponse{Access: entries})
 }
 
 func (s *service) handleAPIDatasources(w http.ResponseWriter, r *http.Request) {

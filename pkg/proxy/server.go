@@ -16,6 +16,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/sirupsen/logrus"
 
+	"github.com/ethpandaops/panda/pkg/access"
 	"github.com/ethpandaops/panda/pkg/auth"
 	"github.com/ethpandaops/panda/pkg/proxy/handlers"
 	"github.com/ethpandaops/panda/pkg/types"
@@ -358,6 +359,7 @@ func (s *server) registerRoutes() {
 
 	s.mux.Handle("/datasources", s.metricsMiddleware(chain(http.HandlerFunc(s.handleDatasources))))
 	s.mux.Method(http.MethodGet, "/access", s.metricsMiddleware(chain(http.HandlerFunc(s.handleAccess))))
+	s.mux.Method(http.MethodGet, "/infrastructure", s.metricsMiddleware(chain(http.HandlerFunc(s.handleInfrastructure))))
 
 	if s.embeddingService != nil {
 		s.mux.Method(http.MethodPost, "/embed", s.metricsMiddleware(chain(http.HandlerFunc(s.handleEmbed))))
@@ -652,6 +654,27 @@ func (s *server) handleAccess(w http.ResponseWriter, r *http.Request) {
 
 	if err := json.NewEncoder(w).Encode(resp); err != nil {
 		s.log.WithError(err).Error("Failed to encode access response")
+	}
+}
+
+// InfrastructureResponse is the body of GET /infrastructure: how clients sign
+// in to the clusters and SSH hosts this deployment lists, from the proxy's
+// access config. It carries no credentials.
+type InfrastructureResponse struct {
+	Access []access.Entry `json:"access"`
+}
+
+func (s *server) handleInfrastructure(w http.ResponseWriter, _ *http.Request) {
+	resp := InfrastructureResponse{Access: s.cfg.Access}
+	if resp.Access == nil {
+		resp.Access = []access.Entry{}
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+
+	if err := json.NewEncoder(w).Encode(resp); err != nil {
+		s.log.WithError(err).Error("Failed to encode infrastructure response")
 	}
 }
 
