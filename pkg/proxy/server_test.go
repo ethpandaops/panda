@@ -1162,7 +1162,7 @@ loki:
 	assert.Equal(t, http.StatusNotFound, rec.Code)
 }
 
-func TestInfrastructureServesTheAccessListToSignedInClients(t *testing.T) {
+func TestInfrastructureServesSignedInClientsTheEntriesForTheirGroups(t *testing.T) {
 	t.Parallel()
 
 	idp, idpKey, _ := newTestOIDCProvider(t)
@@ -1190,7 +1190,12 @@ access:
       ca_url: https://ca.example.com
       audience: ssh-ca
       jump: jump@ssh.example.com:2222
-      jump_host_key: ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExample
+      jump_host_key: ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBQn/FKf5QAQSK8LkK6gs0ElEDGjC5Y6n1m6aao5bUQ4
+  - issuer_url: https://id.example.com/o/staff/
+    client_id: staff
+    groups: [admins, platform]
+    kubernetes:
+      - {name: internal, server: https://internal.kube.example.com, audience: kubernetes-internal}
 `), 0o600))
 
 	cfg, err := LoadServerConfig(path)
@@ -1218,17 +1223,28 @@ access:
 		get(signedRSATokenWithClaims(t, idpKey, idp.URL, map[string]any{"aud": []string{"another-client"}})).Code,
 		"with a token for another client")
 
-	rec := get(signedRSATokenWithClaims(t, idpKey, idp.URL, nil))
-	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-	assert.JSONEq(t, `{"access":[{
+	everyone := `{
 		"issuer_url":"https://id.example.com/o/people/",
 		"client_id":"people",
 		"subject_token_issuer_url":"https://id.example.com/o/agents/",
 		"subject_token_client_id":"agents",
 		"scopes":["openid","kubernetes"],
 		"kubernetes":[{"name":"eu","server":"https://eu.kube.example.com","audience":"kubernetes-eu"}],
-		"ssh":{"ca_url":"https://ca.example.com","audience":"ssh-ca","jump":"jump@ssh.example.com:2222","jump_host_key":"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExample"}
-	}]}`, rec.Body.String())
+		"ssh":{"ca_url":"https://ca.example.com","audience":"ssh-ca","jump":"jump@ssh.example.com:2222","jump_host_key":"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBQn/FKf5QAQSK8LkK6gs0ElEDGjC5Y6n1m6aao5bUQ4"}
+	}`
+	staff := `{
+		"issuer_url":"https://id.example.com/o/staff/",
+		"client_id":"staff",
+		"kubernetes":[{"name":"internal","server":"https://internal.kube.example.com","audience":"kubernetes-internal"}]
+	}`
+
+	rec := get(signedRSATokenWithClaims(t, idpKey, idp.URL, map[string]any{"groups": []string{"partners"}}))
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	assert.JSONEq(t, `{"access":[`+everyone+`]}`, rec.Body.String(), "a caller in none of the entry's groups")
+
+	rec = get(signedRSATokenWithClaims(t, idpKey, idp.URL, map[string]any{"groups": []string{"partners", "platform"}}))
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	assert.JSONEq(t, `{"access":[`+everyone+`,`+staff+`]}`, rec.Body.String(), "a caller in one of the entry's groups")
 }
 
 func TestAccessConfigRejectsServedCommandsAndIncompleteEntries(t *testing.T) {
@@ -1237,10 +1253,10 @@ func TestAccessConfigRejectsServedCommandsAndIncompleteEntries(t *testing.T) {
 	base := ServerConfig{Prometheus: []PrometheusInstanceConfig{{BaseDatasourceConfig: BaseDatasourceConfig{Name: "metrics"}, URL: "http://prometheus.example.com"}}}
 
 	withCommand := base
-	withCommand.Access = []access.Entry{{IssuerURL: "https://id.example.com/", ClientID: "people", SubjectTokenCommand: "workload-id"}}
+	withCommand.Access = []AccessEntry{{Entry: access.Entry{IssuerURL: "https://id.example.com/", ClientID: "people", SubjectTokenCommand: "workload-id"}}}
 	require.ErrorContains(t, withCommand.Validate(), "access[0].subject_token_command is local only")
 
 	incomplete := base
-	incomplete.Access = []access.Entry{{IssuerURL: "https://id.example.com/", ClientID: "people", Kubernetes: []access.Cluster{{Name: "eu", Server: "https://eu.example.com"}}}}
+	incomplete.Access = []AccessEntry{{Entry: access.Entry{IssuerURL: "https://id.example.com/", ClientID: "people", Kubernetes: []access.Cluster{{Name: "eu", Server: "https://eu.example.com"}}}}}
 	require.ErrorContains(t, incomplete.Validate(), "access[0].kubernetes[0].audience is required")
 }

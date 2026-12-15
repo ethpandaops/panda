@@ -24,7 +24,7 @@ access:
         server: https://prod-eu.kube.example.com
         audience: kubernetes-prod-eu
         # certificate_authority_data: LS0t...  # leave out when the server has a public certificate
-    ssh:                                    # read by a later 'panda ssh'; kube login ignores it
+    ssh:                                    # read by 'panda ssh' (docs/ssh.md); kube login ignores it
       ca_url: https://ca.example.com
       audience: ssh-ca
       jump: jump@ssh.example.com:2222
@@ -41,7 +41,7 @@ access:
 | `scopes` | Scopes requested on every exchange. Default `[openid]`. |
 | `subject_token_command` | Shell command that prints a subject token, run with `PANDA_SUBJECT_AUDIENCE` set to the exchanging issuer. Only read from local config. |
 | `kubernetes[]` | `name`, `server` and `audience` are required. Names are unique across the list. |
-| `ssh` | `ca_url` and `audience` are required when set. |
+| `ssh` | The SSH CA and jump host for `panda ssh`; see [docs/ssh.md](ssh.md). `ca_url` and `audience` are required when set. |
 
 ### The proxy serves it to signed-in clients
 
@@ -59,13 +59,27 @@ access:
       - {name: prod-eu, server: https://prod-eu.kube.example.com, audience: kubernetes-prod-eu}
 ```
 
-panda-proxy serves it at `GET /infrastructure`, behind the same authentication and rate limits as `GET /datasources`: in `oauth` and `oidc` modes a request without a valid bearer token gets 401, and any authenticated caller gets the whole list. With auth mode `none`, anyone who can reach the proxy can read it. The proxy refuses to start when an entry sets `subject_token_command`, because clients must never run a command a server hands them; clients also drop it from anything they receive.
+panda-proxy serves it at `GET /infrastructure`, behind the same authentication and rate limits as `GET /datasources`: in `oauth` and `oidc` modes a request without a valid bearer token gets 401. With auth mode `none`, anyone who can reach the proxy can read it. The proxy refuses to start when an entry sets `subject_token_command`, because clients must never run a command a server hands them; clients also drop it from anything they receive.
 
 ```json
 {"access": [{"issuer_url": "...", "client_id": "...", "subject_token_issuer_url": "...", "subject_token_client_id": "...",
   "scopes": ["openid"], "kubernetes": [{"name": "...", "server": "...", "audience": "...", "certificate_authority_data": "..."}],
   "ssh": {"ca_url": "...", "audience": "...", "jump": "...", "jump_host_key": "...", "domains": ["..."], "user": "...", "lifetime": "1h"}}]}
 ```
+
+An entry in the proxy's config can set `groups`, so a proxy that also serves people who can't use some clusters, such as partners, lists those clusters only to the people who can:
+
+```yaml
+# proxy-config.yaml
+access:
+  - issuer_url: https://id.example.com/o/people/
+    client_id: people
+    groups: [platform, sre]                 # served only to callers in one of these groups
+    kubernetes:
+      - {name: prod-eu, server: https://prod-eu.kube.example.com, audience: kubernetes-prod-eu}
+```
+
+The proxy serves an entry with `groups` only to callers whose identity carries at least one of them, and an entry without `groups` to every caller. The groups are the ones the proxy authorizes datasources by: an OIDC token's `groups` claim, or its `orgs` claim when it has no groups, and a GitHub user's orgs in `oauth` mode. With auth mode `none` no caller has groups, so only entries without `groups` are served. The proxy never serves the `groups` themselves, and panda's own `access` section has no `groups` field.
 
 The panda server joins every configured proxy's list at `GET /api/v1/infrastructure`, asking each proxy as the caller with the proxy login `panda auth login` made. A proxy without the route is skipped, and any other failure fails the request. `panda auth login` tells you how many clusters the list has, and `panda kube login` reads it.
 

@@ -64,6 +64,8 @@ var skipUpdateCheckCommands = map[string]bool{
 	"help":       true,
 	"token":      true,
 	"kubectl":    true,
+	"ssh":        true,
+	"cert":       true,
 }
 
 var rootCmd = &cobra.Command{

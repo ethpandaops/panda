@@ -80,9 +80,20 @@ type ServerConfig struct {
 	Uploads *UploadsConfig `yaml:"uploads,omitempty"`
 
 	// Access is the list GET /infrastructure serves to signed-in clients for
-	// 'panda kube login': issuers, clients, clusters and SSH settings, and no
-	// credentials.
-	Access []access.Entry `yaml:"access,omitempty"`
+	// 'panda kube login' and 'panda ssh': issuers, clients, clusters and SSH
+	// settings, and no credentials.
+	Access []AccessEntry `yaml:"access,omitempty"`
+}
+
+// AccessEntry is an access list entry and the groups it is served to.
+type AccessEntry struct {
+	access.Entry `yaml:",inline"`
+
+	// Groups limits the entry to callers whose identity carries at least one
+	// of these groups: an OIDC token's groups (or orgs) claim, or a GitHub
+	// user's orgs. An entry without groups is served to every caller. The
+	// groups themselves are never served.
+	Groups []string `yaml:"groups,omitempty"`
 }
 
 // UploadsConfig configures the R2 bucket that backs the /uploads route.
@@ -924,7 +935,12 @@ func (c *ServerConfig) Validate() error {
 		return fmt.Errorf("authorization.policies: %w", err)
 	}
 
-	if err := access.Validate(c.Access); err != nil {
+	entries := make([]access.Entry, 0, len(c.Access))
+	for _, entry := range c.Access {
+		entries = append(entries, entry.Entry)
+	}
+
+	if err := access.Validate(entries); err != nil {
 		return err
 	}
 
