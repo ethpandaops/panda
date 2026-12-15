@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net"
 	"os"
 	"os/user"
@@ -49,9 +50,10 @@ user name. The jump host's key must match the access list. A host's key is
 saved to ssh_known_hosts in panda's config directory the first time, and must
 match after that.
 
-'panda ssh setup' lets plain ssh, scp and rsync reach the same hosts. panda
-reads the access list the last 'panda ssh setup' or 'panda kube login' got from
-the proxy, together with the access section of your config.`,
+'panda ssh setup', which 'panda login' runs, lets plain ssh, scp and rsync
+reach the same hosts. panda reads the access list the last 'panda login' or
+setup command got from the proxy, together with the access section of your
+config.`,
 	Args: cobra.MinimumNArgs(1),
 	RunE: runSSH,
 }
@@ -213,7 +215,7 @@ func resolveSSHHost(destination, loginName string, prompt io.Writer) (*sshHost, 
 
 	if match == nil {
 		if len(domains) == 0 {
-			return nil, errors.New("the access list has no SSH domains: run 'panda ssh setup' after 'panda auth login', or add an ssh block to the access section of config.user.yaml")
+			return nil, errors.New("the access list has no SSH domains: run 'panda login', or add an ssh block to the access section of config.user.yaml")
 		}
 
 		return nil, fmt.Errorf("%s is in none of the SSH domains %s; name hosts HOST.DOMAIN, and run 'panda ssh setup' if the access list changed",
@@ -283,7 +285,9 @@ func saveServedAccess(entries []access.Entry) error {
 	}
 
 	path := savedAccessPath()
-	if existing, err := os.ReadFile(path); err == nil && bytes.Equal(existing, data) {
+
+	existing, err := os.ReadFile(path)
+	if err == nil && bytes.Equal(existing, data) || errors.Is(err, fs.ErrNotExist) && len(entries) == 0 {
 		return nil
 	}
 

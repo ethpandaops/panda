@@ -1,9 +1,10 @@
 # Kubernetes access
 
-`panda kube login` adds a kubeconfig context for every Kubernetes cluster you can reach, after one browser sign-in per issuer. kubectl then gets its tokens from `panda kube token`. Clusters trust an OIDC issuer, and panda exchanges your sign-in there (RFC 8693) for a short-lived token whose audience is the cluster.
+`panda login` signs you in and adds a kubeconfig context for every Kubernetes cluster you can reach, and `panda kube setup` does the same without signing in to the proxy again. kubectl then gets its tokens from `panda kube token`. Clusters trust an OIDC issuer, and panda exchanges your sign-in there (RFC 8693) for a short-lived token whose audience is the cluster.
 
 ```text
-panda kube login [--cluster NAME]... [--kubeconfig PATH] [--no-browser]
+panda login [--no-browser]
+panda kube setup [--cluster NAME]... [--kubeconfig PATH] [--no-browser]
 panda kube token --issuer URL --client-id ID --audience AUD [--scope S]... [--subject-token-command CMD]
 ```
 
@@ -67,11 +68,11 @@ panda-proxy serves it at `GET /infrastructure`, behind the same authentication a
   "ssh": {"ca_url": "...", "audience": "...", "jump": "...", "jump_host_key": "...", "domains": ["..."], "user": "...", "lifetime": "1h"}}]}
 ```
 
-The panda server joins every configured proxy's list at `GET /api/v1/infrastructure`, asking each proxy as the caller with the proxy login `panda auth login` made. A proxy without the route is skipped, and any other failure fails the request. `panda auth login` tells you how many clusters the list has, and `panda kube login` reads it.
+The panda server joins every configured proxy's list at `GET /api/v1/infrastructure`, asking each proxy as the caller with the proxy login `panda auth login` made. A proxy without the route is skipped, and any other failure fails the request. `panda login` reads it once the proxy login succeeds, and `panda kube setup` reads it on its own.
 
 ### Your config overrides and extends it
 
-Put an `access` section in `config.user.yaml` next to your panda config, so it survives `panda init --force`. `panda kube login` merges it into the served list:
+Put an `access` section in `config.user.yaml` next to your panda config, so it survives `panda init --force`. panda merges it into the served list:
 
 - Entries match on `issuer_url`, ignoring a trailing slash, and `client_id`.
 - A matching local entry's non-empty fields replace the served entry's. Its `scopes` replace the served scopes, and its `ssh` block replaces the served one.
@@ -83,13 +84,13 @@ The panda server ignores the section.
 
 ## People and agents get tokens differently
 
-People sign in with the device flow at `client_id`. panda prints the URL and code, opens the browser unless `--no-browser` is set, and keeps the login for this machine, refreshing it until the identity provider refuses it. One sign-in covers every cluster of that entry.
+People sign in with the device flow at `client_id`. panda prints the URL and code, opens the browser unless `--no-browser` is set, and keeps the login for this machine, refreshing it until the identity provider refuses it. One sign-in covers every cluster of that entry and its SSH hosts. `panda login` signs the server in to the proxy first; when the proxy and this entry use the same identity provider, the browser already has a session there, so this sign-in only asks you to approve its code. Once panda holds the login, later runs of `panda login` ask only for the proxy's.
 
 Agents set a subject token command, in `$PANDA_SUBJECT_TOKEN_COMMAND` or the entry's `subject_token_command`; the environment wins. panda runs it for every exchange, keeps nothing, and exchanges at `subject_token_client_id`.
 
-`panda kube login` then exchanges a token for each cluster. A cluster that refuses one still gets its kubeconfig entries, is listed on stderr, and makes the command exit 1. The tokens go to the cache `panda kube token` reads, so the first kubectl call needs no exchange.
+`panda kube setup`, and `panda login` after signing in, then exchanges a token for each cluster. A cluster that refuses one still gets its kubeconfig entries, is listed on stderr, and makes the command exit 1. The tokens go to the cache `panda kube token` reads, so the first kubectl call needs no exchange.
 
-## kube login writes only the entries it owns
+## kube setup writes only the entries it owns
 
 panda writes a context, a cluster and a user per cluster, each named by the cluster's `name`, to `--kubeconfig`, else the first path in `$KUBECONFIG`, else `~/.kube/config`:
 
@@ -116,6 +117,6 @@ With a subject token command, the args name the subject token client, and they i
 
 - When the `kubectl` on your `PATH` reports 1.31 or newer, panda runs it.
 - Otherwise panda downloads kubectl v1.36.8 from `dl.k8s.io` once, checks it against the SHA-256 built into panda, and keeps it as `panda/bin/kubectl` in your cache directory (`~/.cache` on Linux, `~/Library/Caches` on macOS). A cached binary that no longer matches is downloaded again. 1.36 is within kubectl's one-minor version skew of Kubernetes 1.35 to 1.37.
-- kubectl reads the same kubeconfig `panda kube login` writes, so its contexts get tokens from `panda kube token`.
+- kubectl reads the same kubeconfig `panda login` and `panda kube setup` write, so its contexts get tokens from `panda kube token`.
 
 panda never builds kubectl in. Downloads exist for Linux and macOS on amd64 and arm64; elsewhere, install kubectl 1.31 or newer yourself.

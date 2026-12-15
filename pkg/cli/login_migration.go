@@ -293,7 +293,7 @@ func (m *loginMigration) signIn(ctx context.Context, serverRunning, startLogin b
 	default:
 		fmt.Fprintln(os.Stderr, "\nSign in with GitHub to finish:")
 
-		if err := authLogin(ctx); err != nil {
+		if err := authLogin(ctx, false); err != nil {
 			fmt.Fprintf(os.Stderr, "\nSign-in did not finish (%v). Run 'panda auth login' to try again.\n", err)
 		}
 	}
@@ -349,7 +349,7 @@ func checkLoginOnFirstRun(cmd *cobra.Command) {
 	}
 
 	migration.printSummary()
-	migration.signIn(ctx, restartRunningServer(ctx), cmd != authLoginCmd)
+	migration.signIn(ctx, restartRunningServer(ctx), cmd != authLoginCmd && cmd != loginCmd)
 }
 
 func warnLoginMigrationFailed(err error) {

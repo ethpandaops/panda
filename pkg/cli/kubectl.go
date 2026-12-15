@@ -52,8 +52,8 @@ proxies in front of API servers let through. Otherwise it downloads kubectl
 ` + kubectlVersion + ` once, checks it against the SHA-256 built into panda, and keeps
 it in the panda/bin folder of your cache directory (~/.cache on Linux).
 
-kubectl reads the kubeconfig 'panda kube login' writes, so its contexts get
-their tokens from 'panda kube token'.`,
+kubectl reads the kubeconfig 'panda login' and 'panda kube setup' write, so
+its contexts get their tokens from 'panda kube token'.`,
 	DisableFlagParsing: true,
 	RunE:               runKubectl,
 }

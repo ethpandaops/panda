@@ -150,8 +150,15 @@ from `npx skills add` unless you set `INSTALL_INTERNAL_SKILLS=1`.
 The hosted proxy requires authentication via GitHub OAuth. If you used `panda init` with the default hosted proxy, auth is handled during setup. To re-authenticate or refresh:
 
 ```bash
-panda auth login
+panda login        # the same as panda auth login
 ```
+
+`panda login` signs the server in to the proxy in your browser. When the proxy
+lists Kubernetes clusters or SSH hosts for you, it then adds the clusters to
+your kubeconfig and sets up ssh for the hosts, signing you in at their issuer
+in the same browser when panda holds no sign-in there yet. When the proxy lists
+none, it changes no files. `panda kube setup` and `panda ssh setup` redo either
+part without signing in to the proxy again.
 
 Local proxies with `auth.mode: none` do not require authentication.
 
@@ -159,14 +166,14 @@ Non-interactive deployments (bots, CI) can authenticate with an OIDC
 service account instead: set `proxies[].auth.mode: "client_credentials"`
 with `issuer_url`, `client_id`, `username`, and `password` (see
 `config.example.yaml`). Access tokens are minted on demand from the
-issuer's token endpoint and cached in memory only — no `panda auth login`
+issuer's token endpoint and cached in memory only — no `panda login`
 and no credential files.
 
 ### Kubernetes
 
-When the proxy lists Kubernetes clusters, `panda kube login` signs you in once
-per issuer and adds a kubeconfig context for each cluster; kubectl then gets
-short-lived tokens from `panda kube token`. `panda kubectl` runs kubectl 1.31 or
+When the proxy lists Kubernetes clusters, `panda login` and `panda kube setup`
+add a kubeconfig context for each cluster; kubectl then gets short-lived tokens
+from `panda kube token`. `panda kubectl` runs kubectl 1.31 or
 newer, downloading a pinned, checksummed kubectl when yours is older. See
 [docs/kube.md](docs/kube.md).
 
@@ -174,8 +181,8 @@ newer, downloading a pinned, checksummed kubectl when yours is older. See
 
 When the access list has SSH domains, `panda ssh HOST.DOMAIN` connects through
 the jump host with a short-lived certificate from the SSH CA, and needs no
-OpenSSH. `panda ssh setup` adds one `Include` line to `~/.ssh/config` so plain
-`ssh`, `scp` and `rsync` reach the same hosts. See [docs/ssh.md](docs/ssh.md).
+OpenSSH. `panda login` and `panda ssh setup` add one `Include` line to
+`~/.ssh/config` so plain `ssh`, `scp` and `rsync` reach the same hosts. See [docs/ssh.md](docs/ssh.md).
 
 ## Server Management
 

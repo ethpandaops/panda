@@ -4,6 +4,7 @@
 
 ```text
 panda ssh [-l USER] [-t] [USER@]HOST.DOMAIN [COMMAND...]
+panda login [--no-browser]
 panda ssh setup [--no-browser]
 panda ssh cert [USER@]HOST.DOMAIN
 ```
@@ -40,7 +41,7 @@ access:
 
 panda asks the CA for a user certificate with one principal, `USER@HOST.DOMAIN`, for a key it keeps in `panda/ssh/<hash of ca_url>/` in your cache directory. The request carries a fresh token exchanged for `audience`, because the CA accepts each token once. Certificates are stored next to the key as `USER@HOST.DOMAIN-cert.pub` and reused while they are valid for at least another minute.
 
-People exchange the login `panda kube login` or `panda ssh setup` stored, and sign in with the device flow when there is none. Agents set `$PANDA_SUBJECT_TOKEN_COMMAND`, or the entry's `subject_token_command` in local config, and panda exchanges that command's token at the subject token client, as for Kubernetes:
+People exchange the login `panda login` stored, and sign in with the device flow when there is none. Agents set `$PANDA_SUBJECT_TOKEN_COMMAND`, or the entry's `subject_token_command` in local config, and panda exchanges that command's token at the subject token client, as for Kubernetes:
 
 ```bash
 export PANDA_SUBJECT_TOKEN_COMMAND='workload-id --audience "$PANDA_SUBJECT_AUDIENCE"'
@@ -56,11 +57,11 @@ Both hops present the certificate: the jump host signs in the jump user with it 
 - With a command, it runs it and exits with its exit status.
 - `-l USER` or `USER@` picks the user; otherwise the entry's `user`, then your local user name.
 
-ssh runs panda for every connection, so `panda ssh` and the commands below read the access list the last `panda ssh setup` or `panda kube login` saved in `infrastructure.json` in panda's config directory, with your `access` config applied. They ask no server.
+ssh runs panda for every connection, so `panda ssh` and the commands below read the access list the last `panda login`, `panda kube setup` or `panda ssh setup` saved in `infrastructure.json` in panda's config directory, with your `access` config applied. They ask no server.
 
 ## panda ssh setup configures plain ssh
 
-`panda ssh setup` writes `ssh_config` in panda's config directory (`~/.config/panda/ssh_config`) and adds one line to the top of `~/.ssh/config`:
+`panda login` runs this after signing in, and `panda ssh setup` runs it alone. It writes `ssh_config` in panda's config directory (`~/.config/panda/ssh_config`) and adds one line to the top of `~/.ssh/config`:
 
 ```text
 Include ~/.config/panda/ssh_config

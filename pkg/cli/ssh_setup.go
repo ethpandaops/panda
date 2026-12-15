@@ -22,7 +22,10 @@ var sshSetupNoBrowser bool
 var sshSetupCmd = &cobra.Command{
 	Use:   "setup",
 	Short: "Let ssh, scp and rsync reach the hosts in the access list",
-	Long: `Write panda's SSH config for the SSH domains in the access list to
+	Long: `'panda login' runs this after signing in; run it to bring the SSH config up
+to date without signing in again.
+
+Write panda's SSH config for the SSH domains in the access list to
 ssh_config in panda's config directory (~/.config/panda/ssh_config), and add
 one line to the top of ~/.ssh/config that includes it. panda changes nothing
 else in ~/.ssh/config.
@@ -137,7 +140,7 @@ func syncSSH(ctx context.Context, entries []access.Entry, openBrowser bool, stdo
 func renderSSHConfig(entries []access.Entry, command, knownHosts string) ([]byte, error) {
 	var buf bytes.Buffer
 
-	buf.WriteString("# Written by 'panda ssh setup', which replaces this file.\n" +
+	buf.WriteString("# Written by panda ('panda login', 'panda ssh setup'), which replaces this file.\n" +
 		"# Put your own settings in ~/.ssh/config.\n")
 
 	panda := sshConfigEscape(shellQuote(command))

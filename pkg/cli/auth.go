@@ -2,7 +2,9 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -29,13 +31,41 @@ var authCmd = &cobra.Command{
 
 The server owns the proxy credentials: it performs the login, holds the tokens,
 and refreshes them. These commands drive the running server over its API and
-never read or write the credential files themselves, so a running server is
-required.`,
+never read or write the proxy's credential files themselves, so a running
+server is required.`,
+}
+
+const loginLong = `Sign the server in to the credential proxy, then set up the Kubernetes
+clusters and SSH hosts the proxy lists for you.
+
+The server runs the proxy's device login: open the URL panda prints, which it
+opens in your browser unless --no-browser is set, and approve the code. The
+server holds and refreshes the proxy tokens.
+
+panda then reads the access list the proxy serves to signed-in users, with the
+access section of your config applied. When it lists Kubernetes clusters,
+panda updates your kubeconfig as 'panda kube setup' does; when it lists SSH
+domains, it sets up ssh as 'panda ssh setup' does. Kubernetes and SSH share
+one sign-in at the access list's issuer, which panda asks for in the same
+browser only when it holds none yet. With an empty list panda changes no
+files.`
+
+var loginNoBrowser bool
+
+var loginCmd = &cobra.Command{
+	GroupID: groupSetup,
+	Use:     "login",
+	Short:   "Sign in to the proxy and set up the Kubernetes and SSH access it lists",
+	Long:    loginLong,
+	Args:    noArgs,
+	RunE:    runAuthLogin,
 }
 
 var authLoginCmd = &cobra.Command{
 	Use:   "login",
-	Short: "Log the server in to the configured credential proxy",
+	Short: "Sign in to the proxy and set up the Kubernetes and SSH access it lists (same as 'panda login')",
+	Long:  loginLong,
+	Args:  noArgs,
 	RunE:  runAuthLogin,
 }
 
@@ -52,21 +82,53 @@ var authStatusCmd = &cobra.Command{
 }
 
 func init() {
-	rootCmd.AddCommand(authCmd)
+	rootCmd.AddCommand(authCmd, loginCmd)
 	authCmd.AddCommand(authLoginCmd)
+
+	for _, cmd := range []*cobra.Command{loginCmd, authLoginCmd} {
+		cmd.Flags().BoolVar(&loginNoBrowser, "no-browser", false, "print sign-in URLs without opening a browser")
+	}
+
 	authCmd.AddCommand(authLogoutCmd)
 	authCmd.AddCommand(authStatusCmd)
 }
 
-// runAuthLogin asks the server to start a device-authorization login, prints the
+func runAuthLogin(cmd *cobra.Command, _ []string) error {
+	ctx := commandContext(cmd)
+
+	if err := authLogin(ctx, !loginNoBrowser); err != nil {
+		return err
+	}
+
+	return syncInfrastructure(ctx, !loginNoBrowser, cmd.OutOrStdout(), cmd.ErrOrStderr())
+}
+
+func syncInfrastructure(ctx context.Context, openBrowser bool, stdout, stderr io.Writer) error {
+	entries, err := loadAccessList(ctx, stderr)
+	if err != nil {
+		return err
+	}
+
+	var errs []error
+
+	if countClusters(entries) > 0 {
+		_, _ = fmt.Fprintln(stdout)
+		errs = append(errs, syncKube(ctx, entries, nil, "", openBrowser, stdout, stderr))
+	}
+
+	if len(sshEntries(entries)) > 0 {
+		_, _ = fmt.Fprintln(stdout)
+		errs = append(errs, syncSSH(ctx, entries, openBrowser, stdout, stderr))
+	}
+
+	return errors.Join(errs...)
+}
+
+// authLogin asks the server to start a device-authorization login, prints the
 // verification details for the user, and waits for the server to complete the
 // flow. The tokens are minted into and held by the server; they never reach the
 // CLI.
-func runAuthLogin(cmd *cobra.Command, _ []string) error {
-	return authLogin(commandContext(cmd))
-}
-
-func authLogin(ctx context.Context) error {
+func authLogin(ctx context.Context, openInBrowser bool) error {
 	var resp serverapi.AuthLoginResponse
 	if err := serverPostJSON(ctx, "/api/v1/auth/login", nil, &resp); err != nil {
 		return fmt.Errorf("starting login: %w", err)
@@ -83,6 +145,15 @@ func authLogin(ctx context.Context) error {
 
 	if resp.VerificationURIComplete != "" {
 		fmt.Printf("(or open %s to skip entering the code)\n\n", resp.VerificationURIComplete)
+	}
+
+	if openInBrowser {
+		verify := resp.VerificationURIComplete
+		if verify == "" {
+			verify = resp.VerificationURI
+		}
+
+		_ = openBrowser(verify)
 	}
 
 	fmt.Println("Waiting for authorization...")
@@ -116,11 +187,6 @@ func authLogin(ctx context.Context) error {
 		switch state.State {
 		case serverapi.AuthLoginAuthenticated:
 			fmt.Println("Authenticated.")
-
-			if entries, err := servedAccess(ctx); err == nil && countClusters(entries) > 0 {
-				fmt.Printf("\nThe proxy lists %d Kubernetes clusters for you. Run 'panda kube login' to add them to your kubeconfig.\n",
-					countClusters(entries))
-			}
 
 			return nil
 		case serverapi.AuthLoginError:
