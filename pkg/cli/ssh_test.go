@@ -27,11 +27,12 @@ import (
 type fakeSSHCA struct {
 	*httptest.Server
 
-	mu        sync.Mutex
-	requests  []sshSignRequest
-	validFor  time.Duration
-	status    int
-	principal string
+	mu         sync.Mutex
+	requests   []sshSignRequest
+	validFor   time.Duration
+	validAfter time.Duration
+	status     int
+	principal  string
 }
 
 func newFakeSSHCA(t *testing.T) *fakeSSHCA {
@@ -43,7 +44,7 @@ func newFakeSSHCA(t *testing.T) *fakeSSHCA {
 	signer, err := ssh.NewSignerFromKey(caKey)
 	require.NoError(t, err)
 
-	f := &fakeSSHCA{validFor: 5 * time.Minute}
+	f := &fakeSSHCA{validFor: 5 * time.Minute, validAfter: -time.Minute}
 	f.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost || r.URL.Path != "/1.0/ssh/sign" {
 			t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
@@ -59,7 +60,7 @@ func newFakeSSHCA(t *testing.T) *fakeSSHCA {
 
 		f.mu.Lock()
 		f.requests = append(f.requests, req)
-		validFor, status, principal := f.validFor, f.status, f.principal
+		validFor, validAfter, status, principal := f.validFor, f.validAfter, f.status, f.principal
 		f.mu.Unlock()
 
 		if status != 0 {
@@ -88,7 +89,7 @@ func newFakeSSHCA(t *testing.T) *fakeSSHCA {
 			CertType:        ssh.UserCert,
 			KeyId:           "test",
 			ValidPrincipals: principals,
-			ValidAfter:      uint64(now.Add(-time.Minute).Unix()),
+			ValidAfter:      uint64(now.Add(validAfter).Unix()),
 			ValidBefore:     uint64(now.Add(validFor).Unix()),
 		}
 		if err := cert.SignCert(rand.Reader, signer); err != nil {
@@ -554,4 +555,109 @@ func TestSSHCertSignsOnceForParallelRuns(t *testing.T) {
 
 	assert.Len(t, ca.signed(), 1)
 	assert.Len(t, agents.exchanged(), 1)
+}
+
+func TestSSHCertReusesACertificateOnlyForTheSameSignInWhileValid(t *testing.T) {
+	isolateKubeState(t)
+
+	agents := newFakeKubeIssuer(t, 300)
+	ca := newFakeSSHCA(t)
+	serveSSHAccess(t, agents.URL, ca)
+
+	t.Setenv(subjectTokenCommandEnv, "echo agent-jwt")
+	key := sshCert(t, "web-1.lab")
+	assert.Equal(t, key, sshCert(t, "web-1.lab"))
+	assert.Len(t, ca.signed(), 1)
+
+	t.Setenv(subjectTokenCommandEnv, "echo other-agent-jwt")
+	assert.Equal(t, key, sshCert(t, "web-1.lab"))
+	assert.Len(t, ca.signed(), 2, "a certificate signed for another token source is not reused")
+
+	ca.mu.Lock()
+	ca.validAfter = time.Hour
+	ca.mu.Unlock()
+
+	sshCert(t, "web-1.lab")
+	assert.Len(t, ca.signed(), 2, "the other source's certificate is reused by that source")
+
+	t.Setenv(subjectTokenCommandEnv, "echo agent-jwt")
+	sshCert(t, "web-1.lab")
+	sshCert(t, "web-1.lab")
+	assert.Len(t, ca.signed(), 4, "a certificate that is not valid yet is not reused")
+}
+
+func TestSSHCertNeitherFollowsCARedirectsNorPrintsControlCharacters(t *testing.T) {
+	isolateKubeState(t)
+
+	agents := newFakeKubeIssuer(t, 300)
+	ca := newFakeSSHCA(t)
+	t.Setenv(subjectTokenCommandEnv, "echo agent-jwt")
+
+	for _, tc := range []struct {
+		name    string
+		handler http.HandlerFunc
+		want    string
+	}{
+		{
+			name: "redirect",
+			handler: func(w http.ResponseWriter, r *http.Request) {
+				http.Redirect(w, r, ca.URL+"/1.0/ssh/sign", http.StatusTemporaryRedirect)
+			},
+			want: "returned status 307",
+		},
+		{
+			name: "control characters",
+			handler: func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(http.StatusForbidden)
+				_, _ = w.Write([]byte(`{"message":"refused\u001b]0;title\u0007 by policy"}`))
+			},
+			want: "refused]0;title by policy",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			front := httptest.NewServer(tc.handler)
+			t.Cleanup(front.Close)
+
+			serveSSHAccess(t, agents.URL, &fakeSSHCA{Server: front})
+
+			_, _, err := runSSHCommand(t, "cert", "web-1.lab")
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), tc.want)
+			assert.NotContains(t, err.Error(), "\x1b")
+			assert.NotContains(t, err.Error(), "\x07")
+		})
+	}
+
+	assert.Empty(t, ca.signed(), "the CA a redirect names never gets the token")
+}
+
+func TestSignInOpensOnlyHTTPSURLs(t *testing.T) {
+	isolateKubeState(t)
+	t.Setenv(subjectTokenCommandEnv, "")
+
+	bin := t.TempDir()
+	opened := filepath.Join(t.TempDir(), "opened")
+
+	for _, name := range []string{"xdg-open", "open"} {
+		require.NoError(t, os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\necho \"$1\" >> "+opened+"\n"), 0o700))
+	}
+
+	t.Setenv("PATH", bin)
+
+	people := newFakeKubeIssuer(t, 300)
+	people.mu.Lock()
+	people.verify = "file:///etc/passwd\x1b[2J"
+	people.mu.Unlock()
+
+	serveSSHAccess(t, people.URL, newFakeSSHCA(t))
+
+	_, stderr, err := runSSHCommand(t, "cert", "web-1.lab")
+	require.NoError(t, err, stderr)
+	assert.Contains(t, stderr, "Open file:///etc/passwd[2J and confirm the code 123456")
+	assert.NotContains(t, stderr, "\x1b")
+	assert.Never(t, func() bool {
+		_, err := os.Stat(opened)
+
+		return err == nil
+	}, 500*time.Millisecond, 20*time.Millisecond, "panda opened a sign-in URL that isn't https")
 }

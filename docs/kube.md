@@ -97,7 +97,9 @@ The panda server ignores the section.
 
 ## People and agents get tokens differently
 
-People sign in with the device flow at `client_id`. panda prints the URL and code, opens the browser unless `--no-browser` is set, and keeps the login for this machine, refreshing it until the identity provider refuses it. One sign-in covers every cluster of that entry.
+People sign in with the device flow at `client_id`. panda prints the URL and code, opens it in the browser when it is an `https` URL and `--no-browser` isn't set, and keeps the login for this machine in `logins/` in panda's config directory, refreshing it until the identity provider refuses it. That directory is apart from `credentials/`, which the server container that `panda init` sets up can read. One sign-in covers every cluster of that entry.
+
+panda checks that an issuer's discovery document names that issuer, and follows no redirects from the issuer, so a token request goes only to the issuer's own token endpoint.
 
 Agents set a subject token command, in `$PANDA_SUBJECT_TOKEN_COMMAND` or the entry's `subject_token_command`; the environment wins. panda runs it for every exchange, keeps nothing, and exchanges at `subject_token_client_id`. It runs the command only for entries that your own `access` section names, by `issuer_url` and `client_id`, and takes `subject_token_issuer_url` and `subject_token_client_id` from there too, so an agent's tokens go only where its own config says:
 

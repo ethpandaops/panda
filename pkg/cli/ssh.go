@@ -272,7 +272,7 @@ func (t *sshTarget) ensureCertificate(ctx context.Context) (sshFiles, error) {
 	}
 	defer unlock()
 
-	if cert := loadSSHCertificate(files.key, files.cert, t.principal()); cert != nil && time.Until(certExpiry(cert)) > sshCertMinValidity {
+	if cert := loadSSHCertificate(files.key, files.cert, t.principal(), t.cacheKey()); cert != nil && time.Until(certExpiry(cert)) > sshCertMinValidity {
 		return files, nil
 	}
 
@@ -305,13 +305,17 @@ func (t *sshTarget) ensureCertificate(ctx context.Context) (sshFiles, error) {
 		return sshFiles{}, fmt.Errorf("writing SSH key: %w", err)
 	}
 
-	if err := writeFileAtomic(files.cert, ssh.MarshalAuthorizedKey(cert)); err != nil {
+	if err := writeFileAtomic(files.cert, []byte(cert.Type()+" "+base64.StdEncoding.EncodeToString(cert.Marshal())+" "+t.cacheKey()+"\n")); err != nil {
 		return sshFiles{}, fmt.Errorf("writing SSH certificate: %w", err)
 	}
 
 	removeExpiredSSHCertificates(dir)
 
 	return files, nil
+}
+
+func (t *sshTarget) cacheKey() string {
+	return "panda-" + store.CredentialNamespaceKey(t.session.issuer, t.session.clientID, t.session.source())
 }
 
 func sshCacheDir(caURL string) (string, error) {
@@ -327,19 +331,20 @@ func sshKnownHostsPath() string {
 	return filepath.Join(configpath.DefaultConfigDir(), "ssh_known_hosts")
 }
 
-func loadSSHCertificate(keyPath, certPath, principal string) *ssh.Certificate {
+func loadSSHCertificate(keyPath, certPath, principal, cacheKey string) *ssh.Certificate {
 	data, err := os.ReadFile(certPath)
 	if err != nil {
 		return nil
 	}
 
-	parsed, _, _, _, err := ssh.ParseAuthorizedKey(data)
-	if err != nil {
+	parsed, comment, _, _, err := ssh.ParseAuthorizedKey(data)
+	if err != nil || comment != cacheKey {
 		return nil
 	}
 
 	cert, ok := parsed.(*ssh.Certificate)
-	if !ok || cert.CertType != ssh.UserCert || !slices.Equal(cert.ValidPrincipals, []string{principal}) {
+	if !ok || cert.CertType != ssh.UserCert || !slices.Equal(cert.ValidPrincipals, []string{principal}) ||
+		time.Now().Before(time.Unix(int64(min(cert.ValidAfter, math.MaxInt64)), 0)) {
 		return nil
 	}
 
@@ -420,7 +425,7 @@ func signSSHCertificate(ctx context.Context, caURL, token string, key ssh.Public
 
 	req.Header.Set("Content-Type", "application/json")
 
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := sshCAClient.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("asking the SSH CA at %s: %w", caURL, err)
 	}
@@ -470,16 +475,20 @@ func signSSHCertificate(ctx context.Context, caURL, token string, key ssh.Public
 	return cert, nil
 }
 
+var sshCAClient = &http.Client{
+	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+}
+
 func caMessage(body []byte) string {
 	var parsed struct {
 		Message string `json:"message"`
 	}
 
 	if json.Unmarshal(body, &parsed) == nil && parsed.Message != "" {
-		return parsed.Message
+		return printable(parsed.Message)
 	}
 
-	return strings.TrimSpace(string(body))
+	return printable(strings.TrimSpace(string(body)))
 }
 
 func writeJumpKnownHosts(path string, settings access.SSH) error {

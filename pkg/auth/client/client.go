@@ -201,9 +201,13 @@ func New(log logrus.FieldLogger, cfg Config) Client {
 	}
 
 	return &client{
-		log:  log.WithField("component", "oauth-client"),
-		cfg:  cfg,
-		http: &http.Client{Transport: &version.Transport{}, Timeout: 30 * time.Second},
+		log: log.WithField("component", "oauth-client"),
+		cfg: cfg,
+		http: &http.Client{
+			Transport:     &version.Transport{},
+			Timeout:       30 * time.Second,
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		},
 	}
 }
 
@@ -498,6 +502,10 @@ func (c *client) fetchDiscovery(ctx context.Context, discoveryURL string) (*OIDC
 	var oidc OIDCConfig
 	if err := json.NewDecoder(resp.Body).Decode(&oidc); err != nil {
 		return nil, fmt.Errorf("decoding response: %w", err)
+	}
+
+	if strings.TrimSuffix(oidc.Issuer, "/") != strings.TrimSuffix(c.cfg.IssuerURL, "/") {
+		return nil, fmt.Errorf("metadata names issuer %q, not %q", oidc.Issuer, c.cfg.IssuerURL)
 	}
 
 	return &oidc, nil
