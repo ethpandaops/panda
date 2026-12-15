@@ -9,11 +9,13 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/ethpandaops/panda/pkg/access"
+	"github.com/ethpandaops/panda/pkg/auth/store"
 	"github.com/ethpandaops/panda/pkg/serverapi"
 )
 
@@ -323,6 +325,47 @@ func TestKubeLoginIgnoresAnInvalidServedList(t *testing.T) {
 	require.NoError(t, err, stderr)
 	assert.Contains(t, stderr, "Ignoring the access list from the panda server, which is not valid")
 	assert.Contains(t, stdout, "Added 1 Kubernetes contexts to "+kubeconfig+": lab")
+}
+
+func TestKubeLoginKeepsItsSignInApartFromTheServersCredentials(t *testing.T) {
+	isolateKubeState(t)
+	pandaOnPath(t)
+	t.Setenv(subjectTokenCommandEnv, "")
+
+	people := newFakeKubeIssuer(t, 3600)
+
+	server := servedAccessServer(t, []access.Entry{{
+		IssuerURL:  people.URL,
+		ClientID:   "people",
+		Kubernetes: []access.Cluster{{Name: "eu", Server: "https://eu.example.com", Audience: "kubernetes-eu"}},
+	}})
+	writePandaConfig(t, server.URL, "")
+
+	configDir := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "panda")
+	serverLogin := filepath.Join(configDir, "credentials", store.CredentialNamespaceKey(people.URL, "people", "")+".json")
+	stored := `{"access_token":"server-proxy-token","token_type":"Bearer","expires_in":3600,"expires_at":"` +
+		time.Now().Add(time.Hour).UTC().Format(time.RFC3339) + `"}`
+
+	require.NoError(t, os.MkdirAll(filepath.Dir(serverLogin), 0o700))
+	require.NoError(t, os.WriteFile(serverLogin, []byte(stored), 0o600))
+
+	_, stderr, err := runKubeLoginCommand(t, "--kubeconfig", filepath.Join(t.TempDir(), "config"), "--no-browser")
+	require.NoError(t, err, stderr)
+
+	assert.Equal(t, 1, people.deviceLogins(), "kube login signs in itself rather than using a login in the server's credentials")
+	assert.Equal(t, "device-access-token", people.exchanged()[0].Get("subject_token"))
+
+	data, err := os.ReadFile(serverLogin)
+	require.NoError(t, err)
+	assert.Equal(t, stored, string(data), "the server's credentials are left alone")
+
+	logins, err := filepath.Glob(filepath.Join(configDir, "logins", "*.json"))
+	require.NoError(t, err)
+	require.Len(t, logins, 1)
+
+	info, err := os.Stat(logins[0])
+	require.NoError(t, err)
+	assert.Equal(t, os.FileMode(0o600), info.Mode().Perm())
 }
 
 func TestKubeLoginStopsBeforeSigningInOnAConflict(t *testing.T) {

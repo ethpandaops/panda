@@ -43,9 +43,9 @@ panda asks for a user certificate whose single principal is `USER@HOST.DOMAIN`, 
 1. panda gets a token for `ssh.audience` the way `kube login` gets one for a cluster: the output of `$PANDA_SUBJECT_TOKEN_COMMAND` or the entry's `subject_token_command`, exchanged at the subject token client, or a person's device login at `client_id`. A subject token command runs only for an entry your own config names. step-ca accepts each token once, so panda never caches it.
 2. panda generates an ed25519 key in memory and sends `{"publicKey", "ott", "certType": "user", "principals", "validBefore"}` to the CA.
 3. It writes the key with mode 0600, and the certificate next to it, to `<user cache>/panda/ssh/<hash of ca_url>/USER@HOST.DOMAIN` and `…-cert.pub`. It holds a lock per principal, so parallel runs sign once, and deletes expired neighbours.
-4. It reuses the key and certificate until 30 seconds before the certificate expires, since a certificate only has to be valid when ssh connects.
+4. It reuses the key and certificate while the certificate is valid, until 30 seconds before it expires, since a certificate only has to be valid when ssh connects. It reuses them only for the issuer, client and token source they were signed for, so an agent's command and a person's device login never share a certificate.
 
-Tokens never appear on a command line: panda sends them over HTTPS, and the `ssh` it runs gets only file paths.
+Tokens never appear on a command line: panda sends them over HTTPS, follows no redirects from the CA, and the `ssh` it runs gets only file paths.
 
 `panda ssh` exits with ssh's status. Before ssh runs, it exits 1 with a reason when no entry handles the domain, the sign-in fails, or the CA refuses: 401 means it rejected the token, 403 that its policy refused the principal or lifetime. `panda ssh cert` prints the key's path once a valid certificate is in place.
 

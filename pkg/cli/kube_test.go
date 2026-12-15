@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"os/exec"
 	"strings"
 	"sync"
 	"testing"
@@ -21,6 +23,7 @@ type fakeKubeIssuer struct {
 	devices   int
 	expiresIn int
 	refuse    string
+	verify    string
 }
 
 func newFakeKubeIssuer(t *testing.T, expiresIn int) *fakeKubeIssuer {
@@ -38,13 +41,18 @@ func newFakeKubeIssuer(t *testing.T, expiresIn int) *fakeKubeIssuer {
 		case "/device":
 			f.mu.Lock()
 			f.devices++
+			verify := f.verify
 			f.mu.Unlock()
+
+			if verify == "" {
+				verify = f.URL + "/activate?code=123456"
+			}
 
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"device_code":               "device-code",
 				"user_code":                 "123456",
 				"verification_uri":          f.URL + "/activate",
-				"verification_uri_complete": f.URL + "/activate?code=123456",
+				"verification_uri_complete": verify,
 				"expires_in":                600,
 				"interval":                  1,
 			})
@@ -154,6 +162,27 @@ func execCredentialToken(t *testing.T, stdout string) string {
 	}
 
 	return cred.Status.Token
+}
+
+func TestKubeTokenHelpLeavesTheEnvironmentCommandOut(t *testing.T) {
+	if os.Getenv("PANDA_TEST_KUBE_TOKEN_HELP") == "1" {
+		rootCmd.SetArgs([]string{"kube", "token", "--help"})
+		_ = rootCmd.Execute()
+
+		return
+	}
+
+	cmd := exec.Command(os.Args[0], "-test.run=^TestKubeTokenHelpLeavesTheEnvironmentCommandOut$")
+	cmd.Env = append(os.Environ(), "PANDA_TEST_KUBE_TOKEN_HELP=1", subjectTokenCommandEnv+"=print-a-secret-token")
+
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("running kube token --help: %v\n%s", err, out)
+	}
+
+	if !strings.Contains(string(out), "--subject-token-command") || strings.Contains(string(out), "print-a-secret-token") {
+		t.Fatalf("kube token --help shows the environment's subject token command:\n%s", out)
+	}
 }
 
 func isolateKubeState(t *testing.T) {
