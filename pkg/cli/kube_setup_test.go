@@ -17,7 +17,7 @@ import (
 	"github.com/ethpandaops/panda/pkg/serverapi"
 )
 
-// pandaOnPath puts this test binary on PATH as "panda", so kube login writes
+// pandaOnPath puts this test binary on PATH as "panda", so kube setup writes
 // "panda" as the kubeconfig command, as an installed CLI does.
 func pandaOnPath(t *testing.T) {
 	t.Helper()
@@ -62,14 +62,14 @@ func writePandaConfig(t *testing.T, serverURL, userConfig string) {
 	t.Cleanup(func() { cfgFile = original })
 }
 
-func runKubeLoginCommand(t *testing.T, args ...string) (stdout, stderr string, err error) {
+func runKubeSetupCommand(t *testing.T, args ...string) (stdout, stderr string, err error) {
 	t.Helper()
 
 	var out, errOut bytes.Buffer
 
 	rootCmd.SetOut(&out)
 	rootCmd.SetErr(&errOut)
-	rootCmd.SetArgs(append([]string{"kube", "login"}, args...))
+	rootCmd.SetArgs(append([]string{"kube", "setup"}, args...))
 
 	t.Cleanup(func() {
 		rootCmd.SetOut(nil)
@@ -98,7 +98,7 @@ func userArgs(t *testing.T, k testKubeconfig, name string) []string {
 	return nil
 }
 
-func TestKubeLoginExchangesAtTheSubjectTokenClient(t *testing.T) {
+func TestKubeSetupExchangesAtTheSubjectTokenClient(t *testing.T) {
 	isolateKubeState(t)
 	pandaOnPath(t)
 	t.Setenv(subjectTokenCommandEnv, "")
@@ -130,7 +130,7 @@ func TestKubeLoginExchangesAtTheSubjectTokenClient(t *testing.T) {
 
 	kubeconfig := filepath.Join(t.TempDir(), "config")
 
-	stdout, stderr, err := runKubeLoginCommand(t, "--kubeconfig", kubeconfig)
+	stdout, stderr, err := runKubeSetupCommand(t, "--kubeconfig", kubeconfig)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "1 of 3 clusters gave no token")
 	assert.Contains(t, stderr, "refused: no token")
@@ -160,11 +160,11 @@ func TestKubeLoginExchangesAtTheSubjectTokenClient(t *testing.T) {
 	}, args)
 
 	stdout, _ = runKubeTokenCommand(t, args[2:]...)
-	assert.Equal(t, "cluster-token-1", execCredentialToken(t, stdout), "kube token uses the token kube login cached")
+	assert.Equal(t, "cluster-token-1", execCredentialToken(t, stdout), "kube token uses the token kube setup cached")
 	assert.Len(t, agents.exchanged(), 2)
 }
 
-func TestKubeLoginKeepsAnEnvironmentCommandOutOfTheKubeconfig(t *testing.T) {
+func TestKubeSetupKeepsAnEnvironmentCommandOutOfTheKubeconfig(t *testing.T) {
 	isolateKubeState(t)
 	pandaOnPath(t)
 
@@ -182,7 +182,7 @@ func TestKubeLoginKeepsAnEnvironmentCommandOutOfTheKubeconfig(t *testing.T) {
 
 	kubeconfig := filepath.Join(t.TempDir(), "config")
 
-	_, _, err := runKubeLoginCommand(t, "--kubeconfig", kubeconfig)
+	_, _, err := runKubeSetupCommand(t, "--kubeconfig", kubeconfig)
 	require.NoError(t, err)
 
 	assert.Equal(t, "env-jwt", agents.exchanged()[0].Get("subject_token"))
@@ -190,7 +190,7 @@ func TestKubeLoginKeepsAnEnvironmentCommandOutOfTheKubeconfig(t *testing.T) {
 		userArgs(t, readTestKubeconfig(t, kubeconfig), "eu"))
 }
 
-func TestKubeLoginSignsInOncePerIssuer(t *testing.T) {
+func TestKubeSetupSignsInOncePerIssuer(t *testing.T) {
 	isolateKubeState(t)
 	pandaOnPath(t)
 	t.Setenv(subjectTokenCommandEnv, "")
@@ -211,7 +211,7 @@ func TestKubeLoginSignsInOncePerIssuer(t *testing.T) {
 
 	kubeconfig := filepath.Join(t.TempDir(), "config")
 
-	stdout, stderr, err := runKubeLoginCommand(t, "--kubeconfig", kubeconfig, "--no-browser")
+	stdout, stderr, err := runKubeSetupCommand(t, "--kubeconfig", kubeconfig, "--no-browser")
 	require.NoError(t, err, stderr)
 	assert.Contains(t, stdout, "Added 2 Kubernetes contexts")
 	assert.Contains(t, stderr, people.URL+"/activate?code=123456")
@@ -230,13 +230,13 @@ func TestKubeLoginSignsInOncePerIssuer(t *testing.T) {
 	assert.Equal(t, []string{"kube", "token", "--issuer", people.URL, "--client-id", "people", "--audience", "kubernetes-us", "--scope", "openid", "--scope", "kubernetes"},
 		userArgs(t, k, "us"), "people keep their own client, and the kubeconfig names no command")
 
-	stdout, _, err = runKubeLoginCommand(t, "--kubeconfig", kubeconfig, "--no-browser")
+	stdout, _, err = runKubeSetupCommand(t, "--kubeconfig", kubeconfig, "--no-browser")
 	require.NoError(t, err)
 	assert.Equal(t, 1, people.deviceLogins(), "a second run reuses the stored login")
 	assert.Contains(t, stdout, "already has these 2 Kubernetes contexts")
 }
 
-func TestKubeLoginFallsBackToLocalAccess(t *testing.T) {
+func TestKubeSetupFallsBackToLocalAccess(t *testing.T) {
 	isolateKubeState(t)
 	pandaOnPath(t)
 	t.Setenv(subjectTokenCommandEnv, "")
@@ -256,13 +256,13 @@ func TestKubeLoginFallsBackToLocalAccess(t *testing.T) {
 
 	kubeconfig := filepath.Join(t.TempDir(), "config")
 
-	_, stderr, err := runKubeLoginCommand(t, "--kubeconfig", kubeconfig)
+	_, stderr, err := runKubeSetupCommand(t, "--kubeconfig", kubeconfig)
 	require.NoError(t, err)
 	assert.Contains(t, stderr, "Could not get the access list from the panda server")
 	assert.Len(t, readTestKubeconfig(t, kubeconfig).Users, 1)
 }
 
-func TestKubeLoginStopsBeforeSigningInOnAConflict(t *testing.T) {
+func TestKubeSetupStopsBeforeSigningInOnAConflict(t *testing.T) {
 	isolateKubeState(t)
 	pandaOnPath(t)
 	t.Setenv(subjectTokenCommandEnv, "")
@@ -280,7 +280,7 @@ func TestKubeLoginStopsBeforeSigningInOnAConflict(t *testing.T) {
 	kubeconfig := filepath.Join(t.TempDir(), "config")
 	require.NoError(t, os.WriteFile(kubeconfig, []byte(existing), 0o600))
 
-	_, _, err := runKubeLoginCommand(t, "--kubeconfig", kubeconfig, "--no-browser")
+	_, _, err := runKubeSetupCommand(t, "--kubeconfig", kubeconfig, "--no-browser")
 	require.Error(t, err)
 	assert.True(t, strings.Contains(err.Error(), `user "eu"`), err.Error())
 	assert.Zero(t, people.deviceLogins())

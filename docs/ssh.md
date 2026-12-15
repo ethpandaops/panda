@@ -38,7 +38,7 @@ access:
 
 panda asks for a user certificate whose single principal is `USER@HOST.DOMAIN`, with the host name lowercased, and checks that the CA signed exactly that, for its key. The CA, and the jump host that forwards only to the certificate's host, decide what that principal may do.
 
-1. panda gets a token for `ssh.audience` the way `kube login` gets one for a cluster: the output of `$PANDA_SUBJECT_TOKEN_COMMAND` or the entry's `subject_token_command`, exchanged at the subject token client, or a person's device login at `client_id`. step-ca accepts each token once, so panda never caches it.
+1. panda gets a token for `ssh.audience` the way `kube setup` gets one for a cluster: the output of `$PANDA_SUBJECT_TOKEN_COMMAND` or the entry's `subject_token_command`, exchanged at the subject token client, or a person's device login at `client_id`. step-ca accepts each token once, so panda never caches it.
 2. panda generates an ed25519 key in memory and sends `{"publicKey", "ott", "certType": "user", "principals", "validBefore"}` to the CA.
 3. It writes the key with mode 0600, and the certificate next to it, to `<user cache>/panda/ssh/<hash of ca_url>/USER@HOST.DOMAIN` and `…-cert.pub`. It holds a lock per principal, so parallel runs sign once, and deletes expired neighbours.
 4. It reuses the key and certificate until 30 seconds before the certificate expires, since a certificate only has to be valid when ssh connects.
@@ -66,7 +66,7 @@ ssh -i KEY -o CertificateFile=KEY-cert.pub -o IdentitiesOnly=yes \
 
 ## ssh setup lets plain ssh, scp and rsync in
 
-`panda ssh setup` writes `ssh_config` in panda's config directory and makes `Include` of it the first line of `~/.ssh/config` (or `--ssh-config`). ssh keeps the first value it reads for each option, and an Include after a `Host` line would only apply inside that block. Nothing else in your ssh config changes, and running setup again rewrites panda's file.
+`panda login` runs this after signing in, and signs you in at the entry's issuer when panda holds no sign-in there, so ssh never waits on a browser; `panda ssh setup` runs it alone. It writes `ssh_config` in panda's config directory and makes `Include` of it the first line of `~/.ssh/config` (or `--ssh-config`). ssh keeps the first value it reads for each option, and an Include after a `Host` line would only apply inside that block. Nothing else in your ssh config changes, and running setup again rewrites panda's file.
 
 ```text
 Host *.prod-eu

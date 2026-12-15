@@ -23,26 +23,29 @@ import (
 const servedAccessTimeout = 15 * time.Second
 
 var (
-	kubeLoginClusters   []string
-	kubeLoginKubeconfig string
-	kubeLoginNoBrowser  bool
+	kubeSetupClusters   []string
+	kubeSetupKubeconfig string
+	kubeSetupNoBrowser  bool
 )
 
-var kubeLoginCmd = &cobra.Command{
-	Use:   "login",
-	Short: "Sign in and add your Kubernetes clusters to your kubeconfig",
-	Long: `Sign in once per issuer and add a context, cluster and user for each
-Kubernetes cluster in the access list to your kubeconfig.
+var kubeSetupCmd = &cobra.Command{
+	Use:     "setup",
+	Aliases: []string{"login"},
+	Short:   "Add your Kubernetes clusters to your kubeconfig",
+	Long: `Add a context, cluster and user for each Kubernetes cluster in the access
+list to your kubeconfig. 'panda login' runs this after signing in; run it to
+bring the kubeconfig up to date without signing in again.
 
 The proxy serves the access list through the panda server once the server is
-signed in ('panda auth login'). The access section of your config, usually in
+signed in ('panda login'). The access section of your config, usually in
 config.user.yaml, overrides and extends it, and is used alone when the server
 can't be reached.
 
-People sign in with the device flow, and panda opens the browser unless
---no-browser is set. With a subject token command ($` + subjectTokenCommandEnv + `,
-or an entry's subject_token_command) panda exchanges that command's tokens at
-the entry's subject token client instead, and signs nobody in.
+People sign in once per issuer with the device flow when panda holds no
+sign-in there, and panda opens the browser unless --no-browser is set. With a
+subject token command ($` + subjectTokenCommandEnv + `, or an entry's
+subject_token_command) panda exchanges that command's tokens at the entry's
+subject token client instead, and signs nobody in.
 
 panda then gets a token for each cluster, so a cluster that refuses you shows
 up now, and caches it for 'panda kube token'. It writes the kubeconfig named by
@@ -52,46 +55,50 @@ has the same name, and never changes current-context.
 
 Exits 1 when a cluster refused a token; its entries are still written.`,
 	Args: noArgs,
-	RunE: runKubeLogin,
+	RunE: runKubeSetup,
 }
 
 func init() {
-	kubeCmd.AddCommand(kubeLoginCmd)
+	kubeCmd.AddCommand(kubeSetupCmd)
 
-	kubeLoginCmd.Flags().StringArrayVar(&kubeLoginClusters, "cluster", nil, "only add this cluster (repeatable)")
-	kubeLoginCmd.Flags().StringVar(&kubeLoginKubeconfig, "kubeconfig", "", "kubeconfig to write (default: first path in $KUBECONFIG, or ~/.kube/config)")
-	kubeLoginCmd.Flags().BoolVar(&kubeLoginNoBrowser, "no-browser", false, "print the sign-in URL without opening a browser")
+	kubeSetupCmd.Flags().StringArrayVar(&kubeSetupClusters, "cluster", nil, "only add this cluster (repeatable)")
+	kubeSetupCmd.Flags().StringVar(&kubeSetupKubeconfig, "kubeconfig", "", "kubeconfig to write (default: first path in $KUBECONFIG, or ~/.kube/config)")
+	kubeSetupCmd.Flags().BoolVar(&kubeSetupNoBrowser, "no-browser", false, "print the sign-in URL without opening a browser")
 }
 
-type kubeLoginGroup struct {
+type kubeSetupGroup struct {
 	session  *session
 	clusters []access.Cluster
 }
 
-func runKubeLogin(cmd *cobra.Command, _ []string) error {
+func runKubeSetup(cmd *cobra.Command, _ []string) error {
 	ctx := commandContext(cmd)
-	stdout, stderr := cmd.OutOrStdout(), cmd.ErrOrStderr()
 
-	entries, err := loadAccessList(ctx, stderr)
+	entries, err := loadAccessList(ctx, cmd.ErrOrStderr())
 	if err != nil {
 		return err
 	}
 
 	if countClusters(entries) == 0 {
-		return errors.New("no Kubernetes clusters to add: sign in with 'panda auth login' so the proxy can list them, " +
+		return errors.New("no Kubernetes clusters to add: run 'panda login' so the proxy can list them, " +
 			"or add them to the access section of config.user.yaml")
 	}
 
-	if entries, err = selectClusters(entries, kubeLoginClusters); err != nil {
-		return err
-	}
+	return syncKube(ctx, entries, kubeSetupClusters, kubeSetupKubeconfig, !kubeSetupNoBrowser, cmd.OutOrStdout(), cmd.ErrOrStderr())
+}
 
-	path, err := kubeconfigPath(kubeLoginKubeconfig)
+func syncKube(ctx context.Context, entries []access.Entry, clusters []string, kubeconfigFlag string, openBrowser bool, stdout, stderr io.Writer) error {
+	entries, err := selectClusters(entries, clusters)
 	if err != nil {
 		return err
 	}
 
-	groups, kubeEntries := planKubeLogin(entries, os.Getenv(subjectTokenCommandEnv), pandaCommand(), stderr)
+	path, err := kubeconfigPath(kubeconfigFlag)
+	if err != nil {
+		return err
+	}
+
+	groups, kubeEntries := planKubeSetup(entries, os.Getenv(subjectTokenCommandEnv), pandaCommand(), stderr, openBrowser)
 
 	k, err := readKubeconfig(path)
 	if err != nil {
@@ -135,12 +142,12 @@ func runKubeLogin(cmd *cobra.Command, _ []string) error {
 	return nil
 }
 
-// planKubeLogin makes a session per entry and the kubeconfig entries for its
+// planKubeSetup makes a session per entry and the kubeconfig entries for its
 // clusters. A subject token command from the environment overrides the
 // entry's; only the entry's own command goes into the kubeconfig.
-func planKubeLogin(entries []access.Entry, envCommand, command string, prompt io.Writer) ([]kubeLoginGroup, []kubeconfigEntry) {
+func planKubeSetup(entries []access.Entry, envCommand, command string, prompt io.Writer, openBrowser bool) ([]kubeSetupGroup, []kubeconfigEntry) {
 	var (
-		groups      []kubeLoginGroup
+		groups      []kubeSetupGroup
 		kubeEntries []kubeconfigEntry
 	)
 
@@ -149,7 +156,7 @@ func planKubeLogin(entries []access.Entry, envCommand, command string, prompt io
 			continue
 		}
 
-		s := entrySession(entry, envCommand, prompt, !kubeLoginNoBrowser)
+		s := entrySession(entry, envCommand, prompt, openBrowser)
 
 		for _, cluster := range entry.Kubernetes {
 			args := []string{"kube", "token", "--issuer", s.issuer, "--client-id", s.clientID, "--audience", cluster.Audience}
@@ -170,7 +177,7 @@ func planKubeLogin(entries []access.Entry, envCommand, command string, prompt io
 			})
 		}
 
-		groups = append(groups, kubeLoginGroup{session: s, clusters: entry.Kubernetes})
+		groups = append(groups, kubeSetupGroup{session: s, clusters: entry.Kubernetes})
 	}
 
 	return groups, kubeEntries
@@ -194,7 +201,7 @@ func entrySession(entry access.Entry, envCommand string, prompt io.Writer, openB
 	}
 }
 
-func getClusterTokens(ctx context.Context, groups []kubeLoginGroup) map[string]error {
+func getClusterTokens(ctx context.Context, groups []kubeSetupGroup) map[string]error {
 	refused := make(map[string]error)
 
 	for _, group := range groups {

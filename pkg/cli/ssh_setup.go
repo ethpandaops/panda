@@ -3,6 +3,7 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -38,13 +39,15 @@ func init() {
 }
 
 func runSSHSetup(cmd *cobra.Command, _ []string) error {
-	stdout := cmd.OutOrStdout()
-
 	entries, err := loadAccessList(commandContext(cmd), cmd.ErrOrStderr())
 	if err != nil {
 		return err
 	}
 
+	return syncSSH(entries, sshSetupConfig, cmd.OutOrStdout())
+}
+
+func syncSSH(entries []access.Entry, userConfig string, stdout io.Writer) error {
 	rendered, patterns, err := renderSSHConfig(entries, pandaCommand())
 	if err != nil {
 		return err
@@ -68,7 +71,6 @@ func runSSHSetup(cmd *cobra.Command, _ []string) error {
 		_, _ = fmt.Fprintf(stdout, "%s is up to date for %s\n", pandaConfig, strings.Join(patterns, ", "))
 	}
 
-	userConfig := sshSetupConfig
 	if userConfig == "" {
 		home, err := os.UserHomeDir()
 		if err != nil {

@@ -151,7 +151,8 @@ CLI commands and groups include:
 - `forky`
 - `getting-started`
 - `init`
-- `kube` (Kubernetes credentials: `kube login` signs in once per issuer and writes kubeconfig entries for the clusters in the access list, which the proxy serves at `GET /infrastructure` and the `access` config section overrides; `kube token` is kubectl's exec credential plugin and exchanges a session token, or a device-flow login, for a cluster token; see `docs/kube.md`)
+- `kube` (Kubernetes credentials: `kube setup`, alias `kube login` and also run by `panda login`, signs in once per issuer and writes kubeconfig entries for the clusters in the access list, which the proxy serves at `GET /infrastructure` and the `access` config section overrides; `kube token` is kubectl's exec credential plugin and exchanges a session token, or a device-flow login, for a cluster token; see `docs/kube.md`)
+- `login` (the same as `auth login`: signs the server in to the proxy, then runs `kube setup` and `ssh setup` when the access list has clusters or SSH domains, and changes no files when it has neither)
 - `networks`
 - `prometheus`
 - `read`
@@ -182,7 +183,7 @@ Installed CLI config lookup order:
 
 `panda init` creates `~/.config/panda/config.yaml` with `server.url`.
 
-Key config sections (`access`, for `panda kube login` and `panda ssh`, is described in `docs/kube.md` and `docs/ssh.md`):
+Key config sections (`access`, for `panda login`, `panda kube setup` and `panda ssh`, is described in `docs/kube.md` and `docs/ssh.md`):
 
 ```yaml
 server:
