@@ -166,7 +166,9 @@ and no credential files.
 
 When the proxy lists Kubernetes clusters, `panda kube login` signs you in once
 per issuer and adds a kubeconfig context for each cluster; kubectl then gets
-short-lived tokens from `panda kube token`. See [docs/kube.md](docs/kube.md).
+short-lived tokens from `panda kube token`. `panda kubectl` runs kubectl 1.31 or
+newer, downloading a pinned, checksummed kubectl when yours is older. See
+[docs/kube.md](docs/kube.md).
 
 ## Server Management
 
