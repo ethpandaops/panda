@@ -40,6 +40,12 @@ type Entry struct {
 
 	Kubernetes []Cluster `yaml:"kubernetes,omitempty" json:"kubernetes,omitempty"`
 	SSH        *SSH      `yaml:"ssh,omitempty" json:"ssh,omitempty"`
+
+	// Local is set by Merge on entries that local config names. A subject
+	// token command runs only for these entries, since their issuer and
+	// client, and their subject token issuer and client, come from local
+	// config.
+	Local bool `yaml:"-" json:"-"`
 }
 
 // Cluster is a Kubernetes API server that accepts tokens exchanged for
@@ -101,17 +107,27 @@ func (e Entry) key() string {
 // fields replace the matching served entry's, its clusters replace served
 // clusters with the same name and add the rest, and its ssh block replaces the
 // served one. A local cluster also removes a served cluster of the same name
-// from every other entry. Local entries that match no served entry are added
-// after the served ones. Served subject-token commands are dropped.
+// from every other entry, and a local SSH domain removes that domain and the
+// domains under it from every other entry's ssh block. Local entries that
+// match no served entry are added after the served ones. Served subject token
+// commands, issuers and clients are dropped, and entries that local config
+// names are marked Local.
 func Merge(served, local []Entry) []Entry {
 	localByKey := make(map[string]Entry, len(local))
 	localCluster := make(map[string]string)
+	localDomain := make(map[string]string)
 
 	for _, entry := range local {
 		localByKey[entry.key()] = entry
 
 		for _, cluster := range entry.Kubernetes {
 			localCluster[cluster.Name] = entry.key()
+		}
+
+		if entry.SSH != nil {
+			for _, domain := range entry.SSH.Domains {
+				localDomain[strings.ToLower(domain)] = entry.key()
+			}
 		}
 	}
 
@@ -123,10 +139,14 @@ func Merge(served, local []Entry) []Entry {
 		servedKeys[key] = true
 
 		entry.SubjectTokenCommand = ""
+		entry.SubjectTokenIssuerURL = ""
+		entry.SubjectTokenClientID = ""
+		entry.Local = false
 		entry.Kubernetes = cloneClusters(entry.Kubernetes)
 
 		if override, ok := localByKey[key]; ok {
 			entry = overlay(entry, override)
+			entry.Local = true
 		}
 
 		kept := entry.Kubernetes[:0]
@@ -137,16 +157,48 @@ func Merge(served, local []Entry) []Entry {
 		}
 
 		entry.Kubernetes = kept
+
+		if entry.SSH != nil {
+			ssh := *entry.SSH
+			ssh.Domains = nil
+
+			for _, domain := range entry.SSH.Domains {
+				if owner, ok := domainOwner(localDomain, domain); !ok || owner == key {
+					ssh.Domains = append(ssh.Domains, domain)
+				}
+			}
+
+			entry.SSH = &ssh
+		}
+
 		merged = append(merged, entry)
 	}
 
 	for _, entry := range local {
 		if !servedKeys[entry.key()] {
+			entry.Local = true
 			merged = append(merged, entry)
 		}
 	}
 
 	return merged
+}
+
+func domainOwner(owners map[string]string, domain string) (string, bool) {
+	domain = strings.ToLower(domain)
+
+	for {
+		if owner, ok := owners[domain]; ok {
+			return owner, true
+		}
+
+		_, parent, ok := strings.Cut(domain, ".")
+		if !ok {
+			return "", false
+		}
+
+		domain = parent
+	}
 }
 
 func overlay(base, override Entry) Entry {

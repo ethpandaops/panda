@@ -140,7 +140,11 @@ func serveSSHAccess(t *testing.T, issuerURL string, ca *fakeSSHCA) ssh.PublicKey
 			Lifetime:    "5m",
 		},
 	}})
-	writePandaConfig(t, server.URL, "")
+	writePandaConfig(t, server.URL, `access:
+  - issuer_url: `+issuerURL+`
+    client_id: people
+    subject_token_client_id: agents
+`)
 
 	return jumpKey
 }
@@ -369,6 +373,56 @@ func TestSSHConnectsThroughThePinnedJumpHost(t *testing.T) {
 	_, _, err = runSSHCommand(t, "web-1.elsewhere", "uname")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "no access entry handles web-1.elsewhere; SSH domains: lab")
+}
+
+func TestSSHRunsAnEnvironmentCommandOnlyForLocalIssuers(t *testing.T) {
+	isolateKubeState(t)
+
+	served := newFakeKubeIssuer(t, 300)
+	ca := newFakeSSHCA(t)
+	calls := filepath.Join(t.TempDir(), "calls")
+	t.Setenv(subjectTokenCommandEnv, "echo called >> "+calls+"; echo agent-jwt")
+
+	server := servedAccessServer(t, []access.Entry{{
+		IssuerURL:            served.URL,
+		ClientID:             "served",
+		SubjectTokenClientID: "served-agents",
+		SSH:                  &access.SSH{CAURL: ca.URL, Audience: "ssh-ca", Domains: []string{"lab"}, User: "root"},
+	}})
+	writePandaConfig(t, server.URL, "")
+
+	_, _, err := runSSHCommand(t, "cert", "web-1.lab")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "only runs for issuers in your access config")
+	assert.NoFileExists(t, calls)
+	assert.Empty(t, served.exchanged())
+	assert.Empty(t, ca.signed())
+}
+
+func TestSSHPrefersTheLocalEntryForADomain(t *testing.T) {
+	isolateKubeState(t)
+
+	agents := newFakeKubeIssuer(t, 300)
+	servedCA := newFakeSSHCA(t)
+	localCA := newFakeSSHCA(t)
+	t.Setenv(subjectTokenCommandEnv, "echo agent-jwt")
+
+	server := servedAccessServer(t, []access.Entry{{
+		IssuerURL: "https://id.example.com/",
+		ClientID:  "people",
+		SSH:       &access.SSH{CAURL: servedCA.URL, Audience: "ssh-ca", Domains: []string{"lab", "eu.lab"}, User: "root"},
+	}})
+	writePandaConfig(t, server.URL, `access:
+  - issuer_url: `+agents.URL+`
+    client_id: agents
+    ssh: {ca_url: `+localCA.URL+`, audience: ssh-ca, domains: [lab], user: root}
+`)
+
+	sshCert(t, "web-1.lab")
+	sshCert(t, "web-1.eu.lab")
+
+	assert.Len(t, localCA.signed(), 2)
+	assert.Empty(t, servedCA.signed(), "a served entry never handles a domain that local config names")
 }
 
 func TestSSHRefusesAccountsAndHostsThatAreNotNames(t *testing.T) {

@@ -30,7 +30,7 @@ access:
 | --- | --- |
 | `ca_url`, `audience` | Required. panda exchanges a token for `audience` and sends it to `POST {ca_url}/1.0/ssh/sign`. |
 | `jump`, `jump_host_key` | `[USER@]HOST[:PORT]` of the jump host, with a numeric port, and its public key, in `authorized_keys` form. panda refuses to use a jump host without a key. Leave both out to connect directly. |
-| `domains` | DNS names, such as `prod-eu` or `hosts.example.com`. The first entry with a domain that the destination ends in handles it. |
+| `domains` | DNS names, such as `prod-eu` or `hosts.example.com`. The first entry with a domain that the destination ends in handles it. A domain in your own config wins over a served one, and over served domains under it. |
 | `user` | The account when neither `-l` nor `USER@` names one. Defaults to your local user name. |
 | `lifetime` | A Go duration, sent as the certificate's `validBefore`. `--lifetime` overrides it. |
 
@@ -40,7 +40,7 @@ panda writes these values into an ssh config and an ssh command line, so it chec
 
 panda asks for a user certificate whose single principal is `USER@HOST.DOMAIN`, with the host name lowercased, and checks that the CA signed exactly that, for its key. The CA, and the jump host that forwards only to the certificate's host, decide what that principal may do.
 
-1. panda gets a token for `ssh.audience` the way `kube login` gets one for a cluster: the output of `$PANDA_SUBJECT_TOKEN_COMMAND` or the entry's `subject_token_command`, exchanged at the subject token client, or a person's device login at `client_id`. step-ca accepts each token once, so panda never caches it.
+1. panda gets a token for `ssh.audience` the way `kube login` gets one for a cluster: the output of `$PANDA_SUBJECT_TOKEN_COMMAND` or the entry's `subject_token_command`, exchanged at the subject token client, or a person's device login at `client_id`. A subject token command runs only for an entry your own config names. step-ca accepts each token once, so panda never caches it.
 2. panda generates an ed25519 key in memory and sends `{"publicKey", "ott", "certType": "user", "principals", "validBefore"}` to the CA.
 3. It writes the key with mode 0600, and the certificate next to it, to `<user cache>/panda/ssh/<hash of ca_url>/USER@HOST.DOMAIN` and `…-cert.pub`. It holds a lock per principal, so parallel runs sign once, and deletes expired neighbours.
 4. It reuses the key and certificate until 30 seconds before the certificate expires, since a certificate only has to be valid when ssh connects.

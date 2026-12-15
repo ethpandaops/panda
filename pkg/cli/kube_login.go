@@ -42,7 +42,8 @@ can't be reached.
 People sign in with the device flow, and panda opens the browser unless
 --no-browser is set. With a subject token command ($` + subjectTokenCommandEnv + `,
 or an entry's subject_token_command) panda exchanges that command's tokens at
-the entry's subject token client instead, and signs nobody in.
+the entry's subject token client instead, and signs nobody in. It runs the
+command only for entries that your access config names, and skips the rest.
 
 panda then gets a token for each cluster, so a cluster that refuses you shows
 up now, and caches it for 'panda kube token'. It writes the kubeconfig named by
@@ -92,6 +93,10 @@ func runKubeLogin(cmd *cobra.Command, _ []string) error {
 	}
 
 	groups, kubeEntries := planKubeLogin(entries, os.Getenv(subjectTokenCommandEnv), pandaCommand(), stderr)
+	if len(kubeEntries) == 0 {
+		return fmt.Errorf("no Kubernetes clusters to add: with $%s set, add the issuer and client to the access section of config.user.yaml",
+			subjectTokenCommandEnv)
+	}
 
 	k, err := readKubeconfig(path)
 	if err != nil {
@@ -137,7 +142,9 @@ func runKubeLogin(cmd *cobra.Command, _ []string) error {
 
 // planKubeLogin makes a session per entry and the kubeconfig entries for its
 // clusters. A subject token command from the environment overrides the
-// entry's; only the entry's own command goes into the kubeconfig.
+// entry's; only the entry's own command goes into the kubeconfig. With a
+// command in the environment, entries that local config doesn't name are
+// skipped.
 func planKubeLogin(entries []access.Entry, envCommand, command string, prompt io.Writer) ([]kubeLoginGroup, []kubeconfigEntry) {
 	var (
 		groups      []kubeLoginGroup
@@ -146,6 +153,13 @@ func planKubeLogin(entries []access.Entry, envCommand, command string, prompt io
 
 	for _, entry := range entries {
 		if len(entry.Kubernetes) == 0 {
+			continue
+		}
+
+		if envCommand != "" && !entry.Local {
+			_, _ = fmt.Fprintf(prompt, "Skipping %s: $%s only runs for issuers in your access config, and %s with client %s isn't there\n",
+				strings.Join(clusterNames(entry.Kubernetes), ", "), subjectTokenCommandEnv, entry.IssuerURL, entry.ClientID)
+
 			continue
 		}
 
@@ -245,6 +259,9 @@ func loadAccessList(ctx context.Context, warn io.Writer) ([]access.Entry, error)
 	served, err := servedAccess(ctx)
 	if err != nil {
 		_, _ = fmt.Fprintf(warn, "Could not get the access list from the panda server: %v\n", err)
+	} else if err := access.Validate(served); err != nil {
+		_, _ = fmt.Fprintf(warn, "Ignoring the access list from the panda server, which is not valid: %v\n", err)
+		served = nil
 	}
 
 	merged := access.Merge(served, local)
@@ -288,6 +305,15 @@ func servedAccess(ctx context.Context) ([]access.Entry, error) {
 	}
 
 	return resp.Access, nil
+}
+
+func clusterNames(clusters []access.Cluster) []string {
+	names := make([]string, 0, len(clusters))
+	for _, cluster := range clusters {
+		names = append(names, cluster.Name)
+	}
+
+	return names
 }
 
 func countClusters(entries []access.Entry) int {
