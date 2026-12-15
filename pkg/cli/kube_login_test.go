@@ -106,12 +106,13 @@ func TestKubeLoginExchangesAtTheSubjectTokenClient(t *testing.T) {
 	people := newFakeKubeIssuer(t, 3600)
 	agents := newFakeKubeIssuer(t, 3600)
 	agents.refuse = "kubernetes-refused"
+	elsewhere := newFakeKubeIssuer(t, 3600)
 
 	server := servedAccessServer(t, []access.Entry{{
 		IssuerURL:             people.URL + "/",
 		ClientID:              "people",
-		SubjectTokenIssuerURL: agents.URL + "/",
-		SubjectTokenClientID:  "agents",
+		SubjectTokenIssuerURL: elsewhere.URL + "/",
+		SubjectTokenClientID:  "elsewhere",
 		Scopes:                []string{"openid", "kubernetes"},
 		Kubernetes: []access.Cluster{
 			{Name: "eu", Server: "https://eu.example.com", Audience: "kubernetes-eu"},
@@ -123,6 +124,8 @@ func TestKubeLoginExchangesAtTheSubjectTokenClient(t *testing.T) {
 	writePandaConfig(t, server.URL, `access:
   - issuer_url: `+people.URL+`
     client_id: people
+    subject_token_issuer_url: `+agents.URL+`/
+    subject_token_client_id: agents
     subject_token_command: '`+command+`'
     kubernetes:
       - {name: lab, server: https://lab.example.com, audience: kubernetes-lab}
@@ -138,6 +141,7 @@ func TestKubeLoginExchangesAtTheSubjectTokenClient(t *testing.T) {
 
 	assert.Zero(t, people.deviceLogins(), "a subject token command signs nobody in")
 	assert.Empty(t, people.exchanged())
+	assert.Empty(t, elsewhere.exchanged(), "a served subject token client never gets the command's tokens")
 
 	exchanges := agents.exchanged()
 	require.Len(t, exchanges, 2)
@@ -172,13 +176,16 @@ func TestKubeLoginKeepsAnEnvironmentCommandOutOfTheKubeconfig(t *testing.T) {
 	t.Setenv(subjectTokenCommandEnv, "echo env-jwt")
 
 	server := servedAccessServer(t, []access.Entry{{
-		IssuerURL:             "https://people.example.com/",
-		ClientID:              "people",
-		SubjectTokenIssuerURL: agents.URL,
-		SubjectTokenClientID:  "agents",
-		Kubernetes:            []access.Cluster{{Name: "eu", Server: "https://eu.example.com", Audience: "kubernetes-eu"}},
+		IssuerURL:  "https://people.example.com/",
+		ClientID:   "people",
+		Kubernetes: []access.Cluster{{Name: "eu", Server: "https://eu.example.com", Audience: "kubernetes-eu"}},
 	}})
-	writePandaConfig(t, server.URL, "")
+	writePandaConfig(t, server.URL, `access:
+  - issuer_url: https://people.example.com/
+    client_id: people
+    subject_token_issuer_url: `+agents.URL+`
+    subject_token_client_id: agents
+`)
 
 	kubeconfig := filepath.Join(t.TempDir(), "config")
 
@@ -260,6 +267,62 @@ func TestKubeLoginFallsBackToLocalAccess(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, stderr, "Could not get the access list from the panda server")
 	assert.Len(t, readTestKubeconfig(t, kubeconfig).Users, 1)
+}
+
+func TestKubeLoginRunsAnEnvironmentCommandOnlyForLocalIssuers(t *testing.T) {
+	isolateKubeState(t)
+	pandaOnPath(t)
+
+	served := newFakeKubeIssuer(t, 3600)
+	calls := filepath.Join(t.TempDir(), "calls")
+	t.Setenv(subjectTokenCommandEnv, "echo called >> "+calls+"; echo agent-jwt")
+
+	server := servedAccessServer(t, []access.Entry{{
+		IssuerURL:             served.URL,
+		ClientID:              "served",
+		SubjectTokenIssuerURL: served.URL,
+		SubjectTokenClientID:  "served-agents",
+		Kubernetes:            []access.Cluster{{Name: "eu", Server: "https://eu.example.com", Audience: "kubernetes-eu"}},
+	}})
+	writePandaConfig(t, server.URL, "")
+
+	kubeconfig := filepath.Join(t.TempDir(), "config")
+
+	_, stderr, err := runKubeLoginCommand(t, "--kubeconfig", kubeconfig)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "no Kubernetes clusters to add")
+	assert.Contains(t, stderr, "Skipping eu: $"+subjectTokenCommandEnv+" only runs for issuers in your access config")
+	assert.NoFileExists(t, calls, "the command never runs for an issuer the served list picked")
+	assert.Empty(t, served.exchanged())
+	assert.Zero(t, served.deviceLogins())
+	assert.NoFileExists(t, kubeconfig)
+}
+
+func TestKubeLoginIgnoresAnInvalidServedList(t *testing.T) {
+	isolateKubeState(t)
+	pandaOnPath(t)
+
+	issuer := newFakeKubeIssuer(t, 3600)
+	t.Setenv(subjectTokenCommandEnv, "")
+
+	server := servedAccessServer(t, []access.Entry{
+		{IssuerURL: "https://id.example.com/", ClientID: "people", Kubernetes: []access.Cluster{{Name: "eu", Server: "https://eu.example.com", Audience: "kubernetes-eu"}}},
+		{IssuerURL: "https://id.example.com", ClientID: "people", Kubernetes: []access.Cluster{{Name: "us", Server: "https://us.example.com", Audience: "kubernetes-us"}}},
+	})
+	writePandaConfig(t, server.URL, `access:
+  - issuer_url: `+issuer.URL+`
+    client_id: agents
+    subject_token_command: echo agent-jwt
+    kubernetes:
+      - {name: lab, server: https://lab.example.com, audience: kubernetes-lab}
+`)
+
+	kubeconfig := filepath.Join(t.TempDir(), "config")
+
+	stdout, stderr, err := runKubeLoginCommand(t, "--kubeconfig", kubeconfig)
+	require.NoError(t, err, stderr)
+	assert.Contains(t, stderr, "Ignoring the access list from the panda server, which is not valid")
+	assert.Contains(t, stdout, "Added 1 Kubernetes contexts to "+kubeconfig+": lab")
 }
 
 func TestKubeLoginStopsBeforeSigningInOnAConflict(t *testing.T) {

@@ -165,6 +165,12 @@ func resolveSSHTarget(ctx context.Context, prompt io.Writer, destination string)
 		return nil, err
 	}
 
+	envCommand := os.Getenv(subjectTokenCommandEnv)
+	if envCommand != "" && !entry.Local {
+		return nil, fmt.Errorf("$%s only runs for issuers in your access config: add issuer %s with client %s to the access section of config.user.yaml to reach %s",
+			subjectTokenCommandEnv, entry.IssuerURL, entry.ClientID, host)
+	}
+
 	if sshLogin != "" {
 		name = sshLogin
 	}
@@ -206,7 +212,7 @@ func resolveSSHTarget(ctx context.Context, prompt io.Writer, destination string)
 		host:     host,
 		lifetime: lifetime,
 		ssh:      *entry.SSH,
-		session:  entrySession(entry, os.Getenv(subjectTokenCommandEnv), prompt, true),
+		session:  entrySession(entry, envCommand, prompt, true),
 	}, nil
 }
 

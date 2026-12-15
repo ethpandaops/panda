@@ -37,7 +37,7 @@ access:
 | Field | Meaning |
 | --- | --- |
 | `issuer_url`, `client_id` | Required. The client people sign in to with the device flow, which also exchanges their tokens. |
-| `subject_token_issuer_url`, `subject_token_client_id` | The client that exchanges a subject token command's tokens. Each defaults to `issuer_url` or `client_id`, so one entry serves people and agents that use different clients at the same identity provider. |
+| `subject_token_issuer_url`, `subject_token_client_id` | The client that exchanges a subject token command's tokens. Each defaults to `issuer_url` or `client_id`, so one entry serves people and agents that use different clients at the same identity provider. Only read from local config. |
 | `scopes` | Scopes requested on every exchange. Default `[openid]`. |
 | `subject_token_command` | Shell command that prints a subject token, run with `PANDA_SUBJECT_AUDIENCE` set to the exchanging issuer. Only read from local config. |
 | `kubernetes[]` | `name`, `server` and `audience` are required. Names are unique across the list. |
@@ -54,18 +54,15 @@ A deployment lists its clusters once, in panda-proxy's config, under the same `a
 access:
   - issuer_url: https://id.example.com/o/people/
     client_id: people
-    subject_token_issuer_url: https://id.example.com/o/agents/
-    subject_token_client_id: agents
     scopes: [openid]
     kubernetes:
       - {name: prod-eu, server: https://prod-eu.kube.example.com, audience: kubernetes-prod-eu}
 ```
 
-panda-proxy serves it at `GET /infrastructure`, behind the same authentication and rate limits as `GET /datasources`: in `oauth` and `oidc` modes a request without a valid bearer token gets 401. With auth mode `none`, anyone who can reach the proxy can read it. The proxy refuses to start when an entry sets `subject_token_command`, because clients must never run a command a server hands them; clients also drop it from anything they receive.
+panda-proxy serves it at `GET /infrastructure`, behind the same authentication and rate limits as `GET /datasources`: in `oauth` and `oidc` modes a request without a valid bearer token gets 401. With auth mode `none`, anyone who can reach the proxy can read it. The proxy refuses to start when an entry sets `subject_token_command`, because clients must never run a command a server hands them; clients also drop it from anything they receive. Clients drop a served `subject_token_issuer_url` and `subject_token_client_id` too, so a subject token command's tokens only go to an issuer and client that local config names.
 
 ```json
-{"access": [{"issuer_url": "...", "client_id": "...", "subject_token_issuer_url": "...", "subject_token_client_id": "...",
-  "scopes": ["openid"], "kubernetes": [{"name": "...", "server": "...", "audience": "...", "certificate_authority_data": "..."}],
+{"access": [{"issuer_url": "...", "client_id": "...", "scopes": ["openid"], "kubernetes": [{"name": "...", "server": "...", "audience": "...", "certificate_authority_data": "..."}],
   "ssh": {"ca_url": "...", "audience": "...", "jump": "...", "jump_host_key": "...", "domains": ["..."], "user": "...", "lifetime": "1h"}}]}
 ```
 
@@ -92,8 +89,9 @@ Put an `access` section in `config.user.yaml` next to your panda config, so it s
 - Entries match on `issuer_url`, ignoring a trailing slash, and `client_id`.
 - A matching local entry's non-empty fields replace the served entry's. Its `scopes` replace the served scopes, and its `ssh` block replaces the served one.
 - A local cluster replaces the served cluster with the same name, wherever that cluster is, and is added otherwise.
+- A local SSH domain removes that domain, and the domains under it, from every served entry, so your own entry handles those hosts.
 - Local entries that match no served entry are added after the served ones.
-- When the panda server can't be reached, panda warns and uses your `access` section alone.
+- When the panda server can't be reached, or serves a list that isn't valid, panda warns and uses your `access` section alone.
 
 The panda server ignores the section.
 
@@ -101,7 +99,18 @@ The panda server ignores the section.
 
 People sign in with the device flow at `client_id`. panda prints the URL and code, opens the browser unless `--no-browser` is set, and keeps the login for this machine, refreshing it until the identity provider refuses it. One sign-in covers every cluster of that entry.
 
-Agents set a subject token command, in `$PANDA_SUBJECT_TOKEN_COMMAND` or the entry's `subject_token_command`; the environment wins. panda runs it for every exchange, keeps nothing, and exchanges at `subject_token_client_id`.
+Agents set a subject token command, in `$PANDA_SUBJECT_TOKEN_COMMAND` or the entry's `subject_token_command`; the environment wins. panda runs it for every exchange, keeps nothing, and exchanges at `subject_token_client_id`. It runs the command only for entries that your own `access` section names, by `issuer_url` and `client_id`, and takes `subject_token_issuer_url` and `subject_token_client_id` from there too, so an agent's tokens go only where its own config says:
+
+```yaml
+# config.user.yaml
+access:
+  - issuer_url: https://id.example.com/o/people/
+    client_id: people
+    subject_token_issuer_url: https://id.example.com/o/agents/
+    subject_token_client_id: agents
+```
+
+With `$PANDA_SUBJECT_TOKEN_COMMAND` set, `kube login` skips served entries that your config doesn't name and says so on stderr.
 
 `panda kube login` then exchanges a token for each cluster. A cluster that refuses one still gets its kubeconfig entries, is listed on stderr, and makes the command exit 1. The tokens go to the cache `panda kube token` reads, so the first kubectl call needs no exchange.
 

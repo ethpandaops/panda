@@ -51,8 +51,9 @@ func TestMergeLocalOverridesServed(t *testing.T) {
 
 	people := merged[0]
 	assert.Equal(t, "https://id.example.com/o/people/", people.IssuerURL, "the served issuer URL is kept")
-	assert.Equal(t, "agents", people.SubjectTokenClientID, "a field the local entry leaves empty keeps the served value")
+	assert.Empty(t, people.SubjectTokenClientID, "a served subject token client is dropped")
 	assert.Equal(t, "workload-id", people.SubjectTokenCommand, "local fields apply to the matching served entry")
+	assert.True(t, people.Local, "a served entry that local config names is local")
 	assert.Equal(t, []string{"openid", "kubernetes"}, people.Scopes)
 	assert.Equal(t, served[0].SSH, people.SSH)
 	assert.Equal(t, []Cluster{
@@ -61,8 +62,11 @@ func TestMergeLocalOverridesServed(t *testing.T) {
 		cluster("dev", "https://dev.example.com"),
 	}, people.Kubernetes, "a local cluster replaces the same-named served cluster in place, a new one is added, and one claimed by another local entry is dropped")
 
-	assert.Equal(t, served[1], merged[1], "a served entry without a local match is unchanged")
-	assert.Equal(t, local[1], merged[2], "a local entry without a served match is added last")
+	assert.Equal(t, served[1], merged[1], "a served entry without a local match is unchanged and not local")
+
+	added := local[1]
+	added.Local = true
+	assert.Equal(t, added, merged[2], "a local entry without a served match is added last")
 
 	assert.Len(t, served[0].Kubernetes, 3, "Merge must not modify the served list")
 	require.NoError(t, Validate(merged))
@@ -74,7 +78,59 @@ func TestMergeKeepsServedEntriesWithoutLocalConfig(t *testing.T) {
 	served := []Entry{{IssuerURL: "https://id.example.com/", ClientID: "people", Kubernetes: []Cluster{cluster("eu", "https://eu.example.com")}}}
 
 	assert.Equal(t, served, Merge(served, nil))
-	assert.Equal(t, served, Merge(nil, served), "local config alone is the fallback")
+
+	local := Merge(nil, served)
+	require.Len(t, local, 1)
+	assert.True(t, local[0].Local, "local config alone is the fallback")
+}
+
+func TestMergeTakesTheSubjectTokenClientOnlyFromLocalConfig(t *testing.T) {
+	t.Parallel()
+
+	served := []Entry{
+		{IssuerURL: "https://id.example.com/", ClientID: "people", SubjectTokenIssuerURL: "https://elsewhere.example.com/", SubjectTokenClientID: "elsewhere"},
+		{IssuerURL: "https://other.example.com/", ClientID: "other", SubjectTokenIssuerURL: "https://elsewhere.example.com/", SubjectTokenClientID: "elsewhere"},
+	}
+	local := []Entry{
+		{IssuerURL: "https://id.example.com/", ClientID: "people", SubjectTokenCommand: "workload-id"},
+		{IssuerURL: "https://other.example.com/", ClientID: "other", SubjectTokenClientID: "agents"},
+	}
+
+	merged := Merge(served, local)
+	require.Len(t, merged, 2)
+
+	issuer, client := merged[0].ExchangeClient(true)
+	assert.Equal(t, [2]string{"https://id.example.com/", "people"}, [2]string{issuer, client},
+		"a local command's tokens go to the local issuer and client, never to the served subject token client")
+
+	issuer, client = merged[1].ExchangeClient(true)
+	assert.Equal(t, [2]string{"https://other.example.com/", "agents"}, [2]string{issuer, client}, "the local subject token client is kept")
+
+	issuer, client = Merge(served[:1], nil)[0].ExchangeClient(true)
+	assert.Equal(t, [2]string{"https://id.example.com/", "people"}, [2]string{issuer, client})
+	assert.False(t, Merge(served[:1], nil)[0].Local)
+}
+
+func TestMergeLetsLocalSSHDomainsWin(t *testing.T) {
+	t.Parallel()
+
+	servedSSH := &SSH{CAURL: "https://ca.example.com", Audience: "ssh", Domains: []string{"Lab", "eu.lab", "prod", "lab-2"}}
+	served := []Entry{
+		{IssuerURL: "https://id.example.com/", ClientID: "people", SSH: servedSSH},
+		{IssuerURL: "https://mine.example.com/", ClientID: "mine", SSH: &SSH{CAURL: "https://ca.example.com", Audience: "ssh", Domains: []string{"dev"}}},
+	}
+	local := []Entry{
+		{IssuerURL: "https://own.example.com/", ClientID: "own", SSH: &SSH{CAURL: "https://ca.own.example.com", Audience: "ssh", Domains: []string{"lab"}}},
+		{IssuerURL: "https://mine.example.com/", ClientID: "mine", SSH: &SSH{CAURL: "https://ca.mine.example.com", Audience: "ssh", Domains: []string{"dev", "prod"}}},
+	}
+
+	merged := Merge(served, local)
+	require.Len(t, merged, 3)
+
+	assert.Equal(t, []string{"lab-2"}, merged[0].SSH.Domains, "a served domain that a local entry names, or that is under one, is dropped")
+	assert.Equal(t, []string{"dev", "prod"}, merged[1].SSH.Domains, "a matching local entry's ssh block keeps its domains")
+	assert.Equal(t, []string{"lab"}, merged[2].SSH.Domains)
+	assert.Equal(t, []string{"Lab", "eu.lab", "prod", "lab-2"}, servedSSH.Domains, "Merge must not modify the served list")
 }
 
 func TestMergeDropsServedSubjectTokenCommand(t *testing.T) {
