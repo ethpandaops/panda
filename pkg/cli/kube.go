@@ -30,6 +30,7 @@ const (
 )
 
 var (
+	kubeCluster        string
 	kubeIssuer         string
 	kubeAudience       string
 	kubeClientID       string
@@ -65,8 +66,12 @@ Example kubeconfig user:
         exec:
           apiVersion: client.authentication.k8s.io/v1
           command: panda
-          args: [kube, token, --issuer, https://id.example.com/, --client-id, panda, --audience, kubernetes-example]
-          interactiveMode: Never`,
+          args: [kube, token, --cluster, example, --issuer, https://id.example.com/, --client-id, panda, --audience, kubernetes-example]
+          interactiveMode: Never
+          provideClusterInfo: true
+
+With --cluster, panda refuses when kubectl would send the token to a server
+other than the one 'panda kube login' pinned for that cluster.`,
 	Args: noArgs,
 	RunE: runKubeToken,
 }
@@ -75,6 +80,7 @@ func init() {
 	rootCmd.AddCommand(kubeCmd)
 	kubeCmd.AddCommand(kubeTokenCmd)
 
+	kubeTokenCmd.Flags().StringVar(&kubeCluster, "cluster", "", "cluster the token is for, whose pinned server kubectl must be sending it to")
 	kubeTokenCmd.Flags().StringVar(&kubeIssuer, "issuer", "", "OIDC issuer URL of the exchanging client")
 	kubeTokenCmd.Flags().StringVar(&kubeAudience, "audience", "", "client ID of the cluster the token is for")
 	kubeTokenCmd.Flags().StringVar(&kubeClientID, "client-id", "", "OAuth client ID that exchanges the session token")
@@ -88,6 +94,12 @@ func init() {
 }
 
 func runKubeToken(cmd *cobra.Command, _ []string) error {
+	if kubeCluster != "" {
+		if err := checkClusterServer(kubeCluster, execInfo().Spec.Cluster.Server); err != nil {
+			return err
+		}
+	}
+
 	s := &session{
 		issuer:         kubeIssuer,
 		clientID:       kubeClientID,
@@ -309,14 +321,26 @@ func saveKubeToken(path string, tokens *client.Tokens) error {
 	return writeFileAtomic(path, data)
 }
 
+type kubeExecInfo struct {
+	APIVersion string `json:"apiVersion"`
+	Spec       struct {
+		Cluster struct {
+			Server string `json:"server"`
+		} `json:"cluster"`
+	} `json:"spec"`
+}
+
+func execInfo() kubeExecInfo {
+	var info kubeExecInfo
+
+	_ = json.Unmarshal([]byte(os.Getenv(kubeExecInfoEnv)), &info)
+
+	return info
+}
+
 func writeExecCredential(w io.Writer, tokens *client.Tokens) error {
 	apiVersion := kubeExecAPIVersion
-
-	var info struct {
-		APIVersion string `json:"apiVersion"`
-	}
-
-	if json.Unmarshal([]byte(os.Getenv(kubeExecInfoEnv)), &info) == nil && info.APIVersion != "" {
+	if info := execInfo(); info.APIVersion != "" {
 		apiVersion = info.APIVersion
 	}
 

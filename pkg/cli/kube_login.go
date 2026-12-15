@@ -23,9 +23,10 @@ import (
 const servedAccessTimeout = 15 * time.Second
 
 var (
-	kubeLoginClusters   []string
-	kubeLoginKubeconfig string
-	kubeLoginNoBrowser  bool
+	kubeLoginClusters      []string
+	kubeLoginKubeconfig    string
+	kubeLoginNoBrowser     bool
+	kubeLoginAcceptChanges bool
 )
 
 var kubeLoginCmd = &cobra.Command{
@@ -51,6 +52,12 @@ up now, and caches it for 'panda kube token'. It writes the kubeconfig named by
 entries whose user runs 'panda kube token', writes nothing when another entry
 has the same name, and never changes current-context.
 
+panda prints every destination of the entries it uses: issuers, API servers,
+SSH CAs and jump hosts. It pins each cluster's issuer, client and server the
+first time it sees the cluster, and refuses a served list that changes them
+until you run it with --accept-changes. Clusters in your own access config are
+pinned as they are.
+
 Exits 1 when a cluster refused a token; its entries are still written.`,
 	Args: noArgs,
 	RunE: runKubeLogin,
@@ -62,18 +69,19 @@ func init() {
 	kubeLoginCmd.Flags().StringArrayVar(&kubeLoginClusters, "cluster", nil, "only add this cluster (repeatable)")
 	kubeLoginCmd.Flags().StringVar(&kubeLoginKubeconfig, "kubeconfig", "", "kubeconfig to write (default: first path in $KUBECONFIG, or ~/.kube/config)")
 	kubeLoginCmd.Flags().BoolVar(&kubeLoginNoBrowser, "no-browser", false, "print the sign-in URL without opening a browser")
+	kubeLoginCmd.Flags().BoolVar(&kubeLoginAcceptChanges, acceptChangesFlag, false, "accept served destinations that differ from the ones panda pinned")
 }
 
 type kubeLoginGroup struct {
-	session  *session
-	clusters []access.Cluster
+	session *session
+	entry   access.Entry
 }
 
 func runKubeLogin(cmd *cobra.Command, _ []string) error {
 	ctx := commandContext(cmd)
 	stdout, stderr := cmd.OutOrStdout(), cmd.ErrOrStderr()
 
-	entries, err := loadAccessList(ctx, stderr)
+	entries, local, err := loadAccessList(ctx, stderr)
 	if err != nil {
 		return err
 	}
@@ -98,12 +106,23 @@ func runKubeLogin(cmd *cobra.Command, _ []string) error {
 			subjectTokenCommandEnv)
 	}
 
+	planned := make([]access.Entry, 0, len(groups))
+	for _, group := range groups {
+		planned = append(planned, group.entry)
+	}
+
+	printDestinations(stdout, planned)
+
 	k, err := readKubeconfig(path)
 	if err != nil {
 		return err
 	}
 
 	if err := k.checkOwnership(kubeEntries); err != nil {
+		return err
+	}
+
+	if err := pinClusters(planned, localDestinationsOf(local), kubeLoginAcceptChanges, "panda kube login --"+acceptChangesFlag); err != nil {
 		return err
 	}
 
@@ -166,7 +185,7 @@ func planKubeLogin(entries []access.Entry, envCommand, command string, prompt io
 		s := entrySession(entry, envCommand, prompt, !kubeLoginNoBrowser)
 
 		for _, cluster := range entry.Kubernetes {
-			args := []string{"kube", "token", "--issuer", s.issuer, "--client-id", s.clientID, "--audience", cluster.Audience}
+			args := []string{"kube", "token", "--cluster", cluster.Name, "--issuer", s.issuer, "--client-id", s.clientID, "--audience", cluster.Audience}
 			for _, scope := range s.scopes {
 				args = append(args, "--scope", scope)
 			}
@@ -184,7 +203,7 @@ func planKubeLogin(entries []access.Entry, envCommand, command string, prompt io
 			})
 		}
 
-		groups = append(groups, kubeLoginGroup{session: s, clusters: entry.Kubernetes})
+		groups = append(groups, kubeLoginGroup{session: s, entry: entry})
 	}
 
 	return groups, kubeEntries
@@ -216,7 +235,7 @@ func getClusterTokens(ctx context.Context, groups []kubeLoginGroup) map[string]e
 
 		if s.subjectCommand == "" {
 			if _, _, err := s.SubjectToken(ctx); err != nil {
-				for _, cluster := range group.clusters {
+				for _, cluster := range group.entry.Kubernetes {
 					refused[cluster.Name] = fmt.Errorf("signing in at %s: %w", s.issuer, err)
 				}
 
@@ -224,7 +243,7 @@ func getClusterTokens(ctx context.Context, groups []kubeLoginGroup) map[string]e
 			}
 		}
 
-		for _, cluster := range group.clusters {
+		for _, cluster := range group.entry.Kubernetes {
 			tokens, err := s.Exchange(ctx, cluster.Audience)
 			if err != nil {
 				refused[cluster.Name] = err
@@ -246,14 +265,14 @@ func getClusterTokens(ctx context.Context, groups []kubeLoginGroup) map[string]e
 	return refused
 }
 
-func loadAccessList(ctx context.Context, warn io.Writer) ([]access.Entry, error) {
-	local, err := localAccess()
+func loadAccessList(ctx context.Context, warn io.Writer) (merged, local []access.Entry, err error) {
+	local, err = localAccess()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	if err := access.Validate(local); err != nil {
-		return nil, fmt.Errorf("access config: %w", err)
+		return nil, nil, fmt.Errorf("access config: %w", err)
 	}
 
 	served, err := servedAccess(ctx)
@@ -264,12 +283,12 @@ func loadAccessList(ctx context.Context, warn io.Writer) ([]access.Entry, error)
 		served = nil
 	}
 
-	merged := access.Merge(served, local)
+	merged = access.Merge(served, local)
 	if err := access.Validate(merged); err != nil {
-		return nil, fmt.Errorf("access list: %w", err)
+		return nil, nil, fmt.Errorf("access list: %w", err)
 	}
 
-	return merged, nil
+	return merged, local, nil
 }
 
 func localAccess() ([]access.Entry, error) {

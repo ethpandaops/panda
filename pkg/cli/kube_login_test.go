@@ -67,6 +67,8 @@ func writePandaConfig(t *testing.T, serverURL, userConfig string) {
 func runKubeLoginCommand(t *testing.T, args ...string) (stdout, stderr string, err error) {
 	t.Helper()
 
+	kubeLoginAcceptChanges = false
+
 	var out, errOut bytes.Buffer
 
 	rootCmd.SetOut(&out)
@@ -161,7 +163,7 @@ func TestKubeLoginExchangesAtTheSubjectTokenClient(t *testing.T) {
 
 	args := userArgs(t, k, "eu")
 	assert.Equal(t, []string{
-		"kube", "token", "--issuer", agents.URL + "/", "--client-id", "agents", "--audience", "kubernetes-eu",
+		"kube", "token", "--cluster", "eu", "--issuer", agents.URL + "/", "--client-id", "agents", "--audience", "kubernetes-eu",
 		"--scope", "openid", "--scope", "kubernetes", "--subject-token-command", command,
 	}, args)
 
@@ -195,7 +197,7 @@ func TestKubeLoginKeepsAnEnvironmentCommandOutOfTheKubeconfig(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.Equal(t, "env-jwt", agents.exchanged()[0].Get("subject_token"))
-	assert.Equal(t, []string{"kube", "token", "--issuer", agents.URL, "--client-id", "agents", "--audience", "kubernetes-eu", "--scope", "openid"},
+	assert.Equal(t, []string{"kube", "token", "--cluster", "eu", "--issuer", agents.URL, "--client-id", "agents", "--audience", "kubernetes-eu", "--scope", "openid"},
 		userArgs(t, readTestKubeconfig(t, kubeconfig), "eu"))
 }
 
@@ -236,7 +238,7 @@ func TestKubeLoginSignsInOncePerIssuer(t *testing.T) {
 	}
 
 	k := readTestKubeconfig(t, kubeconfig)
-	assert.Equal(t, []string{"kube", "token", "--issuer", people.URL, "--client-id", "people", "--audience", "kubernetes-us", "--scope", "openid", "--scope", "kubernetes"},
+	assert.Equal(t, []string{"kube", "token", "--cluster", "us", "--issuer", people.URL, "--client-id", "people", "--audience", "kubernetes-us", "--scope", "openid", "--scope", "kubernetes"},
 		userArgs(t, k, "us"), "people keep their own client, and the kubeconfig names no command")
 
 	stdout, _, err = runKubeLoginCommand(t, "--kubeconfig", kubeconfig, "--no-browser")

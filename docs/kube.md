@@ -3,8 +3,8 @@
 `panda kube login` adds a kubeconfig context for every Kubernetes cluster you can reach, after one browser sign-in per issuer. kubectl then gets its tokens from `panda kube token`. Clusters trust an OIDC issuer, and panda exchanges your sign-in there (RFC 8693) for a short-lived token whose audience is the cluster.
 
 ```text
-panda kube login [--cluster NAME]... [--kubeconfig PATH] [--no-browser]
-panda kube token --issuer URL --client-id ID --audience AUD [--scope S]... [--subject-token-command CMD]
+panda kube login [--cluster NAME]... [--kubeconfig PATH] [--no-browser] [--accept-changes]
+panda kube token --issuer URL --client-id ID --audience AUD [--cluster NAME] [--scope S]... [--subject-token-command CMD]
 ```
 
 ## The access list says which clusters there are
@@ -95,6 +95,31 @@ Put an `access` section in `config.user.yaml` next to your panda config, so it s
 
 The panda server ignores the section.
 
+### panda pins each destination the first time it sees it
+
+The access list decides where panda sends tokens, so panda shows what it says and remembers it. `panda kube login` and `panda ssh setup` print every destination of the entries they use: the issuer, the subject token issuer when your config sets one, each cluster's API server, and the SSH CA and jump host with its key's fingerprint.
+
+```text
+https://id.example.com/o/people/ (client people)
+  cluster prod-eu: https://prod-eu.kube.example.com
+  ssh prod-eu: CA https://ca.example.com, jump host jump@ssh.example.com:2222 (SHA256:...)
+```
+
+The first time panda sees a cluster or an SSH domain, it pins it in `access_pins.json` in panda's config directory, written atomically with mode 0600. A cluster's pin is its entry's issuer and client and its server. An SSH domain's pin is its entry's issuer and client, the CA URL, the jump host and the jump host key. First use needs no confirmation, so a new machine or sandbox works straight away.
+
+After that, panda refuses a served list that changes a pinned destination, including one that moves a cluster or domain to another issuer, and changes nothing:
+
+```text
+the access list changed destinations that panda pinned:
+  cluster prod-eu: server was https://prod-eu.kube.example.com, now https://other.kube.example.com
+check them, then run 'panda kube login --accept-changes' to accept them
+```
+
+- `panda kube login --accept-changes` and `panda ssh setup --accept-changes` accept the changes, after printing the new destinations, and pin them. No other command accepts a change.
+- `panda kube token`, `panda ssh` and `panda ssh cert` check the pins too. kube login writes `--cluster NAME` and `provideClusterInfo: true` into each user it owns, so kube token refuses when kubectl would send the token to a server other than the pinned one. `panda ssh cert`, which plain ssh runs from its `Match exec` hook, refuses with the command to run instead of asking.
+- Destinations in your own `access` section are yours: panda pins them as they are, without the flag, so editing them needs no confirmation. Once a cluster or domain is pinned from your config, a served list that later gives it another destination is refused like any other change.
+- Delete `access_pins.json` to forget every pin; the next run pins what the list says then.
+
 ## People and agents get tokens differently
 
 People sign in with the device flow at `client_id`. panda prints the URL and code, opens it in the browser when it is an `https` URL and `--no-browser` isn't set, and keeps the login for this machine in `logins/` in panda's config directory, refreshing it until the identity provider refuses it. That directory is apart from `credentials/`, which the server container that `panda init` sets up can read. One sign-in covers every cluster of that entry.
@@ -127,8 +152,9 @@ users:
       exec:
         apiVersion: client.authentication.k8s.io/v1
         command: panda
-        args: [kube, token, --issuer, https://id.example.com/o/people/, --client-id, people, --audience, kubernetes-prod-eu, --scope, openid]
+        args: [kube, token, --cluster, prod-eu, --issuer, https://id.example.com/o/people/, --client-id, people, --audience, kubernetes-prod-eu, --scope, openid]
         interactiveMode: Never
+        provideClusterInfo: true
 ```
 
 With a subject token command, the args name the subject token client, and they include `--subject-token-command` when the command came from the config. A command from the environment stays there, so kubectl must run with it set.

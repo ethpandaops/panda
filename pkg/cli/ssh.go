@@ -155,13 +155,17 @@ func resolveSSHTarget(ctx context.Context, prompt io.Writer, destination string)
 		return nil, fmt.Errorf("destination %q has no domain: use HOST.DOMAIN", destination)
 	}
 
-	entries, err := loadAccessList(ctx, prompt)
+	entries, local, err := loadAccessList(ctx, prompt)
 	if err != nil {
 		return nil, err
 	}
 
-	entry, err := sshEntryFor(entries, host)
+	entry, domain, err := sshEntryFor(entries, host)
 	if err != nil {
+		return nil, err
+	}
+
+	if err := pinSSHDomains([]access.Entry{entry}, domain, localDestinationsOf(local), false, "panda ssh setup --"+acceptChangesFlag); err != nil {
 		return nil, err
 	}
 
@@ -216,7 +220,7 @@ func resolveSSHTarget(ctx context.Context, prompt io.Writer, destination string)
 	}, nil
 }
 
-func sshEntryFor(entries []access.Entry, host string) (access.Entry, error) {
+func sshEntryFor(entries []access.Entry, host string) (access.Entry, string, error) {
 	var domains []string
 
 	for _, entry := range entries {
@@ -226,7 +230,7 @@ func sshEntryFor(entries []access.Entry, host string) (access.Entry, error) {
 
 		for _, domain := range entry.SSH.Domains {
 			if strings.HasSuffix(host, "."+strings.ToLower(domain)) {
-				return entry, nil
+				return entry, strings.ToLower(domain), nil
 			}
 
 			domains = append(domains, domain)
@@ -234,11 +238,11 @@ func sshEntryFor(entries []access.Entry, host string) (access.Entry, error) {
 	}
 
 	if len(domains) == 0 {
-		return access.Entry{}, errors.New("no access entry has SSH settings: sign in with 'panda auth login' so the proxy can list them, " +
+		return access.Entry{}, "", errors.New("no access entry has SSH settings: sign in with 'panda auth login' so the proxy can list them, " +
 			"or add an ssh block to the access section of config.user.yaml")
 	}
 
-	return access.Entry{}, fmt.Errorf("no access entry handles %s; SSH domains: %s", host, strings.Join(domains, ", "))
+	return access.Entry{}, "", fmt.Errorf("no access entry handles %s; SSH domains: %s", host, strings.Join(domains, ", "))
 }
 
 func (t *sshTarget) ensureCertificate(ctx context.Context) (sshFiles, error) {
