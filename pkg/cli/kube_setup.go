@@ -33,11 +33,11 @@ var kubeSetupCmd = &cobra.Command{
 	Aliases: []string{"login"},
 	Short:   "Add your Kubernetes clusters to your kubeconfig",
 	Long: `Add a context, cluster and user for each Kubernetes cluster in the access
-list to your kubeconfig. 'panda login' runs this after signing in; run it to
+list to your kubeconfig. 'panda auth login' runs this after signing in; run it to
 bring the kubeconfig up to date without signing in again.
 
 The proxy serves the access list through the panda server once the server is
-signed in ('panda login'). The access section of your config, usually in
+signed in ('panda auth login'). The access section of your config, usually in
 config.user.yaml, overrides and extends it, and is used alone when the server
 can't be reached.
 
@@ -80,7 +80,7 @@ func runKubeSetup(cmd *cobra.Command, _ []string) error {
 	}
 
 	if countClusters(entries) == 0 {
-		return errors.New("no Kubernetes clusters to add: run 'panda login' so the proxy can list them, " +
+		return errors.New("no Kubernetes clusters to add: run 'panda auth login' so the proxy can list them, " +
 			"or add them to the access section of config.user.yaml")
 	}
 

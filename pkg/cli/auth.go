@@ -36,7 +36,12 @@ never read or write the proxy's credential files themselves, so a running
 server is required.`,
 }
 
-const loginLong = `Sign the server in to the credential proxy, then set up the Kubernetes
+var authLoginNoBrowser bool
+
+var authLoginCmd = &cobra.Command{
+	Use:   "login",
+	Short: "Sign in to the proxy and set up the Kubernetes and SSH access it lists",
+	Long: `Sign the server in to the credential proxy, then set up the Kubernetes
 clusters and SSH hosts the proxy lists for you.
 
 The server runs the proxy's device login: open the URL panda prints, which it
@@ -49,25 +54,9 @@ panda updates your kubeconfig as 'panda kube setup' does; when it lists SSH
 domains, it sets up ssh as 'panda ssh setup' does. Kubernetes and SSH share
 one sign-in at the access list's issuer, which panda asks for in the same
 browser only when it holds none yet. With an empty list panda changes no
-files.`
-
-var loginNoBrowser bool
-
-var loginCmd = &cobra.Command{
-	GroupID: groupSetup,
-	Use:     "login",
-	Short:   "Sign in to the proxy and set up the Kubernetes and SSH access it lists",
-	Long:    loginLong,
-	Args:    noArgs,
-	RunE:    runAuthLogin,
-}
-
-var authLoginCmd = &cobra.Command{
-	Use:   "login",
-	Short: "Sign in to the proxy and set up the Kubernetes and SSH access it lists (same as 'panda login')",
-	Long:  loginLong,
-	Args:  noArgs,
-	RunE:  runAuthLogin,
+files.`,
+	Args: noArgs,
+	RunE: runAuthLogin,
 }
 
 var authLogoutCmd = &cobra.Command{
@@ -83,25 +72,22 @@ var authStatusCmd = &cobra.Command{
 }
 
 func init() {
-	rootCmd.AddCommand(authCmd, loginCmd)
+	rootCmd.AddCommand(authCmd)
 	authCmd.AddCommand(authLoginCmd)
-
-	for _, cmd := range []*cobra.Command{loginCmd, authLoginCmd} {
-		cmd.Flags().BoolVar(&loginNoBrowser, "no-browser", false, "print sign-in URLs without opening a browser")
-	}
-
 	authCmd.AddCommand(authLogoutCmd)
 	authCmd.AddCommand(authStatusCmd)
+
+	authLoginCmd.Flags().BoolVar(&authLoginNoBrowser, "no-browser", false, "print sign-in URLs without opening a browser")
 }
 
 func runAuthLogin(cmd *cobra.Command, _ []string) error {
 	ctx := commandContext(cmd)
 
-	if err := authLogin(ctx, !loginNoBrowser); err != nil {
+	if err := authLogin(ctx, !authLoginNoBrowser); err != nil {
 		return err
 	}
 
-	return syncInfrastructure(ctx, !loginNoBrowser, cmd.OutOrStdout(), cmd.ErrOrStderr())
+	return syncInfrastructure(ctx, !authLoginNoBrowser, cmd.OutOrStdout(), cmd.ErrOrStderr())
 }
 
 func syncInfrastructure(ctx context.Context, openBrowser bool, stdout, stderr io.Writer) error {

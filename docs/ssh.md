@@ -66,7 +66,7 @@ ssh -i KEY -o CertificateFile=KEY-cert.pub -o IdentitiesOnly=yes \
 
 ## ssh setup lets plain ssh, scp and rsync in
 
-`panda login` runs this after signing in, and signs you in at the entry's issuer when panda holds no sign-in there, so ssh never waits on a browser; `panda ssh setup` runs it alone. It writes `ssh_config` in panda's config directory and makes `Include` of it the first line of `~/.ssh/config` (or `--ssh-config`). ssh keeps the first value it reads for each option, and an Include after a `Host` line would only apply inside that block. Nothing else in your ssh config changes, and running setup again rewrites panda's file.
+`panda auth login` runs this after signing in, and signs you in at the entry's issuer when panda holds no sign-in there, so ssh never waits on a browser; `panda ssh setup` runs it alone. It writes `ssh_config` in panda's config directory and makes `Include` of it the first line of `~/.ssh/config` (or `--ssh-config`). ssh keeps the first value it reads for each option, and an Include after a `Host` line would only apply inside that block. Nothing else in your ssh config changes, and running setup again rewrites panda's file.
 
 ```text
 Host *.prod-eu

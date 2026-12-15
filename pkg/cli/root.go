@@ -48,7 +48,7 @@ Most topic words are search terms, not subcommands. Full guide:
   panda getting-started
 
 Most commands reach data through the ethPandaOps proxy and need a one-time
-GitHub sign-in: panda login`
+GitHub sign-in: panda auth login`
 
 // updateResult carries the latest version from the background check.
 // A nil value means the check failed or was skipped.

@@ -349,7 +349,7 @@ func checkLoginOnFirstRun(cmd *cobra.Command) {
 	}
 
 	migration.printSummary()
-	migration.signIn(ctx, restartRunningServer(ctx), cmd != authLoginCmd && cmd != loginCmd)
+	migration.signIn(ctx, restartRunningServer(ctx), cmd != authLoginCmd)
 }
 
 func warnLoginMigrationFailed(err error) {

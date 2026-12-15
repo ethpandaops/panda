@@ -105,10 +105,10 @@ func loginServer(t *testing.T, entries []access.Entry) *httptest.Server {
 func noBrowser(t *testing.T) {
 	t.Helper()
 
-	original := loginNoBrowser
-	loginNoBrowser = true
+	original := authLoginNoBrowser
+	authLoginNoBrowser = true
 
-	t.Cleanup(func() { loginNoBrowser = original })
+	t.Cleanup(func() { authLoginNoBrowser = original })
 }
 
 func runLogin(t *testing.T, args ...string) (stdout string, err error) {
@@ -202,7 +202,7 @@ func TestLoginSetsUpKubernetesAndSSHWithOneSignIn(t *testing.T) {
 	entry.Kubernetes = []access.Cluster{{Name: "eu", Server: "https://eu.kube.example.com", Audience: "kubernetes-eu"}}
 	writePandaConfig(t, loginServer(t, []access.Entry{entry}).URL, "")
 
-	stdout, err := runLogin(t, "login", "--no-browser")
+	stdout, err := runLogin(t, "auth", "login", "--no-browser")
 	require.NoError(t, err)
 	assert.Contains(t, stdout, "Authenticated.")
 	assert.Contains(t, stdout, "Added 1 Kubernetes contexts")
@@ -219,7 +219,7 @@ func TestLoginSetsUpKubernetesAndSSHWithOneSignIn(t *testing.T) {
 	_, stderr, err := runSSHCommand(t, "cert", "web-1.lab")
 	require.NoError(t, err, stderr)
 	assert.Len(t, ca.signed(), 1)
-	assert.Equal(t, 1, people.deviceLogins(), "ssh uses the sign-in panda login made")
+	assert.Equal(t, 1, people.deviceLogins(), "ssh uses the sign-in auth login made")
 
 	stdout, err = runLogin(t, "auth", "login", "--no-browser")
 	require.NoError(t, err)
@@ -238,7 +238,7 @@ func TestLoginSignsInForSSHWithoutClusters(t *testing.T) {
 	ca := newFakeSSHCA(t)
 	writePandaConfig(t, loginServer(t, []access.Entry{sshOnlyEntry(t, people.URL, ca.URL)}).URL, "")
 
-	_, err := runLogin(t, "login", "--no-browser")
+	_, err := runLogin(t, "auth", "login", "--no-browser")
 	require.NoError(t, err)
 	assert.Equal(t, 1, people.deviceLogins(), "ssh never has to wait on a browser")
 	assert.NoDirExists(t, filepath.Join(os.Getenv("HOME"), ".kube"))
