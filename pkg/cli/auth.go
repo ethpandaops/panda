@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -40,8 +41,8 @@ var authLoginNoBrowser bool
 
 var authLoginCmd = &cobra.Command{
 	Use:   "login",
-	Short: "Sign in to the proxy and set up the Kubernetes and SSH access it lists",
-	Long: `Sign the server in to the credential proxy, then set up the Kubernetes
+	Short: "Sign in to the proxy, and to the clusters and SSH hosts it lists",
+	Long: `Sign the server in to the credential proxy, then sign in for the Kubernetes
 clusters and SSH hosts the proxy lists for you.
 
 The server runs the proxy's device login: open the URL panda prints, which it
@@ -49,12 +50,11 @@ opens in your browser unless --no-browser is set, and approve the code. The
 server holds and refreshes the proxy tokens.
 
 panda then reads the access list the proxy serves to signed-in users, with the
-access section of your config applied. When it lists Kubernetes clusters,
-panda updates your kubeconfig as 'panda kube setup' does; when it lists SSH
-domains, it sets up ssh as 'panda ssh setup' does. Kubernetes and SSH share
-one sign-in at the access list's issuer, which panda asks for in the same
-browser only when it holds none yet. With an empty list panda changes no
-files.`,
+access section of your config applied. When it lists clusters or SSH hosts,
+panda signs you in at their issuer, in the same browser, unless it holds a
+sign-in there already or a subject token command is set, so kubectl and ssh
+never wait on a browser. It changes neither your kubeconfig nor your ssh
+config: 'panda kube setup' and 'panda ssh setup' do that when you run them.`,
 	Args: noArgs,
 	RunE: runAuthLogin,
 }
@@ -87,38 +87,52 @@ func runAuthLogin(cmd *cobra.Command, _ []string) error {
 		return err
 	}
 
-	return syncInfrastructure(ctx, !authLoginNoBrowser, cmd.OutOrStdout(), cmd.ErrOrStderr())
+	return signInForInfrastructure(ctx, !authLoginNoBrowser, cmd.OutOrStdout(), cmd.ErrOrStderr())
 }
 
-func syncInfrastructure(ctx context.Context, openBrowser bool, stdout, stderr io.Writer) error {
+func signInForInfrastructure(ctx context.Context, openBrowser bool, stdout, stderr io.Writer) error {
 	entries, err := loadAccessList(ctx, stderr)
 	if err != nil {
 		return err
 	}
 
-	var errs []error
-
-	if countClusters(entries) > 0 {
-		_, _ = fmt.Fprintln(stdout)
-		errs = append(errs, syncKube(ctx, entries, nil, "", openBrowser, stdout, stderr))
-	}
-
-	var sshSessions []*session
+	var clusters, domains []string
 
 	for _, entry := range entries {
-		if entry.SSH != nil && len(entry.SSH.Domains) > 0 {
-			sshSessions = append(sshSessions, entrySession(entry, os.Getenv(subjectTokenCommandEnv), stderr, openBrowser))
+		for _, cluster := range entry.Kubernetes {
+			clusters = append(clusters, cluster.Name)
+		}
+
+		if entry.SSH != nil {
+			domains = append(domains, entry.SSH.Domains...)
 		}
 	}
 
-	if len(sshSessions) > 0 {
-		_, _ = fmt.Fprintln(stdout)
-		errs = append(errs, syncSSH(entries, "", stdout))
+	if len(clusters) == 0 && len(domains) == 0 {
+		return nil
 	}
+
+	_, _ = fmt.Fprintln(stdout)
+
+	if len(clusters) > 0 {
+		_, _ = fmt.Fprintf(stdout, "The proxy lists %d Kubernetes clusters for you: %s\n", len(clusters), strings.Join(clusters, ", "))
+	}
+
+	if len(domains) > 0 {
+		_, _ = fmt.Fprintf(stdout, "The proxy lists SSH hosts for you in %s\n", strings.Join(domains, ", "))
+	}
+
+	var errs []error
 
 	signedIn := make(map[string]bool)
 
-	for _, s := range sshSessions {
+	for _, entry := range entries {
+		if len(entry.Kubernetes) == 0 && (entry.SSH == nil || len(entry.SSH.Domains) == 0) {
+			continue
+		}
+
+		s := entrySession(entry, os.Getenv(subjectTokenCommandEnv), stderr, openBrowser)
+
 		key := s.issuer + "\n" + s.clientID
 		if s.subjectCommand != "" || signedIn[key] {
 			continue
@@ -127,8 +141,16 @@ func syncInfrastructure(ctx context.Context, openBrowser bool, stdout, stderr io
 		signedIn[key] = true
 
 		if _, _, err := s.SubjectToken(ctx); err != nil {
-			errs = append(errs, fmt.Errorf("signing in at %s for SSH: %w", s.issuer, err))
+			errs = append(errs, fmt.Errorf("signing in at %s: %w", s.issuer, err))
 		}
+	}
+
+	if len(clusters) > 0 {
+		_, _ = fmt.Fprintln(stdout, "Run 'panda kube setup' to add them to your kubeconfig.")
+	}
+
+	if len(domains) > 0 {
+		_, _ = fmt.Fprintf(stdout, "Run 'panda ssh HOST.%s', or 'panda ssh setup' to reach them with plain ssh.\n", domains[0])
 	}
 
 	return errors.Join(errs...)

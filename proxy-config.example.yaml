@@ -339,7 +339,7 @@ prometheus:
 #     - ethpandaops
 
 # Access list (optional), served at GET /infrastructure to authenticated
-# clients for `panda auth login` and `panda ssh`: issuers, OAuth clients,
+# clients for `panda kube setup` and `panda ssh`: issuers, OAuth clients,
 # clusters and SSH settings. It holds no credentials, and subject_token_command
 # is not allowed here. See docs/kube.md and docs/ssh.md.
 # access:

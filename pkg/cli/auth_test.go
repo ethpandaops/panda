@@ -166,7 +166,7 @@ func sshOnlyEntry(t *testing.T, issuerURL, caURL string) access.Entry {
 	}
 }
 
-func TestLoginWithoutInfrastructureChangesNoFiles(t *testing.T) {
+func TestAuthLoginWithoutInfrastructureChangesNoFiles(t *testing.T) {
 	isolateKubeState(t)
 	t.Setenv("KUBECONFIG", "")
 
@@ -177,6 +177,55 @@ func TestLoginWithoutInfrastructureChangesNoFiles(t *testing.T) {
 	assert.Contains(t, stdout, "WXYZ-1234")
 	assert.Contains(t, stdout, "https://issuer.example/activate")
 	assert.Contains(t, stdout, "Authenticated.")
+	assert.NotContains(t, stdout, "panda kube setup")
+	assertNoUserConfig(t)
+}
+
+func TestAuthLoginSignsInForClustersAndSSHWithoutWritingConfig(t *testing.T) {
+	isolateKubeState(t)
+	pandaOnPath(t)
+	t.Setenv("KUBECONFIG", "")
+	t.Setenv(subjectTokenCommandEnv, "")
+
+	clusterIssuer := newFakeKubeIssuer(t, 3600)
+	sshIssuer := newFakeKubeIssuer(t, 3600)
+	ca := newFakeSSHCA(t)
+
+	withClusters := sshOnlyEntry(t, clusterIssuer.URL, ca.URL)
+	withClusters.Kubernetes = []access.Cluster{{Name: "eu", Server: "https://eu.kube.example.com", Audience: "kubernetes-eu"}}
+
+	sshOnly := sshOnlyEntry(t, sshIssuer.URL, ca.URL)
+	sshOnly.SSH.Domains = []string{"lab2"}
+
+	writePandaConfig(t, loginServer(t, []access.Entry{withClusters, sshOnly}).URL, "")
+
+	stdout, err := runLogin(t, "auth", "login", "--no-browser")
+	require.NoError(t, err)
+	assert.Contains(t, stdout, "The proxy lists 1 Kubernetes clusters for you: eu")
+	assert.Contains(t, stdout, "Run 'panda kube setup'")
+	assert.Contains(t, stdout, "'panda ssh setup'")
+	assert.Equal(t, 1, clusterIssuer.deviceLogins())
+	assert.Equal(t, 1, sshIssuer.deviceLogins(), "an issuer with only SSH hosts gets a sign-in too")
+	assertNoUserConfig(t)
+
+	_, stderr, err := runPandaCommand(t, "kube", "setup", "--no-browser")
+	require.NoError(t, err, stderr)
+	assert.Len(t, readTestKubeconfig(t, filepath.Join(os.Getenv("HOME"), ".kube", "config")).Users, 1)
+
+	_, stderr, err = runSSHCommand(t, "cert", "web-1.lab2")
+	require.NoError(t, err, stderr)
+	assert.Len(t, ca.signed(), 1)
+	assert.Equal(t, 1, clusterIssuer.deviceLogins(), "kube setup uses the sign-in auth login made")
+	assert.Equal(t, 1, sshIssuer.deviceLogins(), "ssh uses the sign-in auth login made")
+
+	_, err = runLogin(t, "auth", "login", "--no-browser")
+	require.NoError(t, err)
+	assert.Equal(t, 1, clusterIssuer.deviceLogins(), "logging in again reuses the stored sign-ins")
+	assert.Equal(t, 1, sshIssuer.deviceLogins())
+}
+
+func assertNoUserConfig(t *testing.T) {
+	t.Helper()
 
 	home := os.Getenv("HOME")
 	for _, path := range []string{
@@ -187,61 +236,6 @@ func TestLoginWithoutInfrastructureChangesNoFiles(t *testing.T) {
 		assert.NoFileExists(t, path)
 		assert.NoDirExists(t, path)
 	}
-}
-
-func TestLoginSetsUpKubernetesAndSSHWithOneSignIn(t *testing.T) {
-	isolateKubeState(t)
-	pandaOnPath(t)
-	t.Setenv("KUBECONFIG", "")
-	t.Setenv(subjectTokenCommandEnv, "")
-
-	people := newFakeKubeIssuer(t, 3600)
-	ca := newFakeSSHCA(t)
-
-	entry := sshOnlyEntry(t, people.URL, ca.URL)
-	entry.Kubernetes = []access.Cluster{{Name: "eu", Server: "https://eu.kube.example.com", Audience: "kubernetes-eu"}}
-	writePandaConfig(t, loginServer(t, []access.Entry{entry}).URL, "")
-
-	stdout, err := runLogin(t, "auth", "login", "--no-browser")
-	require.NoError(t, err)
-	assert.Contains(t, stdout, "Authenticated.")
-	assert.Contains(t, stdout, "Added 1 Kubernetes contexts")
-	assert.Contains(t, stdout, "ssh_config for *.lab")
-	assert.Equal(t, 1, people.deviceLogins(), "Kubernetes and SSH share one sign-in at the access list's issuer")
-
-	home := os.Getenv("HOME")
-	assert.Len(t, readTestKubeconfig(t, filepath.Join(home, ".kube", "config")).Users, 1)
-
-	userConfig, err := os.ReadFile(filepath.Join(home, ".ssh", "config"))
-	require.NoError(t, err)
-	assert.Equal(t, "Include "+filepath.Join(home, ".config", "panda", "ssh_config")+"\n", string(userConfig))
-
-	_, stderr, err := runSSHCommand(t, "cert", "web-1.lab")
-	require.NoError(t, err, stderr)
-	assert.Len(t, ca.signed(), 1)
-	assert.Equal(t, 1, people.deviceLogins(), "ssh uses the sign-in auth login made")
-
-	stdout, err = runLogin(t, "auth", "login", "--no-browser")
-	require.NoError(t, err)
-	assert.Contains(t, stdout, "already has these 1 Kubernetes contexts")
-	assert.Contains(t, stdout, "already includes it first")
-	assert.Equal(t, 1, people.deviceLogins(), "logging in again reuses the stored sign-in")
-}
-
-func TestLoginSignsInForSSHWithoutClusters(t *testing.T) {
-	isolateKubeState(t)
-	pandaOnPath(t)
-	t.Setenv("KUBECONFIG", "")
-	t.Setenv(subjectTokenCommandEnv, "")
-
-	people := newFakeKubeIssuer(t, 3600)
-	ca := newFakeSSHCA(t)
-	writePandaConfig(t, loginServer(t, []access.Entry{sshOnlyEntry(t, people.URL, ca.URL)}).URL, "")
-
-	_, err := runLogin(t, "auth", "login", "--no-browser")
-	require.NoError(t, err)
-	assert.Equal(t, 1, people.deviceLogins(), "ssh never has to wait on a browser")
-	assert.NoDirExists(t, filepath.Join(os.Getenv("HOME"), ".kube"))
 }
 
 func TestRunAuthLoginReportsServerError(t *testing.T) {

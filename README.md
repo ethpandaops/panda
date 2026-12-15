@@ -153,12 +153,10 @@ The hosted proxy requires authentication via GitHub OAuth. If you used `panda in
 panda auth login
 ```
 
-`panda auth login` signs the server in to the proxy in your browser. When the
-proxy lists Kubernetes clusters or SSH hosts for you, it then adds the
-clusters to your kubeconfig and sets up ssh for the hosts, signing you in at
-their issuer in the same browser when panda holds no sign-in there yet. When
-the proxy lists none, it changes no files. `panda kube setup` and
-`panda ssh setup` redo either part without signing in to the proxy again.
+When the proxy lists Kubernetes clusters or SSH hosts for you, `panda auth
+login` also signs you in at their issuer, in the same browser, so kubectl and
+ssh never wait on one. It changes neither your kubeconfig nor your ssh config;
+`panda kube setup` and `panda ssh setup` do that when you run them.
 
 Local proxies with `auth.mode: none` do not require authentication.
 
@@ -171,16 +169,16 @@ and no credential files.
 
 ### Kubernetes
 
-When the proxy lists Kubernetes clusters, `panda auth login` and
-`panda kube setup` add a kubeconfig context for each cluster; kubectl then gets
-short-lived tokens from `panda kube token`. See [docs/kube.md](docs/kube.md).
+When the proxy lists Kubernetes clusters, `panda kube setup` adds a kubeconfig
+context for each cluster; kubectl then gets short-lived tokens from
+`panda kube token`. See [docs/kube.md](docs/kube.md).
 
 ### SSH
 
 When the proxy lists an SSH CA, `panda ssh HOST.DOMAIN` logs in with a
 short-lived certificate for that host, through the jump host, after the same
-sign-in. `panda auth login` and `panda ssh setup` let plain ssh, scp and
-rsync do the same. See [docs/ssh.md](docs/ssh.md).
+sign-in. `panda ssh setup` lets plain ssh, scp and rsync do the same. See
+[docs/ssh.md](docs/ssh.md).
 
 ## Server Management
 

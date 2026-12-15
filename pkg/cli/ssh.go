@@ -53,7 +53,7 @@ and runs ssh through the entry's jump host. The account is -l, else USER@,
 else the entry's ssh.user. Flags stop at the destination, so the rest is the
 remote command.
 
-panda exchanges a token for ssh.audience the way 'panda kube login' does: the
+panda exchanges a token for ssh.audience the way 'panda kube setup' does: the
 output of $` + subjectTokenCommandEnv + ` or the entry's subject_token_command,
 or your device login. It keeps the key and certificate until 30 seconds before
 the certificate expires. The jump host must present ssh.jump_host_key; hosts
