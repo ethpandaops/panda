@@ -1,0 +1,324 @@
+package cli
+
+import (
+	"bytes"
+	"context"
+	"crypto/ed25519"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"os"
+	"path/filepath"
+	"time"
+
+	"golang.org/x/crypto/ssh"
+	"golang.org/x/crypto/ssh/knownhosts"
+	"golang.org/x/term"
+)
+
+const sshDialTimeout = 15 * time.Second
+
+func (t *sshTarget) run(ctx context.Context, files sshFiles, command string, tty bool, stdin io.Reader, stdout, stderr io.Writer) (int, error) {
+	signer, err := loadCertSigner(files)
+	if err != nil {
+		return 0, err
+	}
+
+	known := knownHostsFile{path: files.knownHosts, notify: stderr}
+	address := net.JoinHostPort(t.host, "22")
+
+	hostKey, algorithms, err := known.callback(address)
+	if err != nil {
+		return 0, err
+	}
+
+	conn, closeTunnel, err := t.tunnel(ctx, signer, address)
+	if err != nil {
+		return 0, err
+	}
+	defer closeTunnel()
+
+	c, chans, reqs, err := ssh.NewClientConn(conn, address, &ssh.ClientConfig{
+		User:              t.user,
+		Auth:              []ssh.AuthMethod{ssh.PublicKeys(signer)},
+		HostKeyCallback:   hostKey,
+		HostKeyAlgorithms: algorithms,
+		Timeout:           sshDialTimeout,
+	})
+	if err != nil {
+		return 0, fmt.Errorf("logging in to %s: %w", t.principal(), err)
+	}
+
+	client := ssh.NewClient(c, chans, reqs)
+	defer func() { _ = client.Close() }()
+
+	stop := context.AfterFunc(ctx, func() { _ = client.Close() })
+	defer stop()
+
+	session, err := client.NewSession()
+	if err != nil {
+		return 0, fmt.Errorf("opening a session on %s: %w", t.host, err)
+	}
+	defer func() { _ = session.Close() }()
+
+	session.Stdin, session.Stdout, session.Stderr = stdin, stdout, stderr
+
+	if tty {
+		restore, err := remoteTerminal(session, stdin)
+		if err != nil {
+			return 0, err
+		}
+		defer restore()
+	}
+
+	if command == "" {
+		err = session.Shell()
+		if err == nil {
+			err = session.Wait()
+		}
+	} else {
+		err = session.Run(command)
+	}
+
+	var exit *ssh.ExitError
+	if errors.As(err, &exit) {
+		return exit.ExitStatus(), nil
+	}
+
+	if err != nil && ctx.Err() != nil {
+		return 0, ctx.Err()
+	}
+
+	return 0, err
+}
+
+// tunnel presents the target's certificate to the jump host too, because the
+// jump host only forwards to the host a certificate names.
+func (t *sshTarget) tunnel(ctx context.Context, signer ssh.Signer, address string) (net.Conn, func(), error) {
+	dialer := net.Dialer{Timeout: sshDialTimeout}
+
+	if t.ssh.Jump == "" {
+		conn, err := dialer.DialContext(ctx, "tcp", address)
+		if err != nil {
+			return nil, nil, fmt.Errorf("connecting to %s: %w", address, err)
+		}
+
+		return conn, func() { _ = conn.Close() }, nil
+	}
+
+	jumpUser, jumpHost, jumpPort := parseJump(t.ssh.Jump)
+	if jumpUser == "" {
+		jumpUser = t.user
+	}
+
+	jumpAddress := net.JoinHostPort(jumpHost, jumpPort)
+
+	pinned, _, _, _, err := ssh.ParseAuthorizedKey([]byte(t.ssh.JumpHostKey))
+	if err != nil {
+		return nil, nil, fmt.Errorf("ssh.jump_host_key %q: %w", t.ssh.JumpHostKey, err)
+	}
+
+	raw, err := dialer.DialContext(ctx, "tcp", jumpAddress)
+	if err != nil {
+		return nil, nil, fmt.Errorf("connecting to jump host %s: %w", jumpAddress, err)
+	}
+
+	c, chans, reqs, err := ssh.NewClientConn(raw, jumpAddress, &ssh.ClientConfig{
+		User:              jumpUser,
+		Auth:              []ssh.AuthMethod{ssh.PublicKeys(signer)},
+		HostKeyCallback:   pinnedHostKey(pinned),
+		HostKeyAlgorithms: hostKeyAlgorithms([]ssh.PublicKey{pinned}),
+		Timeout:           sshDialTimeout,
+	})
+	if err != nil {
+		_ = raw.Close()
+
+		return nil, nil, fmt.Errorf("logging in to jump host %s as %s: %w", jumpAddress, jumpUser, err)
+	}
+
+	jump := ssh.NewClient(c, chans, reqs)
+
+	conn, err := jump.DialContext(ctx, "tcp", address)
+	if err != nil {
+		_ = jump.Close()
+
+		return nil, nil, fmt.Errorf("jump host %s refused to forward to %s: %w", jumpAddress, address, err)
+	}
+
+	return conn, func() { _ = conn.Close(); _ = jump.Close() }, nil
+}
+
+func loadCertSigner(files sshFiles) (ssh.Signer, error) {
+	keyData, err := os.ReadFile(files.key)
+	if err != nil {
+		return nil, fmt.Errorf("reading SSH key: %w", err)
+	}
+
+	key, err := ssh.ParsePrivateKey(keyData)
+	if err != nil {
+		return nil, fmt.Errorf("reading SSH key %s: %w", files.key, err)
+	}
+
+	certData, err := os.ReadFile(files.cert)
+	if err != nil {
+		return nil, fmt.Errorf("reading SSH certificate: %w", err)
+	}
+
+	parsed, _, _, _, err := ssh.ParseAuthorizedKey(certData)
+	if err != nil {
+		return nil, fmt.Errorf("reading SSH certificate %s: %w", files.cert, err)
+	}
+
+	cert, ok := parsed.(*ssh.Certificate)
+	if !ok {
+		return nil, fmt.Errorf("%s holds no certificate", files.cert)
+	}
+
+	return ssh.NewCertSigner(cert, key)
+}
+
+func pinnedHostKey(want ssh.PublicKey) ssh.HostKeyCallback {
+	return func(hostname string, _ net.Addr, got ssh.PublicKey) error {
+		if bytes.Equal(got.Marshal(), want.Marshal()) {
+			return nil
+		}
+
+		return fmt.Errorf("jump host %s presented host key %s, but ssh.jump_host_key is %s",
+			hostname, ssh.FingerprintSHA256(got), ssh.FingerprintSHA256(want))
+	}
+}
+
+func remoteTerminal(session *ssh.Session, stdin io.Reader) (func(), error) {
+	file, ok := stdin.(*os.File)
+	if !ok || !term.IsTerminal(int(file.Fd())) {
+		return nil, errors.New("-t needs a terminal on stdin")
+	}
+
+	fd := int(file.Fd())
+
+	width, height, err := term.GetSize(fd)
+	if err != nil {
+		width, height = 80, 24
+	}
+
+	termType := os.Getenv("TERM")
+	if termType == "" {
+		termType = "xterm-256color"
+	}
+
+	modes := ssh.TerminalModes{ssh.ECHO: 1, ssh.TTY_OP_ISPEED: 14400, ssh.TTY_OP_OSPEED: 14400}
+	if err := session.RequestPty(termType, height, width, modes); err != nil {
+		return nil, fmt.Errorf("requesting a terminal: %w", err)
+	}
+
+	state, err := term.MakeRaw(fd)
+	if err != nil {
+		return nil, fmt.Errorf("setting up the terminal: %w", err)
+	}
+
+	stopResizing := forwardTerminalResizes(fd, session)
+
+	return func() {
+		stopResizing()
+		_ = term.Restore(fd, state)
+	}, nil
+}
+
+type knownHostsFile struct {
+	path   string
+	notify io.Writer
+}
+
+func (k knownHostsFile) callback(address string) (ssh.HostKeyCallback, []string, error) {
+	if err := os.MkdirAll(filepath.Dir(k.path), 0o700); err != nil {
+		return nil, nil, err
+	}
+
+	f, err := os.OpenFile(k.path, os.O_CREATE|os.O_RDONLY, 0o600)
+	if err != nil {
+		return nil, nil, fmt.Errorf("opening known hosts: %w", err)
+	}
+
+	_ = f.Close()
+
+	check, err := knownhosts.New(k.path)
+	if err != nil {
+		return nil, nil, fmt.Errorf("reading known hosts %s: %w", k.path, err)
+	}
+
+	return k.acceptNew(check), hostKeyAlgorithms(knownKeys(check, address)), nil
+}
+
+func (k knownHostsFile) acceptNew(check ssh.HostKeyCallback) ssh.HostKeyCallback {
+	return func(hostname string, remote net.Addr, key ssh.PublicKey) error {
+		err := check(hostname, remote, key)
+
+		var keyErr *knownhosts.KeyError
+		if !errors.As(err, &keyErr) {
+			return err
+		}
+
+		host := knownhosts.Normalize(hostname)
+
+		if len(keyErr.Want) > 0 {
+			return fmt.Errorf("%s presented host key %s, which doesn't match the one in %s. If the host was rebuilt, remove it with: ssh-keygen -R '%s' -f '%s'",
+				host, ssh.FingerprintSHA256(key), k.path, host, k.path)
+		}
+
+		f, err := os.OpenFile(k.path, os.O_APPEND|os.O_WRONLY|os.O_CREATE, 0o600)
+		if err != nil {
+			return fmt.Errorf("saving host key: %w", err)
+		}
+
+		_, err = fmt.Fprintln(f, knownhosts.Line([]string{host}, key))
+		if closeErr := f.Close(); err == nil {
+			err = closeErr
+		}
+
+		if err != nil {
+			return fmt.Errorf("saving host key: %w", err)
+		}
+
+		_, _ = fmt.Fprintf(k.notify, "Added %s's host key %s to %s.\n", host, ssh.FingerprintSHA256(key), k.path)
+
+		return nil
+	}
+}
+
+// knownKeys checks a key no host has, because knownhosts has no lookup and
+// lists the expected keys only in its mismatch error.
+func knownKeys(check ssh.HostKeyCallback, address string) []ssh.PublicKey {
+	probe, err := ssh.NewPublicKey(ed25519.PublicKey(make([]byte, ed25519.PublicKeySize)))
+	if err != nil {
+		return nil
+	}
+
+	var keyErr *knownhosts.KeyError
+	if !errors.As(check(address, &net.TCPAddr{IP: net.IPv4zero}, probe), &keyErr) {
+		return nil
+	}
+
+	keys := make([]ssh.PublicKey, 0, len(keyErr.Want))
+	for _, known := range keyErr.Want {
+		keys = append(keys, known.Key)
+	}
+
+	return keys
+}
+
+// hostKeyAlgorithms makes a server with several host keys send one that can
+// be checked, since it sends the client's first choice.
+func hostKeyAlgorithms(keys []ssh.PublicKey) []string {
+	var algorithms []string
+
+	for _, key := range keys {
+		if key.Type() == ssh.KeyAlgoRSA {
+			algorithms = append(algorithms, ssh.KeyAlgoRSASHA512, ssh.KeyAlgoRSASHA256, ssh.KeyAlgoRSA)
+		} else {
+			algorithms = append(algorithms, key.Type())
+		}
+	}
+
+	return algorithms
+}

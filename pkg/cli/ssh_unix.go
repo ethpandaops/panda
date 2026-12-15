@@ -6,19 +6,36 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
-	"syscall"
+	"os/signal"
 
+	"golang.org/x/crypto/ssh"
 	"golang.org/x/sys/unix"
+	"golang.org/x/term"
 )
 
-var execSSH = func(argv []string) error {
-	path, err := exec.LookPath(argv[0])
-	if err != nil {
-		return fmt.Errorf("finding ssh: %w", err)
-	}
+func forwardTerminalResizes(fd int, session *ssh.Session) func() {
+	resized := make(chan os.Signal, 1)
+	done := make(chan struct{})
 
-	return syscall.Exec(path, argv, os.Environ())
+	signal.Notify(resized, unix.SIGWINCH)
+
+	go func() {
+		for {
+			select {
+			case <-done:
+				return
+			case <-resized:
+				if width, height, err := term.GetSize(fd); err == nil {
+					_ = session.WindowChange(height, width)
+				}
+			}
+		}
+	}()
+
+	return func() {
+		signal.Stop(resized)
+		close(done)
+	}
 }
 
 func lockFile(path string, wait bool) (func(), bool, error) {

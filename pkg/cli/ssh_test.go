@@ -27,6 +27,8 @@ import (
 type fakeSSHCA struct {
 	*httptest.Server
 
+	key ssh.PublicKey
+
 	mu        sync.Mutex
 	requests  []sshSignRequest
 	validFor  time.Duration
@@ -43,7 +45,7 @@ func newFakeSSHCA(t *testing.T) *fakeSSHCA {
 	signer, err := ssh.NewSignerFromKey(caKey)
 	require.NoError(t, err)
 
-	f := &fakeSSHCA{validFor: 5 * time.Minute}
+	f := &fakeSSHCA{key: signer.PublicKey(), validFor: 5 * time.Minute}
 	f.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost || r.URL.Path != "/1.0/ssh/sign" {
 			t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
@@ -148,7 +150,7 @@ func serveSSHAccess(t *testing.T, issuerURL string, ca *fakeSSHCA) ssh.PublicKey
 func runSSHCommand(t *testing.T, args ...string) (stdout, stderr string, err error) {
 	t.Helper()
 
-	sshLogin, sshLifetime, sshSetupConfig = "", "", ""
+	sshLogin, sshLifetime, sshSetupConfig, sshTTY = "", "", "", false
 
 	var out, errOut bytes.Buffer
 
@@ -317,58 +319,6 @@ func TestSSHCertReportsWhatTheCARefused(t *testing.T) {
 			assert.NoFileExists(t, filepath.Join(dir, "root@web-1.lab"))
 		})
 	}
-}
-
-func TestSSHConnectsThroughThePinnedJumpHost(t *testing.T) {
-	isolateKubeState(t)
-
-	agents := newFakeKubeIssuer(t, 300)
-	ca := newFakeSSHCA(t)
-	jumpKey := serveSSHAccess(t, agents.URL, ca)
-	t.Setenv(subjectTokenCommandEnv, "echo agent-jwt")
-
-	var argv []string
-
-	original := execSSH
-	execSSH = func(args []string) error {
-		argv = args
-
-		return nil
-	}
-
-	t.Cleanup(func() { execSSH = original })
-
-	_, stderr, err := runSSHCommand(t, "web-1.lab", "uname", "-a")
-	require.NoError(t, err, stderr)
-	require.Greater(t, len(argv), 2)
-
-	key := argv[2]
-	assert.Equal(t, "root@web-1.lab", filepath.Base(key))
-	assert.Equal(t, []string{"root@web-1.lab"}, readSSHCert(t, key+"-cert.pub").ValidPrincipals)
-
-	jumpKnownHosts := filepath.Join(filepath.Dir(key), "jump_known_hosts")
-	assert.Equal(t, []string{
-		"ssh",
-		"-i", key,
-		"-o", "CertificateFile=" + key + "-cert.pub",
-		"-o", "IdentitiesOnly=yes",
-		"-o", "StrictHostKeyChecking=accept-new",
-		"-o", "UserKnownHostsFile=" + filepath.Join(os.Getenv("HOME"), ".config", "panda", "ssh_known_hosts"),
-		"-o", "ProxyCommand=ssh -W %h:%p -p 2222 -i " + key + " -o CertificateFile=" + key + "-cert.pub -o IdentitiesOnly=yes" +
-			" -o StrictHostKeyChecking=yes -o UserKnownHostsFile=" + jumpKnownHosts + " -o GlobalKnownHostsFile=/dev/null jump@jump.example.com",
-		"root@web-1.lab", "uname", "-a",
-	}, argv)
-
-	pinned, err := os.ReadFile(jumpKnownHosts)
-	require.NoError(t, err)
-	assert.Equal(t, "[jump.example.com]:2222 "+string(ssh.MarshalAuthorizedKey(jumpKey)), string(pinned))
-
-	assert.NotContains(t, strings.Join(argv, " "), "agent-jwt")
-	assert.NotContains(t, strings.Join(argv, " "), "cluster-token")
-
-	_, _, err = runSSHCommand(t, "web-1.elsewhere", "uname")
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "no access entry handles web-1.elsewhere; SSH domains: lab")
 }
 
 func TestSSHSetupIncludesPandasConfigFirst(t *testing.T) {
