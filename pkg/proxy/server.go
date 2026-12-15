@@ -682,8 +682,6 @@ func (s *server) handleInfrastructure(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// callerGroups returns the groups the authorizer knows the caller by: an OIDC
-// caller's groups, or a GitHub caller's orgs. Without auth there are none.
 func callerGroups(ctx context.Context) []string {
 	if user := GetAuthUser(ctx); user != nil {
 		return user.Groups
