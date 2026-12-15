@@ -153,7 +153,7 @@ func serveSSHAccess(t *testing.T, issuerURL string, ca *fakeSSHCA) ssh.PublicKey
 func runSSHCommand(t *testing.T, args ...string) (stdout, stderr string, err error) {
 	t.Helper()
 
-	sshLogin, sshLifetime, sshSetupConfig = "", "", ""
+	sshLogin, sshLifetime, sshSetupConfig, sshSetupAcceptChanges = "", "", "", false
 
 	var out, errOut bytes.Buffer
 
@@ -587,8 +587,6 @@ func TestSSHCertReusesACertificateOnlyForTheSameSignInWhileValid(t *testing.T) {
 }
 
 func TestSSHCertNeitherFollowsCARedirectsNorPrintsControlCharacters(t *testing.T) {
-	isolateKubeState(t)
-
 	agents := newFakeKubeIssuer(t, 300)
 	ca := newFakeSSHCA(t)
 	t.Setenv(subjectTokenCommandEnv, "echo agent-jwt")
@@ -615,6 +613,8 @@ func TestSSHCertNeitherFollowsCARedirectsNorPrintsControlCharacters(t *testing.T
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			isolateKubeState(t)
+
 			front := httptest.NewServer(tc.handler)
 			t.Cleanup(front.Close)
 

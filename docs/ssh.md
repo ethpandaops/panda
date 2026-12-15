@@ -5,7 +5,7 @@
 ```text
 panda ssh [-l USER] [--lifetime DURATION] [USER@]HOST.DOMAIN [COMMAND...]
 panda ssh cert [-l USER] [--lifetime DURATION] [USER@]HOST.DOMAIN
-panda ssh setup [--ssh-config PATH]
+panda ssh setup [--ssh-config PATH] [--accept-changes]
 ```
 
 `panda ssh` stops reading flags at the destination, so `panda ssh web-1.prod-eu ls -la` runs `ls -la` on the host. Use `panda ssh setup` and plain `ssh` for scp, rsync and port forwards.
@@ -49,6 +49,10 @@ Tokens never appear on a command line: panda sends them over HTTPS, follows no r
 
 `panda ssh` exits with ssh's status. Before ssh runs, it exits 1 with a reason when no entry handles the domain, the sign-in fails, or the CA refuses: 401 means it rejected the token, 403 that its policy refused the principal or lifetime. `panda ssh cert` prints the key's path once a valid certificate is in place.
 
+## The CA and jump host are pinned on first use
+
+panda pins each SSH domain's issuer and client, CA URL, jump host and jump host key the first time it sees the domain, as it does for clusters ([docs/kube.md](kube.md#panda-pins-each-destination-the-first-time-it-sees-it)). `panda ssh setup` prints them. `panda ssh`, `panda ssh cert` and `panda ssh setup` refuse a served list that changes any of them, before asking for a token, and `panda ssh setup --accept-changes` accepts the change and rewrites the ssh config to match. An ssh block in your own config is pinned as it is, without the flag.
+
 ## Host keys: the jump host is pinned, hosts behind it are trusted on first use
 
 `panda ssh` runs:
@@ -82,4 +86,4 @@ Match host "*.prod-eu" exec "panda ssh cert -- '%r@%h'"
   ProxyCommand ssh -W %h:%p -p 2222 -i <cache>/panda/ssh/<ca>/%r@%h ... jump@ssh.example.com
 ```
 
-ssh loads its certificate files before it connects, so the certificate comes from the `exec` hook, which runs `panda ssh cert` for every connection to a matching host and no other. `%r` is the `User` above unless the command line names one. Run setup again when the list's SSH domains, jump hosts or CAs change.
+ssh loads its certificate files before it connects, so the certificate comes from the `exec` hook, which runs `panda ssh cert` for every connection to a matching host and no other. `%r` is the `User` above unless the command line names one. Run setup again when the list's SSH domains change, and with `--accept-changes` when its jump hosts or CAs change: until then, `panda ssh cert` refuses and the hook doesn't match.

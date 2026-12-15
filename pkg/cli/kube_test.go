@@ -117,7 +117,7 @@ func (f *fakeKubeIssuer) exchanged() []url.Values {
 func runKubeTokenCommand(t *testing.T, args ...string) (stdout, stderr string) {
 	t.Helper()
 
-	kubeSubjectCommand = ""
+	kubeSubjectCommand, kubeCluster = "", ""
 
 	fresh := &cobra.Command{}
 	fresh.Flags().StringSliceVar(&kubeScopes, "scope", []string{"openid"}, "")

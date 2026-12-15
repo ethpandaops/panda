@@ -14,7 +14,10 @@ import (
 	"github.com/ethpandaops/panda/pkg/configpath"
 )
 
-var sshSetupConfig string
+var (
+	sshSetupConfig        string
+	sshSetupAcceptChanges bool
+)
 
 var sshSetupCmd = &cobra.Command{
 	Use:   "setup",
@@ -26,7 +29,12 @@ certificate from 'panda ssh cert' before they connect.
 panda writes ssh_config in its config directory, and makes "Include" of that
 file the first line of --ssh-config, because ssh keeps the first value it
 reads for each option. Nothing else in that file changes. Run setup again
-after the access list changes.`,
+after the access list changes.
+
+panda prints every destination of the entries with SSH settings, and pins each
+SSH domain's issuer, client, CA and jump host the first time it sees the
+domain. It refuses a served list that changes them, and so do 'panda ssh' and
+'panda ssh cert', until you run setup with --accept-changes.`,
 	Args: noArgs,
 	RunE: runSSHSetup,
 }
@@ -35,12 +43,13 @@ func init() {
 	sshCmd.AddCommand(sshSetupCmd)
 
 	sshSetupCmd.Flags().StringVar(&sshSetupConfig, "ssh-config", "", "ssh config to include panda's from (default: ~/.ssh/config)")
+	sshSetupCmd.Flags().BoolVar(&sshSetupAcceptChanges, acceptChangesFlag, false, "accept served destinations that differ from the ones panda pinned")
 }
 
 func runSSHSetup(cmd *cobra.Command, _ []string) error {
 	stdout := cmd.OutOrStdout()
 
-	entries, err := loadAccessList(commandContext(cmd), cmd.ErrOrStderr())
+	entries, local, err := loadAccessList(commandContext(cmd), cmd.ErrOrStderr())
 	if err != nil {
 		return err
 	}
@@ -53,6 +62,20 @@ func runSSHSetup(cmd *cobra.Command, _ []string) error {
 	if len(patterns) == 0 {
 		return errors.New("no access entry has SSH settings: sign in with 'panda auth login' so the proxy can list them, " +
 			"or add an ssh block to the access section of config.user.yaml")
+	}
+
+	var withSSH []access.Entry
+
+	for _, entry := range entries {
+		if entry.SSH != nil && len(entry.SSH.Domains) > 0 {
+			withSSH = append(withSSH, entry)
+		}
+	}
+
+	printDestinations(stdout, withSSH)
+
+	if err := pinSSHDomains(withSSH, "", localDestinationsOf(local), sshSetupAcceptChanges, "panda ssh setup --"+acceptChangesFlag); err != nil {
+		return err
 	}
 
 	pandaConfig := filepath.Join(configpath.DefaultConfigDir(), "ssh_config")
