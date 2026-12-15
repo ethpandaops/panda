@@ -1190,7 +1190,7 @@ access:
       ca_url: https://ca.example.com
       audience: ssh-ca
       jump: jump@ssh.example.com:2222
-      jump_host_key: ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExample
+      jump_host_key: ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBQn/FKf5QAQSK8LkK6gs0ElEDGjC5Y6n1m6aao5bUQ4
   - issuer_url: https://id.example.com/o/staff/
     client_id: staff
     groups: [admins, platform]
@@ -1230,7 +1230,7 @@ access:
 		"subject_token_client_id":"agents",
 		"scopes":["openid","kubernetes"],
 		"kubernetes":[{"name":"eu","server":"https://eu.kube.example.com","audience":"kubernetes-eu"}],
-		"ssh":{"ca_url":"https://ca.example.com","audience":"ssh-ca","jump":"jump@ssh.example.com:2222","jump_host_key":"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExample"}
+		"ssh":{"ca_url":"https://ca.example.com","audience":"ssh-ca","jump":"jump@ssh.example.com:2222","jump_host_key":"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBQn/FKf5QAQSK8LkK6gs0ElEDGjC5Y6n1m6aao5bUQ4"}
 	}`
 	staff := `{
 		"issuer_url":"https://id.example.com/o/staff/",

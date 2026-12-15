@@ -159,6 +159,7 @@ CLI commands and groups include:
 - `schema`
 - `search`
 - `server`
+- `ssh` (SSH certificates: `ssh HOST.DOMAIN` gets a short-lived certificate for that host from the step-ca SSH CA in the access list and connects through its pinned jump host; `ssh cert` only gets the certificate; `ssh setup` writes an ssh config so plain ssh does the same; see `docs/ssh.md`)
 - `tracoor`
 - `upgrade`
 - `upload`
@@ -181,7 +182,7 @@ Installed CLI config lookup order:
 
 `panda init` creates `~/.config/panda/config.yaml` with `server.url`.
 
-Key config sections (`access`, for `panda kube login`, is described in `docs/kube.md`):
+Key config sections (`access`, for `panda kube login` and `panda ssh`, is described in `docs/kube.md` and `docs/ssh.md`):
 
 ```yaml
 server:

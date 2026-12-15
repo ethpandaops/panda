@@ -11,6 +11,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	cryptossh "golang.org/x/crypto/ssh"
 )
 
 // DefaultScope is requested on exchanges when an entry sets no scopes.
@@ -251,6 +253,12 @@ func validateSSH(at string, ssh SSH) error {
 	if ssh.Lifetime != "" {
 		if _, err := time.ParseDuration(ssh.Lifetime); err != nil {
 			errs = append(errs, fmt.Errorf("%s.lifetime: %w", at, err))
+		}
+	}
+
+	if ssh.JumpHostKey != "" {
+		if _, _, _, _, err := cryptossh.ParseAuthorizedKey([]byte(ssh.JumpHostKey)); err != nil {
+			errs = append(errs, fmt.Errorf("%s.jump_host_key is not an SSH public key such as \"ssh-ed25519 AAAA...\": %w", at, err))
 		}
 	}
 
