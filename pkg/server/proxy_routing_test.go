@@ -420,3 +420,40 @@ func TestInfrastructureJoinsEveryProxyAsTheCaller(t *testing.T) {
 		t.Fatalf("a proxy that refuses the caller must fail the request, got %d %s", rec.Code, rec.Body.String())
 	}
 }
+
+func TestInfrastructureLeavesOutInvalidListsAndEntriesSeveralProxiesList(t *testing.T) {
+	t.Parallel()
+
+	routes := []proxy.ClientRoute{
+		{Name: "first", Client: &routingProxyClient{url: "https://first.proxy", token: "first-token"}},
+		{Name: "second", Client: &routingProxyClient{url: "https://second.proxy", token: "second-token"}},
+		{Name: "invalid", Client: &routingProxyClient{url: "https://invalid.proxy", token: "invalid-token"}},
+	}
+
+	transport := &infrastructureTransport{
+		auth: map[string]string{},
+		responses: map[string]*recordingTransport{
+			"first.proxy": {body: `{"access":[
+				{"issuer_url":"https://id.example.com/","client_id":"people","kubernetes":[{"name":"eu","server":"https://eu.example.com","audience":"kubernetes-eu"}]},
+				{"issuer_url":"https://a.example.com/","client_id":"a","ssh":{"ca_url":"https://ca.example.com","audience":"ssh","domains":["lab"]}}]}`},
+			"second.proxy": {body: `{"access":[
+				{"issuer_url":"https://b.example.com/","client_id":"b","ssh":{"ca_url":"https://ca.example.com","audience":"ssh","domains":["lab"]}},
+				{"issuer_url":"https://c.example.com/","client_id":"c","kubernetes":[{"name":"us","server":"https://us.example.com","audience":"kubernetes-us"}]}]}`},
+			"invalid.proxy": {body: `{"access":[{"issuer_url":"http://id.example.com/","client_id":"other"}]}`},
+		},
+	}
+
+	rec := httptest.NewRecorder()
+	testRoutingService(t, transport, routes).handleAPIInfrastructure(rec, httptest.NewRequest(http.MethodGet, "/api/v1/infrastructure", nil))
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %q, want 200", rec.Code, rec.Body.String())
+	}
+
+	want := `{"access":[` +
+		`{"issuer_url":"https://id.example.com/","client_id":"people","kubernetes":[{"name":"eu","server":"https://eu.example.com","audience":"kubernetes-eu"}]},` +
+		`{"issuer_url":"https://c.example.com/","client_id":"c","kubernetes":[{"name":"us","server":"https://us.example.com","audience":"kubernetes-us"}]}]}`
+	if got := strings.TrimSpace(rec.Body.String()); got != want {
+		t.Fatalf("body = %s, want %s", got, want)
+	}
+}

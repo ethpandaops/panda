@@ -346,7 +346,7 @@ prometheus:
 # access:
 #   - issuer_url: "https://id.example.com/o/people/"
 #     client_id: "people"                       # device-flow sign-in for people
-#     groups: ["platform"]                      # served only to callers in one of these groups; leave out to serve everyone
+#     groups: ["platform"]                      # served only to callers in one of these groups; leave out to serve everyone, [] to serve no one
 #     scopes: ["openid"]
 #     kubernetes:
 #       - name: "prod-eu"

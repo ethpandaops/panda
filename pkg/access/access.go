@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -199,6 +200,55 @@ func domainOwner(owners map[string]string, domain string) (string, bool) {
 
 		domain = parent
 	}
+}
+
+// Join concatenates lists from separate sources, such as proxies. It drops
+// every entry that shares its issuer and client, a cluster name or an SSH
+// domain with an entry of another list, so no source can shadow another's
+// entries or make the joined list invalid.
+func Join(lists ...[]Entry) []Entry {
+	sources := make(map[string]map[int]bool)
+
+	for i, list := range lists {
+		for _, entry := range list {
+			for _, name := range entry.names() {
+				if sources[name] == nil {
+					sources[name] = make(map[int]bool)
+				}
+
+				sources[name][i] = true
+			}
+		}
+	}
+
+	joined := []Entry{}
+
+	for _, list := range lists {
+		for _, entry := range list {
+			shared := slices.ContainsFunc(entry.names(), func(name string) bool { return len(sources[name]) > 1 })
+			if !shared {
+				joined = append(joined, entry)
+			}
+		}
+	}
+
+	return joined
+}
+
+func (e Entry) names() []string {
+	names := []string{"client\n" + e.key()}
+
+	for _, cluster := range e.Kubernetes {
+		names = append(names, "cluster\n"+cluster.Name)
+	}
+
+	if e.SSH != nil {
+		for _, domain := range e.SSH.Domains {
+			names = append(names, "ssh\n"+strings.ToLower(domain))
+		}
+	}
+
+	return names
 }
 
 func overlay(base, override Entry) Entry {

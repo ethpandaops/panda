@@ -234,3 +234,38 @@ func TestValidate(t *testing.T) {
 	}
 	require.NoError(t, Validate([]Entry{loopback}), "plain http is fine on a loopback address")
 }
+
+func TestJoinDropsEntriesThatSeveralListsShare(t *testing.T) {
+	t.Parallel()
+
+	sshFor := func(domain string) *SSH {
+		return &SSH{CAURL: "https://ca.example.com", Audience: "ssh", Domains: []string{domain}}
+	}
+
+	unique := Entry{IssuerURL: "https://u.example.com/", ClientID: "u", Kubernetes: []Cluster{cluster("uniq", "https://uniq.example.com")}}
+	sameListTwice := []Entry{
+		{IssuerURL: "https://d1.example.com/", ClientID: "d1", SSH: sshFor("dup")},
+		{IssuerURL: "https://d2.example.com/", ClientID: "d2", SSH: sshFor("dup")},
+	}
+
+	joined := Join(
+		[]Entry{
+			{IssuerURL: "https://id.example.com/", ClientID: "people", Kubernetes: []Cluster{cluster("eu", "https://eu.example.com")}},
+			{IssuerURL: "https://a.example.com/", ClientID: "a", Kubernetes: []Cluster{cluster("shared", "https://a.example.com")}},
+			{IssuerURL: "https://s1.example.com/", ClientID: "s1", SSH: sshFor("lab")},
+		},
+		[]Entry{
+			{IssuerURL: "https://b.example.com/", ClientID: "b", Kubernetes: []Cluster{cluster("shared", "https://b.example.com")}},
+			{IssuerURL: "https://id.example.com", ClientID: "people", Kubernetes: []Cluster{cluster("us", "https://us.example.com")}},
+			{IssuerURL: "https://s2.example.com/", ClientID: "s2", SSH: sshFor("Lab")},
+			unique,
+		},
+		sameListTwice,
+		nil,
+	)
+
+	assert.Equal(t, append([]Entry{unique}, sameListTwice...), joined,
+		"entries sharing an issuer and client, a cluster or an SSH domain with another list are dropped from both")
+	require.NoError(t, Validate(joined))
+	assert.Equal(t, []Entry{}, Join())
+}
