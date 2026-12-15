@@ -131,7 +131,7 @@ MCP tools are exactly these three in every mode, with the same names, schemas, a
 - `query` — run a read operation from the catalog
 - `trigger` — run an operation with side effects, such as starting a workflow
 
-Do not add MCP tools. A new agent capability is a new entry in `operationCatalog` (`pkg/server/agent.go`) backed by a server operation, marked `Trigger` when it has side effects and with the resource a hosted connection needs (a datasource type, Ethereum nodes, workflows, or the `faucet` or `uploads` feature); agents find it with `search` and run it with `query` or `trigger`. Devnet service operations (`upgradoor.*`) are generated from the API specs in `specs/` (see `specs/README.md`), not written by hand. Deleting published uploads stays in the `panda` CLI, where it is confirmed interactively.
+Do not add MCP tools. A new agent capability is a new entry in `operationCatalog` (`pkg/server/agent.go`) backed by a server operation, marked `Trigger` when it has side effects and with the resource a hosted connection needs (a datasource type, Ethereum nodes, workflows, or the `faucet` or `uploads` feature); agents find it with `search` and run it with `query` or `trigger`. Devnet service operations (`spamoor.*`, `assertoor.*`, `upgradoor.*`) are generated from the API specs in `specs/` (see `specs/README.md`), not written by hand. Deleting published uploads stays in the `panda` CLI, where it is confirmed interactively.
 
 Who an agent acts for depends on the mode:
 - local (no `hosted:` config): the person running the server. Read and trigger are allowed, `trigger` is always listed, nothing is recorded, and operations run with the server's own proxy credentials. The local server also serves MCP resources.
@@ -140,7 +140,7 @@ Who an agent acts for depends on the mode:
 Module behavior is exposed through server operations, CLI commands, examples, resources, and search, and rendered content tells the reader which `panda` command to run. There are no per-module MCP tools.
 
 CLI commands and groups include:
-- `upgradoor` (`panda upgradoor <network> <command>`, generated from `specs/`)
+- `assertoor`, `spamoor`, `upgradoor` (`panda <service> <network> <command>`, generated from `specs/`)
 - `auth`
 - `benchmarkoor`
 - `block-archive`

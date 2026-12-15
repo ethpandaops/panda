@@ -5,4 +5,4 @@ package devnet
 import "github.com/ethpandaops/panda/modules/devnet/serviceapi"
 
 // Services are the devnet services panda generates commands and operations for.
-var Services = []serviceapi.Service{upgradoorAPI}
+var Services = []serviceapi.Service{assertoorAPI, spamoorAPI, upgradoorAPI}

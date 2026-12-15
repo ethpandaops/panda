@@ -1,0 +1,1924 @@
+# Synced from ethpandaops/assertoor@9c7cca52ffaaf47f44e638a85ceb216c01f76d04:pkg/web/api/docs/swagger.yaml by make sync-specs; DO NOT EDIT.
+components:
+    schemas:
+        helper.RawMessage:
+            type: object
+        playbooklibrary.FolderEntry:
+            properties:
+                description:
+                    type: string
+                name:
+                    type: string
+                path:
+                    type: string
+            type: object
+        playbooklibrary.IndexResponse:
+            properties:
+                base_url:
+                    type: string
+                folders:
+                    items:
+                        $ref: '#/components/schemas/playbooklibrary.FolderEntry'
+                    type: array
+                generated:
+                    type: string
+                index_url:
+                    type: string
+                playbooks:
+                    items:
+                        $ref: '#/components/schemas/playbooklibrary.PlaybookEntry'
+                    type: array
+            type: object
+        playbooklibrary.PlaybookEntry:
+            properties:
+                description:
+                    type: string
+                file:
+                    type: string
+                id:
+                    type: string
+                name:
+                    type: string
+                tags:
+                    items:
+                        type: string
+                    type: array
+                timeout:
+                    type: string
+                version:
+                    type: string
+            type: object
+        tasks.TaskDescriptorAPI:
+            properties:
+                aliases:
+                    items:
+                        type: string
+                    type: array
+                category:
+                    type: string
+                configSchema:
+                    items:
+                        type: integer
+                    type: array
+                description:
+                    type: string
+                name:
+                    type: string
+                outputs:
+                    items:
+                        $ref: '#/components/schemas/types.TaskOutputDefinition'
+                    type: array
+            type: object
+        types.TaskOutputDefinition:
+            properties:
+                description:
+                    type: string
+                name:
+                    type: string
+                type:
+                    type: string
+            type: object
+        types.TestSchedule:
+            properties:
+                cron:
+                    items:
+                        type: string
+                    type: array
+                skipQueue:
+                    type: boolean
+                startup:
+                    type: boolean
+            type: object
+        types.TestStatus:
+            enum:
+                - pending
+                - running
+                - success
+                - failure
+                - skipped
+                - aborted
+            type: string
+            x-enum-varnames:
+                - TestStatusPending
+                - TestStatusRunning
+                - TestStatusSuccess
+                - TestStatusFailure
+                - TestStatusSkipped
+                - TestStatusAborted
+        web_api.ClientResponse:
+            properties:
+                cl_error:
+                    type: string
+                cl_head_root:
+                    type: string
+                cl_head_slot:
+                    type: integer
+                cl_ready:
+                    type: boolean
+                cl_refresh:
+                    type: string
+                cl_status:
+                    type: string
+                cl_type:
+                    type: integer
+                cl_version:
+                    type: string
+                el_error:
+                    type: string
+                el_head_hash:
+                    type: string
+                el_head_number:
+                    type: integer
+                el_ready:
+                    type: boolean
+                el_refresh:
+                    type: string
+                el_status:
+                    type: string
+                el_type:
+                    type: integer
+                el_version:
+                    type: string
+                index:
+                    type: integer
+                name:
+                    type: string
+            type: object
+        web_api.GetClientsResponse:
+            properties:
+                client_count:
+                    type: integer
+                clients:
+                    items:
+                        $ref: '#/components/schemas/web_api.ClientResponse'
+                    type: array
+            type: object
+        web_api.GetGlobalVariablesResponse:
+            properties:
+                names:
+                    items:
+                        type: string
+                    type: array
+            type: object
+        web_api.GetLogsResponse:
+            properties:
+                log:
+                    items:
+                        $ref: '#/components/schemas/web_api.LogEntry'
+                    type: array
+            type: object
+        web_api.GetPlaybookLibraryCheckResponse:
+            properties:
+                local_name:
+                    type: string
+                local_test_id:
+                    type: string
+                local_yaml:
+                    type: string
+                remote_id:
+                    type: string
+                remote_name:
+                    type: string
+                remote_url:
+                    type: string
+                remote_yaml:
+                    type: string
+                state:
+                    type: string
+            type: object
+        web_api.GetTestNextRunEntry:
+            properties:
+                expression:
+                    type: string
+                next:
+                    type: integer
+            type: object
+        web_api.GetTestNextRunEntryEarliest:
+            properties:
+                expression:
+                    type: string
+                next:
+                    type: integer
+            type: object
+        web_api.GetTestNextRunResponse:
+            properties:
+                earliest:
+                    $ref: '#/components/schemas/web_api.GetTestNextRunEntryEarliest'
+                entries:
+                    items:
+                        $ref: '#/components/schemas/web_api.GetTestNextRunEntry'
+                    type: array
+                test_id:
+                    type: string
+            type: object
+        web_api.GetTestQueueEntry:
+            properties:
+                name:
+                    type: string
+                run_id:
+                    type: integer
+                status:
+                    $ref: '#/components/schemas/types.TestStatus'
+                test_id:
+                    type: string
+            type: object
+        web_api.GetTestQueueResponse:
+            properties:
+                queue:
+                    items:
+                        $ref: '#/components/schemas/web_api.GetTestQueueEntry'
+                    type: array
+            type: object
+        web_api.GetTestResponse:
+            properties:
+                basePath:
+                    type: string
+                config:
+                    additionalProperties: {}
+                    type: object
+                configVars:
+                    additionalProperties:
+                        type: string
+                    type: object
+                description:
+                    type: string
+                id:
+                    type: string
+                name:
+                    type: string
+                schedule:
+                    $ref: '#/components/schemas/types.TestSchedule'
+                source:
+                    type: string
+                tags:
+                    items:
+                        type: string
+                    type: array
+                timeout:
+                    type: integer
+                vars:
+                    additionalProperties: {}
+                    description: Config with global vars merged in
+                    type: object
+                version:
+                    type: string
+            type: object
+        web_api.GetTestRunDetailedTask:
+            properties:
+                completed:
+                    type: boolean
+                config_yaml:
+                    type: string
+                index:
+                    type: integer
+                log:
+                    items:
+                        $ref: '#/components/schemas/web_api.GetTestRunDetailedTaskLog'
+                    type: array
+                name:
+                    type: string
+                parent_index:
+                    type: integer
+                progress:
+                    type: number
+                progress_message:
+                    type: string
+                result:
+                    type: string
+                result_error:
+                    type: string
+                result_files:
+                    items:
+                        $ref: '#/components/schemas/web_api.GetTestRunTaskResult'
+                    type: array
+                result_yaml:
+                    type: string
+                run_concurrent:
+                    type: boolean
+                runtime:
+                    type: integer
+                start_time:
+                    type: integer
+                started:
+                    type: boolean
+                status:
+                    type: string
+                stop_time:
+                    type: integer
+                timeout:
+                    type: integer
+                title:
+                    type: string
+            type: object
+        web_api.GetTestRunDetailedTaskLog:
+            properties:
+                data:
+                    additionalProperties:
+                        type: string
+                    type: object
+                datalen:
+                    type: integer
+                level:
+                    type: string
+                msg:
+                    type: string
+                time:
+                    type: string
+            type: object
+        web_api.GetTestRunDetailsResponse:
+            properties:
+                name:
+                    type: string
+                run_id:
+                    type: integer
+                start_time:
+                    type: integer
+                status:
+                    $ref: '#/components/schemas/types.TestStatus'
+                stop_time:
+                    type: integer
+                tasks:
+                    items:
+                        $ref: '#/components/schemas/web_api.GetTestRunDetailedTask'
+                    type: array
+                test_id:
+                    type: string
+            type: object
+        web_api.GetTestRunResponse:
+            properties:
+                name:
+                    type: string
+                run_id:
+                    type: integer
+                start_time:
+                    type: integer
+                status:
+                    $ref: '#/components/schemas/types.TestStatus'
+                stop_time:
+                    type: integer
+                tasks:
+                    items:
+                        $ref: '#/components/schemas/web_api.GetTestRunTask'
+                    type: array
+                test_id:
+                    type: string
+            type: object
+        web_api.GetTestRunTask:
+            properties:
+                completed:
+                    type: boolean
+                index:
+                    type: integer
+                name:
+                    type: string
+                parent_index:
+                    type: integer
+                result:
+                    type: string
+                result_error:
+                    type: string
+                result_files:
+                    items:
+                        $ref: '#/components/schemas/web_api.GetTestRunTaskResult'
+                    type: array
+                run_concurrent:
+                    type: boolean
+                runtime:
+                    type: integer
+                start_time:
+                    type: integer
+                started:
+                    type: boolean
+                status:
+                    type: string
+                stop_time:
+                    type: integer
+                timeout:
+                    type: integer
+                title:
+                    type: string
+            type: object
+        web_api.GetTestRunTaskResult:
+            properties:
+                index:
+                    type: integer
+                name:
+                    type: string
+                size:
+                    type: integer
+                type:
+                    type: string
+                url:
+                    type: string
+            type: object
+        web_api.GetTestRunsResponse:
+            properties:
+                name:
+                    type: string
+                run_id:
+                    type: integer
+                start_time:
+                    type: integer
+                status:
+                    $ref: '#/components/schemas/types.TestStatus'
+                stop_time:
+                    type: integer
+                test_id:
+                    type: string
+            type: object
+        web_api.GetTestYamlResponse:
+            properties:
+                source:
+                    type: string
+                yaml:
+                    type: string
+            type: object
+        web_api.GetTestsResponse:
+            properties:
+                basePath:
+                    type: string
+                description:
+                    type: string
+                id:
+                    type: string
+                name:
+                    type: string
+                source:
+                    type: string
+                tags:
+                    items:
+                        type: string
+                    type: array
+                version:
+                    type: string
+            type: object
+        web_api.GetVersionResponse:
+            properties:
+                release:
+                    type: string
+                version:
+                    type: string
+            type: object
+        web_api.LogEntry:
+            properties:
+                data:
+                    additionalProperties:
+                        type: string
+                    type: object
+                datalen:
+                    type: integer
+                level:
+                    type: integer
+                msg:
+                    type: string
+                tidx:
+                    type: integer
+                time:
+                    type: string
+            type: object
+        web_api.NetworkStatusResponse:
+            properties:
+                chain_id:
+                    type: integer
+                cl_ready_count:
+                    type: integer
+                client_count:
+                    type: integer
+                current_epoch:
+                    type: integer
+                current_slot:
+                    type: integer
+                el_head_hash:
+                    type: string
+                el_head_number:
+                    type: integer
+                el_ready_count:
+                    type: integer
+                finalized_epoch:
+                    type: integer
+                finalized_root:
+                    type: string
+                genesis_time:
+                    type: integer
+                head_root:
+                    type: string
+                head_slot:
+                    type: integer
+                justified_epoch:
+                    type: integer
+                justified_root:
+                    type: string
+                network_name:
+                    type: string
+                slot_duration_ms:
+                    type: integer
+                slots_per_epoch:
+                    type: integer
+                tests_queued:
+                    type: integer
+                tests_running:
+                    type: integer
+            type: object
+        web_api.PostTestRunCancelRequest:
+            properties:
+                skip_cleanup:
+                    type: boolean
+            type: object
+        web_api.PostTestRunCancelResponse:
+            properties:
+                name:
+                    type: string
+                run_id:
+                    type: integer
+                status:
+                    type: string
+                test_id:
+                    type: string
+            type: object
+        web_api.PostTestRunsDeleteRequest:
+            properties:
+                test_runs:
+                    items:
+                        type: integer
+                    type: array
+            type: object
+        web_api.PostTestRunsDeleteResponse:
+            properties:
+                deleted:
+                    items:
+                        type: integer
+                    type: array
+                errors:
+                    items:
+                        type: string
+                    type: array
+            type: object
+        web_api.PostTestRunsScheduleRequest:
+            properties:
+                allow_duplicate:
+                    type: boolean
+                config:
+                    additionalProperties: {}
+                    type: object
+                queue:
+                    allOf:
+                        - $ref: '#/components/schemas/web_api.ScheduleQueueOption'
+                    description: |-
+                        Queue is the modern (v2) way of expressing where the new test
+                        should slot relative to the runner's pending queue. When unset
+                        the request falls back to SkipQueue. See ScheduleQueueOption.
+                skip_queue:
+                    description: |-
+                        SkipQueue is the legacy boolean that drove "off-queue parallel
+                        execution". Kept for backward compatibility — when Queue is
+                        supplied it wins; otherwise we fall through to this field.
+
+                        Deprecated: use Queue with mode="immediate".
+                    type: boolean
+                test_id:
+                    type: string
+            type: object
+        web_api.PostTestRunsScheduleResponse:
+            properties:
+                config:
+                    additionalProperties: {}
+                    type: object
+                name:
+                    type: string
+                run_id:
+                    type: integer
+                test_id:
+                    type: string
+            type: object
+        web_api.PostTestsDeleteRequest:
+            properties:
+                tests:
+                    items:
+                        type: string
+                    type: array
+            type: object
+        web_api.PostTestsDeleteResponse:
+            properties:
+                deleted:
+                    items:
+                        type: string
+                    type: array
+                errors:
+                    items:
+                        type: string
+                    type: array
+            type: object
+        web_api.PostTestsRegisterExternalRequest:
+            properties:
+                config:
+                    additionalProperties: true
+                    type: object
+                configVars:
+                    additionalProperties:
+                        type: string
+                    type: object
+                file:
+                    type: string
+                name:
+                    type: string
+                schedule:
+                    $ref: '#/components/schemas/types.TestSchedule'
+                timeout:
+                    type: integer
+            type: object
+        web_api.PostTestsRegisterExternalResponse:
+            properties:
+                config:
+                    additionalProperties: {}
+                    type: object
+                name:
+                    type: string
+                test_id:
+                    type: string
+            type: object
+        web_api.PostTestsRegisterRequest:
+            properties:
+                cleanupTasks:
+                    items:
+                        $ref: '#/components/schemas/helper.RawMessage'
+                    type: array
+                config:
+                    additionalProperties: true
+                    type: object
+                configVars:
+                    additionalProperties:
+                        type: string
+                    type: object
+                id:
+                    type: string
+                name:
+                    type: string
+                schedule:
+                    $ref: '#/components/schemas/types.TestSchedule'
+                tasks:
+                    items:
+                        $ref: '#/components/schemas/helper.RawMessage'
+                    type: array
+                timeout:
+                    type: string
+            type: object
+        web_api.PostTestsRegisterResponse:
+            properties:
+                config:
+                    additionalProperties: {}
+                    type: object
+                name:
+                    type: string
+                test_id:
+                    type: string
+            type: object
+        web_api.PutTestScheduleRequest:
+            properties:
+                schedule:
+                    allOf:
+                        - $ref: '#/components/schemas/types.TestSchedule'
+                    description: Schedule is the new schedule. May be null to clear.
+            type: object
+        web_api.Response:
+            properties:
+                data: {}
+                status:
+                    type: string
+            type: object
+        web_api.ScheduleQueueMode:
+            enum:
+                - immediate
+                - end
+                - after
+            type: string
+            x-enum-varnames:
+                - ScheduleQueueModeImmediate
+                - ScheduleQueueModeEnd
+                - ScheduleQueueModeAfter
+        web_api.ScheduleQueueOption:
+            properties:
+                after_run_id:
+                    description: |-
+                        AfterRunID is honoured only when Mode == "after". The new test
+                        is placed immediately after that run in the pending queue. If
+                        the referenced run is no longer queued the request silently
+                        falls back to "append to end".
+                    type: integer
+                mode:
+                    $ref: '#/components/schemas/web_api.ScheduleQueueMode'
+            type: object
+info:
+    contact: {}
+    description: API for querying information about Assertoor tests
+    title: Assertoor API Documentation
+    version: "1.0"
+openapi: 3.0.3
+paths:
+    /api/v1/clients:
+        get:
+            description: Returns the list of configured consensus and execution layer clients with their current status.
+            operationId: getClients
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                allOf:
+                                    - $ref: '#/components/schemas/web_api.Response'
+                                    - properties:
+                                        data:
+                                            $ref: '#/components/schemas/web_api.GetClientsResponse'
+                                      type: object
+                    description: Success
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/web_api.Response'
+                    description: Failure
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/web_api.Response'
+                    description: Server Error
+            summary: Get list of configured clients
+            tags:
+                - Client
+    /api/v1/dashboard_config:
+        get:
+            description: |-
+                Returns the persisted dashboard layout (JSON blob).
+                Public read; mutations are auth-gated via PUT.
+                Returns 204 when no config has been saved yet — the
+                UI falls back to a built-in default in that case.
+            operationId: getDashboardConfig
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                items:
+                                    type: integer
+                                type: array
+                    description: Dashboard config JSON
+                "204":
+                    description: No config persisted yet
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/web_api.Response'
+                    description: Server Error
+            summary: Get the active dashboard config
+            tags:
+                - Dashboard
+        put:
+            description: |-
+                Auth-required. Persists the supplied JSON blob as the
+                active dashboard layout. The body is treated as
+                opaque — the server only checks that it parses as
+                valid JSON; semantic validation lives in the client.
+            operationId: putDashboardConfig
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/web_api.Response'
+                    description: Saved
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/web_api.Response'
+                    description: Bad Request
+                "401":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/web_api.Response'
+                    description: Unauthorized
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/web_api.Response'
+                    description: Server Error
+            summary: Replace the active dashboard config
+            tags:
+                - Dashboard
+    /api/v1/global_variables:
+        get:
+            description: Returns the names of all configured global variables. Values are not included as they may contain sensitive data.
+            operationId: getGlobalVariables
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                allOf:
+                                    - $ref: '#/components/schemas/web_api.Response'
+                                    - properties:
+                                        data:
+                                            $ref: '#/components/schemas/web_api.GetGlobalVariablesResponse'
+                                      type: object
+                    description: Success
+                "401":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/web_api.Response'
+                    description: Unauthorized
+            summary: Get global variable names
+            tags:
+                - Config
+    /api/v1/logs/{since}:
+        get:
+            description: Returns application-level logs from the coordinator. Protected endpoint - requires authentication unless auth is disabled.
+            parameters:
+                - description: Log index to start from (0 for all)
+                  in: path
+                  name: since
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                allOf:
+                                    - $ref: '#/components/schemas/web_api.Response'
+                                    - properties:
+                                        data:
+                                            $ref: '#/components/schemas/web_api.GetLogsResponse'
+                                      type: object
+                    description: Success
+                "401":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/web_api.Response'
+                    description: Unauthorized
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/web_api.Response'
+                    description: Server Error
+            summary: Get application logs
+            tags:
+                - Logs
+    /api/v1/network_status:
+        get:
+            description: |-
+                Aggregated snapshot of the chain (head, finalized,
+                justified, current slot/epoch) and the orchestration
+                state (client readiness counts, test queue depth).
+                Powers the dashboard `network_status` tile.
+            operationId: getNetworkStatus
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                allOf:
+                                    - $ref: '#/components/schemas/web_api.Response'
+                                    - properties:
+                                        data:
+                                            $ref: '#/components/schemas/web_api.NetworkStatusResponse'
+                                      type: object
+                    description: Success
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/web_api.Response'
+                    description: Server Error
+            summary: Get a network-wide status snapshot
+            tags:
+                - Network
+    /api/v1/playbook_library:
+        get:
+            description: |-
+                Returns the index of playbooks available from the configured upstream
+                (default: ethpandaops/assertoor master). The response includes the
+                resolved base URL used to fetch individual playbooks and the folder
+                metadata harvested from `_header.yaml` files.
+                The index is cached server-side; a stale copy is served if a refresh fails.
+            operationId: getPlaybookLibrary
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                allOf:
+                                    - $ref: '#/components/schemas/web_api.Response'
+                                    - properties:
+                                        data:
+                                            $ref: '#/components/schemas/playbooklibrary.IndexResponse'
+                                      type: object
+                    description: Success
+                "404":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/web_api.Response'
+                    description: Library disabled
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/web_api.Response'
+                    description: Server Error
+            summary: Get the published playbook library index
+            tags:
+                - PlaybookLibrary
+    /api/v1/playbook_library/check:
+        get:
+            description: |-
+                Fetches the remote YAML for the given library file and compares it
+                against any locally registered test with the same id. The response
+                tells the caller whether to register fresh (absent), skip registration
+                and run the existing test (same), or warn before overwriting (different).
+                Requires authentication because the response includes local YAML which
+                may contain sensitive configuration.
+            operationId: getPlaybookLibraryCheck
+            parameters:
+                - description: Library file path (e.g. stable/stability-check.yaml)
+                  in: query
+                  name: file
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                allOf:
+                                    - $ref: '#/components/schemas/web_api.Response'
+                                    - properties:
+                                        data:
+                                            $ref: '#/components/schemas/web_api.GetPlaybookLibraryCheckResponse'
+                                      type: object
+                    description: Success
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/web_api.Response'
+                    description: Bad Request
+                "401":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/web_api.Response'
+                    description: Unauthorized
+                "404":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/web_api.Response'
+                    description: Library disabled or file not in index
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/web_api.Response'
+                    description: Server Error
+            summary: Compare a library playbook against the locally-registered copy
+            tags:
+                - PlaybookLibrary
+    /api/v1/task_descriptor/{name}:
+        get:
+            description: Returns a single task descriptor by name with its JSON schema
+            parameters:
+                - description: Task name
+                  in: path
+                  name: name
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                allOf:
+                                    - $ref: '#/components/schemas/web_api.Response'
+                                    - properties:
+                                        data:
+                                            $ref: '#/components/schemas/tasks.TaskDescriptorAPI'
+                                      type: object
+                    description: OK
+                "404":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/web_api.Response'
+                    description: Not Found
+            summary: Get a specific task descriptor
+            tags:
+                - Task
+    /api/v1/task_descriptors:
+        get:
+            description: Returns a list of all available task descriptors with their JSON schemas
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                allOf:
+                                    - $ref: '#/components/schemas/web_api.Response'
+                                    - properties:
+                                        data:
+                                            items:
+                                                $ref: '#/components/schemas/tasks.TaskDescriptorAPI'
+                                            type: array
+                                      type: object
+                    description: OK
+            summary: Get all task descriptors
+            tags:
+                - Task
+    /api/v1/test/{testId}:
+        get:
+            description: Returns the test definition with given ID.
+            operationId: getTest
+            parameters:
+                - description: ID of the test definition to get details for
+                  in: path
+                  name: testId
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                allOf:
+                                    - $ref: '#/components/schemas/web_api.Response'
+                                    - properties:
+                                        data:
+                                            $ref: '#/components/schemas/web_api.GetTestResponse'
+                                      type: object
+                    description: Success
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/web_api.Response'
+                    description: Failure
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/web_api.Response'
+                    description: Server Error
+            summary: Get test definition by test ID
+            tags:
+                - Test
+    /api/v1/test/{testId}/latest_result:
+        get:
+            description: |-
+                Walks recent runs of the test (newest first) and returns
+                the first $ASSERTOOR_TEST_RESULT markdown blob found.
+                Returns 200 with metadata in headers (X-Run-Id, X-Run-Status,
+                X-Run-Start-Time) and the markdown as the body.
+                When ?meta=1 is set, returns a JSON envelope instead
+                (handy for tile fetchers that want one round-trip).
+            operationId: getTestLatestResult
+            parameters:
+                - description: Test ID
+                  in: path
+                  name: testId
+                  required: true
+                  schema:
+                    type: string
+                - description: Set to 1 to receive a JSON envelope
+                  in: query
+                  name: meta
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                type: string
+                        text/markdown:
+                            schema:
+                                type: string
+                    description: Markdown body
+                "204":
+                    description: No result available across recent runs
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/web_api.Response'
+                        text/markdown:
+                            schema:
+                                $ref: '#/components/schemas/web_api.Response'
+                    description: Bad Request
+                "404":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/web_api.Response'
+                        text/markdown:
+                            schema:
+                                $ref: '#/components/schemas/web_api.Response'
+                    description: Test not found
+            summary: Get the latest run-level result markdown for a test
+            tags:
+                - Test
+    /api/v1/test/{testId}/next_run:
+        get:
+            description: |-
+                Walks each cron expression on the test's schedule
+                and returns the next firing time per expression plus
+                the overall earliest one. Empty when the test has no
+                cron schedule.
+            operationId: getTestNextRun
+            parameters:
+                - description: Test ID
+                  in: path
+                  name: testId
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                allOf:
+                                    - $ref: '#/components/schemas/web_api.Response'
+                                    - properties:
+                                        data:
+                                            $ref: '#/components/schemas/web_api.GetTestNextRunResponse'
+                                      type: object
+                    description: Success
+                "404":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/web_api.Response'
+                    description: Test not found
+            summary: Get the next planned cron firings for a test
+            tags:
+                - Test
+    /api/v1/test/{testId}/schedule:
+        put:
+            description: |-
+                Auth-required. Replaces the schedule (cron + startup
+                + skipQueue) for a registered test. Cron expressions
+                are validated up-front; invalid input rejects the
+                whole request without changing state.
+            operationId: putTestSchedule
+            parameters:
+                - description: Test ID
+                  in: path
+                  name: testId
+                  required: true
+                  schema:
+                    type: string
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/web_api.PutTestScheduleRequest'
+                description: New schedule
+                required: true
+                x-originalParamName: body
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/web_api.Response'
+                    description: Saved
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/web_api.Response'
+                    description: Bad Request
+                "401":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/web_api.Response'
+                    description: Unauthorized
+                "404":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/web_api.Response'
+                    description: Test not found
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/web_api.Response'
+                    description: Server Error
+            summary: Update a test's run schedule
+            tags:
+                - Test
+    /api/v1/test/{testId}/yaml:
+        get:
+            description: Returns the full YAML source for a test definition. For API-registered tests, returns the stored YAML. For external tests referenced by file/URL, loads and returns the content from the original source. Requires authentication as YAML may contain sensitive configuration.
+            operationId: getTestYaml
+            parameters:
+                - description: ID of the test definition to get YAML for
+                  in: path
+                  name: testId
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                allOf:
+                                    - $ref: '#/components/schemas/web_api.Response'
+                                    - properties:
+                                        data:
+                                            $ref: '#/components/schemas/web_api.GetTestYamlResponse'
+                                      type: object
+                    description: Success
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/web_api.Response'
+                    description: Failure
+                "401":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/web_api.Response'
+                    description: Unauthorized
+                "404":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/web_api.Response'
+                    description: Not Found
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/web_api.Response'
+                    description: Server Error
+            summary: Get test YAML source by test ID
+            tags:
+                - Test
+    /api/v1/test_queue:
+        get:
+            description: |-
+                Returns the pending test queue in execution order
+                plus any currently running tests at the head. Used
+                by the StartTestModal's QueuePicker to let users
+                slot a new run at a chosen position.
+            operationId: getTestQueue
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                allOf:
+                                    - $ref: '#/components/schemas/web_api.Response'
+                                    - properties:
+                                        data:
+                                            $ref: '#/components/schemas/web_api.GetTestQueueResponse'
+                                      type: object
+                    description: Success
+            summary: Get the current test runner queue
+            tags:
+                - TestRun
+    /api/v1/test_run/{runId}:
+        get:
+            description: Returns the run details with given ID. Includes a summary and a list of task with limited details
+            operationId: getTestRun
+            parameters:
+                - description: ID of the test run to get details for
+                  in: path
+                  name: runId
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                allOf:
+                                    - $ref: '#/components/schemas/web_api.Response'
+                                    - properties:
+                                        data:
+                                            $ref: '#/components/schemas/web_api.GetTestRunResponse'
+                                      type: object
+                    description: Success
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/web_api.Response'
+                    description: Failure
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/web_api.Response'
+                    description: Server Error
+            summary: Get test run by run ID
+            tags:
+                - TestRun
+    /api/v1/test_run/{runId}/cancel:
+        post:
+            description: Returns the test/run id & status of the cancelled test.
+            operationId: postTestRunCancel
+            parameters:
+                - description: ID of the test run to cancel
+                  in: path
+                  name: runId
+                  required: true
+                  schema:
+                    type: string
+            requestBody:
+                content:
+                    '*/*':
+                        schema:
+                            $ref: '#/components/schemas/web_api.PostTestRunCancelRequest'
+                description: Test cancellation options
+                required: true
+                x-originalParamName: cancelOptions
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                allOf:
+                                    - $ref: '#/components/schemas/web_api.Response'
+                                    - properties:
+                                        data:
+                                            $ref: '#/components/schemas/web_api.PostTestRunCancelResponse'
+                                      type: object
+                    description: Success
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/web_api.Response'
+                    description: Failure
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/web_api.Response'
+                    description: Server Error
+            summary: Cancel test run by test ID
+            tags:
+                - TestRun
+    /api/v1/test_run/{runId}/details:
+        get:
+            description: Returns the run details with given ID. Includes a summary and a list of task with all details (incl. logs & task configurations)
+            operationId: getTestRunDetails
+            parameters:
+                - description: ID of the test run to get details for
+                  in: path
+                  name: runId
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                allOf:
+                                    - $ref: '#/components/schemas/web_api.Response'
+                                    - properties:
+                                        data:
+                                            $ref: '#/components/schemas/web_api.GetTestRunDetailsResponse'
+                                      type: object
+                    description: Success
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/web_api.Response'
+                    description: Failure
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/web_api.Response'
+                    description: Server Error
+            summary: Get detailed test run by run ID
+            tags:
+                - TestRun
+    /api/v1/test_run/{runId}/result:
+        get:
+            description: |-
+                Returns the markdown blob that tasks have collectively
+                written to $ASSERTOOR_TEST_RESULT during the run, if any.
+                Rendered by the UI as the run's prominent Result panel.
+            operationId: getTestRunResult
+            parameters:
+                - description: ID of the test run
+                  in: path
+                  name: runId
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                type: string
+                        text/markdown:
+                            schema:
+                                type: string
+                    description: Markdown body
+                "204":
+                    description: No result set for this run
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/web_api.Response'
+                        text/markdown:
+                            schema:
+                                $ref: '#/components/schemas/web_api.Response'
+                    description: Bad Request
+                "404":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/web_api.Response'
+                        text/markdown:
+                            schema:
+                                $ref: '#/components/schemas/web_api.Response'
+                    description: Test run not found
+            summary: Get the run-level result markdown
+            tags:
+                - TestRun
+    /api/v1/test_run/{runId}/status:
+        get:
+            description: Returns the run status with given ID.
+            operationId: getTestRunStatus
+            parameters:
+                - description: ID of the test run to get the status for
+                  in: path
+                  name: runId
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                allOf:
+                                    - $ref: '#/components/schemas/web_api.Response'
+                                    - properties:
+                                        data:
+                                            type: string
+                                      type: object
+                    description: Success
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/web_api.Response'
+                    description: Failure
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/web_api.Response'
+                    description: Server Error
+            summary: Get test run status by run ID
+            tags:
+                - TestRun
+    /api/v1/test_run/{runId}/task/{taskIndex}/details:
+        get:
+            description: Returns the task details with given run ID and task index. Includes full log, configuration and result variables (unless security trimmed).
+            operationId: getTestRunTaskDetails
+            parameters:
+                - description: ID of the test run
+                  in: path
+                  name: runId
+                  required: true
+                  schema:
+                    type: string
+                - description: Index of the task to get details for
+                  in: path
+                  name: taskIndex
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                allOf:
+                                    - $ref: '#/components/schemas/web_api.Response'
+                                    - properties:
+                                        data:
+                                            $ref: '#/components/schemas/web_api.GetTestRunDetailedTask'
+                                      type: object
+                    description: Success
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/web_api.Response'
+                    description: Bad Request
+                "404":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/web_api.Response'
+                    description: Not Found
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/web_api.Response'
+                    description: Server Error
+            summary: Get detailed task of a given test run
+            tags:
+                - TestRun
+    /api/v1/test_run/{runId}/task/{taskIndex}/result/{resultType}/{fileId}:
+        get:
+            description: Returns a specific result file from a task. Requires authentication as results may contain sensitive data.
+            operationId: getTaskResult
+            parameters:
+                - description: ID of the test run
+                  in: path
+                  name: runId
+                  required: true
+                  schema:
+                    type: string
+                - description: ID of the task
+                  in: path
+                  name: taskId
+                  required: true
+                  schema:
+                    type: string
+                - description: Type of file to return (summary, result, ...)
+                  in: path
+                  name: resultType
+                  required: true
+                  schema:
+                    type: string
+                - description: Index or name of the result file
+                  in: path
+                  name: fileId
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    content:
+                        application/octet-stream:
+                            schema:
+                                format: binary
+                                type: string
+                    description: Success
+                "400":
+                    content:
+                        application/octet-stream:
+                            schema:
+                                $ref: '#/components/schemas/web_api.Response'
+                    description: Bad Request
+                "401":
+                    content:
+                        application/octet-stream:
+                            schema:
+                                $ref: '#/components/schemas/web_api.Response'
+                    description: Unauthorized
+                "404":
+                    content:
+                        application/octet-stream:
+                            schema:
+                                $ref: '#/components/schemas/web_api.Response'
+                    description: Not Found
+                "500":
+                    content:
+                        application/octet-stream:
+                            schema:
+                                $ref: '#/components/schemas/web_api.Response'
+                    description: Server Error
+            summary: Get task result file
+            tags:
+                - TestRun
+    /api/v1/test_runs:
+        get:
+            description: Returns a list of all test runs.
+            operationId: getTestRuns
+            parameters:
+                - description: Return test runs for this test ID only
+                  in: query
+                  name: test_id
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                allOf:
+                                    - $ref: '#/components/schemas/web_api.Response'
+                                    - properties:
+                                        data:
+                                            items:
+                                                $ref: '#/components/schemas/web_api.GetTestRunsResponse'
+                                            type: array
+                                      type: object
+                    description: Success
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/web_api.Response'
+                    description: Failure
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/web_api.Response'
+                    description: Server Error
+            summary: Get list of test runs
+            tags:
+                - TestRun
+    /api/v1/test_runs/delete:
+        post:
+            description: Deletes test runs
+            operationId: postTestRunsDelete
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/web_api.PostTestRunsDeleteRequest'
+                    application/yaml:
+                        schema:
+                            $ref: '#/components/schemas/web_api.PostTestRunsDeleteRequest'
+                description: Test configuration (json or yaml)
+                required: true
+                x-originalParamName: testConfig
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                allOf:
+                                    - $ref: '#/components/schemas/web_api.Response'
+                                    - properties:
+                                        data:
+                                            $ref: '#/components/schemas/web_api.PostTestRunsDeleteResponse'
+                                      type: object
+                    description: Success
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/web_api.Response'
+                    description: Failure
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/web_api.Response'
+                    description: Server Error
+            summary: Delete test runs
+            tags:
+                - TestRun
+    /api/v1/test_runs/schedule:
+        post:
+            description: Returns the test & run id of the scheduled test execution.
+            operationId: postTestRunsSchedule
+            requestBody:
+                content:
+                    '*/*':
+                        schema:
+                            $ref: '#/components/schemas/web_api.PostTestRunsScheduleRequest'
+                description: Rest run options
+                required: true
+                x-originalParamName: runOptions
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                allOf:
+                                    - $ref: '#/components/schemas/web_api.Response'
+                                    - properties:
+                                        data:
+                                            $ref: '#/components/schemas/web_api.PostTestRunsScheduleResponse'
+                                      type: object
+                    description: Success
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/web_api.Response'
+                    description: Failure
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/web_api.Response'
+                    description: Server Error
+            summary: Schedule new test run by test ID
+            tags:
+                - TestRun
+    /api/v1/tests:
+        get:
+            description: Returns the list of test definitions. These test definitions can be used to create new test runs and are supplied via the assertoor configuration.
+            operationId: getTests
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                allOf:
+                                    - $ref: '#/components/schemas/web_api.Response'
+                                    - properties:
+                                        data:
+                                            items:
+                                                $ref: '#/components/schemas/web_api.GetTestsResponse'
+                                            type: array
+                                      type: object
+                    description: Success
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/web_api.Response'
+                    description: Failure
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/web_api.Response'
+                    description: Server Error
+            summary: Get list of test definitions
+            tags:
+                - Test
+    /api/v1/tests/delete:
+        post:
+            description: Deletes tests
+            operationId: postTestsDelete
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/web_api.PostTestsDeleteRequest'
+                    application/yaml:
+                        schema:
+                            $ref: '#/components/schemas/web_api.PostTestsDeleteRequest'
+                description: Test configuration (json or yaml)
+                required: true
+                x-originalParamName: testConfig
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                allOf:
+                                    - $ref: '#/components/schemas/web_api.Response'
+                                    - properties:
+                                        data:
+                                            $ref: '#/components/schemas/web_api.PostTestsDeleteResponse'
+                                      type: object
+                    description: Success
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/web_api.Response'
+                    description: Failure
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/web_api.Response'
+                    description: Server Error
+            summary: Delete tests
+            tags:
+                - Test
+    /api/v1/tests/register:
+        post:
+            description: Returns the test id and name of the added test.
+            operationId: postTestsRegister
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/web_api.PostTestsRegisterRequest'
+                    application/yaml:
+                        schema:
+                            $ref: '#/components/schemas/web_api.PostTestsRegisterRequest'
+                description: Test configuration (json or yaml)
+                required: true
+                x-originalParamName: testConfig
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                allOf:
+                                    - $ref: '#/components/schemas/web_api.Response'
+                                    - properties:
+                                        data:
+                                            $ref: '#/components/schemas/web_api.PostTestsRegisterResponse'
+                                      type: object
+                    description: Success
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/web_api.Response'
+                    description: Failure
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/web_api.Response'
+                    description: Server Error
+            summary: Register new test via yaml configuration
+            tags:
+                - Test
+    /api/v1/tests/register_external:
+        post:
+            description: Returns the test id and name of the added test.
+            operationId: postTestsRegisterExternal
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/web_api.PostTestsRegisterExternalRequest'
+                description: Test configuration (json or yaml)
+                required: true
+                x-originalParamName: externalTestConfig
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                allOf:
+                                    - $ref: '#/components/schemas/web_api.Response'
+                                    - properties:
+                                        data:
+                                            $ref: '#/components/schemas/web_api.PostTestsRegisterExternalResponse'
+                                      type: object
+                    description: Success
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/web_api.Response'
+                    description: Failure
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/web_api.Response'
+                    description: Server Error
+            summary: Register new test via external test configuration
+            tags:
+                - Test
+    /api/v1/version:
+        get:
+            description: Returns the build version (commit hash) and release of the running Assertoor binary.
+            operationId: getVersion
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                allOf:
+                                    - $ref: '#/components/schemas/web_api.Response'
+                                    - properties:
+                                        data:
+                                            $ref: '#/components/schemas/web_api.GetVersionResponse'
+                                      type: object
+                    description: Success
+            summary: Get build version information
+            tags:
+                - Config
+tags:
+    - description: All endpoints related to test definitions
+      name: Test
+    - description: All endpoints related to test runs
+      name: TestRun

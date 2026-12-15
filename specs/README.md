@@ -7,6 +7,8 @@ devnet relay:
 ```bash
 panda upgradoor <network> list-rollouts
 panda upgradoor <network> resume --rollout <rollout> --reason "roll the new image"
+panda spamoor <network> get-spammer-list
+panda assertoor <network> schedule-test-run --test-id <test-id>
 ```
 
 Agents find the same calls as operations, such as `upgradoor.list_rollouts`,
@@ -18,7 +20,7 @@ with `search` and run reads with `query` and writes with `trigger`.
   choices a spec cannot make.
 - `<service>.openapi.yaml` is the spec. For a service that publishes one,
   `upstream` in `services.yaml` pins it and `make sync-specs` downloads it,
-  converting Swagger 2.0 to OpenAPI 3.0.
+  converting Swagger 2.0 to OpenAPI 3.0, as for spamoor and assertoor.
   upgradoor publishes none, so `upgradoor.openapi.yaml` is written from its
   `pkg/controller/userapi` and kept here until upstream publishes one.
 - `make generate` writes `modules/devnet/<service>_gen.go` from them. CI fails
