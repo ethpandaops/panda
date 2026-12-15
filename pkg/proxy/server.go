@@ -658,16 +658,20 @@ func (s *server) handleAccess(w http.ResponseWriter, r *http.Request) {
 }
 
 // InfrastructureResponse is the body of GET /infrastructure: how clients sign
-// in to the clusters and SSH hosts this deployment lists, from the proxy's
-// access config. It carries no credentials.
+// in to the clusters and SSH hosts this deployment lists for the caller, from
+// the proxy's access config. It carries no credentials.
 type InfrastructureResponse struct {
 	Access []access.Entry `json:"access"`
 }
 
-func (s *server) handleInfrastructure(w http.ResponseWriter, _ *http.Request) {
-	resp := InfrastructureResponse{Access: s.cfg.Access}
-	if resp.Access == nil {
-		resp.Access = []access.Entry{}
+func (s *server) handleInfrastructure(w http.ResponseWriter, r *http.Request) {
+	groups := callerGroups(r.Context())
+	resp := InfrastructureResponse{Access: []access.Entry{}}
+
+	for _, entry := range s.cfg.Access {
+		if len(entry.Groups) == 0 || slices.ContainsFunc(entry.Groups, func(group string) bool { return slices.Contains(groups, group) }) {
+			resp.Access = append(resp.Access, entry.Entry)
+		}
 	}
 
 	w.Header().Set("Content-Type", "application/json")
@@ -676,6 +680,20 @@ func (s *server) handleInfrastructure(w http.ResponseWriter, _ *http.Request) {
 	if err := json.NewEncoder(w).Encode(resp); err != nil {
 		s.log.WithError(err).Error("Failed to encode infrastructure response")
 	}
+}
+
+// callerGroups returns the groups the authorizer knows the caller by: an OIDC
+// caller's groups, or a GitHub caller's orgs. Without auth there are none.
+func callerGroups(ctx context.Context) []string {
+	if user := GetAuthUser(ctx); user != nil {
+		return user.Groups
+	}
+
+	if user := auth.GetAuthUser(ctx); user != nil {
+		return user.Orgs
+	}
+
+	return nil
 }
 
 // handleEmbed handles v1 embedding requests by delegating to the v1 service.
