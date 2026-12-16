@@ -131,6 +131,18 @@ func NewAuthorizer(log logrus.FieldLogger, cfg ServerConfig) (*Authorizer, error
 		a.addFeatureRule("uploads", cfg.Uploads.AllowedOrgs)
 	}
 
+	// Each relayed devnet service is a feature (Feature::"spamoor"): the relay
+	// writes as the caller, so it is not a read-only datasource, and it is not
+	// delegable to agents.
+	if cfg.DevnetServices != nil {
+		for _, svc := range cfg.DevnetServices.Services {
+			a.addRule(ruleKey("devnet", svc.Name), featureEntity(svc.Name), datasourceVariantRule{
+				action:      actionUse,
+				allowedOrgs: append([]string(nil), svc.AllowedOrgs...),
+			})
+		}
+	}
+
 	if cfg.GitHub != nil {
 		for _, workflow := range cfg.GitHub.Workflows {
 			entity := workflowEntity(workflow.ID, workflow.Repository, workflow.Workflow)
@@ -245,6 +257,13 @@ func (a *Authorizer) Middleware() func(http.Handler) http.Handler {
 			dsType := extractDatasourceType(r.URL.Path)
 			dsName := r.Header.Get(handlers.DatasourceHeader)
 
+			// The devnet handler routes on the service in the path, so the
+			// rule keys on the same value: a header naming an allowed service
+			// must not unlock another one.
+			if dsType == "devnet" {
+				dsName, _, _, _ = handlers.ParseDevnetPath(r.URL.Path)
+			}
+
 			if _, hasUser := a.requestCaller(r.Context()); hasUser && dsType == "ethnode" {
 				var nodeRead bool
 				if r, nodeRead = classifyNodeRequest(r); nodeRead {
@@ -298,6 +317,12 @@ func (a *Authorizer) FilterDatasources(ctx context.Context, resp DatasourcesResp
 	filtered.ClickHouseInfo = a.filterDatasourceList(caller, "clickhouse", resp.ClickHouseInfo)
 	filtered.PrometheusInfo = a.filterDatasourceList(caller, "prometheus", resp.PrometheusInfo)
 	filtered.BenchmarkoorInfo = a.filterDatasourceList(caller, "benchmarkoor", resp.BenchmarkoorInfo)
+
+	for _, info := range resp.DevnetInfo {
+		if _, ok := a.matchingVariant(caller, ruleKey("devnet", info.Name), nil); ok {
+			filtered.DevnetInfo = append(filtered.DevnetInfo, info)
+		}
+	}
 
 	return filtered
 }
@@ -357,6 +382,11 @@ func (a *Authorizer) routeName(ctx context.Context, dsType, dsName string) (stri
 	case "ethnode", "github", "uploads", "faucet":
 		// Type-level rules (no per-name granularity).
 		_, ok := a.matchingVariant(caller, ruleKey(dsType, ""), decision)
+
+		return "", ok
+	case "devnet":
+		// Per-service feature rules, keyed on the service in the path.
+		_, ok := a.matchingVariant(caller, ruleKey(dsType, dsName), decision)
 
 		return "", ok
 	case "clickhouse", "prometheus", "benchmarkoor":

@@ -162,3 +162,13 @@ With a subject token command, the args name the subject token client, and they i
 - panda owns a user that runs `panda kube token`, the context that points at that user, and that context's cluster. When a same-named entry is someone else's, panda stops before signing in or writing anything. Rename or delete that entry, or leave the cluster out with `--cluster`.
 - panda keeps the order and comments of everything else, and fields you added to its own entries, such as a context's `namespace`. It writes the file atomically with mode 0600 while holding kubectl's `<file>.lock`. Running it again with the same list changes nothing.
 - panda never changes `current-context` and never removes clusters that left the list.
+
+## panda kubectl runs a kubectl new enough for WebSockets
+
+`panda kubectl ARGS...` runs kubectl with your arguments, unchanged. kubectl 1.31 is the first release that runs `exec`, `attach`, `cp` and `port-forward` over WebSockets by default; older ones use SPDY upgrades, which proxies in front of API servers, such as Cloudflare, often drop.
+
+- When the `kubectl` on your `PATH` reports 1.31 or newer, panda runs it.
+- Otherwise panda downloads kubectl v1.36.8 from `dl.k8s.io` once, checks it against the SHA-256 built into panda, and keeps it as `panda/bin/kubectl` in your cache directory (`~/.cache` on Linux, `~/Library/Caches` on macOS). A cached binary that no longer matches is downloaded again. 1.36 is within kubectl's one-minor version skew of Kubernetes 1.35 to 1.37.
+- kubectl reads the same kubeconfig `panda kube login` writes, so its contexts get tokens from `panda kube token`.
+
+panda never builds kubectl in. Downloads exist for Linux and macOS on amd64 and arm64; elsewhere, install kubectl 1.31 or newer yourself.

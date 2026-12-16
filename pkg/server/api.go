@@ -657,13 +657,34 @@ func (s *service) proxyRequestWithService(
 
 	// One invalidate-and-retry on auth rejection covers a token revoked
 	// server-side before the local refresh buffer kicks in.
-	if !delegated && (status == http.StatusUnauthorized || status == http.StatusForbidden) {
+	if !delegated && proxyRejectedCredentials(requestPath, status, header, data) {
 		proxySvc.Invalidate()
 
 		return send()
 	}
 
 	return data, status, header, nil
+}
+
+// proxyRejectedCredentials reports a rejection of the caller's credentials. On
+// the /devnet relay a 401 or 403 is usually the devnet service's own answer
+// relayed through the proxy (an anonymous write, say), which a fresh proxy
+// token does not change: there only the proxy's authenticators (401 with an
+// RFC 6750 invalid_token challenge) and its authorizer (403 "forbidden: ...")
+// count.
+func proxyRejectedCredentials(requestPath string, status int, header http.Header, body []byte) bool {
+	if !strings.HasPrefix(requestPath, "/devnet/") {
+		return status == http.StatusUnauthorized || status == http.StatusForbidden
+	}
+
+	switch status {
+	case http.StatusUnauthorized:
+		return strings.Contains(header.Get("WWW-Authenticate"), `error="invalid_token"`)
+	case http.StatusForbidden:
+		return bytes.HasPrefix(body, []byte("forbidden:"))
+	default:
+		return false
+	}
 }
 
 func (s *service) primaryProxyService() (proxy.Service, error) {

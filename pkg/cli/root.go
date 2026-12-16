@@ -63,6 +63,7 @@ var skipUpdateCheckCommands = map[string]bool{
 	"init":       true,
 	"help":       true,
 	"token":      true,
+	"kubectl":    true,
 	"ssh":        true,
 	"cert":       true,
 }
@@ -126,6 +127,8 @@ func Execute() {
 func executeWithSignals() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+
+	bindDevnetNetwork(os.Args[1:])
 
 	cmd, err := rootCmd.ExecuteContextC(ctx)
 	if err == nil {

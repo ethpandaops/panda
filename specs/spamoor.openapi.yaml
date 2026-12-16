@@ -1,0 +1,2260 @@
+# Synced from ethpandaops/spamoor@e6bc9fb7deef1cdc728b9ece3b75bfb42b5c7f7b:webui/handlers/docs/swagger.yaml by make sync-specs; DO NOT EDIT.
+components:
+    schemas:
+        api.AuditLogEntry:
+            properties:
+                action_type:
+                    type: string
+                diff:
+                    type: string
+                entity_id:
+                    type: string
+                entity_name:
+                    type: string
+                entity_type:
+                    type: string
+                id:
+                    type: integer
+                metadata:
+                    type: string
+                timestamp:
+                    type: integer
+                user_email:
+                    type: string
+            type: object
+        api.AuditLogResponse:
+            properties:
+                logs:
+                    items:
+                        $ref: '#/components/schemas/api.AuditLogEntry'
+                    type: array
+                page:
+                    type: integer
+                page_size:
+                    type: integer
+                total_count:
+                    type: integer
+                total_pages:
+                    type: integer
+            type: object
+        api.AuditLogStatsResponse:
+            properties:
+                logs_by_action_type:
+                    additionalProperties:
+                        type: integer
+                    type: object
+                logs_by_entity_type:
+                    additionalProperties:
+                        type: integer
+                    type: object
+                logs_by_user:
+                    additionalProperties:
+                        type: integer
+                    type: object
+                recent_activity:
+                    items:
+                        $ref: '#/components/schemas/api.AuditLogEntry'
+                    type: array
+                time_range:
+                    additionalProperties:
+                        type: string
+                    type: object
+                total_logs:
+                    type: integer
+            type: object
+        api.ClientEntry:
+            properties:
+                block_height:
+                    type: integer
+                enabled:
+                    type: boolean
+                group:
+                    description: First group for backward compatibility
+                    type: string
+                groups:
+                    description: All groups
+                    items:
+                        type: string
+                    type: array
+                index:
+                    type: integer
+                name:
+                    type: string
+                name_override:
+                    type: string
+                ready:
+                    type: boolean
+                rpc_host:
+                    type: string
+                type:
+                    description: Client type (client, builder)
+                    type: string
+                version:
+                    type: string
+            type: object
+        api.CreateSpammerRequest:
+            properties:
+                config:
+                    type: string
+                description:
+                    type: string
+                name:
+                    type: string
+                scenario:
+                    type: string
+                startImmediately:
+                    type: boolean
+            type: object
+        api.ErrorResponse:
+            properties:
+                error:
+                    type: string
+            type: object
+        api.ExportSpammersRequest:
+            properties:
+                spammer_ids:
+                    description: If empty, exports all spammers
+                    items:
+                        type: integer
+                    type: array
+            type: object
+        api.GraphsDashboardResponse:
+            properties:
+                data:
+                    items:
+                        $ref: '#/components/schemas/api.GraphsDataPoint'
+                    type: array
+                others:
+                    $ref: '#/components/schemas/api.OthersMetricsData'
+                range:
+                    $ref: '#/components/schemas/api.TimeRange'
+                spammers:
+                    items:
+                        $ref: '#/components/schemas/api.SpammerMetricsData'
+                    type: array
+                totals:
+                    $ref: '#/components/schemas/api.TotalMetricsData'
+            type: object
+        api.GraphsDataPoint:
+            properties:
+                baseFee:
+                    description: wei, of the last block
+                    type: integer
+                blocks:
+                    type: integer
+                endBlock:
+                    type: integer
+                gapFills:
+                    type: integer
+                gasLimit:
+                    description: summed over the blocks of the point
+                    type: integer
+                othersGas:
+                    type: integer
+                rebroadcasts:
+                    type: integer
+                reorgedTxs:
+                    type: integer
+                reorgs:
+                    type: integer
+                spammers:
+                    additionalProperties:
+                        $ref: '#/components/schemas/api.SpammerBlockData'
+                    description: spammerID -> detailed data
+                    type: object
+                startBlock:
+                    type: integer
+                totalGas:
+                    type: integer
+                ts:
+                    type: string
+                txCount:
+                    description: all transactions in the blocks
+                    type: integer
+            type: object
+        api.ImportSpammersRequest:
+            properties:
+                input:
+                    description: Can be YAML data or a URL
+                    type: string
+            type: object
+        api.LogEntry:
+            properties:
+                fields:
+                    additionalProperties:
+                        type: string
+                    type: object
+                level:
+                    type: string
+                message:
+                    type: string
+                time:
+                    type: string
+            type: object
+        api.OthersMetricsData:
+            properties:
+                gasUsed:
+                    type: integer
+            type: object
+        api.PendingTransactionEntry:
+            properties:
+                base_fee:
+                    description: In wei as string
+                    type: string
+                base_fee_formatted:
+                    description: Formatted for display
+                    type: string
+                fee:
+                    description: In wei as string
+                    type: string
+                fee_formatted:
+                    description: Formatted for display
+                    type: string
+                hash:
+                    type: string
+                last_rebroadcast:
+                    description: RFC3339 timestamp
+                    type: string
+                nonce:
+                    type: integer
+                rebroadcast_count:
+                    type: integer
+                rlp_encoded:
+                    description: RLP encoded transaction as hex string
+                    type: string
+                scenario_name:
+                    description: Scenario name (if applicable)
+                    type: string
+                spammer_id:
+                    description: Spammer ID (if applicable)
+                    type: integer
+                submitted_at:
+                    description: RFC3339 timestamp
+                    type: string
+                value:
+                    description: In wei as string
+                    type: string
+                value_formatted:
+                    description: Formatted for display
+                    type: string
+                wallet_address:
+                    type: string
+                wallet_name:
+                    description: Human-readable wallet name
+                    type: string
+            type: object
+        api.PluginEntry:
+            properties:
+                created_at:
+                    type: integer
+                deprecated:
+                    type: boolean
+                enabled:
+                    type: boolean
+                is_loaded:
+                    type: boolean
+                load_error:
+                    type: string
+                metadata_build_time:
+                    type: string
+                metadata_git_version:
+                    type: string
+                metadata_name:
+                    type: string
+                name:
+                    type: string
+                running_count:
+                    type: integer
+                scenarios:
+                    items:
+                        type: string
+                    type: array
+                source_path:
+                    type: string
+                source_type:
+                    type: string
+                updated_at:
+                    type: integer
+            type: object
+        api.RegisterPluginResponse:
+            properties:
+                name:
+                    type: string
+                scenarios:
+                    items:
+                        type: string
+                    type: array
+            type: object
+        api.ReorderMembersRequest:
+            properties:
+                order:
+                    items:
+                        type: integer
+                    type: array
+            type: object
+        api.ScenarioCategory:
+            properties:
+                children:
+                    items:
+                        $ref: '#/components/schemas/api.ScenarioCategory'
+                    type: array
+                description:
+                    type: string
+                name:
+                    type: string
+                scenarios:
+                    items:
+                        $ref: '#/components/schemas/api.ScenarioEntry'
+                    type: array
+            type: object
+        api.ScenarioEntry:
+            properties:
+                description:
+                    type: string
+                name:
+                    type: string
+                plugin:
+                    description: Plugin name if from a plugin, empty for native scenarios
+                    type: string
+            type: object
+        api.SendTransactionRequest:
+            properties:
+                data:
+                    description: 'Hex encoded calldata (optional, default: "0x")'
+                    type: string
+                gasLimit:
+                    description: 'Gas limit (optional; 0 = auto: 21,000 pre-Amsterdam, MinIntrinsicGas or 21k+112·cpsb on Amsterdam, 100,000 for contract calls)'
+                    type: integer
+                maxFee:
+                    description: Max fee per gas in gwei (optional)
+                    type: string
+                maxTip:
+                    description: Max priority fee per gas in gwei (optional)
+                    type: string
+                to:
+                    description: Target address (required)
+                    type: string
+                unit:
+                    description: 'Unit: "eth", "gwei", or "wei" (required)'
+                    type: string
+                value:
+                    description: Amount in specified unit (required)
+                    type: string
+            type: object
+        api.SendTransactionResponse:
+            properties:
+                nonce:
+                    type: integer
+                txHash:
+                    type: string
+            type: object
+        api.SetMemberRequest:
+            properties:
+                enabled:
+                    type: boolean
+                group_id:
+                    type: integer
+                sort_order:
+                    type: integer
+                weight:
+                    type: integer
+            type: object
+        api.SpammerBlockData:
+            properties:
+                confirmed:
+                    type: integer
+                delayP50:
+                    description: submission to inclusion, median (ms)
+                    type: integer
+                delayP95:
+                    description: submission to inclusion, 95th percentile (ms)
+                    type: integer
+                failed:
+                    description: failed in the period
+                    type: integer
+                gas:
+                    type: integer
+                pending:
+                    type: integer
+                sent:
+                    description: submitted in the period
+                    type: integer
+                submitted:
+                    type: integer
+            type: object
+        api.SpammerDetails:
+            properties:
+                config:
+                    type: string
+                description:
+                    type: string
+                id:
+                    type: integer
+                name:
+                    type: string
+                scenario:
+                    type: string
+                status:
+                    type: integer
+            type: object
+        api.SpammerGroupRequest:
+            properties:
+                auto_restart_cooldown:
+                    description: cooldown in seconds (0 = default 300)
+                    type: integer
+                auto_restart_failed:
+                    description: restart failed members after a cooldown
+                    type: boolean
+                config:
+                    description: sparse overlay YAML
+                    type: string
+                description:
+                    type: string
+                name:
+                    type: string
+                throughput_mode:
+                    description: '"independent" or "shared"'
+                    type: string
+                total_count:
+                    description: 'shared mode: total tx count'
+                    type: integer
+                total_max_pending:
+                    description: 'shared mode: total pending budget (0 = 2x throughput)'
+                    type: integer
+                total_throughput:
+                    description: 'shared mode: total tx/slot'
+                    type: integer
+            type: object
+        api.SpammerLibraryEntry:
+            properties:
+                description:
+                    type: string
+                file:
+                    type: string
+                min_version:
+                    type: string
+                name:
+                    type: string
+                scenarios:
+                    items:
+                        type: string
+                    type: array
+                spammer_count:
+                    type: integer
+                tags:
+                    items:
+                        type: string
+                    type: array
+            type: object
+        api.SpammerLibraryIndex:
+            properties:
+                base_url:
+                    type: string
+                cached_at:
+                    type: string
+                configs:
+                    items:
+                        $ref: '#/components/schemas/api.SpammerLibraryEntry'
+                    type: array
+                generated:
+                    type: string
+            type: object
+        api.SpammerListEntry:
+            properties:
+                created_at:
+                    description: RFC3339Nano formatted timestamp
+                    type: string
+                description:
+                    type: string
+                group_config:
+                    $ref: '#/components/schemas/configs.GroupConfig'
+                group_id:
+                    type: integer
+                id:
+                    type: integer
+                is_group:
+                    description: |-
+                        Group fields. IsGroup marks a group row; GroupID links a member to its parent
+                        group. GroupConfig is set for group rows, MemberConfig for member rows.
+                    type: boolean
+                member_config:
+                    $ref: '#/components/schemas/configs.MemberConfig'
+                name:
+                    type: string
+                scenario:
+                    type: string
+                status:
+                    type: integer
+            type: object
+        api.SpammerMetricsData:
+            properties:
+                confirmed:
+                    type: integer
+                gasUsed:
+                    type: integer
+                groupId:
+                    description: 0 if the spammer is not in a group
+                    type: integer
+                groupName:
+                    type: string
+                id:
+                    type: integer
+                name:
+                    type: string
+                pending:
+                    type: integer
+                scenario:
+                    type: string
+                status:
+                    description: Running status from daemon
+                    type: integer
+                submitted:
+                    type: integer
+                updated:
+                    type: string
+            type: object
+        api.SpammerTimeSeriesPoint:
+            properties:
+                blockNumber:
+                    type: integer
+                confirmedTxCount:
+                    type: integer
+                gasUsed:
+                    type: integer
+                pendingTxCount:
+                    type: integer
+                timestamp:
+                    type: string
+            type: object
+        api.SpammerTimeSeriesResponse:
+            properties:
+                dataPoints:
+                    items:
+                        $ref: '#/components/schemas/api.SpammerTimeSeriesPoint'
+                    type: array
+                spammerId:
+                    type: integer
+                spammerName:
+                    type: string
+                timeRange:
+                    $ref: '#/components/schemas/api.TimeRange'
+            type: object
+        api.TimeRange:
+            properties:
+                end:
+                    type: string
+                start:
+                    type: string
+            type: object
+        api.TotalMetricsData:
+            properties:
+                confirmed:
+                    type: integer
+                gasUsed:
+                    type: integer
+                pending:
+                    type: integer
+                submitted:
+                    type: integer
+            type: object
+        api.UpdateClientEnabledRequest:
+            properties:
+                enabled:
+                    type: boolean
+            type: object
+        api.UpdateClientGroupRequest:
+            properties:
+                group:
+                    description: Single group for backward compatibility
+                    type: string
+                groups:
+                    description: Multiple groups
+                    items:
+                        type: string
+                    type: array
+            type: object
+        api.UpdateClientNameRequest:
+            properties:
+                name_override:
+                    type: string
+            type: object
+        api.UpdateClientTypeRequest:
+            properties:
+                client_type:
+                    type: string
+            type: object
+        api.UpdateSpammerRequest:
+            properties:
+                config:
+                    type: string
+                description:
+                    type: string
+                name:
+                    type: string
+            type: object
+        api.VersionResponse:
+            properties:
+                release:
+                    type: string
+                version:
+                    type: string
+            type: object
+        configs.GroupConfig:
+            properties:
+                auto_restart_cooldown:
+                    description: |-
+                        AutoRestartCooldown is the delay in seconds before a failed member is restarted.
+                        0 falls back to DefaultAutoRestartCooldownSecs.
+                    type: integer
+                auto_restart_failed:
+                    description: |-
+                        AutoRestartFailed restarts members that stopped in the failed state after
+                        AutoRestartCooldown seconds. Members stopped normally are never restarted.
+                    type: boolean
+                throughput_mode:
+                    type: string
+                total_count:
+                    type: integer
+                total_max_pending:
+                    description: |-
+                        TotalMaxPending, when > 0, is a group-wide concurrent-pending budget split across
+                        enabled members by weight. When 0, each member's max_pending defaults to
+                        maxPendingThroughputMultiplier * its resolved throughput.
+                    type: integer
+                total_throughput:
+                    type: integer
+            type: object
+        configs.MemberConfig:
+            properties:
+                enabled:
+                    type: boolean
+                sort_order:
+                    type: integer
+                weight:
+                    type: integer
+            type: object
+        daemon.ImportResult:
+            properties:
+                errors:
+                    items:
+                        type: string
+                    type: array
+                imported:
+                    items:
+                        $ref: '#/components/schemas/daemon.ImportedSpammerInfo'
+                    type: array
+                imported_count:
+                    type: integer
+                message:
+                    type: string
+                validation:
+                    $ref: '#/components/schemas/daemon.ImportValidationResult'
+                warnings:
+                    items:
+                        type: string
+                    type: array
+            type: object
+        daemon.ImportValidationResult:
+            properties:
+                duplicates:
+                    items:
+                        type: string
+                    type: array
+                invalid_scenarios:
+                    items:
+                        type: string
+                    type: array
+                spammers:
+                    items:
+                        $ref: '#/components/schemas/daemon.SpammerValidationInfo'
+                    type: array
+                total_spammers:
+                    type: integer
+                valid_spammers:
+                    type: integer
+            type: object
+        daemon.ImportedSpammerInfo:
+            properties:
+                description:
+                    type: string
+                id:
+                    type: integer
+                name:
+                    type: string
+                scenario:
+                    type: string
+                start:
+                    type: boolean
+            type: object
+        daemon.SpammerValidationInfo:
+            properties:
+                description:
+                    type: string
+                issues:
+                    items:
+                        type: string
+                    type: array
+                name:
+                    type: string
+                scenario:
+                    type: string
+                valid:
+                    type: boolean
+            type: object
+info:
+    contact: {}
+    title: ""
+    version: e6bc9fb7deef1cdc728b9ece3b75bfb42b5c7f7b
+openapi: 3.0.3
+paths:
+    /api/audit-logs:
+        get:
+            description: Returns paginated audit logs with optional filtering
+            operationId: getAuditLogs
+            parameters:
+                - description: Filter by user email
+                  in: query
+                  name: user_email
+                  schema:
+                    type: string
+                - description: Filter by action type
+                  in: query
+                  name: action_type
+                  schema:
+                    type: string
+                - description: Filter by entity type (spammer, client, system)
+                  in: query
+                  name: entity_type
+                  schema:
+                    type: string
+                - description: Filter by entity ID
+                  in: query
+                  name: entity_id
+                  schema:
+                    type: string
+                - description: Start time (unix timestamp)
+                  in: query
+                  name: start_time
+                  schema:
+                    type: integer
+                - description: End time (unix timestamp)
+                  in: query
+                  name: end_time
+                  schema:
+                    type: integer
+                - description: 'Page number (default: 1)'
+                  in: query
+                  name: page
+                  schema:
+                    type: integer
+                - description: 'Page size (default: 50, max: 1000)'
+                  in: query
+                  name: page_size
+                  schema:
+                    type: integer
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.AuditLogResponse'
+                    description: Success
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                type: string
+                    description: Invalid parameters
+                "401":
+                    content:
+                        application/json:
+                            schema:
+                                type: string
+                    description: Unauthorized
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                type: string
+                    description: Server Error
+            summary: Get audit logs
+            tags:
+                - Audit
+    /api/audit-logs/{id}:
+        get:
+            description: Returns a specific audit log entry by ID
+            operationId: getAuditLog
+            parameters:
+                - description: Audit log ID
+                  in: path
+                  name: id
+                  required: true
+                  schema:
+                    type: integer
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.AuditLogEntry'
+                    description: Success
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                type: string
+                    description: Invalid audit log ID
+                "401":
+                    content:
+                        application/json:
+                            schema:
+                                type: string
+                    description: Unauthorized
+                "404":
+                    content:
+                        application/json:
+                            schema:
+                                type: string
+                    description: Audit log not found
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                type: string
+                    description: Server Error
+            summary: Get a specific audit log entry
+            tags:
+                - Audit
+    /api/audit-logs/stats:
+        get:
+            description: Returns statistics about audit logs including counts by type and recent activity
+            operationId: getAuditLogStats
+            parameters:
+                - description: 'Number of days to include in stats (default: 30)'
+                  in: query
+                  name: days
+                  schema:
+                    type: integer
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.AuditLogStatsResponse'
+                    description: Success
+                "401":
+                    content:
+                        application/json:
+                            schema:
+                                type: string
+                    description: Unauthorized
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                type: string
+                    description: Server Error
+            summary: Get audit log statistics
+            tags:
+                - Audit
+    /api/client/{index}/enabled:
+        put:
+            description: Updates the enabled state for a specific client
+            operationId: updateClientEnabled
+            parameters:
+                - description: Client index
+                  in: path
+                  name: index
+                  required: true
+                  schema:
+                    type: integer
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/api.UpdateClientEnabledRequest'
+                description: New enabled state
+                required: true
+                x-originalParamName: request
+            responses:
+                "200":
+                    description: Success
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                type: string
+                    description: Invalid client index
+                "401":
+                    content:
+                        application/json:
+                            schema:
+                                type: string
+                    description: Unauthorized
+                "404":
+                    content:
+                        application/json:
+                            schema:
+                                type: string
+                    description: Client not found
+            summary: Update client enabled state
+            tags:
+                - Client
+    /api/client/{index}/group:
+        put:
+            description: Updates the group(s) for a specific client. Supports both single group (backward compatibility) and multiple groups.
+            operationId: updateClientGroup
+            parameters:
+                - description: Client index
+                  in: path
+                  name: index
+                  required: true
+                  schema:
+                    type: integer
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/api.UpdateClientGroupRequest'
+                description: New group name(s)
+                required: true
+                x-originalParamName: request
+            responses:
+                "200":
+                    description: Success
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                type: string
+                    description: Invalid client index
+                "401":
+                    content:
+                        application/json:
+                            schema:
+                                type: string
+                    description: Unauthorized
+                "404":
+                    content:
+                        application/json:
+                            schema:
+                                type: string
+                    description: Client not found
+            summary: Update client group
+            tags:
+                - Client
+    /api/client/{index}/name:
+        put:
+            description: Updates the name override for a specific client
+            operationId: updateClientName
+            parameters:
+                - description: Client index
+                  in: path
+                  name: index
+                  required: true
+                  schema:
+                    type: integer
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/api.UpdateClientNameRequest'
+                description: New name override
+                required: true
+                x-originalParamName: request
+            responses:
+                "200":
+                    description: Success
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                type: string
+                    description: Invalid client index
+                "401":
+                    content:
+                        application/json:
+                            schema:
+                                type: string
+                    description: Unauthorized
+                "404":
+                    content:
+                        application/json:
+                            schema:
+                                type: string
+                    description: Client not found
+            summary: Update client name override
+            tags:
+                - Client
+    /api/client/{index}/type:
+        put:
+            description: Updates the type for a specific client (e.g., 'client' or 'builder')
+            operationId: updateClientType
+            parameters:
+                - description: Client index
+                  in: path
+                  name: index
+                  required: true
+                  schema:
+                    type: integer
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/api.UpdateClientTypeRequest'
+                description: New client type
+                required: true
+                x-originalParamName: request
+            responses:
+                "200":
+                    description: Success
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                type: string
+                    description: Invalid client index or type
+                "401":
+                    content:
+                        application/json:
+                            schema:
+                                type: string
+                    description: Unauthorized
+                "404":
+                    content:
+                        application/json:
+                            schema:
+                                type: string
+                    description: Client not found
+            summary: Update client type
+            tags:
+                - Client
+    /api/clients:
+        get:
+            description: Returns a list of all clients with their details
+            operationId: getClients
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                items:
+                                    $ref: '#/components/schemas/api.ClientEntry'
+                                type: array
+                    description: Success
+            summary: Get all clients
+            tags:
+                - Client
+    /api/graphs/dashboard:
+        get:
+            description: Returns comprehensive graphs data for the dashboard including all spammers, totals, and time-series data
+            parameters:
+                - description: 'Time window: short (30 minutes per block, default) or long (6 hours aggregated)'
+                  in: query
+                  name: window
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.GraphsDashboardResponse'
+                    description: Success
+                "401":
+                    content:
+                        application/json:
+                            schema:
+                                type: string
+                    description: Unauthorized
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                type: string
+                    description: Server Error
+            summary: Get graphs dashboard data
+            tags:
+                - Graphs
+    /api/graphs/spammer/{id}/timeseries:
+        get:
+            description: Returns detailed time-series graphs data for a specific spammer
+            parameters:
+                - description: Spammer ID
+                  in: path
+                  name: id
+                  required: true
+                  schema:
+                    type: integer
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.SpammerTimeSeriesResponse'
+                    description: Success
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                type: string
+                    description: Invalid spammer ID
+                "401":
+                    content:
+                        application/json:
+                            schema:
+                                type: string
+                    description: Unauthorized
+                "404":
+                    content:
+                        application/json:
+                            schema:
+                                type: string
+                    description: Spammer not found
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                type: string
+                    description: Server Error
+            summary: Get time-series data for a specific spammer
+            tags:
+                - Graphs
+    /api/graphs/stream:
+        get:
+            description: Provides real-time graphs updates via Server-Sent Events (SSE)
+            responses:
+                "200":
+                    content:
+                        text/event-stream:
+                            schema:
+                                type: string
+                    description: SSE stream
+                "401":
+                    content:
+                        text/event-stream:
+                            schema:
+                                type: string
+                    description: Unauthorized
+            summary: Stream real-time graphs updates
+            tags:
+                - Graphs
+    /api/pending-transactions:
+        get:
+            description: Returns a list of pending transactions, optionally filtered by wallet address
+            operationId: getPendingTransactions
+            parameters:
+                - description: Wallet address to filter by (optional)
+                  in: query
+                  name: wallet
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                items:
+                                    $ref: '#/components/schemas/api.PendingTransactionEntry'
+                                type: array
+                    description: Success
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                type: string
+                    description: Invalid wallet address
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                type: string
+                    description: Server Error
+            summary: Get pending transactions (global or wallet-specific)
+            tags:
+                - Wallet
+    /api/plugins:
+        get:
+            description: Returns a list of all registered plugins with their status
+            operationId: getPlugins
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                items:
+                                    $ref: '#/components/schemas/api.PluginEntry'
+                                type: array
+                    description: Success
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                type: string
+                    description: Server Error
+            summary: Get all plugins
+            tags:
+                - Plugin
+        post:
+            description: Registers a plugin from URL, local path, or file upload
+            operationId: registerPlugin
+            requestBody:
+                content:
+                    multipart/form-data:
+                        schema:
+                            properties:
+                                file:
+                                    description: Plugin archive file (required for upload type)
+                                    format: binary
+                                    type: string
+                                    x-formData-name: file
+                                path:
+                                    description: URL or local path (required for url/local types)
+                                    type: string
+                                    x-formData-name: path
+                                type:
+                                    description: 'Source type: url, local, or upload'
+                                    type: string
+                                    x-formData-name: type
+                            required:
+                                - type
+                            type: object
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.RegisterPluginResponse'
+                    description: Success
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                type: string
+                    description: Invalid request
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                type: string
+                    description: Server Error
+            summary: Register a new plugin
+            tags:
+                - Plugin
+    /api/plugins/{name}:
+        delete:
+            description: Deletes a plugin by name. Fails if the plugin has running spammers.
+            operationId: deletePlugin
+            parameters:
+                - description: Plugin name
+                  in: path
+                  name: name
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: Success
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                type: string
+                    description: Plugin has running spammers
+                "404":
+                    content:
+                        application/json:
+                            schema:
+                                type: string
+                    description: Plugin not found
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                type: string
+                    description: Server Error
+            summary: Delete a plugin
+            tags:
+                - Plugin
+        get:
+            description: Returns details of a specific plugin by name
+            operationId: getPlugin
+            parameters:
+                - description: Plugin name
+                  in: path
+                  name: name
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.PluginEntry'
+                    description: Success
+                "404":
+                    content:
+                        application/json:
+                            schema:
+                                type: string
+                    description: Plugin not found
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                type: string
+                    description: Server Error
+            summary: Get a specific plugin
+            tags:
+                - Plugin
+    /api/plugins/{name}/reload:
+        post:
+            description: Re-loads a plugin from its original source (URL or local path)
+            operationId: reloadPlugin
+            parameters:
+                - description: Plugin name
+                  in: path
+                  name: name
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.RegisterPluginResponse'
+                    description: Success
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                type: string
+                    description: Plugin has running spammers or source type not supported
+                "404":
+                    content:
+                        application/json:
+                            schema:
+                                type: string
+                    description: Plugin not found
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                type: string
+                    description: Server Error
+            summary: Reload a plugin from its source
+            tags:
+                - Plugin
+    /api/root-wallet/send-transaction:
+        post:
+            description: Sends a transaction from the root wallet with specified parameters
+            operationId: sendTransaction
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/api.SendTransactionRequest'
+                description: Transaction parameters
+                required: true
+                x-originalParamName: request
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.SendTransactionResponse'
+                    description: Success
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.ErrorResponse'
+                    description: Invalid request
+                "401":
+                    content:
+                        application/json:
+                            schema:
+                                type: string
+                    description: Unauthorized
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.ErrorResponse'
+                    description: Server Error
+            summary: Send a transaction from the root wallet
+            tags:
+                - Wallet
+    /api/scenarios:
+        get:
+            description: Returns a list of all scenarios organized by category
+            operationId: getScenarios
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                items:
+                                    $ref: '#/components/schemas/api.ScenarioCategory'
+                                type: array
+                    description: Success
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                type: string
+                    description: Failure
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                type: string
+                    description: Server Error
+            summary: Get all scenarios
+            tags:
+                - Scenario
+    /api/scenarios/{name}/config:
+        get:
+            description: Returns the default configuration for a specific scenario
+            operationId: getScenarioConfig
+            parameters:
+                - description: Scenario name
+                  in: path
+                  name: name
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    content:
+                        text/plain:
+                            schema:
+                                type: string
+                    description: YAML configuration
+                "404":
+                    content:
+                        text/plain:
+                            schema:
+                                type: string
+                    description: Scenario not found
+                "500":
+                    content:
+                        text/plain:
+                            schema:
+                                type: string
+                    description: Server Error
+            summary: Get scenario configuration
+            tags:
+                - Scenario
+    /api/spammer:
+        post:
+            description: Creates a new spammer with the given configuration
+            operationId: createSpammer
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/api.CreateSpammerRequest'
+                description: Spammer configuration
+                required: true
+                x-originalParamName: request
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                type: integer
+                    description: Spammer ID
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                type: string
+                    description: Invalid request
+                "401":
+                    content:
+                        application/json:
+                            schema:
+                                type: string
+                    description: Unauthorized
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                type: string
+                    description: Server Error
+            summary: Create a new spammer
+            tags:
+                - Spammer
+    /api/spammer-group:
+        post:
+            description: Creates a new spammer group with a shared overlay and throughput mode
+            operationId: createSpammerGroup
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/api.SpammerGroupRequest'
+                description: Group configuration
+                required: true
+                x-originalParamName: request
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                type: integer
+                    description: Group ID
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                type: string
+                    description: Invalid request
+                "401":
+                    content:
+                        application/json:
+                            schema:
+                                type: string
+                    description: Unauthorized
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                type: string
+                    description: Server Error
+            summary: Create a spammer group
+            tags:
+                - SpammerGroup
+    /api/spammer-group/{id}:
+        put:
+            description: Updates a group's name, description, overlay and throughput mode/totals
+            operationId: updateSpammerGroup
+            parameters:
+                - description: Group ID
+                  in: path
+                  name: id
+                  required: true
+                  schema:
+                    type: integer
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/api.SpammerGroupRequest'
+                description: Group configuration
+                required: true
+                x-originalParamName: request
+            responses:
+                "200":
+                    description: Success
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                type: string
+                    description: Invalid request
+                "401":
+                    content:
+                        application/json:
+                            schema:
+                                type: string
+                    description: Unauthorized
+                "404":
+                    content:
+                        application/json:
+                            schema:
+                                type: string
+                    description: Group not found
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                type: string
+                    description: Server Error
+            summary: Update a spammer group
+            tags:
+                - SpammerGroup
+    /api/spammer-group/{id}/members/order:
+        put:
+            description: Sets the display/sort order of a group's members by id
+            operationId: reorderGroupMembers
+            parameters:
+                - description: Group ID
+                  in: path
+                  name: id
+                  required: true
+                  schema:
+                    type: integer
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/api.ReorderMembersRequest'
+                description: Ordered member ids
+                required: true
+                x-originalParamName: request
+            responses:
+                "200":
+                    description: Success
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                type: string
+                    description: Invalid request
+                "401":
+                    content:
+                        application/json:
+                            schema:
+                                type: string
+                    description: Unauthorized
+                "404":
+                    content:
+                        application/json:
+                            schema:
+                                type: string
+                    description: Group not found
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                type: string
+                    description: Server Error
+            summary: Reorder a group's members
+            tags:
+                - SpammerGroup
+    /api/spammer-library/index:
+        get:
+            description: Returns the index of available spammer configurations from GitHub
+            operationId: getSpammerLibraryIndex
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.SpammerLibraryIndex'
+                    description: Success
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                type: string
+                    description: Server Error
+            summary: Get spammer library index
+            tags:
+                - SpammerLibrary
+    /api/spammer/{id}:
+        delete:
+            description: |-
+                Deletes a spammer and stops it if running. For a group, the cascade query
+                parameter controls whether members are deleted (cascade=true) or detached
+                to standalone spammers (cascade=false, the default).
+            operationId: deleteSpammer
+            parameters:
+                - description: Spammer ID
+                  in: path
+                  name: id
+                  required: true
+                  schema:
+                    type: integer
+                - description: 'For groups: delete members too (default false = detach)'
+                  in: query
+                  name: cascade
+                  schema:
+                    type: boolean
+            responses:
+                "200":
+                    description: Success
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                type: string
+                    description: Invalid spammer ID
+                "401":
+                    content:
+                        application/json:
+                            schema:
+                                type: string
+                    description: Unauthorized
+                "404":
+                    content:
+                        application/json:
+                            schema:
+                                type: string
+                    description: Spammer not found
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                type: string
+                    description: Server Error
+            summary: Delete a spammer
+            tags:
+                - Spammer
+        get:
+            description: Returns detailed information about a specific spammer
+            operationId: getSpammerDetails
+            parameters:
+                - description: Spammer ID
+                  in: path
+                  name: id
+                  required: true
+                  schema:
+                    type: integer
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.SpammerDetails'
+                    description: Success
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                type: string
+                    description: Invalid spammer ID
+                "401":
+                    content:
+                        application/json:
+                            schema:
+                                type: string
+                    description: Unauthorized
+                "404":
+                    content:
+                        application/json:
+                            schema:
+                                type: string
+                    description: Spammer not found
+            summary: Get spammer details
+            tags:
+                - Spammer
+        put:
+            description: Updates an existing spammer's configuration
+            operationId: updateSpammer
+            parameters:
+                - description: Spammer ID
+                  in: path
+                  name: id
+                  required: true
+                  schema:
+                    type: integer
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/api.UpdateSpammerRequest'
+                description: Updated configuration
+                required: true
+                x-originalParamName: request
+            responses:
+                "200":
+                    description: Success
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                type: string
+                    description: Invalid request
+                "401":
+                    content:
+                        application/json:
+                            schema:
+                                type: string
+                    description: Unauthorized
+                "404":
+                    content:
+                        application/json:
+                            schema:
+                                type: string
+                    description: Spammer not found
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                type: string
+                    description: Server Error
+            summary: Update a spammer
+            tags:
+                - Spammer
+    /api/spammer/{id}/effective-config:
+        get:
+            description: |-
+                Returns the config a spammer would actually run with. For group members
+                this includes the group overlay and (in shared mode) the resolved
+                throughput/count split and derived max_wallets.
+            operationId: getEffectiveConfig
+            parameters:
+                - description: Spammer ID
+                  in: path
+                  name: id
+                  required: true
+                  schema:
+                    type: integer
+            responses:
+                "200":
+                    content:
+                        text/plain:
+                            schema:
+                                type: string
+                    description: Resolved YAML configuration
+                "400":
+                    content:
+                        text/plain:
+                            schema:
+                                type: string
+                    description: Invalid spammer ID
+                "401":
+                    content:
+                        text/plain:
+                            schema:
+                                type: string
+                    description: Unauthorized
+                "404":
+                    content:
+                        text/plain:
+                            schema:
+                                type: string
+                    description: Spammer not found
+                "500":
+                    content:
+                        text/plain:
+                            schema:
+                                type: string
+                    description: Server Error
+            summary: Get a spammer's effective (resolved) config
+            tags:
+                - SpammerGroup
+    /api/spammer/{id}/group:
+        delete:
+            description: Removes a spammer from its group, leaving it a standalone spammer
+            operationId: removeSpammerGroup
+            parameters:
+                - description: Spammer ID
+                  in: path
+                  name: id
+                  required: true
+                  schema:
+                    type: integer
+            responses:
+                "200":
+                    description: Success
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                type: string
+                    description: Invalid spammer ID
+                "401":
+                    content:
+                        application/json:
+                            schema:
+                                type: string
+                    description: Unauthorized
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                type: string
+                    description: Server Error
+            summary: Detach a spammer from its group
+            tags:
+                - SpammerGroup
+        put:
+            description: Assigns a spammer to a group (or updates its weight/enabled/sort_order)
+            operationId: setSpammerGroup
+            parameters:
+                - description: Spammer ID
+                  in: path
+                  name: id
+                  required: true
+                  schema:
+                    type: integer
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/api.SetMemberRequest'
+                description: Membership configuration
+                required: true
+                x-originalParamName: request
+            responses:
+                "200":
+                    description: Success
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                type: string
+                    description: Invalid request
+                "401":
+                    content:
+                        application/json:
+                            schema:
+                                type: string
+                    description: Unauthorized
+                "404":
+                    content:
+                        application/json:
+                            schema:
+                                type: string
+                    description: Spammer not found
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                type: string
+                    description: Server Error
+            summary: Add or update a spammer's group membership
+            tags:
+                - SpammerGroup
+    /api/spammer/{id}/logs:
+        get:
+            description: Returns the most recent logs for a specific spammer
+            operationId: getSpammerLogs
+            parameters:
+                - description: Spammer ID
+                  in: path
+                  name: id
+                  required: true
+                  schema:
+                    type: integer
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                items:
+                                    $ref: '#/components/schemas/api.LogEntry'
+                                type: array
+                    description: Success
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                type: string
+                    description: Invalid spammer ID
+                "401":
+                    content:
+                        application/json:
+                            schema:
+                                type: string
+                    description: Unauthorized
+                "404":
+                    content:
+                        application/json:
+                            schema:
+                                type: string
+                    description: Spammer not found
+            summary: Get spammer logs
+            tags:
+                - Spammer
+    /api/spammer/{id}/logs/stream:
+        get:
+            description: Streams logs for a specific spammer using Server-Sent Events
+            operationId: streamSpammerLogs
+            parameters:
+                - description: Spammer ID
+                  in: path
+                  name: id
+                  required: true
+                  schema:
+                    type: integer
+                - description: Timestamp to start from (RFC3339Nano)
+                  in: query
+                  name: since
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    content:
+                        text/event-stream:
+                            schema:
+                                type: string
+                    description: SSE stream of log entries
+                "400":
+                    content:
+                        text/event-stream:
+                            schema:
+                                type: string
+                    description: Invalid spammer ID
+                "401":
+                    content:
+                        text/event-stream:
+                            schema:
+                                type: string
+                    description: Unauthorized
+                "404":
+                    content:
+                        text/event-stream:
+                            schema:
+                                type: string
+                    description: Spammer not found
+                "500":
+                    content:
+                        text/event-stream:
+                            schema:
+                                type: string
+                    description: Streaming unsupported
+            summary: Stream spammer logs
+            tags:
+                - Spammer
+    /api/spammer/{id}/pause:
+        post:
+            description: Pauses a running spammer
+            operationId: pauseSpammer
+            parameters:
+                - description: Spammer ID
+                  in: path
+                  name: id
+                  required: true
+                  schema:
+                    type: integer
+            responses:
+                "200":
+                    description: Success
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                type: string
+                    description: Invalid spammer ID
+                "401":
+                    content:
+                        application/json:
+                            schema:
+                                type: string
+                    description: Unauthorized
+                "404":
+                    content:
+                        application/json:
+                            schema:
+                                type: string
+                    description: Spammer not found
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                type: string
+                    description: Server Error
+            summary: Pause a spammer
+            tags:
+                - Spammer
+    /api/spammer/{id}/reclaim:
+        post:
+            description: Reclaims funds from a spammer's wallet pool back to the root wallet
+            operationId: reclaimFunds
+            parameters:
+                - description: Spammer ID
+                  in: path
+                  name: id
+                  required: true
+                  schema:
+                    type: integer
+            responses:
+                "200":
+                    description: Success
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                type: string
+                    description: Invalid spammer ID
+                "401":
+                    content:
+                        application/json:
+                            schema:
+                                type: string
+                    description: Unauthorized
+                "404":
+                    content:
+                        application/json:
+                            schema:
+                                type: string
+                    description: Spammer not found
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                type: string
+                    description: Server Error
+            summary: Reclaim funds from a spammer
+            tags:
+                - Spammer
+    /api/spammer/{id}/start:
+        post:
+            description: Starts a specific spammer
+            operationId: startSpammer
+            parameters:
+                - description: Spammer ID
+                  in: path
+                  name: id
+                  required: true
+                  schema:
+                    type: integer
+            responses:
+                "200":
+                    description: Success
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                type: string
+                    description: Invalid spammer ID
+                "401":
+                    content:
+                        application/json:
+                            schema:
+                                type: string
+                    description: Unauthorized
+                "404":
+                    content:
+                        application/json:
+                            schema:
+                                type: string
+                    description: Spammer not found
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                type: string
+                    description: Server Error
+            summary: Start a spammer
+            tags:
+                - Spammer
+    /api/spammers:
+        get:
+            description: Returns a list of all configured spammers (including spammer groups)
+            operationId: getSpammerList
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                items:
+                                    $ref: '#/components/schemas/api.SpammerListEntry'
+                                type: array
+                    description: Success
+            summary: Get all spammers
+            tags:
+                - Spammer
+    /api/spammers/events:
+        get:
+            description: |-
+                Streams spammer lifecycle events (create/update/status/membership/reorder/
+                delete) via Server-Sent Events so dashboards can update live. The stream is
+                unauthenticated and carries only safe metadata — no configs, seeds or logs.
+            operationId: streamSpammerEvents
+            responses:
+                "200":
+                    content:
+                        text/event-stream:
+                            schema:
+                                type: string
+                    description: SSE stream of spammer events
+                "500":
+                    content:
+                        text/event-stream:
+                            schema:
+                                type: string
+                    description: Streaming unsupported
+            summary: Stream spammer lifecycle events
+            tags:
+                - Spammer
+    /api/spammers/export:
+        post:
+            description: Exports specified spammers or all spammers to YAML format
+            operationId: exportSpammers
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/api.ExportSpammersRequest'
+                description: Spammer IDs to export (optional)
+                x-originalParamName: request
+            responses:
+                "200":
+                    content:
+                        text/plain:
+                            schema:
+                                type: string
+                    description: YAML configuration
+                "400":
+                    content:
+                        text/plain:
+                            schema:
+                                type: string
+                    description: Invalid request
+                "401":
+                    content:
+                        text/plain:
+                            schema:
+                                type: string
+                    description: Unauthorized
+                "500":
+                    content:
+                        text/plain:
+                            schema:
+                                type: string
+                    description: Server Error
+            summary: Export spammers to YAML
+            tags:
+                - Spammer
+    /api/spammers/import:
+        post:
+            description: Imports spammers from YAML data or URL with validation and deduplication
+            operationId: importSpammers
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/api.ImportSpammersRequest'
+                description: Import configuration
+                required: true
+                x-originalParamName: request
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/daemon.ImportResult'
+                    description: Success
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                type: string
+                    description: Invalid request
+                "401":
+                    content:
+                        application/json:
+                            schema:
+                                type: string
+                    description: Unauthorized
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                type: string
+                    description: Server Error
+            summary: Import spammers from YAML data or URL
+            tags:
+                - Spammer
+    /api/version:
+        get:
+            description: Returns the current spamoor version information
+            operationId: getVersion
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/api.VersionResponse'
+                    description: Success
+            summary: Get spamoor version
+            tags:
+                - Version

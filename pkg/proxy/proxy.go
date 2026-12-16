@@ -55,6 +55,7 @@ func (d DatasourcesResponse) All(proxyName string) []types.DatasourceInfo {
 		normalizeInfo("clickhouse", d.ClickHouseInfo, proxyName),
 		normalizeInfo("prometheus", d.PrometheusInfo, proxyName),
 		normalizeInfo("benchmarkoor", d.BenchmarkoorInfo, proxyName),
+		normalizeInfo("devnet", d.DevnetInfo, proxyName),
 	)
 
 	if d.EthNodeAvailable {
