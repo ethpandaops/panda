@@ -534,9 +534,6 @@ type DatasourceConfig interface {
 	DatasourceAllowedOrgs() []string
 }
 
-// BaseDatasourceConfig holds fields common to all datasource configurations.
-// Embed this in every datasource config struct to get compile-time enforcement
-// of authorization support via the DatasourceConfig interface.
 // DevnetServicesConfig configures the /devnet relay. Each service is a feature
 // of the same name ("spamoor", "assertoor") that allowed_orgs, or a Cedar
 // policy on Feature::"<name>", grants. Who may write on a devnet is decided
@@ -558,6 +555,9 @@ type DevnetIdentityConfig struct {
 	AuthenticatoorProvider string   `yaml:"authenticatoor_provider,omitempty"`
 }
 
+// BaseDatasourceConfig holds fields common to all datasource configurations.
+// Embed this in every datasource config struct to get compile-time enforcement
+// of authorization support via the DatasourceConfig interface.
 type BaseDatasourceConfig struct {
 	Name        string   `yaml:"name"`
 	Description string   `yaml:"description,omitempty"`

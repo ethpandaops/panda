@@ -245,7 +245,7 @@ prometheus:
 #   # domain_suffix: "ethpandaops.io"
 #   identity:
 #     token_url: "https://authentik.example/application/o/token/"
-#     client_id: "devnet-authenticatoor"
+#     client_id: "devnet-relay"
 #     # authenticatoor_provider: "authentik"
 #     # scopes: [openid, email, profile, groups]
 #   services:
