@@ -244,3 +244,84 @@ func TestDevnetListNetworksMarksRelayedServices(t *testing.T) {
 	assert.Equal(t, false, assertoor["relayed"])
 	assert.Equal(t, "https://assertoor.heze-devnet-2.ethpandaops.io", assertoor["url"])
 }
+
+func TestGeneratedDevnetOperationsRelayTheSpecRequest(t *testing.T) {
+	tests := []struct {
+		operation, args, method, path, query, body string
+	}{
+		{
+			operation: "upgradoor.get_host", args: `{"network": "devnet-2", "name": "node-1"}`,
+			method: http.MethodGet, path: "/devnet/upgradoor/pq-devnet-2/api/v1/hosts/node-1",
+		},
+		{
+			operation: "upgradoor.list_rollouts", args: `{"network": "devnet-2", "limit": "5"}`,
+			method: http.MethodGet, path: "/devnet/upgradoor/pq-devnet-2/api/v1/rollouts", query: "limit=5",
+		},
+		{
+			operation: "upgradoor.roll",
+			args:      `{"network": "devnet-2", "hosts": ["node-1", "node-2"], "staggered": true, "reason": "new image"}`,
+			method:    http.MethodPost, path: "/devnet/upgradoor/pq-devnet-2/api/v1/actions/roll",
+			body: `{"hosts": ["node-1", "node-2"], "staggered": true, "reason": "new image"}`,
+		},
+		{
+			operation: "upgradoor.resume", args: `{"network": "devnet-2"}`,
+			method: http.MethodPost, path: "/devnet/upgradoor/pq-devnet-2/api/v1/actions/resume", body: `{}`,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.operation, func(t *testing.T) {
+			transport := &recordingTransport{body: `{}`, contentType: "application/json"}
+			rec := postDevnetOperation(devnetTestService(t, transport, devnetTestUpgradoor), tt.operation, tt.args)
+			require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+
+			out := transport.last
+			assert.Equal(t, tt.method, out.Method)
+			assert.Equal(t, tt.path, out.URL.Path)
+			assert.Equal(t, tt.query, out.URL.RawQuery)
+			assert.Equal(t, "upgradoor", out.Header.Get(handlers.DatasourceHeader))
+
+			if tt.body == "" {
+				assert.Empty(t, transport.lastBody)
+			} else {
+				assert.JSONEq(t, tt.body, string(transport.lastBody))
+			}
+		})
+	}
+}
+
+func TestGeneratedDevnetOperationsRejectBadArgumentsBeforeTheProxy(t *testing.T) {
+	for args, message := range map[string]string{
+		`{"name": "node-1"}`:                                "network is required",
+		`{"network": "devnet-2"}`:                           `argument "name" is required`,
+		`{"network": "devnet-2", "name": "../plan"}`:        "single path segment",
+		`{"network": "devnet-2", "name": "node-1", "x": 1}`: `unknown argument "x"`,
+	} {
+		transport := &recordingTransport{}
+		rec := postDevnetOperation(devnetTestService(t, transport, devnetTestUpgradoor), "upgradoor.get_host", args)
+
+		var apiErr struct {
+			Error string `json:"error"`
+		}
+
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &apiErr))
+		assert.Equal(t, http.StatusBadRequest, rec.Code, args)
+		assert.Contains(t, apiErr.Error, message, args)
+		assert.Nil(t, transport.last, "nothing is proxied for %s", args)
+	}
+}
+
+func TestGeneratedDevnetOperationsNeedTheServiceFeature(t *testing.T) {
+	read, ok := catalogOperationByID("upgradoor.list_rollouts")
+	require.True(t, ok)
+	assert.False(t, read.Trigger)
+
+	write, ok := catalogOperationByID("upgradoor.resume")
+	require.True(t, ok)
+	assert.True(t, write.Trigger, "writes run with the trigger tool")
+
+	for _, op := range []catalogOperation{read, write} {
+		assert.Equal(t, resourceFeature, op.resource)
+		assert.Equal(t, "upgradoor", op.resourceName)
+	}
+}

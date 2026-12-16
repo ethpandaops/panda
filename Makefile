@@ -1,4 +1,4 @@
-.PHONY: build build-web check-web build-server build-panda build-proxy install install-server install-panda install-proxy test lint clean docker docker-push run studio help setup-hooks govulncheck
+.PHONY: build build-web check-web build-server build-panda build-proxy install install-server install-panda install-proxy test lint clean docker docker-push run studio help setup-hooks govulncheck generate sync-specs
 
 # Build variables
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo "dev")
@@ -60,6 +60,12 @@ fmt: ## Format code
 
 vet: ## Run go vet
 	go vet ./...
+
+generate: ## Generate the devnet service commands and operations from specs/
+	go run ./modules/devnet/gen
+
+sync-specs: ## Download the upstream devnet service specs pinned in specs/services.yaml, then generate
+	go run ./modules/devnet/gen -sync
 
 govulncheck: ## Scan for reachable vulnerabilities (allowlist in scripts/govulncheck.sh)
 	./scripts/govulncheck.sh

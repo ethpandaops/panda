@@ -14,6 +14,8 @@ import (
 
 	"github.com/ethpandaops/cartographoor/pkg/discovery"
 
+	"github.com/ethpandaops/panda/modules/devnet"
+	"github.com/ethpandaops/panda/modules/devnet/serviceapi"
 	"github.com/ethpandaops/panda/pkg/operations"
 	"github.com/ethpandaops/panda/pkg/proxy/handlers"
 )
@@ -30,10 +32,69 @@ func (s *service) handleDevnetOperation(operationID string, w http.ResponseWrite
 	case "devnet.request":
 		s.handleDevnetRequest(w, r)
 	default:
-		return false
+		svc, op, ok := devnet.OperationByID(operationID)
+		if !ok {
+			return false
+		}
+
+		s.handleDevnetServiceOperation(w, r, svc, op)
 	}
 
 	return true
+}
+
+func devnetServiceOperations() []catalogOperation {
+	var ops []catalogOperation
+
+	for _, svc := range devnet.Services {
+		for _, op := range svc.Operations {
+			args := []operationArg{required(serviceapi.NetworkArg, "string",
+				fmt.Sprintf("Devnet that runs %s; network.list with devnets_only lists devnets", svc.Name))}
+
+			for _, p := range op.Params {
+				args = append(args, operationArg{Name: p.Name, Type: p.Type, Required: p.Required, Description: p.Description, Enum: p.Enum})
+			}
+
+			ops = append(ops, featureOp(svc.Name, catalogOperation{
+				ID:      op.ID,
+				Summary: fmt.Sprintf("%s (%s, the devnet %s)", op.Summary, svc.Name, svc.Title),
+				Args:    args,
+				Trigger: op.Trigger(),
+			}))
+		}
+	}
+
+	return ops
+}
+
+func (s *service) handleDevnetServiceOperation(w http.ResponseWriter, r *http.Request, svc serviceapi.Service, op serviceapi.Operation) {
+	opReq, err := decodeOperationRequest(r)
+	if err != nil {
+		writeAPIError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	network, err := requiredStringArg(opReq.Args, serviceapi.NetworkArg)
+	if err != nil {
+		writeAPIError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	built, err := op.Request(opReq.Args)
+	if err != nil {
+		writeAPIError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	apiPath, err := devnetAPIPath(built.Path)
+	if err != nil {
+		writeAPIError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	s.relayDevnetRequest(w, r, devnetRequest{
+		network: network, service: svc.Name, method: built.Method, path: apiPath, query: built.Query, body: built.Body,
+	})
 }
 
 // devnetServiceURL returns the cartographoor URL of service on a network.
@@ -139,9 +200,7 @@ func devnetAPIPath(apiPath string) (string, error) {
 		return "", fmt.Errorf("path must be a canonical /api/... path without a query string (pass query params via query); got %q", apiPath)
 	}
 
-	// The relay buffers responses, so a server-sent-event stream would hang
-	// until the request times out.
-	if strings.HasSuffix(apiPath, "/stream") || strings.HasSuffix(apiPath, "/events") || strings.Contains(apiPath, "/events/") {
+	if serviceapi.StreamingPath(apiPath) {
 		return "", fmt.Errorf("streaming endpoint %q is not supported through the relay; poll the non-streaming endpoint instead", apiPath)
 	}
 
@@ -211,11 +270,15 @@ func (s *service) handleDevnetRequest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	s.relayDevnetRequest(w, r, req)
+}
+
+func (s *service) relayDevnetRequest(w http.ResponseWriter, r *http.Request, req devnetRequest) {
 	suffix, relayed := s.relayedDevnetServices(r.Context())[req.service]
 	if !relayed {
 		writeAPIError(w, http.StatusForbidden, fmt.Sprintf(
 			"devnet service %q is not available through the proxy: it is not configured under devnet_services, or your account is not in its allowed_orgs. "+
-				"Public endpoints are reachable at the service URL from devnet.list_networks", req.service))
+				"Public endpoints are reachable at the service URL that panda devnets services lists", req.service))
 
 		return
 	}
@@ -227,7 +290,7 @@ func (s *service) handleDevnetRequest(w http.ResponseWriter, r *http.Request) {
 
 	network, ok := s.cartographoorClient.GetNetwork(req.network)
 	if !ok {
-		writeAPIError(w, http.StatusNotFound, fmt.Sprintf("unknown network %q; list devnets with devnet.list_networks", req.network))
+		writeAPIError(w, http.StatusNotFound, fmt.Sprintf("unknown network %q; list devnets with panda devnets services", req.network))
 		return
 	}
 

@@ -142,7 +142,7 @@ var (
 	argBenchTestNameFilter = arg("test_name", "string", "Only rows for this test name")
 )
 
-var operationCatalog = []catalogOperation{
+var operationCatalog = slices.Concat([]catalogOperation{
 	{ID: "datasources.list", Summary: "List the datasources you can query, such as ClickHouse databases and Prometheus servers, with what data each holds", run: runDatasourceList},
 	{ID: "resources.list", Summary: "List readable docs: dataset guides, ClickHouse tables and their schemas, and runbooks", run: runResourceList},
 	{ID: "resources.read", Summary: "Read a doc by URI, such as a dataset guide or a table's columns; ClickHouse tables are listed at clickhouse://tables/<datasource> and described at clickhouse://tables/<datasource>/<database>/<table>", Args: []operationArg{required("uri", "string", "Resource URI from resources.list")}, run: runResourceRead},
@@ -236,7 +236,7 @@ var operationCatalog = []catalogOperation{
 	featureOp(proxy.FeatureFaucet, catalogOperation{ID: "evm.faucet_start", Summary: "Start a faucet claim of test ETH to an address on a testnet or devnet; returns a job to follow with evm.faucet_status", Args: []operationArg{argNetwork, required("address", "string", "0x-prefixed address to fund"), arg("amount_wei", "string", "Exact payout as decimal wei; defaults to the faucet minimum"), arg("request_id", "string", "Your id for this claim; retrying with it returns the same job instead of starting another")}, Trigger: true}),
 	featureOp(proxy.FeatureFaucet, catalogOperation{ID: "evm.faucet_status", Summary: "Get a faucet claim's progress, claim transaction and receipt", Args: []operationArg{required("job_id", "string", "Job id from evm.faucet_start")}}),
 	featureOp(proxy.FeatureUploads, catalogOperation{ID: "uploads.create", Summary: "Upload a file (report, chart, logs, notes) as a private preview; your person makes it public from the preview page", Args: []operationArg{required("name", "string", "File name with extension, e.g. report.html, notes.md or logs.tar.gz; markdown is rendered to HTML"), arg("content", "string", "The file's content, for a small file. Omit it to get a one-time upload_url and send the file from disk with an HTTP PUT, up to 100 MB"), arg("encoding", "string", "base64 when content is base64-encoded binary, e.g. an image")}, Trigger: true, run: runUploadCreate}),
-}
+}, devnetServiceOperations())
 
 func catalogOperationByID(id string) (catalogOperation, bool) {
 	for _, op := range operationCatalog {

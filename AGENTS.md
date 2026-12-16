@@ -51,6 +51,10 @@ make lint-fix                 # Run golangci-lint with auto-fix
 make fmt                      # Format code (gofmt -s)
 make vet                      # Run go vet
 
+# Generate
+make generate                 # Devnet service commands and operations from specs/ (CI checks they are current)
+make sync-specs               # Download the upstream specs pinned in specs/services.yaml, then generate
+
 # Run
 make run                      # Build + run server
 docker compose up -d          # Full local stack: server + proxy
@@ -100,7 +104,7 @@ Twelve compiled-in modules are registered in `pkg/app/app.go`:
 - `tracoor`
 - `block_archive`
 - `evm`
-- `devnet` (examples for the spamoor/assertoor/upgradoor relay; operations in `pkg/server/operations_devnet.go`)
+- `devnet` (examples for the spamoor/assertoor/upgradoor relay, and the service operations generated from `specs/`; the server runs them in `pkg/server/operations_devnet.go`)
 - `datasets` (dataset knowledge packs, lives in `datasets/` at the repo root)
 
 Each module implements `module.Module` in `pkg/module/module.go`. Optional capability interfaces live alongside it in `pkg/module/module.go`.
@@ -127,7 +131,7 @@ MCP tools are exactly these three in every mode, with the same names, schemas, a
 - `query` — run a read operation from the catalog
 - `trigger` — run an operation with side effects, such as starting a workflow
 
-Do not add MCP tools. A new agent capability is a new entry in `operationCatalog` (`pkg/server/agent.go`) backed by a server operation, marked `Trigger` when it has side effects and with the resource a hosted connection needs (a datasource type, Ethereum nodes, workflows, or the `faucet` or `uploads` feature); agents find it with `search` and run it with `query` or `trigger`. Deleting published uploads stays in the `panda` CLI, where it is confirmed interactively.
+Do not add MCP tools. A new agent capability is a new entry in `operationCatalog` (`pkg/server/agent.go`) backed by a server operation, marked `Trigger` when it has side effects and with the resource a hosted connection needs (a datasource type, Ethereum nodes, workflows, or the `faucet` or `uploads` feature); agents find it with `search` and run it with `query` or `trigger`. Devnet service operations (`spamoor.*`, `assertoor.*`, `upgradoor.*`) are generated from the API specs in `specs/` (see `specs/README.md`), not written by hand. Deleting published uploads stays in the `panda` CLI, where it is confirmed interactively.
 
 Who an agent acts for depends on the mode:
 - local (no `hosted:` config): the person running the server. Read and trigger are allowed, `trigger` is always listed, nothing is recorded, and operations run with the server's own proxy credentials. The local server also serves MCP resources.
@@ -136,6 +140,7 @@ Who an agent acts for depends on the mode:
 Module behavior is exposed through server operations, CLI commands, examples, resources, and search, and rendered content tells the reader which `panda` command to run. There are no per-module MCP tools.
 
 CLI commands and groups include:
+- `assertoor`, `spamoor`, `upgradoor` (`panda <service> <network> <command>`, generated from `specs/`)
 - `auth`
 - `benchmarkoor`
 - `block-archive`
@@ -243,7 +248,8 @@ modules/
   benchmarkoor/    # Benchmarkoor module
   tracoor/         # Tracoor module
   block_archive/   # Block archive module
-  devnet/          # Devnet relay examples (spamoor, assertoor, upgradoor)
+  devnet/          # Devnet relay examples and generated service operations (gen/ is the generator)
+specs/             # Devnet service OpenAPI specs that make generate reads
 runbooks/          # Embedded markdown runbooks
 tests/eval/        # LLM evaluation harness
 docs/              # Deployment architecture docs

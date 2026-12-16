@@ -8,15 +8,20 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/ethpandaops/panda/modules/devnet"
 	"github.com/ethpandaops/panda/pkg/proxy/handlers"
 )
 
 // The relay commands live under the existing `devnets` command (pkg/cli/
 // networks.go) rather than a new top-level `devnet`, which that command
 // already claims as an alias.
-const devnetRelayHelp = `The proxy acts as you on the devnet. No devnet cookie or token is needed:
+var devnetRelayHelp = `The proxy acts as you on the devnet. No devnet cookie or token is needed:
 writes need devnet access (granted by the IdP, e.g. the ethPandaOps team);
 without it requests run anonymously and only public reads succeed.
+
+Each service has a command for every call in its API spec:
+` + devnetServiceCommandsHelp() + `
+request reaches any other API path of a service.
 
 Paths are the service's own API routes:
   spamoor    /api/spammers, /api/spammer/{id}, /api/spammer/{id}/start|pause, /api/scenarios
@@ -36,6 +41,15 @@ Examples:
     --data '{"rollout": "<id from /api/v1/rollouts>", "reason": "roll the memory fix"}'
   panda devnets request pq-devnet-2 upgradoor POST /api/v1/actions/client-policy \
     --data '{"client": "prysm", "kind": "cl", "policy": "auto", "reason": "prysm rolls by itself"}'`
+
+func devnetServiceCommandsHelp() string {
+	var b strings.Builder
+	for _, svc := range devnet.Services {
+		fmt.Fprintf(&b, "  %-36s (panda %s --help)\n", "panda "+svc.Name+" <network> <command>", svc.Name)
+	}
+
+	return b.String()
+}
 
 var (
 	devnetRequestData  string

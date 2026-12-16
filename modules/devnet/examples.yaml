@@ -14,23 +14,30 @@ devnet_spamoor:
         Show every spammer with its scenario and status
         (0=stopped, 1=running, 2=paused)
       query: |
-        panda devnets request <network> spamoor GET /api/spammers
+        panda spamoor <network> get-spammer-list
 
     - name: Read a spammer's config and logs
       description: >-
         Spammer details, effective config and logs need a devnet login; the
         relay supplies it from your panda login
       query: |
-        panda devnets request <network> spamoor GET /api/spammer/<id>
-        panda devnets request <network> spamoor GET /api/spammer/<id>/logs
+        panda spamoor <network> get-spammer-details <id>
+        panda spamoor <network> get-spammer-logs <id>
 
     - name: Pause and resume a spammer
       description: >-
         Write example: pause a running spammer, then start it again. Writes
         run as you and need the devnet's spamoor:write grant
       query: |
-        panda devnets request <network> spamoor POST /api/spammer/<id>/pause
-        panda devnets request <network> spamoor POST /api/spammer/<id>/start
+        panda spamoor <network> pause-spammer <id>
+        panda spamoor <network> start-spammer <id>
+
+    - name: Call a devnet service API path that has no command
+      description: >-
+        Every spamoor, assertoor and upgradoor call in their API specs has a
+        command; request reaches any other /api/ path of the service, as you
+      query: |
+        panda devnets request <network> spamoor GET /api/spammers
 
 devnet_assertoor:
   name: Assertoor Test Runs
@@ -39,16 +46,15 @@ devnet_assertoor:
     - name: Recent assertoor test runs
       description: List assertoor test runs with their outcome on a devnet
       query: |
-        panda devnets request <network> assertoor GET /api/v1/test_runs
+        panda assertoor <network> get-test-runs
 
     - name: Schedule an assertoor test
       description: >-
         Write example: schedule a registered test by id and poll its status
       query: |
-        panda devnets request <network> assertoor GET /api/v1/tests
-        panda devnets request <network> assertoor POST /api/v1/test_runs/schedule \
-          --data '{"test_id": "<test-id>", "allow_duplicate": false}'
-        panda devnets request <network> assertoor GET /api/v1/test_run/<run-id>/status
+        panda assertoor <network> get-tests
+        panda assertoor <network> schedule-test-run --test-id <test-id>
+        panda assertoor <network> get-test-run-status <run-id>
 
 devnet_upgradoor:
   name: Upgradoor Image Rollouts
@@ -59,14 +65,14 @@ devnet_upgradoor:
         Public read: every host with the client images it runs and whether
         an update is pending (updatePending)
       query: |
-        panda devnets request <network> upgradoor GET /api/v1/public/hosts
+        panda upgradoor <network> get-public-hosts
 
     - name: Open rollouts and their approval policy
       description: >-
         List the rollouts upgradoor has open, with the team, the container
         kind and whether each waits for approval (policy manual)
       query: |
-        panda devnets request <network> upgradoor GET /api/v1/rollouts
+        panda upgradoor <network> list-rollouts
 
     - name: Approve a rollout that waits under a manual policy
       description: >-
@@ -74,8 +80,7 @@ devnet_upgradoor:
         rolls canary first and a few hosts at a time. Writes run as you and
         need the manage feature on the devnet
       query: |
-        panda devnets request <network> upgradoor POST /api/v1/actions/resume \
-          --data '{"rollout": "<rollout-id>", "reason": "roll the new image"}'
+        panda upgradoor <network> resume --rollout <rollout-id> --reason "roll the new image"
 
     - name: Let only one client roll automatically
       description: >-
@@ -83,6 +88,5 @@ devnet_upgradoor:
         kind. auto lets that client's new images roll without approval, manual
         holds them, and an empty policy returns it to the kind's default
       query: |
-        panda devnets request <network> upgradoor POST /api/v1/actions/client-policy \
-          --data '{"client": "prysm", "kind": "cl", "policy": "auto", "reason": "prysm rolls by itself"}'
-        panda devnets request <network> upgradoor GET /api/v1/settings
+        panda upgradoor <network> client-policy --client prysm --kind cl --policy auto --reason "prysm rolls by itself"
+        panda upgradoor <network> get-settings
