@@ -174,7 +174,8 @@ newer, downloading a pinned, checksummed kubectl when yours is older. See
 
 When the proxy lists an SSH CA, `panda ssh HOST.DOMAIN` logs in with a
 short-lived certificate for that host, through the jump host, after the same
-sign-in. `panda ssh setup` lets plain ssh, scp and rsync do the same. See
+sign-in. It has its own SSH client, so it needs no OpenSSH. `panda ssh setup`
+lets plain ssh, scp and rsync do the same. See
 [docs/ssh.md](docs/ssh.md).
 
 ## Server Management

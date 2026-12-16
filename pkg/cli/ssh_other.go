@@ -2,10 +2,10 @@
 
 package cli
 
-import "errors"
+import "golang.org/x/crypto/ssh"
 
-var execSSH = func([]string) error {
-	return errors.New("panda ssh needs a Unix system; use 'panda ssh cert' and run ssh yourself")
+func forwardTerminalResizes(int, *ssh.Session) func() {
+	return func() {}
 }
 
 func lockFile(string, bool) (func(), bool, error) {

@@ -25,6 +25,7 @@ import (
 	"github.com/spf13/cobra"
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/knownhosts"
+	"golang.org/x/term"
 
 	"github.com/ethpandaops/panda/pkg/access"
 	"github.com/ethpandaops/panda/pkg/auth/store"
@@ -34,11 +35,14 @@ import (
 const (
 	sshCertMinValidity = 30 * time.Second
 	sshSignTimeout     = 30 * time.Second
+	sshPeopleLifetime  = time.Hour
+	sshAgentLifetime   = 5 * time.Minute
 )
 
 var (
 	sshLogin    string
 	sshLifetime string
+	sshTTY      bool
 )
 
 var sshCmd = &cobra.Command{
@@ -49,15 +53,20 @@ var sshCmd = &cobra.Command{
 
 panda finds the access entry whose ssh.domains has the destination's domain,
 gets a certificate for the principal USER@HOST.DOMAIN from the entry's SSH CA,
-and runs ssh through the entry's jump host. The account is -l, else USER@,
-else the entry's ssh.user. Flags stop at the destination, so the rest is the
-remote command.
+and connects through the entry's jump host with its own SSH client, so it needs
+no ssh installed. The account is -l, else USER@, else the entry's ssh.user.
+Flags stop at the destination, so the rest is the remote command. Without a
+command, panda opens a shell in a remote terminal; -t asks for a terminal with
+a command too. panda exits with the remote command's status.
 
 panda exchanges a token for ssh.audience the way 'panda kube login' does: the
 output of $` + subjectTokenCommandEnv + ` or the entry's subject_token_command,
-or your device login. It keeps the key and certificate until 30 seconds before
-the certificate expires. The jump host must present ssh.jump_host_key; hosts
-behind it are trusted on first use and recorded in panda's own known_hosts.
+or your device login. Certificates last --lifetime, else the entry's
+ssh.lifetime, else an hour; with a subject token command they last at most
+five minutes unless --lifetime says otherwise. panda keeps the key and
+certificate until 30 seconds before the certificate expires. The jump host must
+present ssh.jump_host_key; hosts behind it are trusted on first use and
+recorded in panda's own known_hosts.
 
 Use 'panda ssh setup' to reach the same hosts with plain ssh, scp and rsync.`,
 	Args: cobra.MinimumNArgs(1),
@@ -83,8 +92,10 @@ func init() {
 
 	for _, cmd := range []*cobra.Command{sshCmd, sshCertCmd} {
 		cmd.Flags().StringVarP(&sshLogin, "login", "l", "", "account to log in as (default: USER@, else the entry's ssh.user)")
-		cmd.Flags().StringVar(&sshLifetime, "lifetime", "", "certificate lifetime, such as 5m (default: the entry's ssh.lifetime, else the CA's)")
+		cmd.Flags().StringVar(&sshLifetime, "lifetime", "", "certificate lifetime, such as 5m (default: the entry's ssh.lifetime, else 1h; at most 5m with a subject token command)")
 	}
+
+	sshCmd.Flags().BoolVarP(&sshTTY, "tty", "t", false, "ask for a remote terminal even when running a command")
 }
 
 func runSSH(cmd *cobra.Command, args []string) error {
@@ -100,7 +111,18 @@ func runSSH(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
-	return execSSH(append([]string{"ssh"}, target.sshArgs(files, args[1:])...))
+	tty := sshTTY || (len(args) == 1 && term.IsTerminal(int(os.Stdin.Fd())))
+
+	code, err := target.run(ctx, files, strings.Join(args[1:], " "), tty, cmd.InOrStdin(), cmd.OutOrStdout(), cmd.ErrOrStderr())
+	if err != nil {
+		return err
+	}
+
+	if code != 0 {
+		os.Exit(code)
+	}
+
+	return nil
 }
 
 func runSSHCert(cmd *cobra.Command, args []string) error {
@@ -196,19 +218,15 @@ func resolveSSHTarget(ctx context.Context, prompt io.Writer, destination string)
 		return nil, fmt.Errorf("%q is not an account name: use letters, digits, '.', '_' and '-', or pass -l USER", name)
 	}
 
-	lifetime := sshLifetime
-	if lifetime == "" {
-		lifetime = entry.SSH.Lifetime
-	}
-
-	if lifetime != "" {
-		if _, err := time.ParseDuration(lifetime); err != nil {
-			return nil, fmt.Errorf("lifetime: %w", err)
-		}
-	}
-
 	if entry.SSH.Jump != "" && entry.SSH.JumpHostKey == "" {
 		return nil, fmt.Errorf("the access entry for %s has no ssh.jump_host_key, so panda can't check the jump host %s", host, entry.SSH.Jump)
+	}
+
+	s := entrySession(entry, envCommand, prompt, true)
+
+	lifetime, err := sshCertLifetime(sshLifetime, entry.SSH.Lifetime, s.subjectCommand != "")
+	if err != nil {
+		return nil, err
 	}
 
 	return &sshTarget{
@@ -216,8 +234,34 @@ func resolveSSHTarget(ctx context.Context, prompt io.Writer, destination string)
 		host:     host,
 		lifetime: lifetime,
 		ssh:      *entry.SSH,
-		session:  entrySession(entry, envCommand, prompt, true),
+		session:  s,
 	}, nil
+}
+
+func sshCertLifetime(flag, configured string, agent bool) (string, error) {
+	if flag != "" {
+		if d, err := time.ParseDuration(flag); err != nil || d <= 0 {
+			return "", fmt.Errorf("--lifetime %q is not a positive duration", flag)
+		}
+
+		return flag, nil
+	}
+
+	lifetime := sshPeopleLifetime.String()
+	if configured != "" {
+		lifetime = configured
+	}
+
+	d, err := time.ParseDuration(lifetime)
+	if err != nil || d <= 0 {
+		return "", fmt.Errorf("ssh.lifetime %q is not a positive duration", lifetime)
+	}
+
+	if agent && d > sshAgentLifetime {
+		return sshAgentLifetime.String(), nil
+	}
+
+	return lifetime, nil
 }
 
 func sshEntryFor(entries []access.Entry, host string) (access.Entry, string, error) {
@@ -523,22 +567,6 @@ func parseJump(jump string) (user, host, port string) {
 	}
 
 	return user, host, port
-}
-
-func (t *sshTarget) sshArgs(files sshFiles, command []string) []string {
-	args := []string{
-		"-i", files.key,
-		"-o", "CertificateFile=" + sshQuote(files.cert),
-		"-o", "IdentitiesOnly=yes",
-		"-o", "StrictHostKeyChecking=accept-new",
-		"-o", "UserKnownHostsFile=" + sshQuote(files.knownHosts),
-	}
-
-	if t.ssh.Jump != "" {
-		args = append(args, "-o", "ProxyCommand="+proxyCommand(t.ssh.Jump, files))
-	}
-
-	return append(append(args, "--", t.principal()), command...)
 }
 
 // The jump hop is a ProxyCommand rather than ProxyJump: the ssh that ProxyJump
