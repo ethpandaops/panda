@@ -65,7 +65,7 @@ proxies:
 #       autodiscover: true
 #       autodiscover_interval: 10s
 
-# Kubernetes and SSH access for `panda kube login` and `panda ssh` (optional).
+# Kubernetes and SSH access for `panda kube setup` and `panda ssh` (optional).
 # The proxy serves the list after `panda auth login`; entries here, usually in
 # config.user.yaml, override and extend it. The server ignores this section.
 # See docs/kube.md and docs/ssh.md.

@@ -87,7 +87,7 @@ type ServerConfig struct {
 	Uploads *UploadsConfig `yaml:"uploads,omitempty"`
 
 	// Access is the list GET /infrastructure serves to signed-in clients for
-	// 'panda kube login' and 'panda ssh': issuers, clients, clusters and SSH
+	// 'panda kube setup' and 'panda ssh': issuers, clients, clusters and SSH
 	// settings, and no credentials.
 	Access []AccessEntry `yaml:"access,omitempty"`
 }

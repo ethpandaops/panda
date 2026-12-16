@@ -1,6 +1,6 @@
 # SSH access
 
-`panda ssh` logs in to a host with a short-lived SSH certificate for that one host, signed by a [step-ca](https://smallstep.com/docs/step-ca/) SSH CA, through a jump host, with its own SSH client, so it needs no OpenSSH and works with any ssh you have or none. It uses the same access list and the same sign-in as `panda kube login` ([docs/kube.md](kube.md)), so with a panda server that serves the list, it needs no configuration.
+`panda ssh` logs in to a host with a short-lived SSH certificate for that one host, signed by a [step-ca](https://smallstep.com/docs/step-ca/) SSH CA, through a jump host, with its own SSH client, so it needs no OpenSSH and works with any ssh you have or none. It uses the same access list and the same sign-in as `panda kube setup` ([docs/kube.md](kube.md)), which `panda auth login` makes, so with a panda server that serves the list, it needs no configuration.
 
 ```text
 panda ssh [-l USER] [--lifetime DURATION] [-t] [USER@]HOST.DOMAIN [COMMAND...]
@@ -40,7 +40,7 @@ panda writes these values into an ssh config and an ssh command line, so it chec
 
 panda asks for a user certificate whose single principal is `USER@HOST.DOMAIN`, with the host name lowercased, and checks that the CA signed exactly that, for its key. The CA, and the jump host that forwards only to the certificate's host, decide what that principal may do.
 
-1. panda gets a token for `ssh.audience` the way `kube login` gets one for a cluster: the output of `$PANDA_SUBJECT_TOKEN_COMMAND` or the entry's `subject_token_command`, exchanged at the subject token client, or a person's device login at `client_id`. A subject token command runs only for an entry your own config names. step-ca accepts each token once, so panda never caches it.
+1. panda gets a token for `ssh.audience` the way `kube setup` gets one for a cluster: the output of `$PANDA_SUBJECT_TOKEN_COMMAND` or the entry's `subject_token_command`, exchanged at the subject token client, or a person's device login at `client_id`. A subject token command runs only for an entry your own config names. step-ca accepts each token once, so panda never caches it.
 2. panda generates an ed25519 key in memory and sends `{"publicKey", "ott", "certType": "user", "principals", "validBefore"}` to the CA.
 3. It writes the key with mode 0600, and the certificate next to it, to `<user cache>/panda/ssh/<hash of ca_url>/USER@HOST.DOMAIN` and `…-cert.pub`. It holds a lock per principal, so parallel runs sign once, and deletes expired neighbours.
 4. It reuses the key and certificate while the certificate is valid, until 30 seconds before it expires, since a certificate only has to be valid when ssh connects. It reuses them only for the issuer, client and token source they were signed for, so an agent's command and a person's device login never share a certificate.

@@ -77,7 +77,7 @@ func readPinsFile(t *testing.T) []byte {
 	return data
 }
 
-func TestKubeLoginPinsClustersAndRefusesServedChanges(t *testing.T) {
+func TestKubeSetupPinsClustersAndRefusesServedChanges(t *testing.T) {
 	isolateKubeState(t)
 	pandaOnPath(t)
 	t.Setenv(subjectTokenCommandEnv, "")
@@ -101,9 +101,9 @@ func TestKubeLoginPinsClustersAndRefusesServedChanges(t *testing.T) {
 
 	server.serve(eu("https://eu.example.com"))
 
-	stdout, stderr, err := runKubeLoginCommand(t, "--kubeconfig", kubeconfig)
+	stdout, stderr, err := runKubeSetupCommand(t, "--kubeconfig", kubeconfig)
 	require.NoError(t, err, stderr)
-	assert.Contains(t, stdout, agents.URL+" (client agents)\n  cluster eu: https://eu.example.com\n", "kube login prints every destination")
+	assert.Contains(t, stdout, agents.URL+" (client agents)\n  cluster eu: https://eu.example.com\n", "kube setup prints every destination")
 	assert.Contains(t, string(readPinsFile(t)), `"server": "https://eu.example.com"`, "the first use pins the cluster without a flag")
 
 	data, err := os.ReadFile(kubeconfig)
@@ -112,7 +112,7 @@ func TestKubeLoginPinsClustersAndRefusesServedChanges(t *testing.T) {
 
 	pinned := readPinsFile(t)
 
-	_, stderr, err = runKubeLoginCommand(t, "--kubeconfig", kubeconfig)
+	_, stderr, err = runKubeSetupCommand(t, "--kubeconfig", kubeconfig)
 	require.NoError(t, err, stderr)
 	assert.Equal(t, pinned, readPinsFile(t), "an unchanged list changes no pin")
 
@@ -140,10 +140,10 @@ func TestKubeLoginPinsClustersAndRefusesServedChanges(t *testing.T) {
 	} {
 		server.serve(tc.entries...)
 
-		_, _, err := runKubeLoginCommand(t, "--kubeconfig", kubeconfig)
+		_, _, err := runKubeSetupCommand(t, "--kubeconfig", kubeconfig)
 		require.Error(t, err, tc.name)
 		assert.Contains(t, err.Error(), tc.want, tc.name)
-		assert.Contains(t, err.Error(), "run 'panda kube login --accept-changes'", tc.name)
+		assert.Contains(t, err.Error(), "run 'panda kube setup --accept-changes'", tc.name)
 
 		after, err := os.ReadFile(kubeconfig)
 		require.NoError(t, err)
@@ -155,7 +155,7 @@ func TestKubeLoginPinsClustersAndRefusesServedChanges(t *testing.T) {
 
 	server.serve(eu("https://eu-2.example.com"))
 
-	_, stderr, err = runKubeLoginCommand(t, "--kubeconfig", kubeconfig, "--accept-changes")
+	_, stderr, err = runKubeSetupCommand(t, "--kubeconfig", kubeconfig, "--accept-changes")
 	require.NoError(t, err, stderr)
 	assert.Contains(t, string(readPinsFile(t)), `"server": "https://eu-2.example.com"`, "--accept-changes takes the served change")
 
@@ -163,13 +163,13 @@ func TestKubeLoginPinsClustersAndRefusesServedChanges(t *testing.T) {
       - {name: eu, server: https://eu-local.example.com, audience: kubernetes-eu}
 `)
 
-	_, stderr, err = runKubeLoginCommand(t, "--kubeconfig", kubeconfig)
+	_, stderr, err = runKubeSetupCommand(t, "--kubeconfig", kubeconfig)
 	require.NoError(t, err, stderr)
 	assert.Contains(t, string(readPinsFile(t)), `"server": "https://eu-local.example.com"`, "a local edit needs no flag")
 
 	writePandaConfig(t, server.URL, localConfig)
 
-	_, _, err = runKubeLoginCommand(t, "--kubeconfig", kubeconfig)
+	_, _, err = runKubeSetupCommand(t, "--kubeconfig", kubeconfig)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "cluster eu: server was https://eu-local.example.com, now https://eu-2.example.com",
 		"a served change to a destination pinned from local config is refused")
@@ -207,7 +207,7 @@ func TestKubeTokenRefusesAServerThatDiffersFromItsPin(t *testing.T) {
 	err := run("https://elsewhere.example.com")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "cluster eu: server was https://eu.example.com, now https://elsewhere.example.com")
-	assert.Contains(t, err.Error(), "run 'panda kube login --accept-changes'")
+	assert.Contains(t, err.Error(), "run 'panda kube setup --accept-changes'")
 	assert.Empty(t, agents.exchanged(), "no token for a server that isn't the pinned one")
 
 	require.NoError(t, run("https://eu.example.com"))

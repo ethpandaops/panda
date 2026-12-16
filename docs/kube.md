@@ -1,9 +1,10 @@
 # Kubernetes access
 
-`panda kube login` adds a kubeconfig context for every Kubernetes cluster you can reach, after one browser sign-in per issuer. kubectl then gets its tokens from `panda kube token`. Clusters trust an OIDC issuer, and panda exchanges your sign-in there (RFC 8693) for a short-lived token whose audience is the cluster.
+`panda kube setup` adds a kubeconfig context for every Kubernetes cluster you can reach, after one browser sign-in per issuer, which `panda auth login` has usually made already. kubectl then gets its tokens from `panda kube token`. Clusters trust an OIDC issuer, and panda exchanges your sign-in there (RFC 8693) for a short-lived token whose audience is the cluster.
 
 ```text
-panda kube login [--cluster NAME]... [--kubeconfig PATH] [--no-browser] [--accept-changes]
+panda auth login [--no-browser]
+panda kube setup [--cluster NAME]... [--kubeconfig PATH] [--no-browser] [--accept-changes]   # formerly kube login, still an alias
 panda kube token --issuer URL --client-id ID --audience AUD [--cluster NAME] [--scope S]... [--subject-token-command CMD]
 ```
 
@@ -24,7 +25,7 @@ access:
         server: https://prod-eu.kube.example.com
         audience: kubernetes-prod-eu
         # certificate_authority_data: LS0t...  # leave out when the server has a public certificate
-    ssh:                                    # read by 'panda ssh' (docs/ssh.md); kube login ignores it
+    ssh:                                    # read by 'panda ssh' (docs/ssh.md); kube setup ignores it
       ca_url: https://ca.example.com
       audience: ssh-ca
       jump: jump@ssh.example.com:2222
@@ -80,11 +81,11 @@ access:
 
 The proxy serves an entry with `groups` only to callers whose identity carries at least one of them, and an entry without `groups` to every caller. An empty list, `groups: []` or a bare `groups:`, serves the entry to nobody. The proxy reads each entry strictly, so a misspelled key such as `group` stops it from starting rather than serving the entry to everyone. An agent acting for a person through hosted panda gets no entries. The groups are the ones the proxy authorizes datasources by: an OIDC token's `groups` claim, or its `orgs` claim when it has no groups, and a GitHub user's orgs in `oauth` mode. With auth mode `none` no caller has groups, so only entries without `groups` are served. The proxy never serves the `groups` themselves, and panda's own `access` section has no `groups` field.
 
-The panda server joins every configured proxy's list at `GET /api/v1/infrastructure`, asking each proxy as the caller with the proxy login `panda auth login` made. A proxy without the route is skipped, and any other failure fails the request. The server checks each proxy's list on its own and leaves out a list that isn't valid. It drops every entry that shares its issuer and client, a cluster name or an SSH domain with another proxy's entry, as it does with a datasource that more than one proxy lists, so no proxy can shadow or break another's entries. `panda auth login` tells you how many clusters the list has, and `panda kube login` reads it.
+The panda server joins every configured proxy's list at `GET /api/v1/infrastructure`, asking each proxy as the caller with the proxy login `panda auth login` made. A proxy without the route is skipped, and any other failure fails the request. The server checks each proxy's list on its own and leaves out a list that isn't valid. It drops every entry that shares its issuer and client, a cluster name or an SSH domain with another proxy's entry, as it does with a datasource that more than one proxy lists, so no proxy can shadow or break another's entries. `panda auth login` lists the clusters and signs you in for them, and `panda kube setup` reads it.
 
 ### Your config overrides and extends it
 
-Put an `access` section in `config.user.yaml` next to your panda config, so it survives `panda init --force`. `panda kube login` merges it into the served list:
+Put an `access` section in `config.user.yaml` next to your panda config, so it survives `panda init --force`. panda merges it into the served list:
 
 - Entries match on `issuer_url`, ignoring a trailing slash, and `client_id`.
 - A matching local entry's non-empty fields replace the served entry's. Its `scopes` replace the served scopes, and its `ssh` block replaces the served one.
@@ -97,7 +98,7 @@ The panda server ignores the section.
 
 ### panda pins each destination the first time it sees it
 
-The access list decides where panda sends tokens, so panda shows what it says and remembers it. `panda kube login` and `panda ssh setup` print every destination of the entries they use: the issuer, the subject token issuer when your config sets one, each cluster's API server, and the SSH CA and jump host with its key's fingerprint.
+The access list decides where panda sends tokens, so panda shows what it says and remembers it. `panda kube setup` and `panda ssh setup` print every destination of the entries they use: the issuer, the subject token issuer when your config sets one, each cluster's API server, and the SSH CA and jump host with its key's fingerprint.
 
 ```text
 https://id.example.com/o/people/ (client people)
@@ -112,17 +113,17 @@ After that, panda refuses a served list that changes a pinned destination, inclu
 ```text
 the access list changed destinations that panda pinned:
   cluster prod-eu: server was https://prod-eu.kube.example.com, now https://other.kube.example.com
-check them, then run 'panda kube login --accept-changes' to accept them
+check them, then run 'panda kube setup --accept-changes' to accept them
 ```
 
-- `panda kube login --accept-changes` and `panda ssh setup --accept-changes` accept the changes, after printing the new destinations, and pin them. No other command accepts a change.
-- `panda kube token`, `panda ssh` and `panda ssh cert` check the pins too. kube login writes `--cluster NAME` and `provideClusterInfo: true` into each user it owns, so kube token refuses when kubectl would send the token to a server other than the pinned one. `panda ssh cert`, which plain ssh runs from its `Match exec` hook, refuses with the command to run instead of asking.
+- `panda kube setup --accept-changes` and `panda ssh setup --accept-changes` accept the changes, after printing the new destinations, and pin them. No other command accepts a change.
+- `panda auth login`, `panda kube token`, `panda ssh` and `panda ssh cert` check the pins too, and `panda auth login` signs in at no issuer that a refused change names. kube setup writes `--cluster NAME` and `provideClusterInfo: true` into each user it owns, so kube token refuses when kubectl would send the token to a server other than the pinned one. `panda ssh cert`, which plain ssh runs from its `Match exec` hook, refuses with the command to run instead of asking.
 - Destinations in your own `access` section are yours: panda pins them as they are, without the flag, so editing them needs no confirmation. Once a cluster or domain is pinned from your config, a served list that later gives it another destination is refused like any other change.
 - Delete `access_pins.json` to forget every pin; the next run pins what the list says then.
 
 ## People and agents get tokens differently
 
-People sign in with the device flow at `client_id`. panda prints the URL and code, opens it in the browser when it is an `https` URL and `--no-browser` isn't set, and keeps the login for this machine in `logins/` in panda's config directory, refreshing it until the identity provider refuses it. That directory is apart from `credentials/`, which the server container that `panda init` sets up can read. One sign-in covers every cluster of that entry.
+People sign in with the device flow at `client_id`. panda prints the URL and code, opens it in the browser when it is an `https` URL and `--no-browser` isn't set, and keeps the login for this machine in `logins/` in panda's config directory, refreshing it until the identity provider refuses it. That directory is apart from `credentials/`, which the server container that `panda init` sets up can read. One sign-in covers every cluster of that entry and its SSH hosts. `panda auth login` makes it right after the proxy login when panda holds none, but writes no kubeconfig. When the proxy and this entry use the same identity provider, the browser already has a session there, so this sign-in only asks you to approve its code.
 
 panda checks that an issuer's discovery document names that issuer, and follows no redirects from the issuer, so a token request goes only to the issuer's own token endpoint.
 
@@ -137,11 +138,11 @@ access:
     subject_token_client_id: agents
 ```
 
-With `$PANDA_SUBJECT_TOKEN_COMMAND` set, `kube login` skips served entries that your config doesn't name and says so on stderr.
+With `$PANDA_SUBJECT_TOKEN_COMMAND` set, `kube setup` skips served entries that your config doesn't name and says so on stderr.
 
-`panda kube login` then exchanges a token for each cluster. A cluster that refuses one still gets its kubeconfig entries, is listed on stderr, and makes the command exit 1. The tokens go to the cache `panda kube token` reads, so the first kubectl call needs no exchange.
+`panda kube setup` then exchanges a token for each cluster. A cluster that refuses one still gets its kubeconfig entries, is listed on stderr, and makes the command exit 1. The tokens go to the cache `panda kube token` reads, so the first kubectl call needs no exchange.
 
-## kube login writes only the entries it owns
+## kube setup writes only the entries it owns
 
 panda writes a context, a cluster and a user per cluster, each named by the cluster's `name`, to `--kubeconfig`, else the first path in `$KUBECONFIG`, else `~/.kube/config`:
 
@@ -169,6 +170,6 @@ With a subject token command, the args name the subject token client, and they i
 
 - When the `kubectl` on your `PATH` reports 1.31 or newer, panda runs it.
 - Otherwise panda downloads kubectl v1.36.8 from `dl.k8s.io` once, checks it against the SHA-256 built into panda, and keeps it as `panda/bin/kubectl` in your cache directory (`~/.cache` on Linux, `~/Library/Caches` on macOS). A cached binary that no longer matches is downloaded again. 1.36 is within kubectl's one-minor version skew of Kubernetes 1.35 to 1.37.
-- kubectl reads the same kubeconfig `panda kube login` writes, so its contexts get tokens from `panda kube token`.
+- kubectl reads the same kubeconfig `panda kube setup` writes, so its contexts get tokens from `panda kube token`.
 
 panda never builds kubectl in. Downloads exist for Linux and macOS on amd64 and arm64; elsewhere, install kubectl 1.31 or newer yourself.

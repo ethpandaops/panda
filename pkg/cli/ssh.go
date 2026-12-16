@@ -59,7 +59,7 @@ Flags stop at the destination, so the rest is the remote command. Without a
 command, panda opens a shell in a remote terminal; -t asks for a terminal with
 a command too. panda exits with the remote command's status.
 
-panda exchanges a token for ssh.audience the way 'panda kube login' does: the
+panda exchanges a token for ssh.audience the way 'panda kube setup' does: the
 output of $` + subjectTokenCommandEnv + ` or the entry's subject_token_command,
 or your device login. Certificates last --lifetime, else the entry's
 ssh.lifetime, else an hour; with a subject token command they last at most

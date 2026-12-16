@@ -141,7 +141,7 @@ Module behavior is exposed through server operations, CLI commands, examples, re
 
 CLI commands and groups include:
 - `assertoor`, `spamoor`, `upgradoor` (`panda <service> <network> <command>`, generated from `specs/`)
-- `auth`
+- `auth` (`auth login` signs the server in to the proxy, then signs in at the issuers of the clusters and SSH hosts in the access list, so `kube token` and `ssh cert` need no browser; it writes no kubeconfig or ssh config)
 - `benchmarkoor`
 - `block-archive`
 - `build` (GitHub Actions Docker image builder)
@@ -157,7 +157,7 @@ CLI commands and groups include:
 - `forky`
 - `getting-started`
 - `init`
-- `kube` (Kubernetes credentials: `kube login` signs in once per issuer and writes kubeconfig entries for the clusters in the access list, which the proxy serves at `GET /infrastructure` and the `access` config section overrides; `kube token` is kubectl's exec credential plugin and exchanges a session token, or a device-flow login, for a cluster token; see `docs/kube.md`)
+- `kube` (Kubernetes credentials: `kube setup`, alias `kube login`, signs in once per issuer unless `auth login` already did and writes kubeconfig entries for the clusters in the access list, which the proxy serves at `GET /infrastructure` and the `access` config section overrides; `kube token` is kubectl's exec credential plugin and exchanges a session token, or a device-flow login, for a cluster token; see `docs/kube.md`)
 - `kubectl` (runs the kubectl on `PATH` when it is 1.31 or newer, else downloads a pinned, SHA-256-checked kubectl into the cache; see `docs/kube.md`)
 - `networks`
 - `prometheus`
@@ -189,7 +189,7 @@ Installed CLI config lookup order:
 
 `panda init` creates `~/.config/panda/config.yaml` with `server.url`.
 
-Key config sections (`access`, for `panda kube login` and `panda ssh`, is described in `docs/kube.md` and `docs/ssh.md`):
+Key config sections (`access`, for `panda kube setup` and `panda ssh`, is described in `docs/kube.md` and `docs/ssh.md`):
 
 ```yaml
 server:

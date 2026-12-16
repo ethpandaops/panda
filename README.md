@@ -153,6 +153,11 @@ The hosted proxy requires authentication via GitHub OAuth. If you used `panda in
 panda auth login
 ```
 
+When the proxy lists Kubernetes clusters or SSH hosts for you, `panda auth
+login` also signs you in at their issuer, in the same browser, so kubectl and
+ssh never wait on one. It changes neither your kubeconfig nor your ssh config;
+`panda kube setup` and `panda ssh setup` do that when you run them.
+
 Local proxies with `auth.mode: none` do not require authentication.
 
 Non-interactive deployments (bots, CI) can authenticate with an OIDC
@@ -164,11 +169,10 @@ and no credential files.
 
 ### Kubernetes
 
-When the proxy lists Kubernetes clusters, `panda kube login` signs you in once
-per issuer and adds a kubeconfig context for each cluster; kubectl then gets
-short-lived tokens from `panda kube token`. `panda kubectl` runs kubectl 1.31 or
-newer, downloading a pinned, checksummed kubectl when yours is older. See
-[docs/kube.md](docs/kube.md).
+When the proxy lists Kubernetes clusters, `panda kube setup` adds a kubeconfig
+context for each cluster; kubectl then gets short-lived tokens from
+`panda kube token`. `panda kubectl` runs kubectl 1.31 or newer, downloading a
+pinned, checksummed kubectl when yours is older. See [docs/kube.md](docs/kube.md).
 
 ### SSH
 

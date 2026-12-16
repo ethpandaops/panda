@@ -147,7 +147,7 @@ func checkClusterServer(name, server string) error {
 
 	return &pinsChangedError{
 		changed: describeChanges("cluster "+name, [][3]string{{"server", pin.Server, server}}),
-		rerun:   "panda kube login --" + acceptChangesFlag,
+		rerun:   "panda kube setup --" + acceptChangesFlag,
 	}
 }
 

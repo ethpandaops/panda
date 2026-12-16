@@ -2,11 +2,16 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io"
+	"os"
+	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
 
+	"github.com/ethpandaops/panda/pkg/access"
 	"github.com/ethpandaops/panda/pkg/serverapi"
 )
 
@@ -29,14 +34,30 @@ var authCmd = &cobra.Command{
 
 The server owns the proxy credentials: it performs the login, holds the tokens,
 and refreshes them. These commands drive the running server over its API and
-never read or write the credential files themselves, so a running server is
-required.`,
+never read or write the proxy's credential files themselves, so a running
+server is required.`,
 }
+
+var authLoginNoBrowser bool
 
 var authLoginCmd = &cobra.Command{
 	Use:   "login",
-	Short: "Log the server in to the configured credential proxy",
-	RunE:  runAuthLogin,
+	Short: "Sign in to the proxy, and to the clusters and SSH hosts it lists",
+	Long: `Sign the server in to the credential proxy, then sign in for the Kubernetes
+clusters and SSH hosts the proxy lists for you.
+
+The server runs the proxy's device login: open the URL panda prints, which it
+opens in your browser unless --no-browser is set, and approve the code. The
+server holds and refreshes the proxy tokens.
+
+panda then reads the access list the proxy serves to signed-in users, with the
+access section of your config applied. When it lists clusters or SSH hosts,
+panda signs you in at their issuer, in the same browser, unless it holds a
+sign-in there already or a subject token command is set, so kubectl and ssh
+never wait on a browser. It changes neither your kubeconfig nor your ssh
+config: 'panda kube setup' and 'panda ssh setup' do that when you run them.`,
+	Args: noArgs,
+	RunE: runAuthLogin,
 }
 
 var authLogoutCmd = &cobra.Command{
@@ -56,17 +77,107 @@ func init() {
 	authCmd.AddCommand(authLoginCmd)
 	authCmd.AddCommand(authLogoutCmd)
 	authCmd.AddCommand(authStatusCmd)
+
+	authLoginCmd.Flags().BoolVar(&authLoginNoBrowser, "no-browser", false, "print sign-in URLs without opening a browser")
 }
 
-// runAuthLogin asks the server to start a device-authorization login, prints the
+func runAuthLogin(cmd *cobra.Command, _ []string) error {
+	ctx := commandContext(cmd)
+
+	if err := authLogin(ctx, !authLoginNoBrowser); err != nil {
+		return err
+	}
+
+	return signInForInfrastructure(ctx, !authLoginNoBrowser, cmd.OutOrStdout(), cmd.ErrOrStderr())
+}
+
+func signInForInfrastructure(ctx context.Context, openBrowser bool, stdout, stderr io.Writer) error {
+	entries, local, err := loadAccessList(ctx, stderr)
+	if err != nil {
+		return err
+	}
+
+	var clusters, domains []string
+
+	for _, entry := range entries {
+		for _, cluster := range entry.Kubernetes {
+			clusters = append(clusters, cluster.Name)
+		}
+
+		if entry.SSH != nil {
+			domains = append(domains, entry.SSH.Domains...)
+		}
+	}
+
+	if len(clusters) == 0 && len(domains) == 0 {
+		return nil
+	}
+
+	_, _ = fmt.Fprintln(stdout)
+
+	if len(clusters) > 0 {
+		_, _ = fmt.Fprintf(stdout, "The proxy lists %d Kubernetes clusters for you: %s\n", len(clusters), strings.Join(clusters, ", "))
+	}
+
+	if len(domains) > 0 {
+		_, _ = fmt.Fprintf(stdout, "The proxy lists SSH hosts for you in %s\n", strings.Join(domains, ", "))
+	}
+
+	var errs []error
+
+	signedIn := make(map[string]bool)
+	localDestinations := localDestinationsOf(local)
+
+	for _, entry := range entries {
+		if len(entry.Kubernetes) == 0 && (entry.SSH == nil || len(entry.SSH.Domains) == 0) {
+			continue
+		}
+
+		s := entrySession(entry, os.Getenv(subjectTokenCommandEnv), stderr, openBrowser)
+		if s.subjectCommand != "" {
+			continue
+		}
+
+		if err := pinClusters([]access.Entry{entry}, localDestinations, false, "panda kube setup --"+acceptChangesFlag); err != nil {
+			errs = append(errs, err)
+
+			continue
+		}
+
+		if err := pinSSHDomains([]access.Entry{entry}, "", localDestinations, false, "panda ssh setup --"+acceptChangesFlag); err != nil {
+			errs = append(errs, err)
+
+			continue
+		}
+
+		key := s.issuer + "\n" + s.clientID
+		if signedIn[key] {
+			continue
+		}
+
+		signedIn[key] = true
+
+		if _, _, err := s.SubjectToken(ctx); err != nil {
+			errs = append(errs, fmt.Errorf("signing in at %s: %w", s.issuer, err))
+		}
+	}
+
+	if len(clusters) > 0 {
+		_, _ = fmt.Fprintln(stdout, "Run 'panda kube setup' to add them to your kubeconfig.")
+	}
+
+	if len(domains) > 0 {
+		_, _ = fmt.Fprintf(stdout, "Run 'panda ssh HOST.%s', or 'panda ssh setup' to reach them with plain ssh.\n", domains[0])
+	}
+
+	return errors.Join(errs...)
+}
+
+// authLogin asks the server to start a device-authorization login, prints the
 // verification details for the user, and waits for the server to complete the
 // flow. The tokens are minted into and held by the server; they never reach the
 // CLI.
-func runAuthLogin(cmd *cobra.Command, _ []string) error {
-	return authLogin(commandContext(cmd))
-}
-
-func authLogin(ctx context.Context) error {
+func authLogin(ctx context.Context, openInBrowser bool) error {
 	var resp serverapi.AuthLoginResponse
 	if err := serverPostJSON(ctx, "/api/v1/auth/login", nil, &resp); err != nil {
 		return fmt.Errorf("starting login: %w", err)
@@ -78,11 +189,20 @@ func authLogin(ctx context.Context) error {
 		return nil
 	}
 
-	fmt.Printf("\nTo authenticate, open:\n\n  %s\n\n", resp.VerificationURI)
-	fmt.Printf("and enter the code:\n\n  %s\n\n", resp.UserCode)
+	fmt.Printf("\nTo authenticate, open:\n\n  %s\n\n", printable(resp.VerificationURI))
+	fmt.Printf("and enter the code:\n\n  %s\n\n", printable(resp.UserCode))
 
 	if resp.VerificationURIComplete != "" {
-		fmt.Printf("(or open %s to skip entering the code)\n\n", resp.VerificationURIComplete)
+		fmt.Printf("(or open %s to skip entering the code)\n\n", printable(resp.VerificationURIComplete))
+	}
+
+	if openInBrowser {
+		verify := resp.VerificationURIComplete
+		if verify == "" {
+			verify = resp.VerificationURI
+		}
+
+		openSignInURL(verify)
 	}
 
 	fmt.Println("Waiting for authorization...")
@@ -116,11 +236,6 @@ func authLogin(ctx context.Context) error {
 		switch state.State {
 		case serverapi.AuthLoginAuthenticated:
 			fmt.Println("Authenticated.")
-
-			if entries, err := servedAccess(ctx); err == nil && countClusters(entries) > 0 {
-				fmt.Printf("\nThe proxy lists %d Kubernetes clusters for you. Run 'panda kube login' to add them to your kubeconfig.\n",
-					countClusters(entries))
-			}
 
 			return nil
 		case serverapi.AuthLoginError:

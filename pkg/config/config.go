@@ -49,7 +49,7 @@ type Config struct {
 	// docs/deployments.md.
 	Hosted *hosted.Config `yaml:"hosted,omitempty"`
 	// Access overrides and extends the access list the proxy serves, for
-	// 'panda kube login'. The server ignores it. See docs/kube.md.
+	// 'panda kube setup'. The server ignores it. See docs/kube.md.
 	Access []access.Entry `yaml:"access,omitempty"`
 
 	path string `yaml:"-"`

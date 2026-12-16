@@ -71,7 +71,7 @@ Example kubeconfig user:
           provideClusterInfo: true
 
 With --cluster, panda refuses when kubectl would send the token to a server
-other than the one 'panda kube login' pinned for that cluster.`,
+other than the one 'panda kube setup' pinned for that cluster.`,
 	Args: noArgs,
 	RunE: runKubeToken,
 }
@@ -159,6 +159,12 @@ func (s *session) SubjectToken(ctx context.Context) (token, tokenType string, er
 	return token, client.TokenTypeAccessToken, err
 }
 
+func openSignInURL(target string) {
+	if u, err := url.Parse(target); err == nil && u.Scheme == "https" && u.Host != "" {
+		_ = openBrowser(target)
+	}
+}
+
 // SignIn runs the device flow now, replaces the stored login with the new
 // one, and returns its access token.
 func (s *session) SignIn(ctx context.Context) (string, error) {
@@ -177,8 +183,8 @@ func (s *session) SignIn(ctx context.Context) (string, error) {
 	_, _ = fmt.Fprintf(s.prompt, "panda needs a sign-in at %s.\n"+
 		"Open %s and confirm the code %s.\nWaiting for approval...\n", printable(s.issuer), printable(verify), printable(auth.UserCode))
 
-	if u, err := url.Parse(verify); s.openBrowser && err == nil && u.Scheme == "https" && u.Host != "" {
-		_ = openBrowser(verify)
+	if s.openBrowser {
+		openSignInURL(verify)
 	}
 
 	tokens, err := device.PollDeviceLogin(ctx, auth)
