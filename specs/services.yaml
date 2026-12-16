@@ -1,0 +1,48 @@
+services:
+  - name: assertoor
+    title: test runner
+    spec: assertoor.openapi.yaml
+    upstream:
+      repository: ethpandaops/assertoor
+      ref: 9c7cca52ffaaf47f44e638a85ceb216c01f76d04
+      path: pkg/web/api/docs/swagger.yaml
+    commands:
+      GET /api/v1/logs/{since}: get-logs
+      GET /api/v1/task_descriptor/{name}: get-task-descriptor
+      GET /api/v1/task_descriptors: get-task-descriptors
+      postTestRunCancel: cancel-test-run
+      postTestRunsDelete: delete-test-runs
+      postTestRunsSchedule: schedule-test-run
+      postTestsDelete: delete-tests
+      postTestsRegister: register-test
+      postTestsRegisterExternal: register-external-test
+      putDashboardConfig: update-dashboard-config
+      putTestSchedule: update-test-schedule
+    tables:
+      getTestRuns:
+        columns: [run_id, test_id, name, status, start_time, stop_time]
+
+  - name: spamoor
+    title: transaction spammer
+    spec: spamoor.openapi.yaml
+    upstream:
+      repository: ethpandaops/spamoor
+      ref: e6bc9fb7deef1cdc728b9ece3b75bfb42b5c7f7b
+      path: webui/handlers/docs/swagger.yaml
+    commands:
+      GET /api/graphs/dashboard: get-graphs-dashboard
+      GET /api/graphs/spammer/{id}/timeseries: get-spammer-timeseries
+    tables:
+      getSpammerList:
+        columns: [id, name, scenario, status]
+
+  - name: upgradoor
+    title: client image rollout controller
+    spec: upgradoor.openapi.yaml
+    tables:
+      listRollouts:
+        rows: [open]
+        columns: [id, title, team, containerKind, state, policy, approved, paused]
+      listSSHLogins:
+        rows: [groups]
+        columns: [host, identity, user, from, firstLogin, sessions]
