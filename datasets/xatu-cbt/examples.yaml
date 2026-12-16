@@ -40,11 +40,17 @@ python_composition:
       """)
       # fct_block_proposer_entity holds scheduled proposer duties (see the
       # 'Entity missed slots' example), so join it with produced blocks to
-      # count ethpandaops duties that actually proposed.
+      # count ethpandaops duties that actually proposed. The joined table
+      # gets its own bounded subquery: a bare join scans fct_block_head
+      # unbounded and force_primary_key rejects it.
       proposers = ch("<Target>", """
           SELECT toStartOfHour(p.slot_start_date_time) AS hour, COUNT() AS ep
-          FROM {network}.fct_block_proposer_entity p
-          GLOBAL INNER JOIN {network}.fct_block_head b ON p.slot = b.slot
+          FROM {network}.fct_block_proposer_entity p FINAL
+          GLOBAL INNER JOIN (
+              SELECT slot, slot_start_date_time
+              FROM {network}.fct_block_head FINAL
+              WHERE slot_start_date_time >= now() - INTERVAL 1 DAY
+          ) b ON p.slot = b.slot
           WHERE p.slot_start_date_time >= now() - INTERVAL 1 DAY
             AND p.entity ILIKE '%ethpanda%'
           GROUP BY hour ORDER BY hour
