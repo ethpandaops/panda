@@ -11,6 +11,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/ethpandaops/panda/pkg/access"
 	"github.com/ethpandaops/panda/pkg/serverapi"
 )
 
@@ -91,7 +92,7 @@ func runAuthLogin(cmd *cobra.Command, _ []string) error {
 }
 
 func signInForInfrastructure(ctx context.Context, openBrowser bool, stdout, stderr io.Writer) error {
-	entries, _, err := loadAccessList(ctx, stderr)
+	entries, local, err := loadAccessList(ctx, stderr)
 	if err != nil {
 		return err
 	}
@@ -125,6 +126,7 @@ func signInForInfrastructure(ctx context.Context, openBrowser bool, stdout, stde
 	var errs []error
 
 	signedIn := make(map[string]bool)
+	localDestinations := localDestinationsOf(local)
 
 	for _, entry := range entries {
 		if len(entry.Kubernetes) == 0 && (entry.SSH == nil || len(entry.SSH.Domains) == 0) {
@@ -132,9 +134,24 @@ func signInForInfrastructure(ctx context.Context, openBrowser bool, stdout, stde
 		}
 
 		s := entrySession(entry, os.Getenv(subjectTokenCommandEnv), stderr, openBrowser)
+		if s.subjectCommand != "" {
+			continue
+		}
+
+		if err := pinClusters([]access.Entry{entry}, localDestinations, false, "panda kube setup --"+acceptChangesFlag); err != nil {
+			errs = append(errs, err)
+
+			continue
+		}
+
+		if err := pinSSHDomains([]access.Entry{entry}, "", localDestinations, false, "panda ssh setup --"+acceptChangesFlag); err != nil {
+			errs = append(errs, err)
+
+			continue
+		}
 
 		key := s.issuer + "\n" + s.clientID
-		if s.subjectCommand != "" || signedIn[key] {
+		if signedIn[key] {
 			continue
 		}
 
@@ -172,11 +189,11 @@ func authLogin(ctx context.Context, openInBrowser bool) error {
 		return nil
 	}
 
-	fmt.Printf("\nTo authenticate, open:\n\n  %s\n\n", resp.VerificationURI)
-	fmt.Printf("and enter the code:\n\n  %s\n\n", resp.UserCode)
+	fmt.Printf("\nTo authenticate, open:\n\n  %s\n\n", printable(resp.VerificationURI))
+	fmt.Printf("and enter the code:\n\n  %s\n\n", printable(resp.UserCode))
 
 	if resp.VerificationURIComplete != "" {
-		fmt.Printf("(or open %s to skip entering the code)\n\n", resp.VerificationURIComplete)
+		fmt.Printf("(or open %s to skip entering the code)\n\n", printable(resp.VerificationURIComplete))
 	}
 
 	if openInBrowser {
@@ -185,7 +202,7 @@ func authLogin(ctx context.Context, openInBrowser bool) error {
 			verify = resp.VerificationURI
 		}
 
-		_ = openBrowser(verify)
+		openSignInURL(verify)
 	}
 
 	fmt.Println("Waiting for authorization...")

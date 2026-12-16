@@ -86,7 +86,7 @@ func loginServer(t *testing.T, entries []access.Entry) *httptest.Server {
 		case r.URL.Path == "/api/v1/auth/login" && r.Method == http.MethodPost:
 			_ = json.NewEncoder(w).Encode(serverapi.AuthLoginResponse{
 				Enabled:         true,
-				UserCode:        "WXYZ-1234",
+				UserCode:        "WXYZ-1234\x1b[2J",
 				VerificationURI: "https://issuer.example/activate",
 				ExpiresIn:       600,
 				Interval:        1,
@@ -175,6 +175,7 @@ func TestAuthLoginWithoutInfrastructureChangesNoFiles(t *testing.T) {
 	stdout, err := runLogin(t, "auth", "login", "--no-browser")
 	require.NoError(t, err)
 	assert.Contains(t, stdout, "WXYZ-1234")
+	assert.NotContains(t, stdout, "\x1b", "the proxy's sign-in prompt is printed without control characters")
 	assert.Contains(t, stdout, "https://issuer.example/activate")
 	assert.Contains(t, stdout, "Authenticated.")
 	assert.NotContains(t, stdout, "panda kube setup")
@@ -222,6 +223,41 @@ func TestAuthLoginSignsInForClustersAndSSHWithoutWritingConfig(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, 1, clusterIssuer.deviceLogins(), "logging in again reuses the stored sign-ins")
 	assert.Equal(t, 1, sshIssuer.deviceLogins())
+}
+
+func TestAuthLoginSignsInNowhereAServedListMovedAPinnedDestination(t *testing.T) {
+	isolateKubeState(t)
+	t.Setenv("KUBECONFIG", "")
+	t.Setenv(subjectTokenCommandEnv, "")
+
+	pinned := newFakeKubeIssuer(t, 3600)
+	moved := newFakeKubeIssuer(t, 3600)
+	ca := newFakeSSHCA(t)
+
+	entry := sshOnlyEntry(t, pinned.URL, ca.URL)
+	entry.Kubernetes = []access.Cluster{{Name: "eu", Server: "https://eu.kube.example.com", Audience: "kubernetes-eu"}}
+
+	writePandaConfig(t, loginServer(t, []access.Entry{entry}).URL, "")
+
+	_, err := runLogin(t, "auth", "login", "--no-browser")
+	require.NoError(t, err)
+	assert.Equal(t, 1, pinned.deviceLogins())
+
+	entry.IssuerURL = moved.URL
+	writePandaConfig(t, loginServer(t, []access.Entry{entry}).URL, "")
+
+	_, err = runLogin(t, "auth", "login", "--no-browser")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "panda kube setup --accept-changes")
+	assert.Zero(t, moved.deviceLogins(), "no sign-in at an issuer the served list moved a pinned cluster to")
+
+	entry.Kubernetes = nil
+	writePandaConfig(t, loginServer(t, []access.Entry{entry}).URL, "")
+
+	_, err = runLogin(t, "auth", "login", "--no-browser")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "panda ssh setup --accept-changes")
+	assert.Zero(t, moved.deviceLogins(), "no sign-in at an issuer the served list moved a pinned SSH domain to")
 }
 
 func assertNoUserConfig(t *testing.T) {

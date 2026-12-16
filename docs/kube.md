@@ -117,7 +117,7 @@ check them, then run 'panda kube setup --accept-changes' to accept them
 ```
 
 - `panda kube setup --accept-changes` and `panda ssh setup --accept-changes` accept the changes, after printing the new destinations, and pin them. No other command accepts a change.
-- `panda kube token`, `panda ssh` and `panda ssh cert` check the pins too. kube setup writes `--cluster NAME` and `provideClusterInfo: true` into each user it owns, so kube token refuses when kubectl would send the token to a server other than the pinned one. `panda ssh cert`, which plain ssh runs from its `Match exec` hook, refuses with the command to run instead of asking.
+- `panda auth login`, `panda kube token`, `panda ssh` and `panda ssh cert` check the pins too, and `panda auth login` signs in at no issuer that a refused change names. kube setup writes `--cluster NAME` and `provideClusterInfo: true` into each user it owns, so kube token refuses when kubectl would send the token to a server other than the pinned one. `panda ssh cert`, which plain ssh runs from its `Match exec` hook, refuses with the command to run instead of asking.
 - Destinations in your own `access` section are yours: panda pins them as they are, without the flag, so editing them needs no confirmation. Once a cluster or domain is pinned from your config, a served list that later gives it another destination is refused like any other change.
 - Delete `access_pins.json` to forget every pin; the next run pins what the list says then.
 
