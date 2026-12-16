@@ -87,6 +87,19 @@ MATRIX=(
   "is a service up according to metrics|prometheus_devnet_health"
   "execution_payload_block_number is 0 for every slot|ethereum_protocol_model"
   "fct_block_head min max execution_payload_block_number returns 0 0|clickhouse_querying|top2"
+  # pandas composition (mirrors of triggers)
+  "write a python script that runs panda queries|pandas_composition"
+  "pandas read of panda output crashes EmptyDataError|pandas_composition"
+  "numbers arrive as strings in pandas from panda output|pandas_composition"
+  "NULL values as backslash N or nan in a pandas dataframe|pandas_composition"
+  "join two clickhouse queries from different datasources in pandas|pandas_composition"
+  "get parquet or arrow output from panda clickhouse query|pandas_composition"
+  # confusable pairs (the near-miss neighbor must not win)
+  "how do I run this clickhouse query efficiently|clickhouse_querying"
+  "panda clickhouse query --format parquet|pandas_composition"
+  "parse panda query output in python without stringly surprises|pandas_composition"
+  "my python script's clickhouse query times out|clickhouse_querying"
+  "force_primary_key INDEX_NOT_USED error|clickhouse_querying"
 )
 
 # Out-of-scope probes: nothing in the registry covers these. Informational
