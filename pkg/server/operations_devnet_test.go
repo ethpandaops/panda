@@ -20,6 +20,10 @@ var devnetTestSpamoor = types.DatasourceInfo{
 	Type: "devnet", Name: "spamoor", Metadata: map[string]string{"domain_suffix": "ethpandaops.io"},
 }
 
+var devnetTestUpgradoor = types.DatasourceInfo{
+	Type: "devnet", Name: "upgradoor", Metadata: map[string]string{"domain_suffix": "ethpandaops.io"},
+}
+
 func devnetTestService(t *testing.T, transport http.RoundTripper, relayed ...types.DatasourceInfo) *service {
 	t.Helper()
 
@@ -34,7 +38,10 @@ func devnetTestService(t *testing.T, transport http.RoundTripper, relayed ...typ
 			Assertoor: "https://assertoor.heze-devnet-2.ethpandaops.io",
 		}},
 		"odd-devnet": {ServiceURLs: &discovery.ServiceURLs{Spamoor: "https://spammer.odd.example.com"}},
-		"mainnet":    {ServiceURLs: &discovery.ServiceURLs{Dora: "https://dora.ethpandaops.io"}},
+		"devnet-2": {ServiceURLs: &discovery.ServiceURLs{
+			Upgradoor: "https://upgradoor.pq-devnet-2.ethpandaops.io",
+		}},
+		"mainnet": {ServiceURLs: &discovery.ServiceURLs{Dora: "https://dora.ethpandaops.io"}},
 	}}
 
 	return svc
@@ -78,7 +85,10 @@ func TestDevnetLabel(t *testing.T) {
 }
 
 func TestDevnetAPIPath(t *testing.T) {
-	for _, ok := range []string{"/api/spammers", "/api/v1/test_run/4/status", "/api/spammer/1/"} {
+	for _, ok := range []string{
+		"/api/spammers", "/api/v1/test_run/4/status", "/api/spammer/1/",
+		"/api/v1/rollouts", "/api/v1/public/hosts", "/api/v1/actions/resume", "/api/v1/actions/client-policy",
+	} {
 		_, err := devnetAPIPath(ok)
 		assert.NoError(t, err, ok)
 	}
@@ -86,6 +96,7 @@ func TestDevnetAPIPath(t *testing.T) {
 	for _, bad := range []string{
 		"/metrics", "api/spammers", "/api/../metrics", "/api//x", "/api/spammers?x=1",
 		"/api/spammers/events", "/api/spammer/1/logs/stream", "/api/v1/events/stream", "/api/v1/test_run/1/events",
+		"/api/v1/events", "/api/v1/public/events",
 	} {
 		_, err := devnetAPIPath(bad)
 		assert.Error(t, err, bad)
@@ -190,6 +201,24 @@ func TestDevnetRequestErrorRemedies(t *testing.T) {
 	}
 }
 
+func TestDevnetRequestRelaysUpgradoorActions(t *testing.T) {
+	transport := &recordingTransport{body: `{"ok":true}`, contentType: "application/json"}
+	svc := devnetTestService(t, transport, devnetTestUpgradoor)
+
+	rec := postDevnetOperation(svc, "devnet.request", `{
+		"network": "devnet-2", "service": "upgradoor", "method": "POST",
+		"path": "/api/v1/actions/resume", "body": {"rollout": "r-1", "reason": "roll the new image"}
+	}`)
+
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+
+	out := transport.last
+	assert.Equal(t, http.MethodPost, out.Method)
+	assert.Equal(t, "/devnet/upgradoor/pq-devnet-2/api/v1/actions/resume", out.URL.Path)
+	assert.Equal(t, "upgradoor", out.Header.Get(handlers.DatasourceHeader))
+	assert.JSONEq(t, `{"rollout":"r-1","reason":"roll the new image"}`, string(transport.lastBody))
+}
+
 func TestDevnetListNetworksMarksRelayedServices(t *testing.T) {
 	rec := postDevnetOperation(devnetTestService(t, &recordingTransport{}, devnetTestSpamoor), "devnet.list_networks", `{}`)
 	require.Equal(t, http.StatusOK, rec.Code)
@@ -206,9 +235,9 @@ func TestDevnetListNetworksMarksRelayedServices(t *testing.T) {
 		names = append(names, n.Name)
 	}
 
-	assert.Equal(t, []string{"focil-devnet-2", "odd-devnet"}, names, "networks without spamoor/assertoor are omitted")
+	assert.Equal(t, []string{"devnet-2", "focil-devnet-2", "odd-devnet"}, names, "networks without a relayable service are omitted")
 
-	services, _ := resp.Data.Networks[0].Extra["services"].(map[string]any)
+	services, _ := resp.Data.Networks[1].Extra["services"].(map[string]any)
 	spamoor, _ := services["spamoor"].(map[string]any)
 	assertoor, _ := services["assertoor"].(map[string]any)
 	assert.Equal(t, true, spamoor["relayed"])

@@ -60,7 +60,7 @@ type ServerConfig struct {
 	Benchmarkoor []BenchmarkoorInstanceConfig `yaml:"benchmarkoor,omitempty"`
 
 	// DevnetServices configures the /devnet relay to devnet service APIs
-	// (spamoor, assertoor).
+	// (spamoor, assertoor, upgradoor).
 	DevnetServices *DevnetServicesConfig `yaml:"devnet_services,omitempty"`
 
 	// RateLimiting holds rate limiting configuration.

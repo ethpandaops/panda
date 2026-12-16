@@ -381,6 +381,7 @@ func networkEndpoints(urls *discovery.ServiceURLs) map[string]string {
 		"blob_archive":    urls.BlobArchive,
 		"assertoor":       urls.Assertoor,
 		"spamoor":         urls.Spamoor,
+		"upgradoor":       urls.Upgradoor,
 		"syncoor":         urls.Syncoor,
 		"buildoor":        urls.Buildoor,
 		"ethstats":        urls.Ethstats,
