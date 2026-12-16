@@ -20,6 +20,8 @@ var clickhouseCmd = &cobra.Command{
 Datasource names come from 'panda datasources'; query syntax rules for a
 dataset come from 'panda datasets <name>'. Use 'panda search examples "<topic>"'
 for query patterns and 'panda schema' for table names, columns, and keys.
+Queries return TabSeparatedWithNames — see 'panda clickhouse query --help'
+for the pandas recipe and --param binding.
 
 Examples:
   panda clickhouse list-datasources
@@ -113,19 +115,21 @@ Read 'panda datasets <name>' for a dataset's query syntax rules, use
 Output is TabSeparatedWithNames: a header row, then one line per row, unless
 the SQL sets its own FORMAT clause. For pandas:
 
-  pd.read_csv(io.StringIO(out), sep="\t", na_values=[r"\N"],
+  pd.read_csv(io.StringIO(out), sep="\t", na_values=[r"\N", "nan", "-nan"],
               keep_default_na=False, quoting=csv.QUOTE_NONE)
 
-NULL arrives as \N and values are unquoted, so both na_values and
-quoting=QUOTE_NONE are needed; DateTime columns stay strings until
-pd.to_datetime. '-o json' instead returns column metadata plus rows with
-every value as a string — cast numbers before comparing them.
+NULL arrives as \N and IEEE NaN as nan/-nan, and values are unquoted — hence
+the na_values and quoting=QUOTE_NONE; DateTime columns stay strings until
+pd.to_datetime. Escaped sequences (\t, \n, \\) inside string values arrive
+verbatim; use FORMAT CSVWithNames when string fidelity matters. '-o json'
+instead returns column metadata plus rows with every value as a string (NULL
+as \N) — cast numbers before comparing them.
 
 Bind values with repeatable --param name=value flags and {name:Type}
 placeholders in the SQL instead of interpolating values into it. Parameter
-values travel as URL parameters in ClickHouse's escaped form, so backslash
-sequences in them are unescaped server-side; the SQL body has no size cap,
-argv does.
+values travel as URL query parameters, so keep them short; large values
+belong in the SQL body (operation requests cap at 1 MiB through hosted
+servers).
 
 Examples:
   panda clickhouse query <datasource> "SHOW DATABASES"

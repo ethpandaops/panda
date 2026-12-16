@@ -142,80 +142,150 @@ func TestParseClickHouseParams(t *testing.T) {
 	}
 }
 
-func TestRunClickHouseOperationSendsParameters(t *testing.T) {
-	var gotArgs map[string]any
+func TestClickHouseCommandsRegisterParamFlag(t *testing.T) {
+	// Wiring proof: init() registers --param on every clickhouse query form.
+	for name, cmd := range map[string]*cobra.Command{
+		"clickhouse":           clickhouseCmd,
+		"clickhouse query":     clickhouseQueryCmd,
+		"clickhouse query-raw": clickhouseQueryRawCmd,
+	} {
+		flag := cmd.Flags().Lookup("param")
+		if flag == nil {
+			t.Errorf("%s: --param not registered", name)
+			continue
+		}
+		if flag.Value.Type() != "stringArray" {
+			t.Errorf("%s: --param type = %s, want stringArray", name, flag.Value.Type())
+		}
+	}
+}
+
+type recordedRequest struct {
+	path, method string
+	args         map[string]any
+}
+
+// runClickHouseOperationTestServer returns a server that records the request
+// and replies with a minimal body. Assertions run in the test goroutine: the
+// handler only signals via a channel (t.FailNow must not run there).
+func runClickHouseOperationTestServer(t *testing.T, responseBody string) (serverURL string, requests <-chan recordedRequest) {
+	t.Helper()
+
+	ch := make(chan recordedRequest, 1)
+	requests = ch
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/api/v1/operations/clickhouse.query" {
-			http.NotFound(w, r)
+		req := recordedRequest{path: r.URL.Path, method: r.Method}
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			t.Errorf("read request body: %v", err)
+			http.Error(w, "read error", http.StatusInternalServerError)
 			return
 		}
-
-		body, err := io.ReadAll(r.Body)
-		require.NoError(t, err)
 		var envelope struct {
 			Args map[string]any `json:"args"`
 		}
-		require.NoError(t, json.Unmarshal(body, &envelope))
-		gotArgs = envelope.Args
-
-		_, err = w.Write([]byte("col\nvalue\n"))
-		require.NoError(t, err)
+		if err := json.Unmarshal(body, &envelope); err != nil {
+			t.Errorf("decode request body: %v", err)
+			http.Error(w, "decode error", http.StatusInternalServerError)
+			return
+		}
+		req.args = envelope.Args
+		_, _ = w.Write([]byte(responseBody))
+		ch <- req
 	}))
-	defer server.Close()
+	t.Cleanup(server.Close)
 
 	setClientConfig(t, server.URL)
-	setOutputFormat(t, "text")
+	return server.URL, requests
+}
+
+func newParamCommand(t *testing.T, values ...string) *cobra.Command {
+	t.Helper()
 
 	cmd := &cobra.Command{}
 	cmd.SetContext(context.Background())
 	cmd.Flags().StringArray("param", nil, "")
-	require.NoError(t, cmd.Flags().Set("param", "a=1"))
-	require.NoError(t, cmd.Flags().Set("param", "b=x=y"))
+	for _, value := range values {
+		require.NoError(t, cmd.Flags().Set("param", value))
+	}
+	return cmd
+}
 
+func TestRunClickHouseOperationSendsParameters(t *testing.T) {
+	_, requests := runClickHouseOperationTestServer(t, "col\nvalue\n")
+	setOutputFormat(t, "text")
+
+	// StringArray must preserve commas: a ClickHouse array literal is one value.
+	cmd := newParamCommand(t, "a=1", "b=x=y", "ids=[1,2,3]")
 	output := captureStdout(t, func() {
 		err := runClickHouseOperation(cmd, "clickhouse.query", "clickhouse-refined", "SELECT 1", false)
 		require.NoError(t, err)
 	})
 
+	req := <-requests
+	assert.Equal(t, "/api/v1/operations/clickhouse.query", req.path)
+	assert.Equal(t, http.MethodPost, req.method)
 	assert.Equal(t, map[string]any{
 		"datasource": "clickhouse-refined",
 		"sql":        "SELECT 1",
-		"parameters": map[string]any{"a": "1", "b": "x=y"},
-	}, gotArgs)
+		"parameters": map[string]any{"a": "1", "b": "x=y", "ids": "[1,2,3]"},
+	}, req.args)
 	assert.Contains(t, output, "value")
 }
 
 func TestRunClickHouseOperationOmitsParametersWithoutFlag(t *testing.T) {
-	var gotArgs map[string]any
-
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		body, err := io.ReadAll(r.Body)
-		require.NoError(t, err)
-		var envelope struct {
-			Args map[string]any `json:"args"`
-		}
-		require.NoError(t, json.Unmarshal(body, &envelope))
-		gotArgs = envelope.Args
-
-		_, err = w.Write([]byte("col\nvalue\n"))
-		require.NoError(t, err)
-	}))
-	defer server.Close()
-
-	setClientConfig(t, server.URL)
+	_, requests := runClickHouseOperationTestServer(t, "col\nvalue\n")
 	setOutputFormat(t, "text")
 
-	cmd := &cobra.Command{}
-	cmd.SetContext(context.Background())
-	// The flag is defined on every clickhouse command; leaving it unset is the
-	// case under test.
-	cmd.Flags().StringArray("param", nil, "")
+	// The flag is defined (as on every clickhouse command) but unset.
+	cmd := newParamCommand(t)
 	output := captureStdout(t, func() {
 		err := runClickHouseOperation(cmd, "clickhouse.query", "clickhouse-refined", "SELECT 1", false)
 		require.NoError(t, err)
 	})
 
-	assert.NotContains(t, gotArgs, "parameters")
+	req := <-requests
+	assert.Equal(t, "/api/v1/operations/clickhouse.query", req.path)
+	assert.Equal(t, http.MethodPost, req.method)
+	assert.Equal(t, map[string]any{
+		"datasource": "clickhouse-refined",
+		"sql":        "SELECT 1",
+	}, req.args)
 	assert.Contains(t, output, "value")
+}
+
+func TestRunClickHouseQueryRawSendsParameters(t *testing.T) {
+	_, requests := runClickHouseOperationTestServer(t, `{"columns":["c"],"rows":[["1"]]}`)
+	setOutputFormat(t, "text")
+
+	cmd := newParamCommand(t, "a=1")
+	output := captureStdout(t, func() {
+		err := runClickHouseOperation(cmd, "clickhouse.query_raw", "clickhouse-refined", "SELECT 1", true)
+		require.NoError(t, err)
+	})
+
+	req := <-requests
+	assert.Equal(t, "/api/v1/operations/clickhouse.query_raw", req.path)
+	assert.Equal(t, map[string]any{
+		"datasource": "clickhouse-refined",
+		"sql":        "SELECT 1",
+		"parameters": map[string]any{"a": "1"},
+	}, req.args)
+	assert.Contains(t, output, "\"rows\"")
+}
+
+func TestRunClickHouseOperationRejectsInvalidParamBeforeSend(t *testing.T) {
+	_, requests := runClickHouseOperationTestServer(t, "col\nvalue\n")
+
+	cmd := newParamCommand(t, "slot =5")
+	err := runClickHouseOperation(cmd, "clickhouse.query", "clickhouse-refined", "SELECT 1", false)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "name must match")
+
+	select {
+	case req := <-requests:
+		t.Fatalf("request sent despite invalid --param: %+v", req)
+	default:
+	}
 }
