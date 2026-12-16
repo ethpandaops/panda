@@ -49,6 +49,10 @@ func TestDevnetServiceCommandsTakeTheNetworkFirst(t *testing.T) {
 	}
 }
 
+func TestBindDevnetNetworkAcceptsABareCompletionRequest(t *testing.T) {
+	assert.NotPanics(t, func() { bindDevnetNetwork([]string{cobra.ShellCompRequestCmd}) })
+}
+
 func TestDevnetServiceCommandWithoutANetworkAsksForOne(t *testing.T) {
 	args := []string{"upgradoor", "list-rollouts"}
 	bindDevnetNetwork(args)
