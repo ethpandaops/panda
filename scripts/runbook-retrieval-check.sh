@@ -97,7 +97,9 @@ MATRIX=(
   # confusable pairs (the near-miss neighbor must not win)
   "how do I run this clickhouse query efficiently|clickhouse_querying"
   "panda clickhouse query --format parquet|pandas_composition"
-  "pd.read_csv of tab separated panda output|pandas_composition"
+  "parse panda query output in python without stringly surprises|pandas_composition"
+  "my python script's clickhouse query times out|clickhouse_querying"
+  "force_primary_key INDEX_NOT_USED error|clickhouse_querying"
 )
 
 # Out-of-scope probes: nothing in the registry covers these. Informational
