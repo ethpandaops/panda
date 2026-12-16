@@ -74,6 +74,8 @@ proxies:
 #     client_id: "people"
 #     scopes: ["openid"]
 #     # subject_token_command: 'workload-id --audience "$PANDA_SUBJECT_AUDIENCE"'
+#     # subject_token_issuer_url: "https://id.example.com/o/agents/"   # exchanges the command's tokens
+#     # subject_token_client_id: "agents"
 #     kubernetes:
 #       - name: "prod-eu"
 #         server: "https://prod-eu.kube.example.com"

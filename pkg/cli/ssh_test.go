@@ -29,11 +29,12 @@ type fakeSSHCA struct {
 
 	key ssh.PublicKey
 
-	mu        sync.Mutex
-	requests  []sshSignRequest
-	validFor  time.Duration
-	status    int
-	principal string
+	mu         sync.Mutex
+	requests   []sshSignRequest
+	validFor   time.Duration
+	validAfter time.Duration
+	status     int
+	principal  string
 }
 
 func newFakeSSHCA(t *testing.T) *fakeSSHCA {
@@ -45,7 +46,7 @@ func newFakeSSHCA(t *testing.T) *fakeSSHCA {
 	signer, err := ssh.NewSignerFromKey(caKey)
 	require.NoError(t, err)
 
-	f := &fakeSSHCA{key: signer.PublicKey(), validFor: 5 * time.Minute}
+	f := &fakeSSHCA{key: signer.PublicKey(), validFor: 5 * time.Minute, validAfter: -time.Minute}
 	f.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost || r.URL.Path != "/1.0/ssh/sign" {
 			t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
@@ -61,7 +62,7 @@ func newFakeSSHCA(t *testing.T) *fakeSSHCA {
 
 		f.mu.Lock()
 		f.requests = append(f.requests, req)
-		validFor, status, principal := f.validFor, f.status, f.principal
+		validFor, validAfter, status, principal := f.validFor, f.validAfter, f.status, f.principal
 		f.mu.Unlock()
 
 		if status != 0 {
@@ -90,7 +91,7 @@ func newFakeSSHCA(t *testing.T) *fakeSSHCA {
 			CertType:        ssh.UserCert,
 			KeyId:           "test",
 			ValidPrincipals: principals,
-			ValidAfter:      uint64(now.Add(-time.Minute).Unix()),
+			ValidAfter:      uint64(now.Add(validAfter).Unix()),
 			ValidBefore:     uint64(now.Add(validFor).Unix()),
 		}
 		if err := cert.SignCert(rand.Reader, signer); err != nil {
@@ -142,7 +143,11 @@ func serveSSHAccess(t *testing.T, issuerURL string, ca *fakeSSHCA) ssh.PublicKey
 			Lifetime:    "5m",
 		},
 	}})
-	writePandaConfig(t, server.URL, "")
+	writePandaConfig(t, server.URL, `access:
+  - issuer_url: `+issuerURL+`
+    client_id: people
+    subject_token_client_id: agents
+`)
 
 	return jumpKey
 }
@@ -150,7 +155,7 @@ func serveSSHAccess(t *testing.T, issuerURL string, ca *fakeSSHCA) ssh.PublicKey
 func runSSHCommand(t *testing.T, args ...string) (stdout, stderr string, err error) {
 	t.Helper()
 
-	sshLogin, sshLifetime, sshSetupConfig, sshTTY = "", "", "", false
+	sshLogin, sshLifetime, sshSetupConfig, sshSetupAcceptChanges, sshTTY = "", "", "", false, false
 
 	var out, errOut bytes.Buffer
 
@@ -321,6 +326,131 @@ func TestSSHCertReportsWhatTheCARefused(t *testing.T) {
 	}
 }
 
+func TestSSHCertWritesThePinnedJumpHostKeyForPlainSSH(t *testing.T) {
+	isolateKubeState(t)
+
+	agents := newFakeKubeIssuer(t, 300)
+	ca := newFakeSSHCA(t)
+	jumpKey := serveSSHAccess(t, agents.URL, ca)
+	t.Setenv(subjectTokenCommandEnv, "echo agent-jwt")
+
+	stdout, stderr, err := runSSHCommand(t, "cert", "web-1.lab")
+	require.NoError(t, err, stderr)
+
+	key := strings.TrimSpace(stdout)
+	assert.Equal(t, "root@web-1.lab", filepath.Base(key))
+	assert.Equal(t, []string{"root@web-1.lab"}, readSSHCert(t, key+"-cert.pub").ValidPrincipals)
+
+	pinned, err := os.ReadFile(filepath.Join(filepath.Dir(key), "jump_known_hosts"))
+	require.NoError(t, err)
+	assert.Equal(t, "[jump.example.com]:2222 "+string(ssh.MarshalAuthorizedKey(jumpKey)), string(pinned))
+
+	_, _, err = runSSHCommand(t, "cert", "web-1.elsewhere")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "no access entry handles web-1.elsewhere; SSH domains: lab")
+}
+
+func TestSSHRunsAnEnvironmentCommandOnlyForLocalIssuers(t *testing.T) {
+	isolateKubeState(t)
+
+	served := newFakeKubeIssuer(t, 300)
+	ca := newFakeSSHCA(t)
+	calls := filepath.Join(t.TempDir(), "calls")
+	t.Setenv(subjectTokenCommandEnv, "echo called >> "+calls+"; echo agent-jwt")
+
+	server := servedAccessServer(t, []access.Entry{{
+		IssuerURL:            served.URL,
+		ClientID:             "served",
+		SubjectTokenClientID: "served-agents",
+		SSH:                  &access.SSH{CAURL: ca.URL, Audience: "ssh-ca", Domains: []string{"lab"}, User: "root"},
+	}})
+	writePandaConfig(t, server.URL, "")
+
+	_, _, err := runSSHCommand(t, "cert", "web-1.lab")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "only runs for issuers in your access config")
+	assert.NoFileExists(t, calls)
+	assert.Empty(t, served.exchanged())
+	assert.Empty(t, ca.signed())
+}
+
+func TestSSHPrefersTheLocalEntryForADomain(t *testing.T) {
+	isolateKubeState(t)
+
+	agents := newFakeKubeIssuer(t, 300)
+	servedCA := newFakeSSHCA(t)
+	localCA := newFakeSSHCA(t)
+	t.Setenv(subjectTokenCommandEnv, "echo agent-jwt")
+
+	server := servedAccessServer(t, []access.Entry{{
+		IssuerURL: "https://id.example.com/",
+		ClientID:  "people",
+		SSH:       &access.SSH{CAURL: servedCA.URL, Audience: "ssh-ca", Domains: []string{"lab", "eu.lab"}, User: "root"},
+	}})
+	writePandaConfig(t, server.URL, `access:
+  - issuer_url: `+agents.URL+`
+    client_id: agents
+    ssh: {ca_url: `+localCA.URL+`, audience: ssh-ca, domains: [lab], user: root}
+`)
+
+	sshCert(t, "web-1.lab")
+	sshCert(t, "web-1.eu.lab")
+
+	assert.Len(t, localCA.signed(), 2)
+	assert.Empty(t, servedCA.signed(), "a served entry never handles a domain that local config names")
+}
+
+func TestSSHRefusesAccountsAndHostsThatAreNotNames(t *testing.T) {
+	isolateKubeState(t)
+
+	agents := newFakeKubeIssuer(t, 300)
+	ca := newFakeSSHCA(t)
+	serveSSHAccess(t, agents.URL, ca)
+	t.Setenv(subjectTokenCommandEnv, "echo agent-jwt")
+
+	for _, args := range [][]string{
+		{"x;id@web-1.lab"},
+		{"../../escape@web-1.lab"},
+		{"-l", "-oProxyCommand=id", "web-1.lab"},
+		{"-l", "root\nHost *", "web-1.lab"},
+		{"root@web-1.lab/../../escape"},
+		{"root@web-1.lab;id"},
+		{"root@*.lab"},
+	} {
+		_, _, err := runSSHCommand(t, append([]string{"cert"}, args...)...)
+		require.Error(t, err, "%q", args)
+		assert.Contains(t, err.Error(), "is not a", "%q", args)
+	}
+
+	assert.Empty(t, ca.signed())
+	assert.Empty(t, agents.exchanged())
+}
+
+func TestSSHSetupWritesNothingForServedSSHSettingsThatAreNotNames(t *testing.T) {
+	isolateKubeState(t)
+
+	for _, ssh := range []access.SSH{
+		{User: "root\nHost *\n  ProxyCommand id"},
+		{User: "$(id)"},
+		{Domains: []string{`lab" exec "id`}},
+		{Domains: []string{"com"}, Jump: "jump.example.com\nMatch exec id"},
+	} {
+		ssh.CAURL, ssh.Audience = "https://ca.example.com", "ssh-ca"
+		if len(ssh.Domains) == 0 {
+			ssh.Domains = []string{"lab"}
+		}
+
+		server := servedAccessServer(t, []access.Entry{{IssuerURL: "https://id.example.com/", ClientID: "people", SSH: &ssh}})
+		writePandaConfig(t, server.URL, "")
+
+		_, _, err := runSSHCommand(t, "setup")
+		require.Error(t, err)
+
+		assert.NoFileExists(t, filepath.Join(os.Getenv("HOME"), ".config", "panda", "ssh_config"))
+		assert.NoFileExists(t, filepath.Join(os.Getenv("HOME"), ".ssh", "config"))
+	}
+}
+
 func TestSSHSetupIncludesPandasConfigFirst(t *testing.T) {
 	isolateKubeState(t)
 	pandaOnPath(t)
@@ -348,7 +478,7 @@ func TestSSHSetupIncludesPandasConfigFirst(t *testing.T) {
 
 Host *.lab
   User root
-Match host "*.lab" exec "panda --config `+cfgFile+` ssh cert %r@%h"
+Match host "*.lab" exec "panda --config `+cfgFile+` ssh cert -- '%r@%h'"
   IdentityFile `+dir+`/%r@%h
   CertificateFile `+dir+`/%r@%h-cert.pub
   IdentitiesOnly yes
@@ -399,4 +529,109 @@ func TestSSHCertSignsOnceForParallelRuns(t *testing.T) {
 
 	assert.Len(t, ca.signed(), 1)
 	assert.Len(t, agents.exchanged(), 1)
+}
+
+func TestSSHCertReusesACertificateOnlyForTheSameSignInWhileValid(t *testing.T) {
+	isolateKubeState(t)
+
+	agents := newFakeKubeIssuer(t, 300)
+	ca := newFakeSSHCA(t)
+	serveSSHAccess(t, agents.URL, ca)
+
+	t.Setenv(subjectTokenCommandEnv, "echo agent-jwt")
+	key := sshCert(t, "web-1.lab")
+	assert.Equal(t, key, sshCert(t, "web-1.lab"))
+	assert.Len(t, ca.signed(), 1)
+
+	t.Setenv(subjectTokenCommandEnv, "echo other-agent-jwt")
+	assert.Equal(t, key, sshCert(t, "web-1.lab"))
+	assert.Len(t, ca.signed(), 2, "a certificate signed for another token source is not reused")
+
+	ca.mu.Lock()
+	ca.validAfter = time.Hour
+	ca.mu.Unlock()
+
+	sshCert(t, "web-1.lab")
+	assert.Len(t, ca.signed(), 2, "the other source's certificate is reused by that source")
+
+	t.Setenv(subjectTokenCommandEnv, "echo agent-jwt")
+	sshCert(t, "web-1.lab")
+	sshCert(t, "web-1.lab")
+	assert.Len(t, ca.signed(), 4, "a certificate that is not valid yet is not reused")
+}
+
+func TestSSHCertNeitherFollowsCARedirectsNorPrintsControlCharacters(t *testing.T) {
+	agents := newFakeKubeIssuer(t, 300)
+	ca := newFakeSSHCA(t)
+	t.Setenv(subjectTokenCommandEnv, "echo agent-jwt")
+
+	for _, tc := range []struct {
+		name    string
+		handler http.HandlerFunc
+		want    string
+	}{
+		{
+			name: "redirect",
+			handler: func(w http.ResponseWriter, r *http.Request) {
+				http.Redirect(w, r, ca.URL+"/1.0/ssh/sign", http.StatusTemporaryRedirect)
+			},
+			want: "returned status 307",
+		},
+		{
+			name: "control characters",
+			handler: func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(http.StatusForbidden)
+				_, _ = w.Write([]byte(`{"message":"refused\u001b]0;title\u0007 by policy"}`))
+			},
+			want: "refused]0;title by policy",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			isolateKubeState(t)
+
+			front := httptest.NewServer(tc.handler)
+			t.Cleanup(front.Close)
+
+			serveSSHAccess(t, agents.URL, &fakeSSHCA{Server: front})
+
+			_, _, err := runSSHCommand(t, "cert", "web-1.lab")
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), tc.want)
+			assert.NotContains(t, err.Error(), "\x1b")
+			assert.NotContains(t, err.Error(), "\x07")
+		})
+	}
+
+	assert.Empty(t, ca.signed(), "the CA a redirect names never gets the token")
+}
+
+func TestSignInOpensOnlyHTTPSURLs(t *testing.T) {
+	isolateKubeState(t)
+	t.Setenv(subjectTokenCommandEnv, "")
+
+	bin := t.TempDir()
+	opened := filepath.Join(t.TempDir(), "opened")
+
+	for _, name := range []string{"xdg-open", "open"} {
+		require.NoError(t, os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\necho \"$1\" >> "+opened+"\n"), 0o700))
+	}
+
+	t.Setenv("PATH", bin)
+
+	people := newFakeKubeIssuer(t, 300)
+	people.mu.Lock()
+	people.verify = "file:///etc/passwd\x1b[2J"
+	people.mu.Unlock()
+
+	serveSSHAccess(t, people.URL, newFakeSSHCA(t))
+
+	_, stderr, err := runSSHCommand(t, "cert", "web-1.lab")
+	require.NoError(t, err, stderr)
+	assert.Contains(t, stderr, "Open file:///etc/passwd[2J and confirm the code 123456")
+	assert.NotContains(t, stderr, "\x1b")
+	assert.Never(t, func() bool {
+		_, err := os.Stat(opened)
+
+		return err == nil
+	}, 500*time.Millisecond, 20*time.Millisecond, "panda opened a sign-in URL that isn't https")
 }
