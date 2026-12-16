@@ -63,6 +63,7 @@ var skipUpdateCheckCommands = map[string]bool{
 	"init":       true,
 	"help":       true,
 	"token":      true,
+	"kubectl":    true,
 	"ssh":        true,
 	"cert":       true,
 }

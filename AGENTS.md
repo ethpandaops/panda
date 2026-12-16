@@ -158,6 +158,7 @@ CLI commands and groups include:
 - `getting-started`
 - `init`
 - `kube` (Kubernetes credentials: `kube login` signs in once per issuer and writes kubeconfig entries for the clusters in the access list, which the proxy serves at `GET /infrastructure` and the `access` config section overrides; `kube token` is kubectl's exec credential plugin and exchanges a session token, or a device-flow login, for a cluster token; see `docs/kube.md`)
+- `kubectl` (runs the kubectl on `PATH` when it is 1.31 or newer, else downloads a pinned, SHA-256-checked kubectl into the cache; see `docs/kube.md`)
 - `networks`
 - `prometheus`
 - `read`
