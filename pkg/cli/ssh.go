@@ -49,6 +49,7 @@ var sshCmd = &cobra.Command{
 	GroupID: groupSetup,
 	Use:     "ssh [flags] [USER@]HOST.DOMAIN [COMMAND...]",
 	Short:   "Connect to a host with a short-lived SSH certificate",
+	Hidden:  true,
 	Long: `Connect to a host with a short-lived SSH certificate.
 
 panda finds the access entry whose ssh.domains has the destination's domain,
