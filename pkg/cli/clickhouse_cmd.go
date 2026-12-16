@@ -47,6 +47,33 @@ func init() {
 
 	clickhouseQueryCmd.ValidArgsFunction = completeDatasourceNames("clickhouse")
 	clickhouseQueryRawCmd.ValidArgsFunction = completeDatasourceNames("clickhouse")
+
+	// The type lives in the SQL as a {name:Type} placeholder; ClickHouse parses
+	// each value against it, so the flag always carries string values.
+	clickhouseQueryCmd.Flags().StringArray("param", nil,
+		"Bind a query parameter, repeatable: --param name=value; declare the type in the SQL as {name:Type}")
+	clickhouseQueryRawCmd.Flags().StringArray("param", nil,
+		"Bind a query parameter, repeatable: --param name=value; declare the type in the SQL as {name:Type}")
+}
+
+// parseClickHouseParams turns repeated --param name=value flags into the
+// parameters map the clickhouse.query and clickhouse.query_raw operations
+// expect. Values stay strings: ClickHouse parses each one against the
+// {name:Type} placeholder declared in the SQL.
+func parseClickHouseParams(values []string) (map[string]any, error) {
+	if len(values) == 0 {
+		return nil, nil
+	}
+
+	params := make(map[string]any, len(values))
+	for _, value := range values {
+		name, val, found := strings.Cut(value, "=")
+		if !found || name == "" {
+			return nil, fmt.Errorf("invalid --param %q: expected name=value", value)
+		}
+		params[name] = val
+	}
+	return params, nil
 }
 
 var clickhouseListDatasourcesCmd = &cobra.Command{
@@ -72,8 +99,17 @@ Read 'panda datasets <name>' for a dataset's query syntax rules, use
 'panda search examples "<topic>"' for query patterns, and
 'panda schema <cluster> <database> <table>' to inspect a table before querying it.
 
+Output is TabSeparatedWithNames: a header row, then one line per row. It
+pipes directly into pandas:
+
+  pd.read_csv(io.StringIO(output), sep="\t")
+
+'-o json' instead returns column metadata plus rows; every value arrives as
+a string, so cast numbers before comparing them.
+
 Examples:
   panda clickhouse query <datasource> "SHOW DATABASES"
+  panda clickhouse query <datasource> "SELECT count() FROM hoodi.fct_block_head FINAL WHERE slot_start_date_time >= {from_time:DateTime}" --param "from_time=2026-12-16 00:00:00"
   panda clickhouse query-raw <datasource> "SELECT 1"`,
 	Args: cobra.ExactArgs(2),
 	RunE: func(cmd *cobra.Command, args []string) error {
@@ -88,7 +124,9 @@ var clickhouseQueryRawCmd = &cobra.Command{
 
 Keep result sets bounded: aggregate in SQL or add a LIMIT when inspecting rows.
 For cross-source analysis, run separate bounded queries and combine them in a
-client-side step instead of dumping unbounded rows through shell JSON.`,
+client-side step instead of dumping unbounded rows through shell JSON.
+Every value in the returned rows arrives as a string; cast numbers before
+comparing them.`,
 	Args: cobra.ExactArgs(2),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		return runClickHouseOperation(cmd, "clickhouse.query_raw", args[0], args[1], true)
@@ -96,10 +134,27 @@ client-side step instead of dumping unbounded rows through shell JSON.`,
 }
 
 func runClickHouseOperation(cmd *cobra.Command, operationID, datasource, sql string, raw bool) error {
-	response, err := serverOperationRaw(commandContext(cmd), operationID, map[string]any{
+	args := map[string]any{
 		"datasource": datasource,
 		"sql":        sql,
-	})
+	}
+	// Only the query and query-raw commands carry --param; the bare
+	// 'panda clickhouse <datasource> <sql>' form does not.
+	if cmd.Flags().Lookup("param") != nil {
+		values, err := cmd.Flags().GetStringArray("param")
+		if err != nil {
+			return err
+		}
+		params, err := parseClickHouseParams(values)
+		if err != nil {
+			return err
+		}
+		if params != nil {
+			args["parameters"] = params
+		}
+	}
+
+	response, err := serverOperationRaw(commandContext(cmd), operationID, args)
 	if err != nil {
 		return wrapClickHouseError(err)
 	}

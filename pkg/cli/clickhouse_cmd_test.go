@@ -2,6 +2,7 @@ package cli
 
 import (
 	"errors"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -51,6 +52,72 @@ func TestWrapClickHouseError(t *testing.T) {
 
 			if !tt.wantReplace && got != tt.err {
 				t.Errorf("expected error returned untouched, got rewrapped: %s", got)
+			}
+		})
+	}
+}
+
+func TestParseClickHouseParams(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		in      []string
+		want    map[string]any
+		wantErr bool
+	}{
+		{
+			name: "empty input yields nil",
+			in:   nil,
+			want: nil,
+		},
+		{
+			name: "single param",
+			in:   []string{"slot=4595712"},
+			want: map[string]any{"slot": "4595712"},
+		},
+		{
+			name: "multiple params",
+			in:   []string{"slot=4595712", "network=hoodi"},
+			want: map[string]any{"slot": "4595712", "network": "hoodi"},
+		},
+		{
+			name: "empty value is allowed",
+			in:   []string{"q="},
+			want: map[string]any{"q": ""},
+		},
+		{
+			name: "value may contain equals",
+			in:   []string{"expr=a=b"},
+			want: map[string]any{"expr": "a=b"},
+		},
+		{
+			name:    "missing equals is an error",
+			in:      []string{"slot"},
+			wantErr: true,
+		},
+		{
+			name:    "empty name is an error",
+			in:      []string{"=4595712"},
+			wantErr: true,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := parseClickHouseParams(tt.in)
+			if tt.wantErr {
+				if err == nil {
+					t.Fatalf("parseClickHouseParams(%q) = %v, want error", tt.in, got)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("parseClickHouseParams(%q) returned error: %v", tt.in, err)
+			}
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Fatalf("parseClickHouseParams(%q) = %v, want %v", tt.in, got, tt.want)
 			}
 		})
 	}
