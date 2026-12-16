@@ -107,6 +107,15 @@ func (s *service) handleClickHouseQuery(operationID string, w http.ResponseWrite
 		return
 	} else if format != "" {
 		params.Set("default_format", format)
+		switch format {
+		case "Parquet":
+			// FixedString hash columns (block_root, pubkeys, tx hashes)
+			// otherwise arrive as untyped fixed byte arrays, which pandas
+			// reads as bytes and duckdb as BLOB — string is the useful type.
+			params.Set("output_format_parquet_fixed_string_as_fixed_byte_array", "0")
+		case "ArrowStream":
+			params.Set("output_format_arrow_fixed_string_as_fixed_byte_array", "0")
+		}
 	}
 	for key, value := range optionalMapArg(req.Args, "parameters") {
 		params.Set("param_"+key, formatClickHouseParamValue(value))
@@ -130,11 +139,23 @@ func (s *service) handleClickHouseQuery(operationID string, w http.ResponseWrite
 	}
 
 	if status < 200 || status >= 300 {
-		writeAPIError(w, status, strings.TrimSpace(string(body)))
+		writeAPIError(w, status, clickHouseErrorBody(string(body)))
 		return
 	}
 
 	writePassthroughResponse(w, http.StatusOK, headers.Get("Content-Type"), body)
+}
+
+// clickHouseErrorBody strips partial binary output from an error body: when
+// ClickHouse fails mid-stream, the response starts with the binary rows
+// written so far (Parquet/Arrow) and the exception text follows. The
+// exception is the message; the binary prefix is terminal noise.
+func clickHouseErrorBody(body string) string {
+	trimmed := strings.TrimSpace(body)
+	if idx := strings.LastIndex(trimmed, "Code: "); idx > 0 {
+		return trimmed[idx:]
+	}
+	return trimmed
 }
 
 // clickHouseOutputFormatOrDefault validates the optional format argument and

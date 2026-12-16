@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
 	"regexp"
 	"strings"
 
@@ -151,8 +152,11 @@ through hosted servers).
 --format switches the wire format for programmatic consumers:
 TabSeparatedWithNames (default), CSVWithNames, JSONEachRow,
 JSONCompactEachRowWithNamesAndTypes, ArrowStream, Parquet. The SQL's own
-FORMAT clause wins over --format. Redirect binary formats straight to a
-file — '-o json' cannot parse them:
+FORMAT clause wins over --format — but hash columns (FixedString) come out
+as untyped binary under a SQL FORMAT Parquet, so prefer --format.
+ArrowStream maps DateTime to epoch-seconds uint32 (Parquet keeps a UTC
+timestamp). Redirect binary formats straight to a file — '-o json' cannot
+parse them:
 
   panda clickhouse query <datasource> "<sql>" --format Parquet > /tmp/an/blocks.parquet
 
@@ -209,7 +213,9 @@ func runClickHouseOperation(cmd *cobra.Command, operationID, datasource, sql str
 			if !types.IsValidClickHouseOutputFormat(format) {
 				return fmt.Errorf("unsupported --format %q; supported: %s", format, types.ClickHouseOutputFormatList())
 			}
-			if isJSON() {
+			// -o json parses the TabSeparatedWithNames body, so the explicit
+			// default is the one --format that can combine with it.
+			if isJSON() && format != "TabSeparatedWithNames" {
 				return fmt.Errorf("--format %q returns raw output in that format; drop -o json and redirect stdout", format)
 			}
 			args["format"] = format
@@ -229,7 +235,12 @@ func runClickHouseOperation(cmd *cobra.Command, operationID, datasource, sql str
 		return printClickHouseJSON(response.Body, false)
 	}
 
-	fmt.Print(string(response.Body))
+	// Raw bytes straight to stdout: no string copy of a potentially large
+	// binary payload, and write errors (ENOSPC, EPIPE) must fail the command
+	// rather than leave a silently truncated file behind.
+	if _, err := os.Stdout.Write(response.Body); err != nil {
+		return fmt.Errorf("writing output: %w", err)
+	}
 	return nil
 }
 

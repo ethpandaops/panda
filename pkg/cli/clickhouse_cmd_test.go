@@ -264,7 +264,10 @@ func newFormatCommand(t *testing.T, format string) *cobra.Command {
 }
 
 func TestRunClickHouseOperationSendsFormat(t *testing.T) {
-	_, requests := runClickHouseOperationTestServer(t, "col\nvalue\n")
+	// Binary output must pass through byte-exact: the CLI is the only surface
+	// allowed to carry it, and a copy or an encoding step would corrupt it.
+	binary := "PAR1\x00\xff\xfe...PAR1"
+	_, requests := runClickHouseOperationTestServer(t, binary)
 	setOutputFormat(t, "text")
 
 	cmd := newFormatCommand(t, "Parquet")
@@ -279,7 +282,7 @@ func TestRunClickHouseOperationSendsFormat(t *testing.T) {
 		"sql":        "SELECT 1",
 		"format":     "Parquet",
 	}, req.args)
-	assert.Contains(t, output, "value")
+	assert.Equal(t, binary, output)
 }
 
 func TestRunClickHouseOperationFormatConflictsWithJSONOutput(t *testing.T) {

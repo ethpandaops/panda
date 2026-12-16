@@ -419,9 +419,21 @@ func TestHostedClickHouseQueryForwardsFormat(t *testing.T) {
 		t.Fatalf("status = %d, body = %q", rec.Code, rec.Body.String())
 	}
 
-	want := url.Values{"default_format": {"Parquet"}}
+	want := url.Values{
+		"default_format": {"Parquet"},
+		// FixedString hash columns must arrive as typed strings, not binary.
+		"output_format_parquet_fixed_string_as_fixed_byte_array": {"0"},
+	}
 	if got := transport.last.URL.Query(); got.Encode() != want.Encode() {
 		t.Fatalf("query = %s, want %s", got.Encode(), want.Encode())
+	}
+
+	// Binary passthrough must be byte-exact with the upstream Content-Type.
+	if got := rec.Header().Get("Content-Type"); got != "application/octet-stream" {
+		t.Fatalf("Content-Type = %q, want application/octet-stream", got)
+	}
+	if rec.Body.String() != "PAR1" {
+		t.Fatalf("body = %q, want the upstream bytes unchanged", rec.Body.String())
 	}
 }
 
@@ -448,6 +460,9 @@ func TestHostedClickHouseQueryRawRejectsFormat(t *testing.T) {
 	}
 	if !strings.Contains(rec.Body.String(), "query_raw") {
 		t.Fatalf("body = %q, want a query_raw-specific message", rec.Body.String())
+	}
+	if transport.last != nil {
+		t.Fatalf("upstream called despite the rejection: %v", transport.last.URL)
 	}
 }
 
