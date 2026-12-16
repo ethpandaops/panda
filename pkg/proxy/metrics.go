@@ -290,6 +290,8 @@ func extractDatasourceType(path string) string {
 		return "datasources"
 	case "access":
 		return "access"
+	case "infrastructure":
+		return "infrastructure"
 	case "embed":
 		return "embed"
 	default:

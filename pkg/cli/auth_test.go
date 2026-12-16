@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ethpandaops/panda/pkg/access"
 	"github.com/ethpandaops/panda/pkg/serverapi"
 )
 
@@ -70,6 +71,15 @@ func TestRunAuthStatusServerUnreachable(t *testing.T) {
 
 func TestRunAuthLoginShowsCodeAndCompletes(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/v1/infrastructure" {
+			_ = json.NewEncoder(w).Encode(serverapi.InfrastructureResponse{Access: []access.Entry{{
+				IssuerURL: "https://id.example.com/", ClientID: "people",
+				Kubernetes: []access.Cluster{{Name: "eu"}, {Name: "us"}},
+			}}})
+
+			return
+		}
+
 		require.Equal(t, "/api/v1/auth/login", r.URL.Path)
 
 		switch r.Method {
@@ -100,6 +110,7 @@ func TestRunAuthLoginShowsCodeAndCompletes(t *testing.T) {
 	assert.Contains(t, output, "WXYZ-1234")
 	assert.Contains(t, output, "https://issuer.example/activate")
 	assert.Contains(t, output, "Authenticated.")
+	assert.Contains(t, output, "The proxy lists 2 Kubernetes clusters for you. Run 'panda kube login'")
 }
 
 func TestRunAuthLoginReportsServerError(t *testing.T) {

@@ -241,6 +241,10 @@ func (c *rotatingAuthClient) PollDeviceLogin(_ context.Context, _ *authclient.De
 	return nil, errors.New("not implemented")
 }
 
+func (c *rotatingAuthClient) ExchangeToken(_ context.Context, _ authclient.TokenExchange) (*authclient.Tokens, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (c *rotatingAuthClient) ClientCredentials(_ context.Context) (*authclient.Tokens, error) {
 	return nil, errors.New("not implemented")
 }

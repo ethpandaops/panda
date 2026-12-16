@@ -34,7 +34,7 @@ func TestDevnetServicesConfigValidate(t *testing.T) {
 	identity := func(mutate func(*DevnetIdentityConfig)) *DevnetIdentityConfig {
 		id := &DevnetIdentityConfig{
 			TokenURL: "https://authentik.example/application/o/token/",
-			ClientID: "devnet-authenticatoor",
+			ClientID: "devnet-relay",
 		}
 		if mutate != nil {
 			mutate(id)
@@ -99,13 +99,13 @@ func TestDevnetServicesAloneIsAValidProxyConfig(t *testing.T) {
 
 	cfg.DevnetServices.Identity = &DevnetIdentityConfig{
 		TokenURL:               "https://authentik.example/application/o/token/",
-		ClientID:               "devnet-authenticatoor",
+		ClientID:               "devnet-relay",
 		AuthenticatoorProvider: "authentik",
 	}
 	require.NoError(t, cfg.Validate())
 	assert.Equal(t, &handlers.DevnetIdentityConfig{
 		TokenURL:               "https://authentik.example/application/o/token/",
-		ClientID:               "devnet-authenticatoor",
+		ClientID:               "devnet-relay",
 		AuthenticatoorProvider: "authentik",
 	}, cfg.ToDevnetHandlerConfig().Identity)
 }
