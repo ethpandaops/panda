@@ -90,7 +90,7 @@ python_composition:
       --format cannot be combined with -o json.
     query: |
       panda clickhouse query <Target> \
-        "SELECT slot, proposer FROM {network}.fct_block_head FINAL \
+        "SELECT slot, proposer_index FROM {network}.fct_block_head FINAL \
          WHERE slot_start_date_time >= {from_time:DateTime}" \
         --param "from_time=2026-12-16 00:00:00" \
         --format Parquet > /tmp/an/blocks.parquet
