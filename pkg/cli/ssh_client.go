@@ -308,8 +308,18 @@ func knownKeys(check ssh.HostKeyCallback, address string) []ssh.PublicKey {
 }
 
 // hostKeyAlgorithms makes a server with several host keys send one that can
-// be checked, since it sends the client's first choice.
+// be checked, since it sends the client's first choice. With no key known yet
+// it asks for a plain key in OpenSSH's order, because x/crypto prefers host
+// certificates, which panda can't check, and ranks ed25519 last.
 func hostKeyAlgorithms(keys []ssh.PublicKey) []string {
+	if len(keys) == 0 {
+		return []string{
+			ssh.KeyAlgoED25519,
+			ssh.KeyAlgoECDSA256, ssh.KeyAlgoECDSA384, ssh.KeyAlgoECDSA521,
+			ssh.KeyAlgoRSASHA512, ssh.KeyAlgoRSASHA256,
+		}
+	}
+
 	var algorithms []string
 
 	for _, key := range keys {

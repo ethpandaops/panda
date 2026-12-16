@@ -3,7 +3,9 @@ package cli
 import (
 	"bytes"
 	"context"
+	"crypto/ecdsa"
 	"crypto/ed25519"
+	"crypto/elliptic"
 	"crypto/rand"
 	"fmt"
 	"io"
@@ -26,7 +28,8 @@ import (
 // fakeSSHNetwork is a jump host in front of hosts. Like the real one, the
 // jump host logs in only user "jump" with a CA certificate and forwards only
 // to the host the certificate names; hosts log in USER when the certificate
-// names USER@HOST.
+// names USER@HOST. Hosts also hold an ECDSA key and a certificate from a host
+// CA panda doesn't know, as real hosts may.
 type fakeSSHNetwork struct {
 	ca      ssh.PublicKey
 	jumpKey ssh.Signer
@@ -43,8 +46,22 @@ func newFakeSSHNetwork(t *testing.T, ca ssh.PublicKey, hostnames ...string) *fak
 
 	n := &fakeSSHNetwork{ca: ca, jumpKey: newSSHSigner(t), hostKey: newSSHSigner(t), hosts: make(map[string]string)}
 
+	ecdsaKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	require.NoError(t, err)
+
+	ecdsaSigner, err := ssh.NewSignerFromKey(ecdsaKey)
+	require.NoError(t, err)
+
+	hostCert := &ssh.Certificate{Key: n.hostKey.PublicKey(), CertType: ssh.HostCert, ValidPrincipals: hostnames, ValidBefore: ssh.CertTimeInfinity}
+	require.NoError(t, hostCert.SignCert(rand.Reader, newSSHSigner(t)))
+
+	certSigner, err := ssh.NewCertSigner(hostCert, n.hostKey)
+	require.NoError(t, err)
+
 	for _, hostname := range hostnames {
 		cfg := &ssh.ServerConfig{PublicKeyCallback: n.certAuth(func(conn ssh.ConnMetadata) string { return conn.User() + "@" + hostname })}
+		cfg.AddHostKey(certSigner)
+		cfg.AddHostKey(ecdsaSigner)
 		cfg.AddHostKey(n.hostKey)
 		n.hosts[hostname] = serveFakeSSH(t, cfg, n.runSessions)
 	}
@@ -314,6 +331,8 @@ func TestSSHRunsCommandsThroughThePinnedJumpHost(t *testing.T) {
 	known, err := os.ReadFile(sshKnownHostsPath())
 	require.NoError(t, err)
 	assert.Equal(t, 2, strings.Count(string(known), "\n"), "each host's key is recorded the first time")
+	assert.Contains(t, string(known), "web-1.lab "+string(ssh.MarshalAuthorizedKey(network.hostKey.PublicKey())),
+		"the first connection records the host's ed25519 key, as OpenSSH would, not its certificate or ECDSA key")
 
 	_, _, err = runPandaSSH(t, "web-3.lab", "uptime")
 	require.Error(t, err)
