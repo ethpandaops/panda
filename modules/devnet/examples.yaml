@@ -1,0 +1,92 @@
+devnet_spamoor:
+  name: Spamoor Transaction Spammers
+  description: Inspect and drive spamoor transaction spammers on a devnet through the proxy relay, which acts as you on the devnet
+  examples:
+    - name: Find devnets with spamoor, assertoor and upgradoor
+      description: >-
+        Answer "which devnets run spamoor/assertoor/upgradoor" and whether the proxy
+        relays them for you (relayed means writes and login-only reads work)
+      query: |
+        panda devnets services
+
+    - name: List spammers on a devnet
+      description: >-
+        Show every spammer with its scenario and status
+        (0=stopped, 1=running, 2=paused)
+      query: |
+        panda spamoor <network> get-spammer-list
+
+    - name: Read a spammer's config and logs
+      description: >-
+        Spammer details, effective config and logs need a devnet login; the
+        relay supplies it from your panda login
+      query: |
+        panda spamoor <network> get-spammer-details <id>
+        panda spamoor <network> get-spammer-logs <id>
+
+    - name: Pause and resume a spammer
+      description: >-
+        Write example: pause a running spammer, then start it again. Writes
+        run as you and need the devnet's spamoor:write grant
+      query: |
+        panda spamoor <network> pause-spammer <id>
+        panda spamoor <network> start-spammer <id>
+
+    - name: Call a devnet service API path that has no command
+      description: >-
+        Every spamoor, assertoor and upgradoor call in their API specs has a
+        command; request reaches any other /api/ path of the service, as you
+      query: |
+        panda devnets request <network> spamoor GET /api/spammers
+
+devnet_assertoor:
+  name: Assertoor Test Runs
+  description: Inspect assertoor tests and runs on a devnet through the proxy relay
+  examples:
+    - name: Recent assertoor test runs
+      description: List assertoor test runs with their outcome on a devnet
+      query: |
+        panda assertoor <network> get-test-runs
+
+    - name: Schedule an assertoor test
+      description: >-
+        Write example: schedule a registered test by id and poll its status
+      query: |
+        panda assertoor <network> get-tests
+        panda assertoor <network> schedule-test-run --test-id <test-id>
+        panda assertoor <network> get-test-run-status <run-id>
+
+devnet_upgradoor:
+  name: Upgradoor Image Rollouts
+  description: Inspect and steer upgradoor's staged image rollouts on a devnet through the proxy relay
+  examples:
+    - name: Hosts that still have an image update pending
+      description: >-
+        Public read: every host with the client images it runs and whether
+        an update is pending (updatePending)
+      query: |
+        panda upgradoor <network> get-public-hosts
+
+    - name: Open rollouts and their approval policy
+      description: >-
+        List the rollouts upgradoor has open, with the team, the container
+        kind and whether each waits for approval (policy manual)
+      query: |
+        panda upgradoor <network> list-rollouts
+
+    - name: Approve a rollout that waits under a manual policy
+      description: >-
+        Write example: resume approves one open rollout, which upgradoor then
+        rolls canary first and a few hosts at a time. Writes run as you and
+        need the manage feature on the devnet
+      query: |
+        panda upgradoor <network> resume --rollout <rollout-id> --reason "roll the new image"
+
+    - name: Let only one client roll automatically
+      description: >-
+        Write example: upgradoor keeps an image policy per client and container
+        kind. auto lets that client's new images roll without approval, manual
+        holds them, and an empty policy returns it to the kind's default
+      query: |
+        panda upgradoor <network> client-policy --client prysm --kind cl --policy auto --reason "prysm rolls by itself"
+        panda upgradoor <network> get-settings

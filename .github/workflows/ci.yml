@@ -35,6 +35,16 @@ jobs:
       - name: Verify module checksums
         run: go mod verify
 
+      - name: Check generated devnet commands match specs/
+        run: |
+          make generate
+          if [ -n "$(git status --porcelain)" ]; then
+            git status --porcelain
+            git diff
+            echo "::error::Generated devnet code is stale: run make generate and commit the result"
+            exit 1
+          fi
+
       - name: Vet
         run: make vet
 

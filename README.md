@@ -171,13 +171,15 @@ and no credential files.
 
 When the proxy lists Kubernetes clusters, `panda kube setup` adds a kubeconfig
 context for each cluster; kubectl then gets short-lived tokens from
-`panda kube token`. See [docs/kube.md](docs/kube.md).
+`panda kube token`. `panda kubectl` runs kubectl 1.31 or newer, downloading a
+pinned, checksummed kubectl when yours is older. See [docs/kube.md](docs/kube.md).
 
 ### SSH
 
 When the proxy lists an SSH CA, `panda ssh HOST.DOMAIN` logs in with a
 short-lived certificate for that host, through the jump host, after the same
-sign-in. `panda ssh setup` lets plain ssh, scp and rsync do the same. See
+sign-in. It has its own SSH client, so it needs no OpenSSH. `panda ssh setup`
+lets plain ssh, scp and rsync do the same. See
 [docs/ssh.md](docs/ssh.md).
 
 ## Server Management

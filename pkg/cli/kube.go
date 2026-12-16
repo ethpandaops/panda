@@ -247,10 +247,9 @@ func (s *session) exchange(ctx context.Context, subject, subjectType, audience s
 
 func (s *session) deviceClient() client.Client {
 	return client.New(log, client.Config{
-		IssuerURL:         s.issuer,
-		ClientID:          s.clientID,
-		Scopes:            []string{"openid", "offline_access"},
-		PreferAccessToken: true,
+		IssuerURL: s.issuer,
+		ClientID:  s.clientID,
+		Scopes:    []string{"openid", "offline_access"},
 	})
 }
 

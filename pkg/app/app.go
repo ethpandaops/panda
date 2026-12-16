@@ -22,6 +22,7 @@ import (
 	blockarchivemodule "github.com/ethpandaops/panda/modules/block_archive"
 	cbtmodule "github.com/ethpandaops/panda/modules/cbt"
 	clickhousemodule "github.com/ethpandaops/panda/modules/clickhouse"
+	devnetmodule "github.com/ethpandaops/panda/modules/devnet"
 	doramodule "github.com/ethpandaops/panda/modules/dora"
 	ethnodemodule "github.com/ethpandaops/panda/modules/ethnode"
 	evmmodule "github.com/ethpandaops/panda/modules/evm"
@@ -176,6 +177,7 @@ func (a *App) registerModules() *module.Registry {
 	reg.Add(cbtmodule.New())
 	reg.Add(clickhousemodule.New())
 	reg.Add(datasetsmodule.New())
+	reg.Add(devnetmodule.New())
 	reg.Add(doramodule.New())
 	reg.Add(ethnodemodule.New())
 	reg.Add(evmmodule.New())

@@ -532,3 +532,47 @@ func TestOIDCAuthenticatorPrincipalClaims(t *testing.T) {
 		})
 	}
 }
+
+// TestOIDCAuthenticatorAcceptsAuthentikAccessToken pins that the CLI's bearer,
+// the IdP access token, authenticates like the ID token did: Authentik issues
+// it as a JWT with the ID token's claims plus azp, scope and uid.
+func TestOIDCAuthenticatorAcceptsAuthentikAccessToken(t *testing.T) {
+	t.Parallel()
+
+	server, key, _ := newTestOIDCProvider(t)
+
+	authenticator, err := NewOIDCAuthenticator(logrus.New(), OIDCAuthenticatorConfig{
+		Issuers: []OIDCIssuerConfig{{IssuerURL: server.URL, ClientID: "panda-proxy"}},
+	})
+	if err != nil {
+		t.Fatalf("NewOIDCAuthenticator failed: %v", err)
+	}
+
+	if err := authenticator.Start(context.Background()); err != nil {
+		t.Fatalf("Start failed: %v", err)
+	}
+
+	var got *AuthUser
+
+	handler := authenticator.Middleware()(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = GetAuthUser(r.Context())
+		w.WriteHeader(http.StatusNoContent)
+	}))
+
+	accessToken := signedRSATokenWithClaims(t, key, server.URL, jwt.MapClaims{
+		"azp": "panda-proxy", "scope": "openid groups offline_access email", "uid": "7GhWgV6KVshH1XBF",
+	})
+
+	req := httptest.NewRequest(http.MethodGet, "/clickhouse/query", nil)
+	req.Header.Set("Authorization", "Bearer "+accessToken)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("status %d, want %d: %s", rec.Code, http.StatusNoContent, rec.Body.String())
+	}
+
+	if got == nil || got.Subject != "subject-1" || len(got.Groups) != 1 || got.Groups[0] != "members" {
+		t.Fatalf("auth user = %+v", got)
+	}
+}
