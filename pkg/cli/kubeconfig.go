@@ -141,6 +141,7 @@ func (k *kubeconfig) apply(entries []kubeconfigEntry) {
 			yamlString("command"), yamlString(entry.Command),
 			yamlString("args"), args,
 			yamlString("interactiveMode"), yamlString("Never"),
+			yamlString("provideClusterInfo"), {Kind: yaml.ScalarNode, Tag: "!!bool", Value: "true"},
 		}})
 	}
 }

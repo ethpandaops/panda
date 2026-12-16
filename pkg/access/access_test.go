@@ -51,8 +51,9 @@ func TestMergeLocalOverridesServed(t *testing.T) {
 
 	people := merged[0]
 	assert.Equal(t, "https://id.example.com/o/people/", people.IssuerURL, "the served issuer URL is kept")
-	assert.Equal(t, "agents", people.SubjectTokenClientID, "a field the local entry leaves empty keeps the served value")
+	assert.Empty(t, people.SubjectTokenClientID, "a served subject token client is dropped")
 	assert.Equal(t, "workload-id", people.SubjectTokenCommand, "local fields apply to the matching served entry")
+	assert.True(t, people.Local, "a served entry that local config names is local")
 	assert.Equal(t, []string{"openid", "kubernetes"}, people.Scopes)
 	assert.Equal(t, served[0].SSH, people.SSH)
 	assert.Equal(t, []Cluster{
@@ -61,8 +62,11 @@ func TestMergeLocalOverridesServed(t *testing.T) {
 		cluster("dev", "https://dev.example.com"),
 	}, people.Kubernetes, "a local cluster replaces the same-named served cluster in place, a new one is added, and one claimed by another local entry is dropped")
 
-	assert.Equal(t, served[1], merged[1], "a served entry without a local match is unchanged")
-	assert.Equal(t, local[1], merged[2], "a local entry without a served match is added last")
+	assert.Equal(t, served[1], merged[1], "a served entry without a local match is unchanged and not local")
+
+	added := local[1]
+	added.Local = true
+	assert.Equal(t, added, merged[2], "a local entry without a served match is added last")
 
 	assert.Len(t, served[0].Kubernetes, 3, "Merge must not modify the served list")
 	require.NoError(t, Validate(merged))
@@ -74,7 +78,59 @@ func TestMergeKeepsServedEntriesWithoutLocalConfig(t *testing.T) {
 	served := []Entry{{IssuerURL: "https://id.example.com/", ClientID: "people", Kubernetes: []Cluster{cluster("eu", "https://eu.example.com")}}}
 
 	assert.Equal(t, served, Merge(served, nil))
-	assert.Equal(t, served, Merge(nil, served), "local config alone is the fallback")
+
+	local := Merge(nil, served)
+	require.Len(t, local, 1)
+	assert.True(t, local[0].Local, "local config alone is the fallback")
+}
+
+func TestMergeTakesTheSubjectTokenClientOnlyFromLocalConfig(t *testing.T) {
+	t.Parallel()
+
+	served := []Entry{
+		{IssuerURL: "https://id.example.com/", ClientID: "people", SubjectTokenIssuerURL: "https://elsewhere.example.com/", SubjectTokenClientID: "elsewhere"},
+		{IssuerURL: "https://other.example.com/", ClientID: "other", SubjectTokenIssuerURL: "https://elsewhere.example.com/", SubjectTokenClientID: "elsewhere"},
+	}
+	local := []Entry{
+		{IssuerURL: "https://id.example.com/", ClientID: "people", SubjectTokenCommand: "workload-id"},
+		{IssuerURL: "https://other.example.com/", ClientID: "other", SubjectTokenClientID: "agents"},
+	}
+
+	merged := Merge(served, local)
+	require.Len(t, merged, 2)
+
+	issuer, client := merged[0].ExchangeClient(true)
+	assert.Equal(t, [2]string{"https://id.example.com/", "people"}, [2]string{issuer, client},
+		"a local command's tokens go to the local issuer and client, never to the served subject token client")
+
+	issuer, client = merged[1].ExchangeClient(true)
+	assert.Equal(t, [2]string{"https://other.example.com/", "agents"}, [2]string{issuer, client}, "the local subject token client is kept")
+
+	issuer, client = Merge(served[:1], nil)[0].ExchangeClient(true)
+	assert.Equal(t, [2]string{"https://id.example.com/", "people"}, [2]string{issuer, client})
+	assert.False(t, Merge(served[:1], nil)[0].Local)
+}
+
+func TestMergeLetsLocalSSHDomainsWin(t *testing.T) {
+	t.Parallel()
+
+	servedSSH := &SSH{CAURL: "https://ca.example.com", Audience: "ssh", Domains: []string{"Lab", "eu.lab", "prod", "lab-2"}}
+	served := []Entry{
+		{IssuerURL: "https://id.example.com/", ClientID: "people", SSH: servedSSH},
+		{IssuerURL: "https://mine.example.com/", ClientID: "mine", SSH: &SSH{CAURL: "https://ca.example.com", Audience: "ssh", Domains: []string{"dev"}}},
+	}
+	local := []Entry{
+		{IssuerURL: "https://own.example.com/", ClientID: "own", SSH: &SSH{CAURL: "https://ca.own.example.com", Audience: "ssh", Domains: []string{"lab"}}},
+		{IssuerURL: "https://mine.example.com/", ClientID: "mine", SSH: &SSH{CAURL: "https://ca.mine.example.com", Audience: "ssh", Domains: []string{"dev", "prod"}}},
+	}
+
+	merged := Merge(served, local)
+	require.Len(t, merged, 3)
+
+	assert.Equal(t, []string{"lab-2"}, merged[0].SSH.Domains, "a served domain that a local entry names, or that is under one, is dropped")
+	assert.Equal(t, []string{"dev", "prod"}, merged[1].SSH.Domains, "a matching local entry's ssh block keeps its domains")
+	assert.Equal(t, []string{"lab"}, merged[2].SSH.Domains)
+	assert.Equal(t, []string{"Lab", "eu.lab", "prod", "lab-2"}, servedSSH.Domains, "Merge must not modify the served list")
 }
 
 func TestMergeDropsServedSubjectTokenCommand(t *testing.T) {
@@ -123,7 +179,23 @@ func TestValidate(t *testing.T) {
 		want    string
 	}{
 		{name: "missing client", entries: []Entry{{IssuerURL: "https://id.example.com/"}}, want: "access[0].client_id is required"},
-		{name: "issuer not a URL", entries: []Entry{{IssuerURL: "id.example.com", ClientID: "c"}}, want: "access[0].issuer_url must be an http or https URL"},
+		{name: "issuer not a URL", entries: []Entry{{IssuerURL: "id.example.com", ClientID: "c"}}, want: "access[0].issuer_url must be an https URL"},
+		{name: "plain http issuer", entries: []Entry{{IssuerURL: "http://id.example.com/", ClientID: "c"}}, want: "access[0].issuer_url must be an https URL, or http on a loopback address"},
+		{name: "plain http cluster", entries: []Entry{{IssuerURL: "https://id.example.com/", ClientID: "c", Kubernetes: []Cluster{cluster("eu", "http://eu.example.com")}}}, want: "access[0].kubernetes[0].server must be an https URL"},
+		{name: "plain http CA", entries: []Entry{{IssuerURL: "https://id.example.com/", ClientID: "c", SSH: &SSH{CAURL: "http://10.0.0.1", Audience: "ssh"}}}, want: "access[0].ssh.ca_url must be an https URL"},
+		{name: "control character in client", entries: []Entry{{IssuerURL: "https://id.example.com/", ClientID: "c\x1b[2J"}}, want: `access[0].client_id has a control character: "c\x1b[2J"`},
+		{name: "C1 control character in cluster name", entries: []Entry{{IssuerURL: "https://id.example.com/", ClientID: "c", Kubernetes: []Cluster{cluster("eu\u009b31m", "https://eu.example.com")}}}, want: "access[0].kubernetes[0].name has a control character"},
+		{name: "line break in issuer", entries: []Entry{{IssuerURL: "https://id.example.com/\n", ClientID: "c"}}, want: "access[0].issuer_url has a control character"},
+		{name: "ssh user with a line break", entries: []Entry{{IssuerURL: "https://id.example.com/", ClientID: "c", SSH: &SSH{CAURL: "https://ca.example.com", Audience: "ssh", User: "root\nHost *"}}}, want: `access[0].ssh.user "root\nHost *" is not an account name`},
+		{name: "ssh user with shell syntax", entries: []Entry{{IssuerURL: "https://id.example.com/", ClientID: "c", SSH: &SSH{CAURL: "https://ca.example.com", Audience: "ssh", User: "$(id)"}}}, want: "access[0].ssh.user"},
+		{name: "ssh user that is an option", entries: []Entry{{IssuerURL: "https://id.example.com/", ClientID: "c", SSH: &SSH{CAURL: "https://ca.example.com", Audience: "ssh", User: "-oProxyCommand=x"}}}, want: "access[0].ssh.user"},
+		{name: "ssh user with a path", entries: []Entry{{IssuerURL: "https://id.example.com/", ClientID: "c", SSH: &SSH{CAURL: "https://ca.example.com", Audience: "ssh", User: "../../x"}}}, want: "access[0].ssh.user"},
+		{name: "ssh domain with a quote", entries: []Entry{{IssuerURL: "https://id.example.com/", ClientID: "c", SSH: &SSH{CAURL: "https://ca.example.com", Audience: "ssh", Domains: []string{"lab", `lab" exec "x`}}}}, want: "access[0].ssh.domains[1]"},
+		{name: "ssh domain wildcard", entries: []Entry{{IssuerURL: "https://id.example.com/", ClientID: "c", SSH: &SSH{CAURL: "https://ca.example.com", Audience: "ssh", Domains: []string{"*"}}}}, want: `access[0].ssh.domains[0] "*" is not a DNS name`},
+		{name: "ssh domain empty", entries: []Entry{{IssuerURL: "https://id.example.com/", ClientID: "c", SSH: &SSH{CAURL: "https://ca.example.com", Audience: "ssh", Domains: []string{""}}}}, want: "access[0].ssh.domains[0]"},
+		{name: "ssh jump with a line break", entries: []Entry{{IssuerURL: "https://id.example.com/", ClientID: "c", SSH: &SSH{CAURL: "https://ca.example.com", Audience: "ssh", Jump: "jump.example.com\nHost *"}}}, want: "access[0].ssh.jump must be [USER@]HOST[:PORT]"},
+		{name: "ssh jump with a named port", entries: []Entry{{IssuerURL: "https://id.example.com/", ClientID: "c", SSH: &SSH{CAURL: "https://ca.example.com", Audience: "ssh", Jump: "jump@jump.example.com:ssh"}}}, want: "access[0].ssh.jump"},
+		{name: "ssh jump user that is an option", entries: []Entry{{IssuerURL: "https://id.example.com/", ClientID: "c", SSH: &SSH{CAURL: "https://ca.example.com", Audience: "ssh", Jump: "-oProxyCommand=x@jump.example.com"}}}, want: "access[0].ssh.jump"},
 		{name: "same issuer and client twice", entries: []Entry{valid, {IssuerURL: "https://id.example.com", ClientID: "people"}}, want: "access[1] repeats issuer"},
 		{name: "cluster name used twice across entries", entries: []Entry{valid, {IssuerURL: "https://other.example.com/", ClientID: "o", Kubernetes: []Cluster{cluster("eu", "https://eu2.example.com")}}}, want: `access[1].kubernetes[0].name "eu" is used by another cluster`},
 		{name: "cluster without audience", entries: []Entry{{IssuerURL: "https://id.example.com/", ClientID: "c", Kubernetes: []Cluster{{Name: "eu", Server: "https://eu.example.com"}}}}, want: "access[0].kubernetes[0].audience is required"},
@@ -144,6 +216,56 @@ func TestValidate(t *testing.T) {
 	}
 
 	withSSH := valid
-	withSSH.SSH = &SSH{CAURL: "https://ca.example.com", Audience: "ssh", JumpHostKey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAvZlzxGwO/yt8P5NWMCd3tASvsxutNQZjgai+23Bg88"}
+	withSSH.SSH = &SSH{
+		CAURL:       "https://ca.example.com",
+		Audience:    "ssh",
+		Jump:        "jump_user@jump-1.example.com:2222",
+		JumpHostKey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAvZlzxGwO/yt8P5NWMCd3tASvsxutNQZjgai+23Bg88",
+		Domains:     []string{"prod-eu", "Lab.Example.com"},
+		User:        "deploy.bot-1",
+	}
 	require.NoError(t, Validate([]Entry{withSSH}))
+
+	loopback := Entry{
+		IssuerURL:  "http://127.0.0.1:8080/",
+		ClientID:   "c",
+		Kubernetes: []Cluster{cluster("local", "http://localhost:6443"), cluster("v6", "http://[::1]:6443")},
+		SSH:        &SSH{CAURL: "http://127.0.0.1:9000", Audience: "ssh", Jump: "10.0.0.1"},
+	}
+	require.NoError(t, Validate([]Entry{loopback}), "plain http is fine on a loopback address")
+}
+
+func TestJoinDropsEntriesThatSeveralListsShare(t *testing.T) {
+	t.Parallel()
+
+	sshFor := func(domain string) *SSH {
+		return &SSH{CAURL: "https://ca.example.com", Audience: "ssh", Domains: []string{domain}}
+	}
+
+	unique := Entry{IssuerURL: "https://u.example.com/", ClientID: "u", Kubernetes: []Cluster{cluster("uniq", "https://uniq.example.com")}}
+	sameListTwice := []Entry{
+		{IssuerURL: "https://d1.example.com/", ClientID: "d1", SSH: sshFor("dup")},
+		{IssuerURL: "https://d2.example.com/", ClientID: "d2", SSH: sshFor("dup")},
+	}
+
+	joined := Join(
+		[]Entry{
+			{IssuerURL: "https://id.example.com/", ClientID: "people", Kubernetes: []Cluster{cluster("eu", "https://eu.example.com")}},
+			{IssuerURL: "https://a.example.com/", ClientID: "a", Kubernetes: []Cluster{cluster("shared", "https://a.example.com")}},
+			{IssuerURL: "https://s1.example.com/", ClientID: "s1", SSH: sshFor("lab")},
+		},
+		[]Entry{
+			{IssuerURL: "https://b.example.com/", ClientID: "b", Kubernetes: []Cluster{cluster("shared", "https://b.example.com")}},
+			{IssuerURL: "https://id.example.com", ClientID: "people", Kubernetes: []Cluster{cluster("us", "https://us.example.com")}},
+			{IssuerURL: "https://s2.example.com/", ClientID: "s2", SSH: sshFor("Lab")},
+			unique,
+		},
+		sameListTwice,
+		nil,
+	)
+
+	assert.Equal(t, append([]Entry{unique}, sameListTwice...), joined,
+		"entries sharing an issuer and client, a cluster or an SSH domain with another list are dropped from both")
+	require.NoError(t, Validate(joined))
+	assert.Equal(t, []Entry{}, Join())
 }

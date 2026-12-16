@@ -1196,6 +1196,16 @@ access:
     groups: [admins, platform]
     kubernetes:
       - {name: internal, server: https://internal.kube.example.com, audience: kubernetes-internal}
+  - issuer_url: https://id.example.com/o/nobody/
+    client_id: nobody
+    groups: []
+    kubernetes:
+      - {name: hidden, server: https://hidden.kube.example.com, audience: kubernetes-hidden}
+  - issuer_url: https://id.example.com/o/no-one/
+    client_id: no-one
+    groups:
+    kubernetes:
+      - {name: also-hidden, server: https://also-hidden.kube.example.com, audience: kubernetes-also-hidden}
 `), 0o600))
 
 	cfg, err := LoadServerConfig(path)
@@ -1244,7 +1254,52 @@ access:
 
 	rec = get(signedRSATokenWithClaims(t, idpKey, idp.URL, map[string]any{"groups": []string{"partners", "platform"}}))
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-	assert.JSONEq(t, `{"access":[`+everyone+`,`+staff+`]}`, rec.Body.String(), "a caller in one of the entry's groups")
+	assert.JSONEq(t, `{"access":[`+everyone+`,`+staff+`]}`, rec.Body.String(), "a caller in one of the entry's groups, and never an entry with empty groups")
+
+	req := httptest.NewRequest(http.MethodGet, "/infrastructure", nil)
+	req = req.WithContext(withAuthUser(req.Context(), &AuthUser{
+		Issuer:     idp.URL,
+		Subject:    "person",
+		Groups:     []string{"platform"},
+		Delegation: &Delegation{Client: "agent", Grant: "grant", Permissions: DelegatedPermissions{AllData: true}},
+	}))
+
+	rec = httptest.NewRecorder()
+	srv.handleInfrastructure(rec, req)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	assert.JSONEq(t, `{"access":[]}`, rec.Body.String(), "an agent acting for a person gets no entries")
+}
+
+func TestAccessConfigRejectsUnknownKeys(t *testing.T) {
+	t.Parallel()
+
+	for name, entry := range map[string]string{
+		"misspelled groups": `
+  - issuer_url: https://id.example.com/
+    client_id: people
+    group: [admins]`,
+		"misspelled cluster field": `
+  - issuer_url: https://id.example.com/
+    client_id: people
+    groups: [admins]
+    kubernetes:
+      - {name: eu, server: https://eu.example.com, audience: kubernetes-eu, group: admins}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			path := filepath.Join(t.TempDir(), "proxy-config.yaml")
+			require.NoError(t, os.WriteFile(path, []byte(`
+prometheus:
+  - name: metrics
+    url: http://prometheus.example.com
+access:`+entry+"\n"), 0o600))
+
+			_, err := LoadServerConfig(path)
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "field group not found")
+		})
+	}
 }
 
 func TestAccessConfigRejectsServedCommandsAndIncompleteEntries(t *testing.T) {

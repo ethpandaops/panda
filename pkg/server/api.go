@@ -77,8 +77,13 @@ func (s *service) handleAPIProxyAuthMetadata(w http.ResponseWriter, _ *http.Requ
 // handleAPIInfrastructure joins every proxy's GET /infrastructure, asked as
 // the caller. A proxy without the route is skipped; any other failure fails
 // the request, so the client never mistakes part of the list for all of it.
+// A proxy's list that isn't valid is left out, and entries that more than one
+// proxy lists are dropped.
 func (s *service) handleAPIInfrastructure(w http.ResponseWriter, r *http.Request) {
-	entries := []access.Entry{}
+	var (
+		lists [][]access.Entry
+		total int
+	)
 
 	for _, route := range s.proxyRoutes() {
 		data, status, _, err := s.proxyRequestWithService(r.Context(), route.Client, http.MethodGet, "/infrastructure", nil, nil)
@@ -102,7 +107,19 @@ func (s *service) handleAPIInfrastructure(w http.ResponseWriter, r *http.Request
 			return
 		}
 
-		entries = append(entries, listed.Access...)
+		if err := access.Validate(listed.Access); err != nil {
+			s.log.WithError(err).WithField("proxy", route.Name).Warn("Leaving out a proxy's infrastructure access list that is not valid")
+
+			continue
+		}
+
+		lists = append(lists, listed.Access)
+		total += len(listed.Access)
+	}
+
+	entries := access.Join(lists...)
+	if len(entries) < total {
+		s.log.WithField("dropped", total-len(entries)).Warn("Dropped infrastructure access entries that more than one proxy lists")
 	}
 
 	writeJSON(w, http.StatusOK, serverapi.InfrastructureResponse{Access: entries})

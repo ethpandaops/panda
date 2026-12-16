@@ -340,14 +340,13 @@ prometheus:
 
 # Access list (optional), served at GET /infrastructure to authenticated
 # clients for `panda kube login` and `panda ssh`: issuers, OAuth clients,
-# clusters and SSH settings. It holds no credentials, and subject_token_command
-# is not allowed here. See docs/kube.md and docs/ssh.md.
+# clusters and SSH settings. It holds no credentials. subject_token_command is
+# not allowed here, and clients ignore a served subject_token_issuer_url and
+# subject_token_client_id. See docs/kube.md and docs/ssh.md.
 # access:
 #   - issuer_url: "https://id.example.com/o/people/"
 #     client_id: "people"                       # device-flow sign-in for people
-#     subject_token_issuer_url: "https://id.example.com/o/agents/"
-#     subject_token_client_id: "agents"         # exchanges agents' subject tokens
-#     groups: ["platform"]                      # served only to callers in one of these groups; leave out to serve everyone
+#     groups: ["platform"]                      # served only to callers in one of these groups; leave out to serve everyone, [] to serve no one
 #     scopes: ["openid"]
 #     kubernetes:
 #       - name: "prod-eu"

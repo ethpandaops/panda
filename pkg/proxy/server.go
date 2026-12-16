@@ -668,9 +668,11 @@ func (s *server) handleInfrastructure(w http.ResponseWriter, r *http.Request) {
 	groups := callerGroups(r.Context())
 	resp := InfrastructureResponse{Access: []access.Entry{}}
 
-	for _, entry := range s.cfg.Access {
-		if len(entry.Groups) == 0 || slices.ContainsFunc(entry.Groups, func(group string) bool { return slices.Contains(groups, group) }) {
-			resp.Access = append(resp.Access, entry.Entry)
+	if user := GetAuthUser(r.Context()); user == nil || user.Delegation == nil {
+		for _, entry := range s.cfg.Access {
+			if entry.Groups == nil || slices.ContainsFunc(entry.Groups, func(group string) bool { return slices.Contains(groups, group) }) {
+				resp.Access = append(resp.Access, entry.Entry)
+			}
 		}
 	}
 

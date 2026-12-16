@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 	"text/tabwriter"
+	"unicode"
 
 	"github.com/ethpandaops/panda/pkg/operations"
 )
@@ -17,6 +18,16 @@ var outputFormat string
 // isJSON returns true if the output format is JSON.
 func isJSON() bool {
 	return outputFormat == "json"
+}
+
+func printable(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return -1
+		}
+
+		return r
+	}, s)
 }
 
 // printJSON marshals v as indented JSON and prints it to stdout.
