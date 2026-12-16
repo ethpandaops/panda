@@ -152,6 +152,7 @@ CLI commands and groups include:
 - `forky`
 - `getting-started`
 - `init`
+- `kube` (Kubernetes credentials: `kube login` signs in once per issuer and writes kubeconfig entries for the clusters in the access list, which the proxy serves at `GET /infrastructure` and the `access` config section overrides; `kube token` is kubectl's exec credential plugin and exchanges a session token, or a device-flow login, for a cluster token; see `docs/kube.md`)
 - `networks`
 - `prometheus`
 - `read`
@@ -159,6 +160,7 @@ CLI commands and groups include:
 - `schema`
 - `search`
 - `server`
+- `ssh` (SSH certificates: `ssh HOST.DOMAIN` gets a short-lived certificate for that host from the step-ca SSH CA in the access list and connects through its pinned jump host; `ssh cert` only gets the certificate; `ssh setup` writes an ssh config so plain ssh does the same; see `docs/ssh.md`)
 - `tracoor`
 - `upgrade`
 - `upload`
@@ -181,7 +183,7 @@ Installed CLI config lookup order:
 
 `panda init` creates `~/.config/panda/config.yaml` with `server.url`.
 
-Key config sections:
+Key config sections (`access`, for `panda kube login` and `panda ssh`, is described in `docs/kube.md` and `docs/ssh.md`):
 
 ```yaml
 server:

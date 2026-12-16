@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"bytes"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -16,6 +17,7 @@ import (
 	"github.com/google/jsonschema-go/jsonschema"
 	"gopkg.in/yaml.v3"
 
+	"github.com/ethpandaops/panda/pkg/access"
 	"github.com/ethpandaops/panda/pkg/auth"
 	"github.com/ethpandaops/panda/pkg/configpath"
 	"github.com/ethpandaops/panda/pkg/proxy/handlers"
@@ -83,6 +85,49 @@ type ServerConfig struct {
 	// Uploads holds optional R2 (S3-compatible) object-store config backing the
 	// /uploads route (`panda upload`).
 	Uploads *UploadsConfig `yaml:"uploads,omitempty"`
+
+	// Access is the list GET /infrastructure serves to signed-in clients for
+	// 'panda kube login' and 'panda ssh': issuers, clients, clusters and SSH
+	// settings, and no credentials.
+	Access []AccessEntry `yaml:"access,omitempty"`
+}
+
+// AccessEntry is an access list entry and the groups it is served to.
+type AccessEntry struct {
+	access.Entry `yaml:",inline"`
+
+	// Groups limits the entry to callers whose identity carries at least one
+	// of these groups: an OIDC token's groups (or orgs) claim, or a GitHub
+	// user's orgs. An entry without a groups key is served to every caller,
+	// and one whose groups key is empty to none. The groups themselves are
+	// never served.
+	Groups []string `yaml:"groups,omitempty"`
+}
+
+type accessEntryFields AccessEntry
+
+// UnmarshalYAML decodes an entry strictly, so a misspelled key such as
+// "group" fails the config instead of serving the entry to every caller.
+func (e *AccessEntry) UnmarshalYAML(node *yaml.Node) error {
+	data, err := yaml.Marshal(node)
+	if err != nil {
+		return err
+	}
+
+	decoder := yaml.NewDecoder(bytes.NewReader(data))
+	decoder.KnownFields(true)
+
+	if err := decoder.Decode((*accessEntryFields)(e)); err != nil {
+		return fmt.Errorf("access entry at line %d: %w", node.Line, err)
+	}
+
+	for i := 0; i+1 < len(node.Content); i += 2 {
+		if node.Content[i].Value == "groups" && e.Groups == nil {
+			e.Groups = []string{}
+		}
+	}
+
+	return nil
 }
 
 // UploadsConfig configures the R2 bucket that backs the /uploads route.
@@ -943,6 +988,21 @@ func (c *ServerConfig) Validate() error {
 
 	if _, err := ParsePolicies(c.Authorization.Policies); err != nil {
 		return fmt.Errorf("authorization.policies: %w", err)
+	}
+
+	entries := make([]access.Entry, 0, len(c.Access))
+	for _, entry := range c.Access {
+		entries = append(entries, entry.Entry)
+	}
+
+	if err := access.Validate(entries); err != nil {
+		return err
+	}
+
+	for i, entry := range c.Access {
+		if entry.SubjectTokenCommand != "" {
+			return fmt.Errorf("access[%d].subject_token_command is local only: clients never run a command the proxy serves", i)
+		}
 	}
 
 	// Validate at least one datasource is configured.

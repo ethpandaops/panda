@@ -45,6 +45,10 @@ func (f *fakeAuthClient) Refresh(_ context.Context, _ string) (*client.Tokens, e
 	return nil, errors.New("not implemented")
 }
 
+func (f *fakeAuthClient) ExchangeToken(_ context.Context, _ client.TokenExchange) (*client.Tokens, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (f *fakeAuthClient) ClientCredentials(_ context.Context) (*client.Tokens, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()

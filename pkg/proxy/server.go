@@ -16,6 +16,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/sirupsen/logrus"
 
+	"github.com/ethpandaops/panda/pkg/access"
 	"github.com/ethpandaops/panda/pkg/auth"
 	"github.com/ethpandaops/panda/pkg/proxy/handlers"
 	"github.com/ethpandaops/panda/pkg/types"
@@ -363,6 +364,7 @@ func (s *server) registerRoutes() {
 
 	s.mux.Handle("/datasources", s.metricsMiddleware(chain(http.HandlerFunc(s.handleDatasources))))
 	s.mux.Method(http.MethodGet, "/access", s.metricsMiddleware(chain(http.HandlerFunc(s.handleAccess))))
+	s.mux.Method(http.MethodGet, "/infrastructure", s.metricsMiddleware(chain(http.HandlerFunc(s.handleInfrastructure))))
 
 	if s.embeddingService != nil {
 		s.mux.Method(http.MethodPost, "/embed", s.metricsMiddleware(chain(http.HandlerFunc(s.handleEmbed))))
@@ -669,6 +671,45 @@ func (s *server) handleAccess(w http.ResponseWriter, r *http.Request) {
 	if err := json.NewEncoder(w).Encode(resp); err != nil {
 		s.log.WithError(err).Error("Failed to encode access response")
 	}
+}
+
+// InfrastructureResponse is the body of GET /infrastructure: how clients sign
+// in to the clusters and SSH hosts this deployment lists for the caller, from
+// the proxy's access config. It carries no credentials.
+type InfrastructureResponse struct {
+	Access []access.Entry `json:"access"`
+}
+
+func (s *server) handleInfrastructure(w http.ResponseWriter, r *http.Request) {
+	groups := callerGroups(r.Context())
+	resp := InfrastructureResponse{Access: []access.Entry{}}
+
+	if user := GetAuthUser(r.Context()); user == nil || user.Delegation == nil {
+		for _, entry := range s.cfg.Access {
+			if entry.Groups == nil || slices.ContainsFunc(entry.Groups, func(group string) bool { return slices.Contains(groups, group) }) {
+				resp.Access = append(resp.Access, entry.Entry)
+			}
+		}
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+
+	if err := json.NewEncoder(w).Encode(resp); err != nil {
+		s.log.WithError(err).Error("Failed to encode infrastructure response")
+	}
+}
+
+func callerGroups(ctx context.Context) []string {
+	if user := GetAuthUser(ctx); user != nil {
+		return user.Groups
+	}
+
+	if user := auth.GetAuthUser(ctx); user != nil {
+		return user.Orgs
+	}
+
+	return nil
 }
 
 // handleEmbed handles v1 embedding requests by delegating to the v1 service.

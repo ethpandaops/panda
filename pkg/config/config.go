@@ -2,10 +2,13 @@
 package config
 
 import (
+	"github.com/ethpandaops/panda/pkg/access"
 	"github.com/ethpandaops/panda/pkg/hosted"
 
 	"bytes"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -45,6 +48,9 @@ type Config struct {
 	// Hosted runs the server as hosted panda for personal agents. See
 	// docs/deployments.md.
 	Hosted *hosted.Config `yaml:"hosted,omitempty"`
+	// Access overrides and extends the access list the proxy serves, for
+	// 'panda kube login'. The server ignores it. See docs/kube.md.
+	Access []access.Entry `yaml:"access,omitempty"`
 
 	path string `yaml:"-"`
 }
@@ -276,7 +282,7 @@ func Load(path string) (*Config, error) {
 	decoder := yaml.NewDecoder(bytes.NewReader([]byte(substituted)))
 	decoder.KnownFields(true)
 
-	if err := decoder.Decode(&cfg); err != nil {
+	if err := decoder.Decode(&cfg); err != nil && !errors.Is(err, io.EOF) {
 		return nil, fmt.Errorf("parsing config: %w", err)
 	}
 

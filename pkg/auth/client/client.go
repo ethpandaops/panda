@@ -38,6 +38,30 @@ type Client interface {
 	// (client_id + username + password). No refresh token is issued;
 	// callers re-mint before expiry.
 	ClientCredentials(ctx context.Context) (*Tokens, error)
+
+	// ExchangeToken trades a token the caller holds for an access token using
+	// the RFC 8693 token exchange grant, requesting the configured scopes. No
+	// refresh token is issued; callers exchange again before expiry.
+	ExchangeToken(ctx context.Context, exchange TokenExchange) (*Tokens, error)
+}
+
+// RFC 8693 token type identifiers.
+const (
+	TokenTypeAccessToken = "urn:ietf:params:oauth:token-type:access_token"
+	TokenTypeJWT         = "urn:ietf:params:oauth:token-type:jwt"
+)
+
+// TokenExchange is an RFC 8693 token exchange request.
+type TokenExchange struct {
+	// SubjectToken is the token being exchanged.
+	SubjectToken string
+
+	// SubjectTokenType identifies SubjectToken, such as TokenTypeJWT.
+	SubjectTokenType string
+
+	// Audience names the client the issued token is for. Empty asks for a
+	// token for this client.
+	Audience string
 }
 
 // Tokens contains the authentication tokens.
@@ -172,9 +196,13 @@ func New(log logrus.FieldLogger, cfg Config) Client {
 	}
 
 	return &client{
-		log:  log.WithField("component", "oauth-client"),
-		cfg:  cfg,
-		http: &http.Client{Transport: &version.Transport{}, Timeout: 30 * time.Second},
+		log: log.WithField("component", "oauth-client"),
+		cfg: cfg,
+		http: &http.Client{
+			Transport:     &version.Transport{},
+			Timeout:       30 * time.Second,
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		},
 	}
 }
 
@@ -347,6 +375,67 @@ func (c *client) ClientCredentials(ctx context.Context) (*Tokens, error) {
 	}, nil
 }
 
+// ExchangeToken trades exchange.SubjectToken for an access token at the
+// issuer's token endpoint using the RFC 8693 token exchange grant.
+func (c *client) ExchangeToken(ctx context.Context, exchange TokenExchange) (*Tokens, error) {
+	if exchange.SubjectToken == "" || exchange.SubjectTokenType == "" {
+		return nil, fmt.Errorf("token exchange requires a subject token and its type")
+	}
+
+	if err := c.discover(ctx); err != nil {
+		return nil, fmt.Errorf("discovering OIDC config: %w", err)
+	}
+
+	data := url.Values{
+		"grant_type":         {"urn:ietf:params:oauth:grant-type:token-exchange"},
+		"client_id":          {c.cfg.ClientID},
+		"subject_token":      {exchange.SubjectToken},
+		"subject_token_type": {exchange.SubjectTokenType},
+	}
+
+	if scopes := scopesWithoutOfflineAccess(c.cfg.Scopes); len(scopes) > 0 {
+		data.Set("scope", strings.Join(scopes, " "))
+	}
+
+	if exchange.Audience != "" {
+		data.Set("audience", exchange.Audience)
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.oidc.TokenEndpoint, strings.NewReader(data.Encode()))
+	if err != nil {
+		return nil, fmt.Errorf("creating request: %w", err)
+	}
+
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("making request: %w", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	if resp.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
+		return nil, fmt.Errorf("token endpoint returned status %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+	}
+
+	var tokenResp tokenResponse
+	if err := json.NewDecoder(resp.Body).Decode(&tokenResp); err != nil {
+		return nil, fmt.Errorf("decoding response: %w", err)
+	}
+
+	if tokenResp.AccessToken == "" {
+		return nil, fmt.Errorf("token endpoint returned no access token")
+	}
+
+	return &Tokens{
+		AccessToken: tokenResp.AccessToken,
+		TokenType:   tokenResp.TokenType,
+		ExpiresIn:   tokenResp.ExpiresIn,
+		ExpiresAt:   time.Now().Add(time.Duration(tokenResp.ExpiresIn) * time.Second),
+	}, nil
+}
+
 // scopesWithoutOfflineAccess filters offline_access from a scope list.
 func scopesWithoutOfflineAccess(scopes []string) []string {
 	filtered := make([]string, 0, len(scopes))
@@ -412,6 +501,10 @@ func (c *client) fetchDiscovery(ctx context.Context, discoveryURL string) (*OIDC
 	var oidc OIDCConfig
 	if err := json.NewDecoder(resp.Body).Decode(&oidc); err != nil {
 		return nil, fmt.Errorf("decoding response: %w", err)
+	}
+
+	if strings.TrimSuffix(oidc.Issuer, "/") != strings.TrimSuffix(c.cfg.IssuerURL, "/") {
+		return nil, fmt.Errorf("metadata names issuer %q, not %q", oidc.Issuer, c.cfg.IssuerURL)
 	}
 
 	return &oidc, nil

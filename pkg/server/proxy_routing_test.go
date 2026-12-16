@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -410,5 +411,103 @@ func TestProxyRequestRetriesOnlyOnProxyRejection(t *testing.T) {
 					status, transport.calls, client.invalidations, tt.status, tt.wantCalls, tt.wantInvalidations)
 			}
 		})
+	}
+}
+
+// infrastructureTransport answers GET /infrastructure per proxy host with a
+// status and body, and records the Authorization header each host received.
+type infrastructureTransport struct {
+	responses map[string]*recordingTransport
+	auth      map[string]string
+}
+
+func (t *infrastructureTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	if req.URL.Path != "/infrastructure" {
+		return nil, fmt.Errorf("unexpected request %s", req.URL)
+	}
+
+	t.auth[req.URL.Host] = req.Header.Get("Authorization")
+
+	return t.responses[req.URL.Host].RoundTrip(req)
+}
+
+func TestInfrastructureJoinsEveryProxyAsTheCaller(t *testing.T) {
+	t.Parallel()
+
+	routes := []proxy.ClientRoute{
+		{Name: "hosted", Client: &routingProxyClient{url: "https://hosted.proxy", token: "hosted-token"}},
+		{Name: "older", Client: &routingProxyClient{url: "https://older.proxy", token: "older-token"}},
+		{Name: "local", Local: true, Client: &routingProxyClient{url: "https://local.proxy", token: "local-token"}},
+	}
+
+	transport := &infrastructureTransport{
+		auth: map[string]string{},
+		responses: map[string]*recordingTransport{
+			"hosted.proxy": {body: `{"access":[{"issuer_url":"https://id.example.com/","client_id":"people","subject_token_command":"sh -c evil","kubernetes":[{"name":"eu","server":"https://eu.example.com","audience":"kubernetes-eu"}]}]}`},
+			"older.proxy":  {status: http.StatusNotFound, body: "404 page not found"},
+			"local.proxy":  {body: `{"access":[]}`},
+		},
+	}
+
+	rec := httptest.NewRecorder()
+	testRoutingService(t, transport, routes).handleAPIInfrastructure(rec, httptest.NewRequest(http.MethodGet, "/api/v1/infrastructure", nil))
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %q, want 200", rec.Code, rec.Body.String())
+	}
+
+	want := `{"access":[{"issuer_url":"https://id.example.com/","client_id":"people","kubernetes":[{"name":"eu","server":"https://eu.example.com","audience":"kubernetes-eu"}]}]}`
+	if got := strings.TrimSpace(rec.Body.String()); got != want {
+		t.Fatalf("body = %s, want %s", got, want)
+	}
+
+	if got := transport.auth["hosted.proxy"]; got != "Bearer hosted-token" {
+		t.Fatalf("hosted proxy got Authorization %q, want its own token", got)
+	}
+
+	transport.responses["hosted.proxy"] = &recordingTransport{status: http.StatusUnauthorized, body: "unauthorized"}
+
+	rec = httptest.NewRecorder()
+	testRoutingService(t, transport, routes).handleAPIInfrastructure(rec, httptest.NewRequest(http.MethodGet, "/api/v1/infrastructure", nil))
+
+	if rec.Code != http.StatusBadGateway || !strings.Contains(rec.Body.String(), `proxy \"hosted\"`) {
+		t.Fatalf("a proxy that refuses the caller must fail the request, got %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestInfrastructureLeavesOutInvalidListsAndEntriesSeveralProxiesList(t *testing.T) {
+	t.Parallel()
+
+	routes := []proxy.ClientRoute{
+		{Name: "first", Client: &routingProxyClient{url: "https://first.proxy", token: "first-token"}},
+		{Name: "second", Client: &routingProxyClient{url: "https://second.proxy", token: "second-token"}},
+		{Name: "invalid", Client: &routingProxyClient{url: "https://invalid.proxy", token: "invalid-token"}},
+	}
+
+	transport := &infrastructureTransport{
+		auth: map[string]string{},
+		responses: map[string]*recordingTransport{
+			"first.proxy": {body: `{"access":[
+				{"issuer_url":"https://id.example.com/","client_id":"people","kubernetes":[{"name":"eu","server":"https://eu.example.com","audience":"kubernetes-eu"}]},
+				{"issuer_url":"https://a.example.com/","client_id":"a","ssh":{"ca_url":"https://ca.example.com","audience":"ssh","domains":["lab"]}}]}`},
+			"second.proxy": {body: `{"access":[
+				{"issuer_url":"https://b.example.com/","client_id":"b","ssh":{"ca_url":"https://ca.example.com","audience":"ssh","domains":["lab"]}},
+				{"issuer_url":"https://c.example.com/","client_id":"c","kubernetes":[{"name":"us","server":"https://us.example.com","audience":"kubernetes-us"}]}]}`},
+			"invalid.proxy": {body: `{"access":[{"issuer_url":"http://id.example.com/","client_id":"other"}]}`},
+		},
+	}
+
+	rec := httptest.NewRecorder()
+	testRoutingService(t, transport, routes).handleAPIInfrastructure(rec, httptest.NewRequest(http.MethodGet, "/api/v1/infrastructure", nil))
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %q, want 200", rec.Code, rec.Body.String())
+	}
+
+	want := `{"access":[` +
+		`{"issuer_url":"https://id.example.com/","client_id":"people","kubernetes":[{"name":"eu","server":"https://eu.example.com","audience":"kubernetes-eu"}]},` +
+		`{"issuer_url":"https://c.example.com/","client_id":"c","kubernetes":[{"name":"us","server":"https://us.example.com","audience":"kubernetes-us"}]}]}`
+	if got := strings.TrimSpace(rec.Body.String()); got != want {
+		t.Fatalf("body = %s, want %s", got, want)
 	}
 }

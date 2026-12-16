@@ -394,6 +394,10 @@ func (s *stubAuthClient) PollDeviceLogin(_ context.Context, _ *authclient.Device
 	return nil, errors.New("not implemented")
 }
 
+func (s *stubAuthClient) ExchangeToken(_ context.Context, _ authclient.TokenExchange) (*authclient.Tokens, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (s *stubAuthClient) ClientCredentials(_ context.Context) (*authclient.Tokens, error) {
 	return nil, errors.New("not implemented")
 }
@@ -422,6 +426,10 @@ func (s *countingAuthClient) BeginDeviceLogin(_ context.Context) (*authclient.De
 }
 
 func (s *countingAuthClient) PollDeviceLogin(_ context.Context, _ *authclient.DeviceAuth) (*authclient.Tokens, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (s *countingAuthClient) ExchangeToken(_ context.Context, _ authclient.TokenExchange) (*authclient.Tokens, error) {
 	return nil, errors.New("not implemented")
 }
 
