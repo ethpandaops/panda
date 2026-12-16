@@ -9,6 +9,8 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
+
+	"github.com/ethpandaops/panda/pkg/types"
 )
 
 var clickhouseCmd = &cobra.Command{
@@ -57,6 +59,12 @@ func init() {
 	clickhouseCmd.Flags().StringArray("param", nil, paramFlagUsage)
 	clickhouseQueryCmd.Flags().StringArray("param", nil, paramFlagUsage)
 	clickhouseQueryRawCmd.Flags().StringArray("param", nil, paramFlagUsage)
+
+	// --format is a query-form flag: query-raw always returns the JSON envelope.
+	clickhouseCmd.Flags().String("format", "",
+		"Output format: "+types.ClickHouseOutputFormatList()+" (default TabSeparatedWithNames)")
+	clickhouseQueryCmd.Flags().String("format", "",
+		"Output format: "+types.ClickHouseOutputFormatList()+" (default TabSeparatedWithNames)")
 }
 
 const paramFlagUsage = "Bind a query parameter, repeatable: --param name=value; declare the type in the SQL as {name:Type}"
@@ -140,9 +148,18 @@ past roughly 60 KB with HTTP 414 — inline large values in the SQL instead
 (the operation request itself, SQL and parameters alike, caps at 1 MiB
 through hosted servers).
 
+--format switches the wire format for programmatic consumers:
+TabSeparatedWithNames (default), CSVWithNames, JSONEachRow,
+JSONCompactEachRowWithNamesAndTypes, ArrowStream, Parquet. The SQL's own
+FORMAT clause wins over --format. Redirect binary formats straight to a
+file — '-o json' cannot parse them:
+
+  panda clickhouse query <datasource> "<sql>" --format Parquet > /tmp/an/blocks.parquet
+
 Examples:
   panda clickhouse query <datasource> "SHOW DATABASES"
   panda clickhouse query <datasource> "SELECT count() FROM t WHERE d >= {from_time:DateTime}" --param "from_time=2026-12-16 00:00:00"
+  panda clickhouse query <datasource> "<sql>" --format Parquet > blocks.parquet
   panda clickhouse query-raw <datasource> "SELECT 1"`,
 	Args: cobra.ExactArgs(2),
 	RunE: func(cmd *cobra.Command, args []string) error {
@@ -182,6 +199,21 @@ func runClickHouseOperation(cmd *cobra.Command, operationID, datasource, sql str
 	}
 	if params != nil {
 		args["parameters"] = params
+	}
+	if cmd.Flags().Lookup("format") != nil {
+		format, err := cmd.Flags().GetString("format")
+		if err != nil {
+			return err
+		}
+		if format != "" {
+			if !types.IsValidClickHouseOutputFormat(format) {
+				return fmt.Errorf("unsupported --format %q; supported: %s", format, types.ClickHouseOutputFormatList())
+			}
+			if isJSON() {
+				return fmt.Errorf("--format %q returns raw output in that format; drop -o json and redirect stdout", format)
+			}
+			args["format"] = format
+		}
 	}
 
 	response, err := serverOperationRaw(commandContext(cmd), operationID, args)

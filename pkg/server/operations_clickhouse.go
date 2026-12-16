@@ -11,6 +11,7 @@ import (
 
 	"github.com/ethpandaops/panda/pkg/operations"
 	"github.com/ethpandaops/panda/pkg/proxy/handlers"
+	"github.com/ethpandaops/panda/pkg/types"
 )
 
 func (s *service) handleClickHouseOperation(operationID string, w http.ResponseWriter, r *http.Request) bool {
@@ -18,7 +19,7 @@ func (s *service) handleClickHouseOperation(operationID string, w http.ResponseW
 	case "clickhouse.list_datasources":
 		s.handleClickHouseListDatasources(w, r)
 	case "clickhouse.query", "clickhouse.query_raw":
-		s.handleClickHouseQuery(w, r)
+		s.handleClickHouseQuery(operationID, w, r)
 	default:
 		return false
 	}
@@ -81,7 +82,7 @@ func (s *service) handleClickHouseListDatasources(w http.ResponseWriter, r *http
 	})
 }
 
-func (s *service) handleClickHouseQuery(w http.ResponseWriter, r *http.Request) {
+func (s *service) handleClickHouseQuery(operationID string, w http.ResponseWriter, r *http.Request) {
 	req, err := decodeOperationRequest(r)
 	if err != nil {
 		writeAPIError(w, http.StatusBadRequest, err.Error())
@@ -101,6 +102,12 @@ func (s *service) handleClickHouseQuery(w http.ResponseWriter, r *http.Request) 
 	}
 
 	params := url.Values{"default_format": {"TabSeparatedWithNames"}}
+	if format, err := clickHouseOutputFormatOrDefault(operationID, req.Args); err != nil {
+		writeAPIError(w, http.StatusBadRequest, err.Error())
+		return
+	} else if format != "" {
+		params.Set("default_format", format)
+	}
 	for key, value := range optionalMapArg(req.Args, "parameters") {
 		params.Set("param_"+key, formatClickHouseParamValue(value))
 	}
@@ -128,6 +135,23 @@ func (s *service) handleClickHouseQuery(w http.ResponseWriter, r *http.Request) 
 	}
 
 	writePassthroughResponse(w, http.StatusOK, headers.Get("Content-Type"), body)
+}
+
+// clickHouseOutputFormatOrDefault validates the optional format argument and
+// returns the default_format to request upstream. An empty result means the
+// default (TabSeparatedWithNames).
+func clickHouseOutputFormatOrDefault(operationID string, args map[string]any) (string, error) {
+	format := optionalStringArg(args, "format")
+	if format == "" {
+		return "", nil
+	}
+	if operationID == "clickhouse.query_raw" {
+		return "", fmt.Errorf("clickhouse.query_raw requires TabSeparatedWithNames; format applies to clickhouse.query only")
+	}
+	if !types.IsValidClickHouseOutputFormat(format) {
+		return "", fmt.Errorf("unsupported format %q; supported: %s", format, types.ClickHouseOutputFormatList())
+	}
+	return format, nil
 }
 
 // formatClickHouseParamValue renders a parameter value in the escaped text

@@ -53,3 +53,62 @@ func TestFormatClickHouseParamValueArrays(t *testing.T) {
 		})
 	}
 }
+
+func TestClickHouseOutputFormatOrDefault(t *testing.T) {
+	tests := []struct {
+		name        string
+		operationID string
+		args        map[string]any
+		want        string
+		wantErr     bool
+	}{
+		{
+			name:        "no format is the default",
+			operationID: "clickhouse.query",
+			args:        map[string]any{},
+			want:        "",
+		},
+		{
+			name:        "empty format is the default",
+			operationID: "clickhouse.query",
+			args:        map[string]any{"format": ""},
+			want:        "",
+		},
+		{
+			name:        "valid format passes through",
+			operationID: "clickhouse.query",
+			args:        map[string]any{"format": "Parquet"},
+			want:        "Parquet",
+		},
+		{
+			name:        "unsupported format is an error",
+			operationID: "clickhouse.query",
+			args:        map[string]any{"format": "JSON"},
+			wantErr:     true,
+		},
+		{
+			name:        "query_raw rejects format",
+			operationID: "clickhouse.query_raw",
+			args:        map[string]any{"format": "Parquet"},
+			wantErr:     true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := clickHouseOutputFormatOrDefault(tt.operationID, tt.args)
+			if tt.wantErr {
+				if err == nil {
+					t.Fatalf("clickHouseOutputFormatOrDefault(%q, %v) = %q, want error", tt.operationID, tt.args, got)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("clickHouseOutputFormatOrDefault(%q, %v) returned error: %v", tt.operationID, tt.args, err)
+			}
+			if got != tt.want {
+				t.Fatalf("clickHouseOutputFormatOrDefault(%q, %v) = %q, want %q", tt.operationID, tt.args, got, tt.want)
+			}
+		})
+	}
+}

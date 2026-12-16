@@ -185,6 +185,19 @@ func TestClickHouseCommandsRegisterParamFlag(t *testing.T) {
 			t.Errorf("%s: --param type = %s, want stringArray", name, flag.Value.Type())
 		}
 	}
+
+	// --format exists on the query forms (query-raw always returns JSON).
+	for name, cmd := range map[string]*cobra.Command{
+		"clickhouse":       clickhouseCmd,
+		"clickhouse query": clickhouseQueryCmd,
+	} {
+		if flag := cmd.Flags().Lookup("format"); flag == nil || flag.Value.Type() != "string" {
+			t.Errorf("%s: --format not registered as a string flag", name)
+		}
+	}
+	if clickhouseQueryRawCmd.Flags().Lookup("format") != nil {
+		t.Error("clickhouse query-raw: --format must not be registered")
+	}
 }
 
 type recordedRequest struct {
@@ -237,6 +250,68 @@ func newParamCommand(t *testing.T, values ...string) *cobra.Command {
 		require.NoError(t, cmd.Flags().Set("param", value))
 	}
 	return cmd
+}
+
+func newFormatCommand(t *testing.T, format string) *cobra.Command {
+	t.Helper()
+
+	cmd := newParamCommand(t)
+	cmd.Flags().String("format", "", "")
+	if format != "" {
+		require.NoError(t, cmd.Flags().Set("format", format))
+	}
+	return cmd
+}
+
+func TestRunClickHouseOperationSendsFormat(t *testing.T) {
+	_, requests := runClickHouseOperationTestServer(t, "col\nvalue\n")
+	setOutputFormat(t, "text")
+
+	cmd := newFormatCommand(t, "Parquet")
+	output := captureStdout(t, func() {
+		err := runClickHouseOperation(cmd, "clickhouse.query", "clickhouse-refined", "SELECT 1", false)
+		require.NoError(t, err)
+	})
+
+	req := <-requests
+	assert.Equal(t, map[string]any{
+		"datasource": "clickhouse-refined",
+		"sql":        "SELECT 1",
+		"format":     "Parquet",
+	}, req.args)
+	assert.Contains(t, output, "value")
+}
+
+func TestRunClickHouseOperationFormatConflictsWithJSONOutput(t *testing.T) {
+	_, requests := runClickHouseOperationTestServer(t, "col\nvalue\n")
+	setOutputFormat(t, "json")
+
+	cmd := newFormatCommand(t, "Parquet")
+	err := runClickHouseOperation(cmd, "clickhouse.query", "clickhouse-refined", "SELECT 1", false)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "drop -o json")
+
+	select {
+	case req := <-requests:
+		t.Fatalf("request sent despite --format with -o json: %+v", req)
+	default:
+	}
+}
+
+func TestRunClickHouseOperationRejectsUnsupportedFormat(t *testing.T) {
+	_, requests := runClickHouseOperationTestServer(t, "col\nvalue\n")
+	setOutputFormat(t, "text")
+
+	cmd := newFormatCommand(t, "JSON")
+	err := runClickHouseOperation(cmd, "clickhouse.query", "clickhouse-refined", "SELECT 1", false)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "supported:")
+
+	select {
+	case req := <-requests:
+		t.Fatalf("request sent despite unsupported --format: %+v", req)
+	default:
+	}
 }
 
 func TestRunClickHouseOperationSendsParameters(t *testing.T) {
