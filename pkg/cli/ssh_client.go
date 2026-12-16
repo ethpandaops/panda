@@ -9,6 +9,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"os/user"
 	"path/filepath"
 	"time"
 
@@ -17,7 +18,7 @@ import (
 	"golang.org/x/term"
 )
 
-const sshDialTimeout = 15 * time.Second
+const sshConnectTimeout = 30 * time.Second
 
 func (t *sshTarget) run(ctx context.Context, files sshFiles, command string, tty bool, stdin io.Reader, stdout, stderr io.Writer) (int, error) {
 	signer, err := loadCertSigner(files)
@@ -33,21 +34,52 @@ func (t *sshTarget) run(ctx context.Context, files sshFiles, command string, tty
 		return 0, err
 	}
 
-	conn, closeTunnel, err := t.tunnel(ctx, signer, address)
+	connecting, cancel := context.WithTimeout(ctx, sshConnectTimeout)
+	defer cancel()
+
+	firstHop := address
+	if t.ssh.Jump != "" {
+		_, jumpHost, jumpPort := parseJump(t.ssh.Jump)
+		firstHop = net.JoinHostPort(jumpHost, jumpPort)
+	}
+
+	first, err := new(net.Dialer).DialContext(connecting, "tcp", firstHop)
+	if err != nil {
+		return 0, fmt.Errorf("connecting to %s: %w", firstHop, err)
+	}
+	defer func() { _ = first.Close() }()
+
+	connected := context.AfterFunc(connecting, func() { _ = first.Close() })
+
+	var (
+		c     ssh.Conn
+		chans <-chan ssh.NewChannel
+		reqs  <-chan *ssh.Request
+	)
+
+	conn, err := t.tunnel(connecting, first, signer, address)
+	if err == nil {
+		c, chans, reqs, err = ssh.NewClientConn(conn, address, &ssh.ClientConfig{
+			User:              t.user,
+			Auth:              []ssh.AuthMethod{ssh.PublicKeys(signer)},
+			HostKeyCallback:   hostKey,
+			HostKeyAlgorithms: algorithms,
+		})
+		if err != nil {
+			err = fmt.Errorf("logging in to %s: %w", t.principal(), err)
+		}
+	}
+
+	if !connected() {
+		if ctx.Err() != nil {
+			return 0, ctx.Err()
+		}
+
+		return 0, fmt.Errorf("connecting to %s: no SSH session within %s", t.principal(), sshConnectTimeout)
+	}
+
 	if err != nil {
 		return 0, err
-	}
-	defer closeTunnel()
-
-	c, chans, reqs, err := ssh.NewClientConn(conn, address, &ssh.ClientConfig{
-		User:              t.user,
-		Auth:              []ssh.AuthMethod{ssh.PublicKeys(signer)},
-		HostKeyCallback:   hostKey,
-		HostKeyAlgorithms: algorithms,
-		Timeout:           sshDialTimeout,
-	})
-	if err != nil {
-		return 0, fmt.Errorf("logging in to %s: %w", t.principal(), err)
 	}
 
 	client := ssh.NewClient(c, chans, reqs)
@@ -95,58 +127,42 @@ func (t *sshTarget) run(ctx context.Context, files sshFiles, command string, tty
 
 // tunnel presents the target's certificate to the jump host too, because the
 // jump host only forwards to the host a certificate names.
-func (t *sshTarget) tunnel(ctx context.Context, signer ssh.Signer, address string) (net.Conn, func(), error) {
-	dialer := net.Dialer{Timeout: sshDialTimeout}
-
+func (t *sshTarget) tunnel(ctx context.Context, first net.Conn, signer ssh.Signer, address string) (net.Conn, error) {
 	if t.ssh.Jump == "" {
-		conn, err := dialer.DialContext(ctx, "tcp", address)
-		if err != nil {
-			return nil, nil, fmt.Errorf("connecting to %s: %w", address, err)
-		}
-
-		return conn, func() { _ = conn.Close() }, nil
+		return first, nil
 	}
 
 	jumpUser, jumpHost, jumpPort := parseJump(t.ssh.Jump)
 	if jumpUser == "" {
 		jumpUser = t.user
+		if current, err := user.Current(); err == nil {
+			jumpUser = current.Username
+		}
 	}
 
 	jumpAddress := net.JoinHostPort(jumpHost, jumpPort)
 
 	pinned, _, _, _, err := ssh.ParseAuthorizedKey([]byte(t.ssh.JumpHostKey))
 	if err != nil {
-		return nil, nil, fmt.Errorf("ssh.jump_host_key %q: %w", t.ssh.JumpHostKey, err)
+		return nil, fmt.Errorf("ssh.jump_host_key %q: %w", t.ssh.JumpHostKey, err)
 	}
 
-	raw, err := dialer.DialContext(ctx, "tcp", jumpAddress)
-	if err != nil {
-		return nil, nil, fmt.Errorf("connecting to jump host %s: %w", jumpAddress, err)
-	}
-
-	c, chans, reqs, err := ssh.NewClientConn(raw, jumpAddress, &ssh.ClientConfig{
+	c, chans, reqs, err := ssh.NewClientConn(first, jumpAddress, &ssh.ClientConfig{
 		User:              jumpUser,
 		Auth:              []ssh.AuthMethod{ssh.PublicKeys(signer)},
 		HostKeyCallback:   pinnedHostKey(pinned),
 		HostKeyAlgorithms: hostKeyAlgorithms([]ssh.PublicKey{pinned}),
-		Timeout:           sshDialTimeout,
 	})
 	if err != nil {
-		_ = raw.Close()
-
-		return nil, nil, fmt.Errorf("logging in to jump host %s as %s: %w", jumpAddress, jumpUser, err)
+		return nil, fmt.Errorf("logging in to jump host %s as %s: %w", jumpAddress, jumpUser, err)
 	}
 
-	jump := ssh.NewClient(c, chans, reqs)
-
-	conn, err := jump.DialContext(ctx, "tcp", address)
+	conn, err := ssh.NewClient(c, chans, reqs).DialContext(ctx, "tcp", address)
 	if err != nil {
-		_ = jump.Close()
-
-		return nil, nil, fmt.Errorf("jump host %s refused to forward to %s: %w", jumpAddress, address, err)
+		return nil, fmt.Errorf("jump host %s refused to forward to %s: %w", jumpAddress, address, err)
 	}
 
-	return conn, func() { _ = conn.Close(); _ = jump.Close() }, nil
+	return conn, nil
 }
 
 func loadCertSigner(files sshFiles) (ssh.Signer, error) {
@@ -266,12 +282,20 @@ func (k knownHostsFile) acceptNew(check ssh.HostKeyCallback) ssh.HostKeyCallback
 				host, ssh.FingerprintSHA256(key), k.path, host, k.path)
 		}
 
-		f, err := os.OpenFile(k.path, os.O_APPEND|os.O_WRONLY|os.O_CREATE, 0o600)
+		f, err := os.OpenFile(k.path, os.O_APPEND|os.O_RDWR|os.O_CREATE, 0o600)
 		if err != nil {
 			return fmt.Errorf("saving host key: %w", err)
 		}
 
-		_, err = fmt.Fprintln(f, knownhosts.Line([]string{host}, key))
+		line := knownhosts.Line([]string{host}, key) + "\n"
+		if info, statErr := f.Stat(); statErr == nil && info.Size() > 0 {
+			last := make([]byte, 1)
+			if _, err := f.ReadAt(last, info.Size()-1); err == nil && last[0] != '\n' {
+				line = "\n" + line
+			}
+		}
+
+		_, err = f.WriteString(line)
 		if closeErr := f.Close(); err == nil {
 			err = closeErr
 		}
@@ -324,7 +348,7 @@ func hostKeyAlgorithms(keys []ssh.PublicKey) []string {
 
 	for _, key := range keys {
 		if key.Type() == ssh.KeyAlgoRSA {
-			algorithms = append(algorithms, ssh.KeyAlgoRSASHA512, ssh.KeyAlgoRSASHA256, ssh.KeyAlgoRSA)
+			algorithms = append(algorithms, ssh.KeyAlgoRSASHA512, ssh.KeyAlgoRSASHA256)
 		} else {
 			algorithms = append(algorithms, key.Type())
 		}

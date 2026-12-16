@@ -240,8 +240,8 @@ func resolveSSHTarget(ctx context.Context, prompt io.Writer, destination string)
 
 func sshCertLifetime(flag, configured string, agent bool) (string, error) {
 	if flag != "" {
-		if _, err := time.ParseDuration(flag); err != nil {
-			return "", fmt.Errorf("lifetime: %w", err)
+		if d, err := time.ParseDuration(flag); err != nil || d <= 0 {
+			return "", fmt.Errorf("--lifetime %q is not a positive duration", flag)
 		}
 
 		return flag, nil
@@ -253,8 +253,8 @@ func sshCertLifetime(flag, configured string, agent bool) (string, error) {
 	}
 
 	d, err := time.ParseDuration(lifetime)
-	if err != nil {
-		return "", fmt.Errorf("ssh.lifetime: %w", err)
+	if err != nil || d <= 0 {
+		return "", fmt.Errorf("ssh.lifetime %q is not a positive duration", lifetime)
 	}
 
 	if agent && d > sshAgentLifetime {

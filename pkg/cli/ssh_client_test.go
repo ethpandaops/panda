@@ -17,6 +17,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -407,4 +408,104 @@ func serveAgentSSHEntry(t *testing.T, entry access.Entry) {
     client_id: `+entry.ClientID+`
     subject_token_client_id: `+entry.SubjectTokenClientID+`
 `)
+}
+
+func TestSSHStopsWaitingForAHandshakeWhenCancelled(t *testing.T) {
+	isolateKubeState(t)
+	t.Setenv(subjectTokenCommandEnv, "echo agent-jwt")
+
+	agents := newFakeKubeIssuer(t, 300)
+	ca := newFakeSSHCA(t)
+	network := newFakeSSHNetwork(t, ca.key, "web-1.lab")
+
+	network.mu.Lock()
+	network.hosts["stall.lab"] = silentListener(t)
+	network.mu.Unlock()
+
+	stalledJump := network.entry(agents.URL, ca.URL)
+	stalledJump.SSH.Jump = "jump@" + silentListener(t)
+
+	for name, tc := range map[string]struct {
+		entry access.Entry
+		host  string
+	}{
+		"jump host":                 {entry: stalledJump, host: "web-1.lab"},
+		"host behind the jump host": {entry: network.entry(agents.URL, ca.URL), host: "stall.lab"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			isolateKubeState(t)
+			serveAgentSSHEntry(t, tc.entry)
+
+			sshLogin, sshLifetime = "", ""
+			target, err := resolveSSHTarget(context.Background(), io.Discard, tc.host)
+			require.NoError(t, err)
+
+			files, err := target.ensureCertificate(context.Background())
+			require.NoError(t, err)
+
+			ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+			defer cancel()
+
+			start := time.Now()
+			_, err = target.run(ctx, files, "uptime", false, strings.NewReader(""), io.Discard, io.Discard)
+			require.ErrorIs(t, err, context.DeadlineExceeded)
+			assert.Less(t, time.Since(start), 5*time.Second)
+		})
+	}
+}
+
+func silentListener(t *testing.T) string {
+	t.Helper()
+
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = listener.Close() })
+
+	go func() {
+		for {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+
+			t.Cleanup(func() { _ = conn.Close() })
+		}
+	}()
+
+	return listener.Addr().String()
+}
+
+func TestSSHKeepsTheLastKnownHostWhenTheFileLacksAFinalNewline(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "ssh_known_hosts")
+	old := newSSHSigner(t).PublicKey()
+	require.NoError(t, os.WriteFile(path, []byte(strings.TrimSpace("old.lab "+string(ssh.MarshalAuthorizedKey(old)))), 0o600))
+
+	known := knownHostsFile{path: path, notify: io.Discard}
+
+	check, _, err := known.callback("new.lab:22")
+	require.NoError(t, err)
+	require.NoError(t, check("new.lab:22", &net.TCPAddr{}, newSSHSigner(t).PublicKey()))
+
+	check, _, err = known.callback("old.lab:22")
+	require.NoError(t, err)
+	assert.ErrorContains(t, check("old.lab:22", &net.TCPAddr{}, newSSHSigner(t).PublicKey()), "doesn't match",
+		"recording a new host must not unpin the one on the unterminated last line")
+}
+
+func TestSSHRefusesALifetimeThatIsNotPositive(t *testing.T) {
+	isolateKubeState(t)
+	t.Setenv(subjectTokenCommandEnv, "echo agent-jwt")
+
+	agents := newFakeKubeIssuer(t, 300)
+	ca := newFakeSSHCA(t)
+	network := newFakeSSHNetwork(t, ca.key, "web-1.lab")
+
+	entry := network.entry(agents.URL, ca.URL)
+	entry.SSH.Lifetime = "0s"
+	serveAgentSSHEntry(t, entry)
+
+	_, _, err := runPandaSSH(t, "web-1.lab", "uptime")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), `ssh.lifetime "0s" is not a positive duration`)
+	assert.Empty(t, ca.signed(), "the CA's default lifetime never stands in for the five-minute cap")
 }
