@@ -2,7 +2,9 @@ package config
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"strings"
@@ -44,7 +46,7 @@ func LoadClient(path string) (*ClientConfig, error) {
 	decoder := yaml.NewDecoder(bytes.NewReader([]byte(substituted)))
 	decoder.KnownFields(true)
 
-	if err := decoder.Decode(&full); err != nil {
+	if err := decoder.Decode(&full); err != nil && !errors.Is(err, io.EOF) {
 		return nil, fmt.Errorf("parsing config: %w", err)
 	}
 

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"net/http"
 	"os"
 	"os/exec"
 	"slices"
@@ -276,11 +277,17 @@ func loadAccessList(ctx context.Context, warn io.Writer) (merged, local []access
 	}
 
 	served, err := servedAccess(ctx)
-	if err != nil {
+	var apiErr *apiError
+	switch {
+	case errors.As(err, &apiErr) && apiErr.Status == http.StatusNotFound:
+		_, _ = fmt.Fprintln(warn, "The panda server doesn't serve an access list; run 'panda server update' for one that does. Using your own access config.")
+	case err != nil:
 		_, _ = fmt.Fprintf(warn, "Could not get the access list from the panda server: %v\n", err)
-	} else if err := access.Validate(served); err != nil {
-		_, _ = fmt.Fprintf(warn, "Ignoring the access list from the panda server, which is not valid: %v\n", err)
-		served = nil
+	default:
+		if err := access.Validate(served); err != nil {
+			_, _ = fmt.Fprintf(warn, "Ignoring the access list from the panda server, which is not valid: %v\n", err)
+			served = nil
+		}
 	}
 
 	merged = access.Merge(served, local)
