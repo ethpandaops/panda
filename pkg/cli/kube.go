@@ -1,11 +1,13 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -16,6 +18,7 @@ import (
 
 	"github.com/ethpandaops/panda/pkg/auth/client"
 	"github.com/ethpandaops/panda/pkg/auth/store"
+	"github.com/ethpandaops/panda/pkg/configpath"
 )
 
 const (
@@ -27,6 +30,7 @@ const (
 )
 
 var (
+	kubeCluster        string
 	kubeIssuer         string
 	kubeAudience       string
 	kubeClientID       string
@@ -62,8 +66,12 @@ Example kubeconfig user:
         exec:
           apiVersion: client.authentication.k8s.io/v1
           command: panda
-          args: [kube, token, --issuer, https://id.example.com/, --client-id, panda, --audience, kubernetes-example]
-          interactiveMode: Never`,
+          args: [kube, token, --cluster, example, --issuer, https://id.example.com/, --client-id, panda, --audience, kubernetes-example]
+          interactiveMode: Never
+          provideClusterInfo: true
+
+With --cluster, panda refuses when kubectl would send the token to a server
+other than the one 'panda kube setup' pinned for that cluster.`,
 	Args: noArgs,
 	RunE: runKubeToken,
 }
@@ -72,11 +80,12 @@ func init() {
 	rootCmd.AddCommand(kubeCmd)
 	kubeCmd.AddCommand(kubeTokenCmd)
 
+	kubeTokenCmd.Flags().StringVar(&kubeCluster, "cluster", "", "cluster the token is for, whose pinned server kubectl must be sending it to")
 	kubeTokenCmd.Flags().StringVar(&kubeIssuer, "issuer", "", "OIDC issuer URL of the exchanging client")
 	kubeTokenCmd.Flags().StringVar(&kubeAudience, "audience", "", "client ID of the cluster the token is for")
 	kubeTokenCmd.Flags().StringVar(&kubeClientID, "client-id", "", "OAuth client ID that exchanges the session token")
 	kubeTokenCmd.Flags().StringSliceVar(&kubeScopes, "scope", []string{"openid"}, "scopes requested for the cluster token")
-	kubeTokenCmd.Flags().StringVar(&kubeSubjectCommand, "subject-token-command", os.Getenv(subjectTokenCommandEnv),
+	kubeTokenCmd.Flags().StringVar(&kubeSubjectCommand, "subject-token-command", "",
 		"shell command that prints the session token (default $"+subjectTokenCommandEnv+"); without one, panda uses the device flow")
 
 	_ = kubeTokenCmd.MarkFlagRequired("issuer")
@@ -85,11 +94,17 @@ func init() {
 }
 
 func runKubeToken(cmd *cobra.Command, _ []string) error {
+	if kubeCluster != "" {
+		if err := checkClusterServer(kubeCluster, execInfo().Spec.Cluster.Server); err != nil {
+			return err
+		}
+	}
+
 	s := &session{
 		issuer:         kubeIssuer,
 		clientID:       kubeClientID,
 		scopes:         kubeScopes,
-		subjectCommand: kubeSubjectCommand,
+		subjectCommand: cmp.Or(kubeSubjectCommand, os.Getenv(subjectTokenCommandEnv)),
 		prompt:         cmd.ErrOrStderr(),
 	}
 
@@ -160,9 +175,9 @@ func (s *session) SignIn(ctx context.Context) (string, error) {
 	}
 
 	_, _ = fmt.Fprintf(s.prompt, "panda needs a sign-in at %s.\n"+
-		"Open %s and confirm the code %s.\nWaiting for approval...\n", s.issuer, verify, auth.UserCode)
+		"Open %s and confirm the code %s.\nWaiting for approval...\n", printable(s.issuer), printable(verify), printable(auth.UserCode))
 
-	if s.openBrowser {
+	if u, err := url.Parse(verify); s.openBrowser && err == nil && u.Scheme == "https" && u.Host != "" {
 		_ = openBrowser(verify)
 	}
 
@@ -234,7 +249,20 @@ func (s *session) deviceClient() client.Client {
 }
 
 func (s *session) logins() store.Store {
-	return store.New(log, store.Config{IssuerURL: s.issuer, ClientID: s.clientID, AuthClient: s.deviceClient()})
+	return store.New(log, store.Config{
+		Path:       filepath.Join(configpath.DefaultConfigDir(), "logins", store.CredentialNamespaceKey(s.issuer, s.clientID, "")+".json"),
+		IssuerURL:  s.issuer,
+		ClientID:   s.clientID,
+		AuthClient: s.deviceClient(),
+	})
+}
+
+func (s *session) source() string {
+	if s.subjectCommand != "" {
+		return "command\n" + s.subjectCommand
+	}
+
+	return "device"
 }
 
 func (s *session) runSubjectTokenCommand(ctx context.Context) (string, error) {
@@ -261,12 +289,7 @@ func kubeTokenCachePath(s *session, audience string) (string, error) {
 		return "", fmt.Errorf("finding cache directory: %w", err)
 	}
 
-	source := "device"
-	if s.subjectCommand != "" {
-		source = "command\n" + s.subjectCommand
-	}
-
-	key := store.CredentialNamespaceKey(s.issuer, s.clientID, audience+"\n"+source)
+	key := store.CredentialNamespaceKey(s.issuer, s.clientID, audience+"\n"+s.source())
 
 	return filepath.Join(dir, "panda", "kube", key+".json"), nil
 }
@@ -298,14 +321,26 @@ func saveKubeToken(path string, tokens *client.Tokens) error {
 	return writeFileAtomic(path, data)
 }
 
+type kubeExecInfo struct {
+	APIVersion string `json:"apiVersion"`
+	Spec       struct {
+		Cluster struct {
+			Server string `json:"server"`
+		} `json:"cluster"`
+	} `json:"spec"`
+}
+
+func execInfo() kubeExecInfo {
+	var info kubeExecInfo
+
+	_ = json.Unmarshal([]byte(os.Getenv(kubeExecInfoEnv)), &info)
+
+	return info
+}
+
 func writeExecCredential(w io.Writer, tokens *client.Tokens) error {
 	apiVersion := kubeExecAPIVersion
-
-	var info struct {
-		APIVersion string `json:"apiVersion"`
-	}
-
-	if json.Unmarshal([]byte(os.Getenv(kubeExecInfoEnv)), &info) == nil && info.APIVersion != "" {
+	if info := execInfo(); info.APIVersion != "" {
 		apiVersion = info.APIVersion
 	}
 

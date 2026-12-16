@@ -147,18 +147,32 @@ func resolveSSHTarget(ctx context.Context, prompt io.Writer, destination string)
 	}
 
 	host = strings.ToLower(host)
+	if !access.ValidHostname(host) {
+		return nil, fmt.Errorf("destination %q: %q is not a host name", destination, host)
+	}
+
 	if !strings.Contains(host, ".") {
 		return nil, fmt.Errorf("destination %q has no domain: use HOST.DOMAIN", destination)
 	}
 
-	entries, err := loadAccessList(ctx, prompt)
+	entries, local, err := loadAccessList(ctx, prompt)
 	if err != nil {
 		return nil, err
 	}
 
-	entry, err := sshEntryFor(entries, host)
+	entry, domain, err := sshEntryFor(entries, host)
 	if err != nil {
 		return nil, err
+	}
+
+	if err := pinSSHDomains([]access.Entry{entry}, domain, localDestinationsOf(local), false, "panda ssh setup --"+acceptChangesFlag); err != nil {
+		return nil, err
+	}
+
+	envCommand := os.Getenv(subjectTokenCommandEnv)
+	if envCommand != "" && !entry.Local {
+		return nil, fmt.Errorf("$%s only runs for issuers in your access config: add issuer %s with client %s to the access section of config.user.yaml to reach %s",
+			subjectTokenCommandEnv, entry.IssuerURL, entry.ClientID, host)
 	}
 
 	if sshLogin != "" {
@@ -176,6 +190,10 @@ func resolveSSHTarget(ctx context.Context, prompt io.Writer, destination string)
 		}
 
 		name = current.Username
+	}
+
+	if !access.ValidAccount(name) {
+		return nil, fmt.Errorf("%q is not an account name: use letters, digits, '.', '_' and '-', or pass -l USER", name)
 	}
 
 	lifetime := sshLifetime
@@ -198,11 +216,11 @@ func resolveSSHTarget(ctx context.Context, prompt io.Writer, destination string)
 		host:     host,
 		lifetime: lifetime,
 		ssh:      *entry.SSH,
-		session:  entrySession(entry, os.Getenv(subjectTokenCommandEnv), prompt, true),
+		session:  entrySession(entry, envCommand, prompt, true),
 	}, nil
 }
 
-func sshEntryFor(entries []access.Entry, host string) (access.Entry, error) {
+func sshEntryFor(entries []access.Entry, host string) (access.Entry, string, error) {
 	var domains []string
 
 	for _, entry := range entries {
@@ -212,7 +230,7 @@ func sshEntryFor(entries []access.Entry, host string) (access.Entry, error) {
 
 		for _, domain := range entry.SSH.Domains {
 			if strings.HasSuffix(host, "."+strings.ToLower(domain)) {
-				return entry, nil
+				return entry, strings.ToLower(domain), nil
 			}
 
 			domains = append(domains, domain)
@@ -220,11 +238,11 @@ func sshEntryFor(entries []access.Entry, host string) (access.Entry, error) {
 	}
 
 	if len(domains) == 0 {
-		return access.Entry{}, errors.New("no access entry has SSH settings: sign in with 'panda auth login' so the proxy can list them, " +
+		return access.Entry{}, "", errors.New("no access entry has SSH settings: sign in with 'panda auth login' so the proxy can list them, " +
 			"or add an ssh block to the access section of config.user.yaml")
 	}
 
-	return access.Entry{}, fmt.Errorf("no access entry handles %s; SSH domains: %s", host, strings.Join(domains, ", "))
+	return access.Entry{}, "", fmt.Errorf("no access entry handles %s; SSH domains: %s", host, strings.Join(domains, ", "))
 }
 
 func (t *sshTarget) ensureCertificate(ctx context.Context) (sshFiles, error) {
@@ -258,7 +276,7 @@ func (t *sshTarget) ensureCertificate(ctx context.Context) (sshFiles, error) {
 	}
 	defer unlock()
 
-	if cert := loadSSHCertificate(files.key, files.cert, t.principal()); cert != nil && time.Until(certExpiry(cert)) > sshCertMinValidity {
+	if cert := loadSSHCertificate(files.key, files.cert, t.principal(), t.cacheKey()); cert != nil && time.Until(certExpiry(cert)) > sshCertMinValidity {
 		return files, nil
 	}
 
@@ -291,13 +309,17 @@ func (t *sshTarget) ensureCertificate(ctx context.Context) (sshFiles, error) {
 		return sshFiles{}, fmt.Errorf("writing SSH key: %w", err)
 	}
 
-	if err := writeFileAtomic(files.cert, ssh.MarshalAuthorizedKey(cert)); err != nil {
+	if err := writeFileAtomic(files.cert, []byte(cert.Type()+" "+base64.StdEncoding.EncodeToString(cert.Marshal())+" "+t.cacheKey()+"\n")); err != nil {
 		return sshFiles{}, fmt.Errorf("writing SSH certificate: %w", err)
 	}
 
 	removeExpiredSSHCertificates(dir)
 
 	return files, nil
+}
+
+func (t *sshTarget) cacheKey() string {
+	return "panda-" + store.CredentialNamespaceKey(t.session.issuer, t.session.clientID, t.session.source())
 }
 
 func sshCacheDir(caURL string) (string, error) {
@@ -313,19 +335,20 @@ func sshKnownHostsPath() string {
 	return filepath.Join(configpath.DefaultConfigDir(), "ssh_known_hosts")
 }
 
-func loadSSHCertificate(keyPath, certPath, principal string) *ssh.Certificate {
+func loadSSHCertificate(keyPath, certPath, principal, cacheKey string) *ssh.Certificate {
 	data, err := os.ReadFile(certPath)
 	if err != nil {
 		return nil
 	}
 
-	parsed, _, _, _, err := ssh.ParseAuthorizedKey(data)
-	if err != nil {
+	parsed, comment, _, _, err := ssh.ParseAuthorizedKey(data)
+	if err != nil || comment != cacheKey {
 		return nil
 	}
 
 	cert, ok := parsed.(*ssh.Certificate)
-	if !ok || cert.CertType != ssh.UserCert || !slices.Equal(cert.ValidPrincipals, []string{principal}) {
+	if !ok || cert.CertType != ssh.UserCert || !slices.Equal(cert.ValidPrincipals, []string{principal}) ||
+		time.Now().Before(time.Unix(int64(min(cert.ValidAfter, math.MaxInt64)), 0)) {
 		return nil
 	}
 
@@ -406,7 +429,7 @@ func signSSHCertificate(ctx context.Context, caURL, token string, key ssh.Public
 
 	req.Header.Set("Content-Type", "application/json")
 
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := sshCAClient.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("asking the SSH CA at %s: %w", caURL, err)
 	}
@@ -456,16 +479,20 @@ func signSSHCertificate(ctx context.Context, caURL, token string, key ssh.Public
 	return cert, nil
 }
 
+var sshCAClient = &http.Client{
+	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+}
+
 func caMessage(body []byte) string {
 	var parsed struct {
 		Message string `json:"message"`
 	}
 
 	if json.Unmarshal(body, &parsed) == nil && parsed.Message != "" {
-		return parsed.Message
+		return printable(parsed.Message)
 	}
 
-	return strings.TrimSpace(string(body))
+	return printable(strings.TrimSpace(string(body)))
 }
 
 func writeJumpKnownHosts(path string, settings access.SSH) error {
@@ -511,7 +538,7 @@ func (t *sshTarget) sshArgs(files sshFiles, command []string) []string {
 		args = append(args, "-o", "ProxyCommand="+proxyCommand(t.ssh.Jump, files))
 	}
 
-	return append(append(args, t.principal()), command...)
+	return append(append(args, "--", t.principal()), command...)
 }
 
 // The jump hop is a ProxyCommand rather than ProxyJump: the ssh that ProxyJump

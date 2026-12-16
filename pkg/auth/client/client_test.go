@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/sirupsen/logrus"
@@ -15,13 +16,15 @@ import (
 func TestDiscoverFallsBackToOAuthAuthorizationServer(t *testing.T) {
 	t.Parallel()
 
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	var server *httptest.Server
+
+	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/.well-known/openid-configuration":
 			http.NotFound(w, r)
 		case "/.well-known/oauth-authorization-server":
 			_ = json.NewEncoder(w).Encode(map[string]any{
-				"issuer":                 "http://example.test",
+				"issuer":                 server.URL,
 				"authorization_endpoint": "http://example.test/auth/authorize",
 				"token_endpoint":         "http://example.test/auth/token",
 				"scopes_supported":       []string{"mcp"},
@@ -250,5 +253,61 @@ func TestRequestDeviceCodeRequestsOfflineAccessScope(t *testing.T) {
 	// auto-refresh and must re-run the full device flow on every expiry.
 	if scope := gotForm.Get("scope"); !strings.Contains(scope, "offline_access") {
 		t.Fatalf("device authorization scope must include offline_access, got %q", scope)
+	}
+}
+
+func TestTokenExchangeDoesNotFollowRedirects(t *testing.T) {
+	t.Parallel()
+
+	var redirected atomic.Int32
+
+	elsewhere := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		redirected.Add(1)
+		_ = json.NewEncoder(w).Encode(map[string]any{"access_token": "elsewhere", "expires_in": 3600})
+	}))
+	defer elsewhere.Close()
+
+	var server *httptest.Server
+	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/.well-known/openid-configuration":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"issuer":         server.URL,
+				"token_endpoint": server.URL + "/token",
+			})
+		default:
+			http.Redirect(w, r, elsewhere.URL+"/token", http.StatusTemporaryRedirect)
+		}
+	}))
+	defer server.Close()
+
+	c := New(logrus.New(), Config{IssuerURL: server.URL, ClientID: "panda"})
+
+	_, err := c.ExchangeToken(context.Background(), TokenExchange{SubjectToken: "subject-token", SubjectTokenType: TokenTypeJWT})
+	if err == nil || !strings.Contains(err.Error(), "status 307") {
+		t.Fatalf("expected the redirect to fail the exchange, got %v", err)
+	}
+
+	if n := redirected.Load(); n != 0 {
+		t.Fatalf("the redirect target received %d requests", n)
+	}
+}
+
+func TestDiscoverRefusesMetadataForAnotherIssuer(t *testing.T) {
+	t.Parallel()
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"issuer":         "https://id.example.com",
+			"token_endpoint": "https://id.example.com/token",
+		})
+	}))
+	defer server.Close()
+
+	c := New(logrus.New(), Config{IssuerURL: server.URL + "/", ClientID: "panda"}).(*client)
+
+	err := c.discover(context.Background())
+	if err == nil || !strings.Contains(err.Error(), `metadata names issuer "https://id.example.com"`) {
+		t.Fatalf("expected discovery to refuse another issuer's metadata, got %v", err)
 	}
 }

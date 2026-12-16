@@ -91,7 +91,7 @@ func runAuthLogin(cmd *cobra.Command, _ []string) error {
 }
 
 func signInForInfrastructure(ctx context.Context, openBrowser bool, stdout, stderr io.Writer) error {
-	entries, err := loadAccessList(ctx, stderr)
+	entries, _, err := loadAccessList(ctx, stderr)
 	if err != nil {
 		return err
 	}
