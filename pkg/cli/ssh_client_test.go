@@ -289,7 +289,7 @@ func TestSSHRunsCommandsThroughThePinnedJumpHost(t *testing.T) {
 
 	entry := network.entry(agents.URL, ca.URL)
 	entry.SSH.Lifetime = "1h"
-	writePandaConfig(t, servedAccessServer(t, []access.Entry{entry}).URL, "")
+	serveAgentSSHEntry(t, entry)
 
 	stdout, stderr, err := runSSHCommand(t, "web-1.lab", "uptime")
 	require.NoError(t, err, stderr)
@@ -343,7 +343,7 @@ func TestSSHGivesPeopleHourLongCertificates(t *testing.T) {
 	assert.Equal(t, "10m", target.lifetime, "--lifetime wins")
 }
 
-func TestSSHRefusesHostKeysThatDontMatch(t *testing.T) {
+func TestSSHRefusesAJumpHostWithAnotherKey(t *testing.T) {
 	isolateKubeState(t)
 	t.Setenv(subjectTokenCommandEnv, "echo agent-jwt")
 
@@ -353,20 +353,39 @@ func TestSSHRefusesHostKeysThatDontMatch(t *testing.T) {
 
 	entry := network.entry(agents.URL, ca.URL)
 	entry.SSH.JumpHostKey = strings.TrimSpace(string(ssh.MarshalAuthorizedKey(newSSHSigner(t).PublicKey())))
-	writePandaConfig(t, servedAccessServer(t, []access.Entry{entry}).URL, "")
+	serveAgentSSHEntry(t, entry)
 
 	_, _, err := runPandaSSH(t, "web-1.lab", "uptime")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "but ssh.jump_host_key is")
+	assert.Empty(t, network.commands())
+}
 
-	writePandaConfig(t, servedAccessServer(t, []access.Entry{network.entry(agents.URL, ca.URL)}).URL, "")
+func TestSSHRefusesAChangedHostKey(t *testing.T) {
+	isolateKubeState(t)
+	t.Setenv(subjectTokenCommandEnv, "echo agent-jwt")
+
+	agents := newFakeKubeIssuer(t, 300)
+	ca := newFakeSSHCA(t)
+	network := newFakeSSHNetwork(t, ca.key, "web-1.lab")
+	serveAgentSSHEntry(t, network.entry(agents.URL, ca.URL))
 
 	other := newSSHSigner(t).PublicKey()
 	require.NoError(t, os.MkdirAll(filepath.Dir(sshKnownHostsPath()), 0o700))
 	require.NoError(t, os.WriteFile(sshKnownHostsPath(), []byte("web-1.lab "+string(ssh.MarshalAuthorizedKey(other))), 0o600))
 
-	_, _, err = runPandaSSH(t, "web-1.lab", "uptime")
+	_, _, err := runPandaSSH(t, "web-1.lab", "uptime")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "ssh-keygen -R 'web-1.lab'")
 	assert.Empty(t, network.commands())
+}
+
+func serveAgentSSHEntry(t *testing.T, entry access.Entry) {
+	t.Helper()
+
+	writePandaConfig(t, servedAccessServer(t, []access.Entry{entry}).URL, `access:
+  - issuer_url: `+entry.IssuerURL+`
+    client_id: `+entry.ClientID+`
+    subject_token_client_id: `+entry.SubjectTokenClientID+`
+`)
 }
