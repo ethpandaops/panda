@@ -1,10 +1,12 @@
 package server
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/url"
 	"reflect"
+	"strconv"
 	"strings"
 
 	"github.com/ethpandaops/panda/pkg/operations"
@@ -128,6 +130,11 @@ func (s *service) handleClickHouseQuery(w http.ResponseWriter, r *http.Request) 
 	writePassthroughResponse(w, http.StatusOK, headers.Get("Content-Type"), body)
 }
 
+// formatClickHouseParamValue renders a parameter value in the escaped text
+// form ClickHouse's param_ URL parsing expects. JSON decoding turns every
+// number into float64, and %v switches to scientific notation at 1e6 — which
+// breaks {slot:UInt64}-style placeholders for every slot, epoch, and Unix
+// timestamp above it — so integral floats format positionally.
 func formatClickHouseParamValue(value any) string {
 	if rv := reflect.ValueOf(value); rv.IsValid() && (rv.Kind() == reflect.Slice || rv.Kind() == reflect.Array) {
 		return formatClickHouseArrayParamValue(rv)
@@ -135,12 +142,20 @@ func formatClickHouseParamValue(value any) string {
 
 	switch v := value.(type) {
 	case nil:
-		return ""
+		// ClickHouse's text form for NULL; an empty string fails
+		// Nullable(...) parameter parsing.
+		return `\N`
 	case bool:
 		if v {
 			return "1"
 		}
 		return "0"
+	case json.Number:
+		return v.String()
+	case float64:
+		return strconv.FormatFloat(v, 'f', -1, 64)
+	case float32:
+		return strconv.FormatFloat(float64(v), 'f', -1, 32)
 	default:
 		return fmt.Sprint(v)
 	}
@@ -164,12 +179,19 @@ func formatClickHouseArrayLiteral(value any) string {
 	case nil:
 		return "NULL"
 	case bool:
+		// Array(Bool)'s text form is [true,false]; [1,0] fails to parse.
 		if v {
-			return "1"
+			return "true"
 		}
-		return "0"
+		return "false"
 	case string:
 		return quoteClickHouseStringLiteral(v)
+	case json.Number:
+		return v.String()
+	case float64:
+		return strconv.FormatFloat(v, 'f', -1, 64)
+	case float32:
+		return strconv.FormatFloat(float64(v), 'f', -1, 32)
 	default:
 		return fmt.Sprint(v)
 	}

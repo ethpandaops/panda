@@ -13,9 +13,11 @@ python_composition:
       not stdout is a terminal. NULL arrives as \N, IEEE NaN as nan/-nan, and
       string values keep their backslash escapes (\t, \n) — pass na_values and
       quoting=QUOTE_NONE, and use FORMAT CSVWithNames when string fidelity
-      matters. Values from '-o json' arrive as strings instead — cast them
-      before comparing. Substitute <Target> with the datasource that serves
-      this dataset in your deployment and {network} with the network.
+      matters. dtype_backend='numpy_nullable' keeps Nullable(UInt64) columns
+      exact instead of rounding to float64 through NaN. Values from '-o json'
+      arrive as strings instead — cast them before comparing. Substitute
+      <Target> with the datasource that serves this dataset in your deployment
+      and {network} with the network.
     query: |
       import csv, io, subprocess, pandas as pd
 
@@ -24,13 +26,17 @@ python_composition:
 
       def ch(target, sql):
           raw = panda("clickhouse", "query", target, sql)
-          if not raw.strip():
-              raise ValueError("empty response — narrow the query or check the table")
-          return pd.read_csv(
+          df = pd.read_csv(
               io.StringIO(raw),
               sep="\t", na_values=[r"\N", "nan", "-nan"], keep_default_na=False,
-              quoting=csv.QUOTE_NONE,
+              quoting=csv.QUOTE_NONE, dtype_backend="numpy_nullable",
           )
+          # TabSeparatedWithNames always sends the header, so a 0-row result
+          # parses to an empty frame rather than an empty body — check the
+          # frame, not the raw text.
+          if df.empty:
+              raise ValueError("query matched 0 rows — narrow the filter or check the table")
+          return df
 
       blocks = ch("<Target>", """
           SELECT toStartOfHour(slot_start_date_time) AS hour, uniqExact(slot) AS blocks
@@ -42,12 +48,14 @@ python_composition:
       # 'Entity missed slots' example), so join it with produced blocks to
       # count ethpandaops duties that actually proposed. The joined table
       # gets its own bounded subquery: a bare join scans fct_block_head
-      # unbounded and force_primary_key rejects it.
+      # unbounded and force_primary_key rejects it. Count distinct slots —
+      # forks can put two block_root rows on one slot, and blocks counts
+      # slots, not rows.
       proposers = ch("<Target>", """
-          SELECT toStartOfHour(p.slot_start_date_time) AS hour, COUNT() AS ep
+          SELECT toStartOfHour(p.slot_start_date_time) AS hour, uniqExact(p.slot) AS ep
           FROM {network}.fct_block_proposer_entity p FINAL
           GLOBAL INNER JOIN (
-              SELECT slot, slot_start_date_time
+              SELECT slot
               FROM {network}.fct_block_head FINAL
               WHERE slot_start_date_time >= now() - INTERVAL 1 DAY
           ) b ON p.slot = b.slot

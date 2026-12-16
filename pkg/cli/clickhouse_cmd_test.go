@@ -142,6 +142,33 @@ func TestParseClickHouseParams(t *testing.T) {
 	}
 }
 
+// TestRunClickHouseBareFormParsesParamFlags pins the bare
+// 'panda clickhouse <datasource> <sql> --param …' form through real cobra
+// argument parsing — the parent command with MaximumNArgs is the shape most
+// likely to break if arg or legacy-args handling changes.
+func TestRunClickHouseBareFormParsesParamFlags(t *testing.T) {
+	_, requests := runClickHouseOperationTestServer(t, "col\nvalue\n")
+	setOutputFormat(t, "text")
+
+	rootCmd.SetArgs([]string{
+		"clickhouse", "clickhouse-refined", "SELECT 1",
+		"--param", "ids=[1,2,3]", "--param", "a=b=c",
+	})
+	t.Cleanup(func() { rootCmd.SetArgs([]string{}) })
+
+	output := captureStdout(t, func() {
+		require.NoError(t, rootCmd.Execute())
+	})
+
+	req := <-requests
+	assert.Equal(t, map[string]any{
+		"datasource": "clickhouse-refined",
+		"sql":        "SELECT 1",
+		"parameters": map[string]any{"ids": "[1,2,3]", "a": "b=c"},
+	}, req.args)
+	assert.Contains(t, output, "value")
+}
+
 func TestClickHouseCommandsRegisterParamFlag(t *testing.T) {
 	// Wiring proof: init() registers --param on every clickhouse query form.
 	for name, cmd := range map[string]*cobra.Command{
@@ -256,7 +283,10 @@ func TestRunClickHouseOperationOmitsParametersWithoutFlag(t *testing.T) {
 }
 
 func TestRunClickHouseQueryRawSendsParameters(t *testing.T) {
-	_, requests := runClickHouseOperationTestServer(t, `{"columns":["c"],"rows":[["1"]]}`)
+	// query-raw parses the server's TabSeparatedWithNames body into the JSON
+	// envelope client-side, so the mock must speak TSV — feeding it JSON would
+	// parse as one giant header column and pass vacuously.
+	_, requests := runClickHouseOperationTestServer(t, "c\n1\n")
 	setOutputFormat(t, "text")
 
 	cmd := newParamCommand(t, "a=1")
@@ -272,7 +302,14 @@ func TestRunClickHouseQueryRawSendsParameters(t *testing.T) {
 		"sql":        "SELECT 1",
 		"parameters": map[string]any{"a": "1"},
 	}, req.args)
-	assert.Contains(t, output, "\"rows\"")
+
+	var envelope struct {
+		Columns []string   `json:"columns"`
+		Rows    [][]string `json:"rows"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(output), &envelope))
+	assert.Equal(t, []string{"c"}, envelope.Columns)
+	assert.Equal(t, [][]string{{"1"}}, envelope.Rows)
 }
 
 func TestRunClickHouseOperationRejectsInvalidParamBeforeSend(t *testing.T) {

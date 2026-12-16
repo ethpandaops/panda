@@ -48,6 +48,27 @@ func TestParseClickHouseTSV(t *testing.T) {
 			wantColumns: []string{"a", "b", "c"},
 			wantRows:    [][]string{{"1", "2"}, {"3", "4", "5", "6"}},
 		},
+		{
+			// TSV has no quoting: a leading double quote is data, and an
+			// encoding/csv reader would swallow the tab after it.
+			name:        "leading quote is data",
+			input:       "a\tb\nc\"x\tz",
+			wantColumns: []string{"a", "b"},
+			wantRows:    [][]string{{"c\"x", "z"}},
+		},
+		{
+			// A whole-body TrimSpace would strip the trailing empty field.
+			name:        "trailing empty field survives",
+			input:       "a\tb\n1\t",
+			wantColumns: []string{"a", "b"},
+			wantRows:    [][]string{{"1", ""}},
+		},
+		{
+			name:        "trailing newline only is one header",
+			input:       "a\tb\n",
+			wantColumns: []string{"a", "b"},
+			wantRows:    [][]string{},
+		},
 	}
 
 	for _, tt := range tests {
