@@ -3,10 +3,12 @@ package proxy
 import (
 	"context"
 	"net/http"
+	"strings"
 
 	"github.com/sirupsen/logrus"
 
 	"github.com/ethpandaops/panda/pkg/auth"
+	"github.com/ethpandaops/panda/pkg/proxy/handlers"
 )
 
 // AuthMode determines how the proxy authenticates requests.
@@ -91,6 +93,26 @@ func (a *authServerAuthenticator) Stop() error {
 
 func (a *authServerAuthenticator) Middleware() func(http.Handler) http.Handler {
 	return a.svc.Middleware()
+}
+
+func stripCallerCredentials(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := r.Context()
+
+		// The devnet relay acts as the caller: it exchanges the caller's own
+		// verified token at the IdP. It never forwards it upstream.
+		if strings.HasPrefix(r.URL.Path, "/devnet/") {
+			if token := handlers.CallerTokenFromHeader(r.Header.Get("Authorization")); token != "" {
+				ctx = handlers.WithCallerToken(ctx, token)
+			}
+		}
+
+		r = r.Clone(ctx)
+		r.Header.Del("Authorization")
+		r.Header.Del(DelegationHeader)
+
+		next.ServeHTTP(w, r)
+	})
 }
 
 // GetUserID extracts the authenticated user ID from the request context.

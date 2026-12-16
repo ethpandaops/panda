@@ -48,4 +48,5 @@ endpoints). Unsure which runbook applies at any point →
   resolves the target and routes.
 - Use `panda search examples` for query patterns before writing complex queries from
   scratch.
-- Produce a debug report file at `/workspace/` and give the user the path at the end.
+- Produce a debug report file in the working directory and give the user the path at
+  the end; share it with `panda upload <file>` when they want a link.

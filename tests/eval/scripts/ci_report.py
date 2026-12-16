@@ -25,7 +25,7 @@ Emits into ``--out-dir``:
   - ``eval-report.html`` — the same payload baked into a self-contained page, so
     the CI artifact is inspectable offline (fork PRs never publish)
   - ``pr_comment.md`` — the single sticky PR comment: headline + viewer link (when
-    ``--pages-url`` is given), per-question results, Langfuse trace links
+    ``--pages-url`` is given) and per-question results
 """
 
 from __future__ import annotations
@@ -37,7 +37,7 @@ import statistics
 from pathlib import Path
 
 from scripts.release_report import build_payload, render_template
-from scripts.release_scorecard import _build_record, _fold_langfuse, _pool_questions
+from scripts.release_scorecard import _build_record, _pool_questions
 
 MAX_BRANCH_HISTORY = 30
 
@@ -76,11 +76,6 @@ def _parse_args() -> argparse.Namespace:
         "--pages-url",
         default="",
         help="public URL of the gh-pages CI viewer; adds the report link to pr_comment.md",
-    )
-    ap.add_argument(
-        "--langfuse-links",
-        default="",
-        help="langfuse_links.md from scripts.eval (folded into pr_comment.md when present)",
     )
     return ap.parse_args()
 
@@ -171,9 +166,8 @@ def _assemble_history(args: argparse.Namespace, qids: set[str]) -> list[dict]:
 def _build_comment(
     args: argparse.Namespace, record: dict, summary: dict, history: list[dict]
 ) -> str:
-    """The single sticky PR comment: headline + report link, per-question results,
-    and the Langfuse trace links folded into a collapsible — one comment instead of
-    a results comment, a traces comment, and a link comment."""
+    """The single sticky PR comment: headline + report link and per-question results,
+    one comment instead of a results comment and a link comment."""
     n_correct = sum(1 for r in summary["runs"] if r["correct"])
     short = args.sha[:7]
     status = "✅" if n_correct == record["runs"] else "❌"
@@ -200,8 +194,6 @@ def _build_comment(
         lines.append(
             f"| `{run['id']}` | {mark} | {run.get('tokens', 0):,} | {run.get('tools', '—')} |"
         )
-
-    _fold_langfuse(args.langfuse_links, lines)
 
     lines += [
         "",

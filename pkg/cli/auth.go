@@ -63,8 +63,10 @@ func init() {
 // flow. The tokens are minted into and held by the server; they never reach the
 // CLI.
 func runAuthLogin(cmd *cobra.Command, _ []string) error {
-	ctx := commandContext(cmd)
+	return authLogin(commandContext(cmd))
+}
 
+func authLogin(ctx context.Context) error {
 	var resp serverapi.AuthLoginResponse
 	if err := serverPostJSON(ctx, "/api/v1/auth/login", nil, &resp); err != nil {
 		return fmt.Errorf("starting login: %w", err)
@@ -114,6 +116,11 @@ func runAuthLogin(cmd *cobra.Command, _ []string) error {
 		switch state.State {
 		case serverapi.AuthLoginAuthenticated:
 			fmt.Println("Authenticated.")
+
+			if entries, err := servedAccess(ctx); err == nil && countClusters(entries) > 0 {
+				fmt.Printf("\nThe proxy lists %d Kubernetes clusters for you. Run 'panda kube login' to add them to your kubeconfig.\n",
+					countClusters(entries))
+			}
 
 			return nil
 		case serverapi.AuthLoginError:

@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -25,7 +26,7 @@ var devnetMethods = map[string]struct{}{
 func (s *service) handleDevnetOperation(operationID string, w http.ResponseWriter, r *http.Request) bool {
 	switch operationID {
 	case "devnet.list_networks":
-		s.handleDevnetListNetworks(w)
+		s.handleDevnetListNetworks(w, r)
 	case "devnet.request":
 		s.handleDevnetRequest(w, r)
 	default:
@@ -53,28 +54,36 @@ func devnetServiceURL(network discovery.Network, service string) string {
 	}
 }
 
-// relayedDevnetServices maps each devnet service the proxy relays for this
-// caller to its advertised domain suffix.
-func (s *service) relayedDevnetServices() map[string]string {
+// relayedDevnetServices maps each devnet service a proxy relays for the
+// caller of ctx to its advertised domain suffix. The proxies list only the
+// services the caller may use.
+func (s *service) relayedDevnetServices(ctx context.Context) map[string]string {
 	if s.proxyService == nil {
 		return nil
 	}
 
+	view, err := s.view(ctx)
+	if err != nil {
+		s.log.WithError(err).Debug("Listing relayed devnet services failed")
+
+		return nil
+	}
+
 	relayed := make(map[string]string, len(handlers.DevnetServiceNames))
-	for _, info := range s.proxyService.DevnetDatasourceInfo() {
+	for _, info := range view.ofType("devnet") {
 		relayed[info.Name] = info.Metadata["domain_suffix"]
 	}
 
 	return relayed
 }
 
-func (s *service) handleDevnetListNetworks(w http.ResponseWriter) {
+func (s *service) handleDevnetListNetworks(w http.ResponseWriter, r *http.Request) {
 	if s.cartographoorClient == nil {
 		writeAPIError(w, http.StatusServiceUnavailable, "devnet network discovery is unavailable")
 		return
 	}
 
-	relayed := s.relayedDevnetServices()
+	relayed := s.relayedDevnetServices(r.Context())
 
 	items := make([]listItem, 0)
 	for name, network := range s.cartographoorClient.GetActiveNetworks() {
@@ -202,7 +211,7 @@ func (s *service) handleDevnetRequest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	suffix, relayed := s.relayedDevnetServices()[req.service]
+	suffix, relayed := s.relayedDevnetServices(r.Context())[req.service]
 	if !relayed {
 		writeAPIError(w, http.StatusForbidden, fmt.Sprintf(
 			"devnet service %q is not available through the proxy: it is not configured under devnet_services, or your account is not in its allowed_orgs. "+

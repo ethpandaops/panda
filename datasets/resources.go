@@ -12,7 +12,6 @@ import (
 	"github.com/sirupsen/logrus"
 
 	"github.com/ethpandaops/panda/pkg/module"
-	"github.com/ethpandaops/panda/pkg/surface"
 	"github.com/ethpandaops/panda/pkg/types"
 )
 
@@ -23,8 +22,8 @@ var datasetURIPattern = regexp.MustCompile(`^datasets://(.+)$`)
 type datasetSummary struct {
 	Name        string `json:"name"`
 	Description string `json:"description"`
-	// Active reports whether this deployment exposes the dataset (declared via
-	// proxy contains, or no declarations exist at all).
+	// Active reports whether this deployment exposes the dataset to the caller
+	// (declared via proxy contains, or no declarations exist at all).
 	Active     bool        `json:"active"`
 	Placements []placement `json:"placements,omitempty"`
 }
@@ -32,8 +31,6 @@ type datasetSummary struct {
 // RegisterResources registers the datasets://list and datasets://{name}
 // resources.
 func (m *Module) RegisterResources(log logrus.FieldLogger, reg module.ResourceRegistry) error {
-	// The discovery-refresh goroutine reads the logger concurrently (the
-	// warn paths in InitFromDiscovery), so swap it under the lock.
 	m.mu.Lock()
 	m.log = log.WithField("module", "datasets")
 	m.mu.Unlock()
@@ -64,9 +61,14 @@ func (m *Module) RegisterResources(log logrus.FieldLogger, reg module.ResourceRe
 	return nil
 }
 
-func (m *Module) handleDatasetsList(_ context.Context, _ string, _ surface.Dialect) (string, error) {
+func (m *Module) handleDatasetsList(ctx context.Context, _ string) (string, error) {
+	decl, err := m.callerDeclarations(ctx)
+	if err != nil {
+		return "", err
+	}
+
 	exposed := make(map[string]bool, len(m.packs))
-	for _, p := range m.activePacks() {
+	for _, p := range m.activePacks(decl) {
 		exposed[p.name] = true
 	}
 
@@ -76,12 +78,12 @@ func (m *Module) handleDatasetsList(_ context.Context, _ string, _ surface.Diale
 			Name:        p.name,
 			Description: p.description,
 			Active:      exposed[p.name],
-			Placements:  m.packPlacements(p.name),
+			Placements:  decl.placements[p.name],
 		})
 	}
 
 	usage := "Read datasets://{name} for a dataset's query guide. Placement params/notes also appear in datasources://clickhouse."
-	if !m.hasAnyPlacements() {
+	if len(decl.active) == 0 {
 		usage = "This server has not advertised dataset placement metadata; examples still include Target fields and datasources://clickhouse lists concrete datasources. Read datasets://{name} for syntax rules."
 	}
 
@@ -96,7 +98,7 @@ func (m *Module) handleDatasetsList(_ context.Context, _ string, _ surface.Diale
 	return string(data), nil
 }
 
-func (m *Module) handleDatasetDetail(ctx context.Context, uri string, s surface.Dialect) (string, error) {
+func (m *Module) handleDatasetDetail(ctx context.Context, uri string) (string, error) {
 	matches := datasetURIPattern.FindStringSubmatch(uri)
 	if len(matches) != 2 {
 		return "", fmt.Errorf("invalid URI format: %s", uri)
@@ -104,7 +106,7 @@ func (m *Module) handleDatasetDetail(ctx context.Context, uri string, s surface.
 
 	name := matches[1]
 	if name == "list" {
-		return m.handleDatasetsList(ctx, uri, s)
+		return m.handleDatasetsList(ctx, uri)
 	}
 
 	for _, p := range m.packs {
@@ -112,7 +114,12 @@ func (m *Module) handleDatasetDetail(ctx context.Context, uri string, s surface.
 			continue
 		}
 
-		return m.renderDatasetGuide(p, s), nil
+		decl, err := m.callerDeclarations(ctx)
+		if err != nil {
+			return "", err
+		}
+
+		return renderDatasetGuide(decl, p), nil
 	}
 
 	names := make([]string, 0, len(m.packs))
@@ -130,23 +137,21 @@ func (m *Module) handleDatasetDetail(ctx context.Context, uri string, s surface.
 // renderDatasetGuide assembles the full per-dataset guide: identity, where the
 // dataset lives in this deployment, the pack's guidance, and its example
 // categories.
-func (m *Module) renderDatasetGuide(p pack, s surface.Dialect) string {
+func renderDatasetGuide(decl declarations, p pack) string {
 	var b strings.Builder
 
 	fmt.Fprintf(&b, "# %s — %s\n\n", p.name, p.description)
 
 	b.WriteString("## Placement in this deployment\n\n")
 
-	placements := m.packPlacements(p.name)
+	placements := decl.placements[p.name]
 	if len(placements) == 0 {
-		if m.hasAnyDatasetDeclarations() {
+		if len(decl.active) > 0 {
 			fmt.Fprintf(&b,
-				"No discovered datasource declares this dataset in this deployment. Check %s and %s for available placements.\n",
-				s.ResourceRef("datasets://list"), s.ResourceRef("datasources://clickhouse"))
+				"No discovered datasource declares this dataset in this deployment. Check `panda datasets` and `panda resources datasources://clickhouse` for available placements.\n")
 		} else {
 			fmt.Fprintf(&b,
-				"This server has not advertised dataset placement metadata, so this guide is shown in compatibility mode. Use search result `Target` fields or %s to choose a concrete datasource.\n",
-				s.ResourceRef("datasources://clickhouse"))
+				"This server has not advertised dataset placement metadata, so this guide is shown in compatibility mode. Use search result `Target` fields or `panda resources datasources://clickhouse` to choose a concrete datasource.\n")
 		}
 	}
 
@@ -191,27 +196,7 @@ func (m *Module) renderDatasetGuide(p pack, s surface.Dialect) string {
 		fmt.Fprintf(&b, "- %s (%d examples)\n", key, len(p.examples[key].Examples))
 	}
 
-	fmt.Fprintf(&b, "\nRetrieve them with %s.\n", s.SearchExamples(p.name, "<topic>"))
+	fmt.Fprintf(&b, "\nRetrieve them with `panda search examples --dataset %s \"<topic>\"`.\n", p.name)
 
 	return b.String()
-}
-
-func (m *Module) hasAnyDatasetDeclarations() bool {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-
-	return len(m.active) > 0
-}
-
-func (m *Module) hasAnyPlacements() bool {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-
-	for _, placements := range m.placements {
-		if len(placements) > 0 {
-			return true
-		}
-	}
-
-	return false
 }

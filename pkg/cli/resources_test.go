@@ -29,12 +29,6 @@ func TestRunResourcesReadsDirectURI(t *testing.T) {
 			return
 		}
 
-		if got := r.URL.Query().Get("client_context"); got != "cli" {
-			t.Errorf("client_context = %q, want cli", got)
-			http.Error(w, "bad client_context", http.StatusBadRequest)
-			return
-		}
-
 		w.Header().Set("Content-Type", "text/markdown")
 		_, _ = fmt.Fprint(w, "guide content")
 	}))

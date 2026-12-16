@@ -11,7 +11,7 @@ nothing, since the exchanged access token is a stateless JWT).
 
 Requires (set by the workflow):
   ACTIONS_ID_TOKEN_REQUEST_URL / ACTIONS_ID_TOKEN_REQUEST_TOKEN  (GitHub-provided)
-  PANDA_PROXY_OIDC_ISSUER        e.g. https://dex.primary.production.platform.ethpandaops.io
+  PANDA_PROXY_OIDC_ISSUER        e.g. https://auth.example.com/application/o/panda-proxy/
   PANDA_PROXY_OIDC_CONNECTOR_ID  the Dex connector that validates the GHA OIDC token
   PANDA_PROXY_CLIENT_ID          default: panda-proxy
   PANDA_PROXY_OIDC_RESOURCE      default: "" (oidc mode uses an empty resource)

@@ -21,7 +21,6 @@ cd "$REPO_ROOT"
 # Pinned to the commit pkg/server/testdata/benchmarkoor_openapi.yaml was
 # vendored from (ethpandaops/benchmarkoor@9b8a5d8c).
 BENCHMARKOOR_IMAGE="${BENCHMARKOOR_IMAGE:-ghcr.io/ethpandaops/benchmarkoor:master-9b8a5d8}"
-SANDBOX_IMAGE="${SANDBOX_IMAGE:-ethpandaops/panda:sandbox-latest}"
 
 BENCH_PORT="${BENCH_PORT:-19090}"
 PROXY_PORT="${PROXY_PORT:-18091}"
@@ -328,27 +327,11 @@ curl -sf "http://127.0.0.1:$PROXY_PORT/datasources" | jq -e '.benchmarkoor_info[
 echo "proxy discovery advertises benchmarkoor_info"
 
 step "Start panda server"
-# Sandbox containers must reach the server: on Linux host networking works; on
-# macOS the Docker VM needs host.docker.internal.
-if [ "$(uname)" = "Darwin" ]; then
-  SANDBOX_NETWORK="bridge"
-  SANDBOX_SERVER_URL="http://host.docker.internal:$SERVER_PORT"
-else
-  SANDBOX_NETWORK="host"
-  SANDBOX_SERVER_URL="http://127.0.0.1:$SERVER_PORT"
-fi
-
 cat > "$WORKDIR/server-config.yaml" << EOF
 server:
   host: "0.0.0.0"
   port: $SERVER_PORT
   base_url: "http://127.0.0.1:$SERVER_PORT"
-  sandbox_url: "$SANDBOX_SERVER_URL"
-
-sandbox:
-  backend: docker
-  image: "$SANDBOX_IMAGE"
-  network: "$SANDBOX_NETWORK"
 
 proxy:
   url: "http://127.0.0.1:$PROXY_PORT"
@@ -422,48 +405,6 @@ panda benchmarkoor link run-geth-001 | tee "$WORKDIR/out"
 grep -qx "https://benchmarkoor.example.com/runs/run-geth-001" "$WORKDIR/out" || fail "run link wrong"
 panda benchmarkoor link --suite ab12cd34ef56ab12 | tee "$WORKDIR/out"
 grep -qx "https://benchmarkoor.example.com/suites/ab12cd34ef56ab12" "$WORKDIR/out" || fail "suite link wrong"
-
-step "Python lib via the sandbox"
-# The python module is baked into the sandbox image at build time; skip this
-# leg when the configured image predates it (rebuild with 'make docker-sandbox').
-if docker run --rm --entrypoint python3 "$SANDBOX_IMAGE" -c "import ethpandaops.benchmarkoor" >/dev/null 2>&1; then
-  ./panda execute << 'PY' | tee "$WORKDIR/out"
-from ethpandaops import benchmarkoor
-
-datasources = benchmarkoor.list_datasources()
-print("datasources:", [d["name"] for d in datasources])
-
-runs = benchmarkoor.list_runs(order="timestamp.desc")
-print("runs:", sorted(r["run_id"] for r in runs))
-
-failing = benchmarkoor.list_runs(filters={"tests_failed": "gt.0"})
-print("failing:", [r["run_id"] for r in failing])
-
-run = benchmarkoor.get_run("run-geth-001")
-print("geth passed:", run["tests_passed"], "of", run["tests_total"])
-
-stats = benchmarkoor.get_suite_stats("ab12cd34ef56ab12")
-print("suite tests:", sorted(stats.keys()))
-
-result = benchmarkoor.get_file("results/runs/run-geth-001/result.json")
-print("file tests:", sorted(result["tests"].keys()))
-
-print("link:", benchmarkoor.link_run("run-geth-001"))
-PY
-  grep -q "datasources: \['production'\]" "$WORKDIR/out" || fail "python list_datasources wrong"
-  grep -q "runs: \['run-geth-001', 'run-reth-001'\]" "$WORKDIR/out" || fail "python list_runs wrong"
-  grep -q "failing: \['run-reth-001'\]" "$WORKDIR/out" || fail "python filtered list_runs wrong"
-  grep -q "geth passed: 2 of 2" "$WORKDIR/out" || fail "python get_run wrong"
-  grep -q "suite tests: \['test_erc20_transfer', 'test_uniswap_swap'\]" "$WORKDIR/out" || fail "python suite stats wrong"
-  grep -q "file tests: \['test_erc20_transfer', 'test_uniswap_swap'\]" "$WORKDIR/out" || fail "python get_file wrong"
-  grep -q "link: https://benchmarkoor.example.com/runs/run-geth-001" "$WORKDIR/out" || fail "python link_run wrong"
-  echo "python lib round-tripped through the sandbox"
-else
-  if [ "${E2E_PYTHON:-0}" = "1" ]; then
-    fail "sandbox image $SANDBOX_IMAGE does not contain ethpandaops.benchmarkoor — rebuild with 'make docker-sandbox'"
-  fi
-  echo "SKIP: sandbox image $SANDBOX_IMAGE predates the benchmarkoor python module"
-fi
 
 step "Proxy enforces read-only access"
 WRITE_STATUS="$(curl -s -o /dev/null -w '%{http_code}' -X POST \

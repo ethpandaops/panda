@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 	"text/tabwriter"
+	"unicode"
 
 	"github.com/ethpandaops/panda/pkg/operations"
 )
@@ -17,6 +18,16 @@ var outputFormat string
 // isJSON returns true if the output format is JSON.
 func isJSON() bool {
 	return outputFormat == "json"
+}
+
+func printable(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return -1
+		}
+
+		return r
+	}, s)
 }
 
 // printJSON marshals v as indented JSON and prints it to stdout.
@@ -75,7 +86,7 @@ func printKeyValue(pairs [][2]string) {
 }
 
 // printDatasourceList renders a compact datasource listing response under the
-// "datasources" key. Shared across clickhouse, prometheus, and loki.
+// "datasources" key. Shared across clickhouse and prometheus.
 func printDatasourceList(response *operations.Response) error {
 	if isJSON() {
 		return printJSON(response)
@@ -198,9 +209,8 @@ func apiStringValues(data []byte) ([]string, error) {
 	return values, nil
 }
 
-// formatLabelSet sorts label keys and formats them as {key=value, ...}.
-// If quoteValues is true, values are quoted (Prometheus style); otherwise bare (Loki style).
-func formatLabelSet(labels map[string]string, quoteValues bool) string {
+// formatLabelSet sorts label keys and formats them as {key="value", ...}.
+func formatLabelSet(labels map[string]string) string {
 	keys := make([]string, 0, len(labels))
 	for k := range labels {
 		keys = append(keys, k)
@@ -211,11 +221,7 @@ func formatLabelSet(labels map[string]string, quoteValues bool) string {
 	parts := make([]string, 0, len(keys))
 
 	for _, k := range keys {
-		if quoteValues {
-			parts = append(parts, fmt.Sprintf("%s=%q", k, labels[k]))
-		} else {
-			parts = append(parts, fmt.Sprintf("%s=%s", k, labels[k]))
-		}
+		parts = append(parts, fmt.Sprintf("%s=%q", k, labels[k]))
 	}
 
 	return "{" + strings.Join(parts, ", ") + "}"

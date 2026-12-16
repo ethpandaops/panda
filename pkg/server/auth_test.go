@@ -61,6 +61,10 @@ func (f *fakeAuthClient) Refresh(_ context.Context, _ string) (*authclient.Token
 	return nil, errors.New("unused")
 }
 
+func (f *fakeAuthClient) ExchangeToken(_ context.Context, _ authclient.TokenExchange) (*authclient.Tokens, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (f *fakeAuthClient) ClientCredentials(_ context.Context) (*authclient.Tokens, error) {
 	return nil, errors.New("unused")
 }
@@ -205,6 +209,42 @@ func TestCredentialControllerLoginSucceeds(t *testing.T) {
 	stored, err := authstore.New(logrus.New(), authstore.Config{Path: path}).Load()
 	require.NoError(t, err)
 	require.Equal(t, "at", stored.AccessToken)
+}
+
+func TestCredentialControllerLoginWaitsForDiscovery(t *testing.T) {
+	t.Parallel()
+
+	for _, discoverErr := range []error{nil, errors.New("proxy unreachable")} {
+		fake := &fakeAuthClient{
+			beginResp: &authclient.DeviceAuth{DeviceCode: "d", UserCode: "U", ExpiresIn: 600},
+			pollResp:  &authclient.Tokens{AccessToken: "at", RefreshToken: "rt", ExpiresAt: time.Now().Add(time.Hour)},
+		}
+
+		ctrl, path := newTestController(t, fake)
+
+		started := make(chan string)
+		release := make(chan struct{})
+		ctrl.discover = func(context.Context) error {
+			stored, err := authstore.New(logrus.New(), authstore.Config{Path: path}).Load()
+			require.NoError(t, err)
+			started <- stored.AccessToken
+			<-release
+
+			return discoverErr
+		}
+
+		_, err := ctrl.BeginLogin(context.Background())
+		require.NoError(t, err)
+
+		require.Equal(t, "at", <-started, "discovery runs with the new tokens already saved")
+		require.Equal(t, serverapi.AuthLoginPending, ctrl.LoginState().State)
+
+		close(release)
+
+		require.Eventually(t, func() bool {
+			return ctrl.LoginState().State == serverapi.AuthLoginAuthenticated
+		}, 2*time.Second, 10*time.Millisecond)
+	}
 }
 
 func TestCredentialControllerLoginBeginError(t *testing.T) {

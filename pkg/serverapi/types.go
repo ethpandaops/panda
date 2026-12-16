@@ -3,19 +3,18 @@ package serverapi
 import (
 	"time"
 
-	"github.com/ethpandaops/panda/pkg/sandbox"
+	"github.com/ethpandaops/panda/pkg/access"
 	"github.com/ethpandaops/panda/pkg/types"
 )
 
-// APIDocResponse is the response for the python://ethpandaops resource.
-type APIDocResponse struct {
-	Library     string                     `json:"library"`
-	Description string                     `json:"description"`
-	Modules     map[string]types.ModuleDoc `json:"modules"`
-}
-
 type DatasourcesResponse struct {
 	Datasources []types.DatasourceInfo `json:"datasources"`
+}
+
+// InfrastructureResponse lists how to sign in to the clusters and SSH hosts
+// the configured proxies serve to the caller.
+type InfrastructureResponse struct {
+	Access []access.Entry `json:"access"`
 }
 
 type ProxyAuthMetadataResponse struct {
@@ -119,28 +118,6 @@ type ReadResourceError struct {
 	Candidates []ResourceCandidate `json:"candidates,omitempty"`
 }
 
-type RuntimeStorageUploadResponse struct {
-	Key  string `json:"key"`
-	URL  string `json:"url"`
-	Path string `json:"path,omitempty"`
-}
-
-type RuntimeStorageFile struct {
-	Key          string `json:"key"`
-	Size         int64  `json:"size"`
-	LastModified string `json:"last_modified,omitempty"`
-	URL          string `json:"url,omitempty"`
-}
-
-type RuntimeStorageListResponse struct {
-	Files []RuntimeStorageFile `json:"files"`
-}
-
-type RuntimeStorageURLResponse struct {
-	Key string `json:"key"`
-	URL string `json:"url"`
-}
-
 type SearchExampleResult struct {
 	CategoryKey     string  `json:"category_key"`
 	CategoryName    string  `json:"category_name"`
@@ -238,44 +215,6 @@ type SearchSpecsResponse struct {
 	AvailableForks []string                `json:"available_forks"`
 }
 
-type ExecuteRequest struct {
-	Code      string `json:"code"`
-	Timeout   int    `json:"timeout,omitempty"`
-	SessionID string `json:"session_id,omitempty"`
-}
-
-type ExecuteResponse struct {
-	Stdout              string                `json:"stdout,omitempty"`
-	Stderr              string                `json:"stderr,omitempty"`
-	ExitCode            int                   `json:"exit_code"`
-	ExecutionID         string                `json:"execution_id"`
-	OutputFiles         []string              `json:"output_files,omitempty"`
-	Metrics             map[string]any        `json:"metrics,omitempty"`
-	DurationSeconds     float64               `json:"duration_seconds"`
-	SessionID           string                `json:"session_id,omitempty"`
-	SessionFiles        []sandbox.SessionFile `json:"session_files,omitempty"`
-	SessionTTLRemaining string                `json:"session_ttl_remaining,omitempty"`
-}
-
-type SessionResponse struct {
-	SessionID      string                `json:"session_id"`
-	CreatedAt      time.Time             `json:"created_at"`
-	LastUsed       time.Time             `json:"last_used"`
-	TTLRemaining   string                `json:"ttl_remaining"`
-	WorkspaceFiles []sandbox.SessionFile `json:"workspace_files,omitempty"`
-}
-
-type ListSessionsResponse struct {
-	Sessions    []SessionResponse `json:"sessions"`
-	Total       int               `json:"total"`
-	MaxSessions int               `json:"max_sessions"`
-}
-
-type CreateSessionResponse struct {
-	SessionID    string `json:"session_id"`
-	TTLRemaining string `json:"ttl_remaining,omitempty"`
-}
-
 // BuildTriggerRequest is the request for POST /api/v1/build/trigger.
 type BuildTriggerRequest struct {
 	// Client is the client name (e.g. "geth", "lighthouse", "prysm").
@@ -309,6 +248,62 @@ type BuildStatusRequest struct {
 
 // BuildStatusResponse is the response from POST /api/v1/build/status.
 type BuildStatusResponse struct {
+	RunID      int64  `json:"run_id"`
+	Status     string `json:"status"`
+	Conclusion string `json:"conclusion"`
+	HTMLURL    string `json:"html_url"`
+}
+
+// WorkflowListResponse is the response from GET /api/v1/workflows: the
+// workflows the caller may dispatch.
+type WorkflowListResponse struct {
+	Workflows []WorkflowSummary `json:"workflows"`
+}
+
+// WorkflowSummary describes a dispatchable workflow and the inputs it accepts.
+type WorkflowSummary struct {
+	ID          string                 `json:"id"`
+	Description string                 `json:"description,omitempty"`
+	Repository  string                 `json:"repository"`
+	Workflow    string                 `json:"workflow"`
+	Ref         string                 `json:"ref"`
+	Inputs      []WorkflowInputSummary `json:"inputs,omitempty"`
+}
+
+// WorkflowInputSummary describes one input a workflow accepts. At most one of
+// Value, Enum, Pattern or Format is set.
+type WorkflowInputSummary struct {
+	Name        string   `json:"name"`
+	Description string   `json:"description,omitempty"`
+	Required    bool     `json:"required,omitempty"`
+	Value       *string  `json:"value,omitempty"`
+	Enum        []string `json:"enum,omitempty"`
+	Pattern     string   `json:"pattern,omitempty"`
+	Format      string   `json:"format,omitempty"`
+	MaxLength   int      `json:"max_length"`
+}
+
+// WorkflowDispatchRequest is the request for POST /api/v1/workflows/dispatch.
+type WorkflowDispatchRequest struct {
+	Workflow string            `json:"workflow"`
+	Inputs   map[string]string `json:"inputs,omitempty"`
+}
+
+// WorkflowDispatchResponse is the response from POST /api/v1/workflows/dispatch.
+type WorkflowDispatchResponse struct {
+	WorkflowURL string `json:"workflow_url"`
+	RunID       int64  `json:"run_id,omitempty"`
+	RunURL      string `json:"run_url,omitempty"`
+}
+
+// WorkflowRunStatusRequest is the request for POST /api/v1/workflows/run-status.
+type WorkflowRunStatusRequest struct {
+	Workflow string `json:"workflow"`
+	RunID    int64  `json:"run_id"`
+}
+
+// WorkflowRunStatusResponse is the response from POST /api/v1/workflows/run-status.
+type WorkflowRunStatusResponse struct {
 	RunID      int64  `json:"run_id"`
 	Status     string `json:"status"`
 	Conclusion string `json:"conclusion"`

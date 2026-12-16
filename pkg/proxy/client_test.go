@@ -6,10 +6,9 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"strings"
+	"reflect"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/sirupsen/logrus"
 
@@ -40,7 +39,6 @@ func TestDiscoverFiresOnDiscoverHook(t *testing.T) {
 	t.Cleanup(srv.Close)
 
 	var hookCalls atomic.Int32
-	var lastSeen atomic.Int32
 
 	log := logrus.New()
 	log.SetOutput(io.Discard)
@@ -58,7 +56,6 @@ func TestDiscoverFiresOnDiscoverHook(t *testing.T) {
 		t.Fatalf("initial Discover error = %v", err)
 	}
 
-	lastSeen.Store(int32(len(client.ClickHouseDatasources())))
 	if got := hookCalls.Load(); got != 1 {
 		t.Fatalf("after initial Discover: hookCalls = %d, want 1", got)
 	}
@@ -69,10 +66,6 @@ func TestDiscoverFiresOnDiscoverHook(t *testing.T) {
 
 	if got := hookCalls.Load(); got != 2 {
 		t.Fatalf("after second Discover: hookCalls = %d, want 2", got)
-	}
-
-	if got := client.ClickHouseDatasources(); len(got) != 2 || strings.Join(got, ",") != "a,b" {
-		t.Fatalf("after second Discover: ClickHouseDatasources() = %v, want [a b]", got)
 	}
 }
 
@@ -96,94 +89,23 @@ func TestDiscoverNilOnDiscoverIsSafe(t *testing.T) {
 	}
 }
 
-func TestDatasourceInfoIncludesProxyName(t *testing.T) {
+func TestDatasourcesResponseAllTypesAndTagsEveryDatasource(t *testing.T) {
 	t.Parallel()
 
-	client := &proxyClient{
-		cfg: ClientConfig{Name: "hosted"},
-		datasources: &DatasourcesResponse{
-			ClickHouseInfo: []types.DatasourceInfo{{Name: "xatu"}},
-			PrometheusInfo: []types.DatasourceInfo{{Name: "metrics"}},
-		},
+	resp := DatasourcesResponse{
+		ClickHouseInfo:   []types.DatasourceInfo{{Name: "xatu"}},
+		PrometheusInfo:   []types.DatasourceInfo{{Name: "metrics"}},
+		EthNodeAvailable: true,
 	}
 
-	clickhouse := client.ClickHouseDatasourceInfo()
-	if len(clickhouse) != 1 {
-		t.Fatalf("ClickHouseDatasourceInfo() length = %d, want 1", len(clickhouse))
+	got := resp.All("hosted")
+	want := []types.DatasourceInfo{
+		{Type: "clickhouse", Name: "xatu", ProxyName: "hosted"},
+		{Type: "prometheus", Name: "metrics", ProxyName: "hosted"},
+		{Type: "ethnode", Name: "ethnode", ProxyName: "hosted"},
 	}
-	if clickhouse[0].ProxyName != "hosted" {
-		t.Fatalf("ClickHouseDatasourceInfo()[0].ProxyName = %q, want hosted", clickhouse[0].ProxyName)
-	}
 
-	prometheus := client.PrometheusDatasourceInfo()
-	if len(prometheus) != 1 {
-		t.Fatalf("PrometheusDatasourceInfo() length = %d, want 1", len(prometheus))
-	}
-	if prometheus[0].ProxyName != "hosted" {
-		t.Fatalf("PrometheusDatasourceInfo()[0].ProxyName = %q, want hosted", prometheus[0].ProxyName)
-	}
-}
-
-func TestClickHouseQueryUsesRequestContextDeadline(t *testing.T) {
-	t.Parallel()
-
-	const responseDelay = 75 * time.Millisecond
-
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		time.Sleep(responseDelay)
-		_, _ = w.Write([]byte("ok"))
-	}))
-	t.Cleanup(srv.Close)
-
-	log := logrus.New()
-	log.SetOutput(io.Discard)
-
-	client := NewClient(log, ClientConfig{
-		URL:         srv.URL,
-		HTTPTimeout: 25 * time.Millisecond,
-	}).(*proxyClient)
-
-	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-	defer cancel()
-
-	start := time.Now()
-	body, err := client.ClickHouseQuery(ctx, "xatu", "SELECT 1", nil)
-	elapsed := time.Since(start)
-	if err != nil {
-		t.Fatalf("ClickHouseQuery error = %v", err)
-	}
-	if string(body) != "ok" {
-		t.Fatalf("ClickHouseQuery body = %q, want ok", body)
-	}
-	if elapsed < responseDelay {
-		t.Fatalf("ClickHouseQuery elapsed = %v, want at least %v", elapsed, responseDelay)
-	}
-}
-
-func TestClickHouseQueryUsesHTTPTimeoutWithoutRequestDeadline(t *testing.T) {
-	t.Parallel()
-
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		time.Sleep(200 * time.Millisecond)
-		_, _ = w.Write([]byte("ok"))
-	}))
-	t.Cleanup(srv.Close)
-
-	log := logrus.New()
-	log.SetOutput(io.Discard)
-
-	client := NewClient(log, ClientConfig{
-		URL:         srv.URL,
-		HTTPTimeout: 25 * time.Millisecond,
-	}).(*proxyClient)
-
-	start := time.Now()
-	_, err := client.ClickHouseQuery(context.Background(), "xatu", "SELECT 1", nil)
-	elapsed := time.Since(start)
-	if err == nil {
-		t.Fatal("ClickHouseQuery error = nil, want timeout")
-	}
-	if elapsed >= time.Second {
-		t.Fatalf("ClickHouseQuery elapsed = %v, want HTTPTimeout fallback to fire quickly", elapsed)
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("All(hosted) = %#v, want %#v", got, want)
 	}
 }

@@ -21,9 +21,9 @@ var ethnodeSegmentPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*[a-z0-9]$|^[a
 func (s *service) handleEthNodeOperation(operationID string, w http.ResponseWriter, r *http.Request) bool {
 	switch operationID {
 	case "ethnode.list_datasources":
-		s.handleEthNodeListDatasources(w)
+		s.handleEthNodeListDatasources(w, r)
 	case "ethnode.list_networks":
-		s.handleEthNodeListNetworks(w)
+		s.handleEthNodeListNetworks(w, r)
 	case "ethnode.beacon_get":
 		s.handleEthNodeBeaconGet(w, r)
 	case "ethnode.beacon_post":
@@ -69,13 +69,14 @@ func (s *service) handleEthNodeOperation(operationID string, w http.ResponseWrit
 	return true
 }
 
-func (s *service) handleEthNodeListDatasources(w http.ResponseWriter) {
-	if !s.ethNodeAvailable(w) {
+func (s *service) handleEthNodeListDatasources(w http.ResponseWriter, r *http.Request) {
+	view, ok := s.ethNodeView(w, r)
+	if !ok {
 		return
 	}
 
 	items := make([]listItem, 0)
-	for _, info := range s.proxyService.EthNodeDatasourceInfo() {
+	for _, info := range view.ofType("ethnode") {
 		items = append(items, listItem{
 			Name:        info.Name,
 			Description: info.Description,
@@ -89,8 +90,8 @@ func (s *service) handleEthNodeListDatasources(w http.ResponseWriter) {
 	})
 }
 
-func (s *service) handleEthNodeListNetworks(w http.ResponseWriter) {
-	if !s.ethNodeAvailable(w) {
+func (s *service) handleEthNodeListNetworks(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.ethNodeView(w, r); !ok {
 		return
 	}
 
@@ -118,14 +119,21 @@ func (s *service) handleEthNodeListNetworks(w http.ResponseWriter) {
 	})
 }
 
-func (s *service) ethNodeAvailable(w http.ResponseWriter) bool {
-	if s.proxyService.EthNodeAvailable() {
-		return true
+func (s *service) ethNodeView(w http.ResponseWriter, r *http.Request) (*callerView, bool) {
+	view, err := s.view(r.Context())
+	if err != nil {
+		writeAPIError(w, http.StatusBadGateway, err.Error())
+
+		return nil, false
 	}
 
-	writeAPIError(w, http.StatusServiceUnavailable, "Ethnode is not enabled or no node access is available.")
+	if len(view.ofType("ethnode")) == 0 {
+		writeAPIError(w, http.StatusServiceUnavailable, "Ethnode is not enabled or no node access is available.")
 
-	return false
+		return nil, false
+	}
+
+	return view, true
 }
 
 func (s *service) handleEthNodeBeaconGet(w http.ResponseWriter, r *http.Request) {

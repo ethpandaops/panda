@@ -11,8 +11,8 @@ name: Eval Smoke
 # gh-pages, where a single shared viewer page fetches per-commit payload JSONs —
 # walking commits never re-downloads the UI.
 #
-# Triggers: `pull_request` covers PR branches (checks + the results/Langfuse-trace
-# comments); `push` is master-only so we don't double-run every PR commit (a push to
+# Triggers: `pull_request` covers PR branches (checks + the results comment);
+# `push` is master-only so we don't double-run every PR commit (a push to
 # a PR branch already fires pull_request) — the master run also populates the embedding
 # cache that PR runs restore.
 on:
@@ -32,17 +32,13 @@ permissions:
   contents: write        # push the smoke report payload to the gh-pages branch
   pages: write           # ...and deploy the site from this run (workflow-driven Pages)
   id-token: write        # deploy-pages authenticates the deployment via OIDC
-  packages: write        # push/pull the content-addressed sandbox image to GHCR
   checks: write          # publish-unit-test-result-action creates a check run
   pull-requests: write   # ...and posts the smoke results comment on PRs
 
 env:
-  # Hosted production proxy + its Authentik issuer (dual-issuer: Dex humans + Authentik CI).
+  # Hosted proxy, and the OIDC issuer the CI service account signs in to it with.
   PANDA_PROXY_URL: ${{ vars.PANDA_PROXY_URL || 'https://panda-proxy.ethpandaops.io' }}
-  PANDA_PROXY_OIDC_ISSUER: ${{ vars.PANDA_PROXY_OIDC_ISSUER || 'https://authentik.analytics.production.platform.ethpandaops.io/application/o/panda-proxy/' }}
-  # Sandbox image is content-addressed (tag = hash of its build inputs); only built
-  # when those inputs change, and cached in GHCR. See sandbox-image-cleanup.yaml.
-  SANDBOX_IMAGE: ${{ vars.SANDBOX_IMAGE || 'ghcr.io/ethpandaops/panda-sandbox' }}
+  PANDA_PROXY_OIDC_ISSUER: ${{ vars.PANDA_PROXY_OIDC_ISSUER }}
   # Where the gh-pages CI report viewer is served from (eval/ci/ on the gh-pages
   # branch — one shared page that fetches per-commit payload JSONs).
   EVAL_PAGES_URL: ${{ vars.EVAL_PAGES_URL || 'https://ethpandaops.github.io/panda/eval/ci/' }}
@@ -63,9 +59,9 @@ jobs:
       (github.actor != 'dependabot[bot]' &&
       contains(github.event.pull_request.labels.*.name, 'run-smoke'))
     runs-on: ubuntu-latest
-    # Ceiling must fit the worst case the inner timeouts allow: sandbox image
-    # build (~6-8m) + one slow question at --subject-timeout 600s plus its
-    # in-worker retry (~21m total). 20m silently cancelled exactly that case.
+    # Ceiling must fit the worst case the inner timeouts allow: one slow question
+    # at --subject-timeout 600s plus its in-worker retry (~21m total), on top of
+    # setup and a cold server start.
     timeout-minutes: 60
     steps:
       - name: Checkout
@@ -131,7 +127,6 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
-          # Keep in sync with the uv pinned in sandbox/Dockerfile.
           version: "0.13.5"
           enable-cache: true
           prune-cache: true
@@ -153,28 +148,6 @@ jobs:
           npm ci --no-audit --no-fund
           echo "$PWD/node_modules/.bin" >> "$GITHUB_PATH"
 
-      - name: Log in to GHCR (sandbox image cache)
-        run: echo "${{ github.token }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
-
-      - name: Sandbox image (build only if its inputs changed)
-        run: |
-          set -euo pipefail
-          HASH=$(make sandbox-hash)
-          IMG="${SANDBOX_IMAGE}:${HASH}"
-          echo "Sandbox image: $IMG"
-          if docker image inspect "$IMG" >/dev/null 2>&1; then
-            echo "Already present on this runner — no build, no pull."
-          elif docker manifest inspect "$IMG" >/dev/null 2>&1; then
-            echo "In registry — pulling."
-            docker pull "$IMG"
-          else
-            echo "Sandbox inputs changed — building $IMG and publishing it."
-            docker build -t "$IMG" -f sandbox/Dockerfile .
-            docker push "$IMG" || echo "WARNING: push failed (registry creds?); using local image."
-          fi
-          # Name the eval config references.
-          docker tag "$IMG" ethpandaops-panda-sandbox:latest
-
       - name: Mint panda-ci service-account credential
         working-directory: tests/eval
         env:
@@ -188,12 +161,6 @@ jobs:
             host: "0.0.0.0"
             port: 2480
             base_url: "http://127.0.0.1:2480"
-            sandbox_url: "http://127.0.0.1:2480"
-
-          sandbox:
-            backend: docker
-            image: "ethpandaops-panda-sandbox:latest"
-            network: "host"
 
           proxy:
             url: "${PANDA_PROXY_URL}"
@@ -247,6 +214,7 @@ jobs:
           # The subject rides the LiteLLM proxy: zen's deepseek-v4-flash went opt-in
           # provider-side and returns nothing.
           LITELLM_PROXY_URL: ${{ vars.LITELLM_PROXY_URL }}
+          EVAL_SUBJECT: ${{ vars.EVAL_SUBJECT }}
           LITELLM_PROXY_API_KEY: ${{ secrets.LITELLM_PROXY_API_KEY }}
           # promptfoo grades each case's llm-rubric asserts via the judge model on EF
           # inference: a separate gateway from the subject, and a family-distinct (DeepSeek)
@@ -255,22 +223,22 @@ jobs:
           MCP_EVAL_REASONING_EFFORT: high
           MCP_EVAL_OPENCODE_TIMEOUT: "120"
           MCP_EVAL_RUN_LABEL: smoke
-          # Ship traces to the dedicated prod Langfuse (shitpit-backed). Enables when
-          # the LANGFUSE_HOST repo var + keys are set. GitHub auto-sets the GITHUB_*
+          # Ship traces to Langfuse when the LANGFUSE_HOST repo var + keys are set.
+          # GitHub auto-sets the GITHUB_*
           # vars the agent turns into the trace's ci_run_url link.
           MCP_EVAL_LANGFUSE_ENABLED: ${{ vars.LANGFUSE_HOST != '' && 'true' || 'false' }}
           MCP_EVAL_LANGFUSE_HOST: ${{ vars.LANGFUSE_HOST }}
           MCP_EVAL_LANGFUSE_PUBLIC_KEY: ${{ secrets.LANGFUSE_PUBLIC_KEY }}
           MCP_EVAL_LANGFUSE_SECRET_KEY: ${{ secrets.LANGFUSE_SECRET_KEY }}
         run: |
-          # Minimal smoke: one subject, canonical phrasings, k=1 — 4 runs that prove the
-          # pipeline works end to end. The multi-subject / paraphrase / repeat sweeps
+          # Minimal smoke: one subject, canonical phrasings, k=1 — enough runs to prove
+          # the pipeline works end to end. The multi-subject / paraphrase / repeat sweeps
           # belong to the harden loop, not per-commit CI. --concurrency 1: the agent
           # sessions run one at a time, so the gateway sees a single request in
-          # flight and the 4-vCPU runner is not fighting itself for the sandbox.
+          # flight and the 4-vCPU runner is not fighting itself.
           # --min-pass 0.7: this job proves the pipeline works end to end, so it goes red
           # when the harness breaks — no tokens, provider errors, crashes — not when a
-          # rubric-graded agent flubs one of nine questions at k=1. Grading quality is
+          # rubric-graded agent flubs one question at k=1. Grading quality is
           # the harden loop's job. --subject-timeout 600: the 300s
           # default times out healthy-but-slow runs on this runner; slow is measured
           # (and bounded by the job timeout), not crashed. --save-dir reports/run puts
@@ -279,12 +247,12 @@ jobs:
           uv run python -m scripts.eval \
             --tags smoke --no-variations --concurrency 1 \
             --min-pass 0.7 \
-            --subject litellm/starflinger-anthropic:cli \
+            --subject "${EVAL_SUBJECT:?set the EVAL_SUBJECT repository variable}" \
             --subject-timeout 600 \
             --save-dir reports/run \
             --junit reports/junit.xml --json reports/eval.json
 
-      - name: Server log (sandbox / proxy activity)
+      - name: Server log (proxy activity)
         if: always()
         run: |
           echo "===== panda-server log (last 150 lines) ====="
@@ -294,8 +262,6 @@ jobs:
           # needs the server's own view of the run.
           mkdir -p tests/eval/reports
           if [ -f server.log ]; then cp server.log tests/eval/reports/server.log; fi
-          echo "===== docker ps (sandbox containers?) ====="
-          docker ps -a --format '{{.Image}} {{.Status}} {{.Names}}' 2>/dev/null | head || true
 
       # ── interactive report ──────────────────────────────────────────────
       # The same page a release qualification gets, built for this commit and
@@ -353,7 +319,6 @@ jobs:
                 --history-dir "$GITHUB_WORKSPACE/report-history"
                 --baseline "$GITHUB_WORKSPACE/report-baselines/master.json"
                 --baseline "$GITHUB_WORKSPACE/report-baselines/release.json"
-                --langfuse-links reports/langfuse_links.md
                 --out-dir reports/ci)
           [ "$PUBLISH" = "true" ] && ARGS+=(--pages-url "$EVAL_PAGES_URL")
           uv run python -m scripts.ci_report "${ARGS[@]}"
@@ -446,8 +411,8 @@ jobs:
           retention-days: 14
 
       - name: Publish smoke results check
-        # Check run only — the PR comment below carries the results, the report
-        # link, and the trace links in one place.
+        # Check run only — the PR comment below carries the results and the report
+        # link in one place.
         uses: EnricoMi/publish-unit-test-result-action@7622c5bf3d112a72ab4fa3951c2aa5723d8ab92d # v2.25.0
         if: always()
         with:
@@ -455,7 +420,7 @@ jobs:
           check_name: "Eval Smoke"
           comment_mode: "off"
 
-      - name: Comment smoke results (report link + per-question results + traces)
+      - name: Comment smoke results (report link + per-question results)
         if: ${{ always() && github.event_name == 'pull_request' && hashFiles('tests/eval/reports/ci/pr_comment.md') != '' }}
         uses: marocchino/sticky-pull-request-comment@5770ad5eb8f42dd2c4f34da00c94c5381e49af88 # v3.0.5
         with:

@@ -375,7 +375,7 @@ func BuildOverrideMap(fields []OverrideField) map[string]any {
 
 // OverrideField describes a single configurable field for building override maps.
 type OverrideField struct {
-	// Path is the dot-separated config key (e.g., "sandbox.timeout").
+	// Path is the dot-separated config key (e.g., "server.port").
 	Path string
 
 	// Value is the current value (as it should appear in YAML).

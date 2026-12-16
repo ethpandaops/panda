@@ -1,40 +1,36 @@
 devnet_spamoor:
   name: Spamoor Transaction Spammers
-  description: Inspect and drive spamoor transaction spammers on a devnet through the proxy relay
+  description: Inspect and drive spamoor transaction spammers on a devnet through the proxy relay, which acts as you on the devnet
   examples:
     - name: Find devnets with spamoor, assertoor and upgradoor
       description: >-
-        Answer "which devnets run spamoor/assertoor/upgradoor" and whether the relay can
-        reach them (relayed=True means the proxy relays the service)
+        Answer "which devnets run spamoor/assertoor/upgradoor" and whether the proxy
+        relays them for you (relayed means writes and login-only reads work)
       query: |
-        from ethpandaops import devnet
-
-        for net in devnet.list_networks():
-            services = net["extra"]["services"]
-            print(net["name"], {name: svc["relayed"] for name, svc in services.items()})
+        panda devnets services
 
     - name: List spammers on a devnet
       description: >-
         Show every spammer with its scenario and status
-        (0=paused, 1=running, 2=finished, 3=failed)
+        (0=stopped, 1=running, 2=paused)
       query: |
-        from ethpandaops import devnet
+        panda devnets request <network> spamoor GET /api/spammers
 
-        status = {0: "paused", 1: "running", 2: "finished", 3: "failed"}
-        for s in devnet.request("glamsterdam-devnet-8", "spamoor", "GET", "/api/spammers"):
-            print(f"{s['id']:>4}  {status.get(s['status'], s['status']):9} {s['scenario']:20} {s['name']}")
+    - name: Read a spammer's config and logs
+      description: >-
+        Spammer details, effective config and logs need a devnet login; the
+        relay supplies it from your panda login
+      query: |
+        panda devnets request <network> spamoor GET /api/spammer/<id>
+        panda devnets request <network> spamoor GET /api/spammer/<id>/logs
 
     - name: Pause and resume a spammer
       description: >-
         Write example: pause a running spammer, then start it again. Writes
-        run as you and need devnet access (the ethPandaOps team)
+        run as you and need the devnet's spamoor:write grant
       query: |
-        from ethpandaops import devnet
-
-        network, spammer_id = "glamsterdam-devnet-8", 12
-        devnet.request(network, "spamoor", "POST", f"/api/spammer/{spammer_id}/pause")
-        devnet.request(network, "spamoor", "POST", f"/api/spammer/{spammer_id}/start")
-        print(devnet.request(network, "spamoor", "GET", f"/api/spammer/{spammer_id}")["status"])
+        panda devnets request <network> spamoor POST /api/spammer/<id>/pause
+        panda devnets request <network> spamoor POST /api/spammer/<id>/start
 
 devnet_assertoor:
   name: Assertoor Test Runs
@@ -43,32 +39,16 @@ devnet_assertoor:
     - name: Recent assertoor test runs
       description: List assertoor test runs with their outcome on a devnet
       query: |
-        from ethpandaops import devnet
-
-        runs = devnet.request("glamsterdam-devnet-8", "assertoor", "GET", "/api/v1/test_runs")["data"]
-        for run in runs:
-            print(f"{run['run_id']:>4}  {run['status']:9} {run['test_id']}")
+        panda devnets request <network> assertoor GET /api/v1/test_runs
 
     - name: Schedule an assertoor test
       description: >-
         Write example: schedule a registered test by id and poll its status
       query: |
-        import time
-        from ethpandaops import devnet
-
-        network = "glamsterdam-devnet-8"
-        tests = devnet.request(network, "assertoor", "GET", "/api/v1/tests")["data"]
-        test_id = tests[0]["id"]
-
-        run = devnet.request(network, "assertoor", "POST", "/api/v1/test_runs/schedule",
-                             json={"test_id": test_id, "allow_duplicate": False})["data"]
-        for _ in range(10):
-            # /status returns the bare status string as data
-            status = devnet.request(network, "assertoor", "GET", f"/api/v1/test_run/{run['run_id']}/status")["data"]
-            print(status)
-            if status not in ("pending", "running"):
-                break
-            time.sleep(30)
+        panda devnets request <network> assertoor GET /api/v1/tests
+        panda devnets request <network> assertoor POST /api/v1/test_runs/schedule \
+          --data '{"test_id": "<test-id>", "allow_duplicate": false}'
+        panda devnets request <network> assertoor GET /api/v1/test_run/<run-id>/status
 
 devnet_upgradoor:
   name: Upgradoor Image Rollouts
@@ -76,62 +56,33 @@ devnet_upgradoor:
   examples:
     - name: Hosts that still have an image update pending
       description: >-
-        Public read: list the hosts whose running image is behind the tag it
-        follows, with the client image each one runs
+        Public read: every host with the client images it runs and whether
+        an update is pending (updatePending)
       query: |
-        from ethpandaops import devnet
-
-        hosts = devnet.request("pq-devnet-2", "upgradoor", "GET", "/api/v1/public/hosts")["hosts"]
-        for host in hosts:
-            if host.get("updatePending"):
-                print(host["name"], host.get("cl", {}).get("image"), host.get("cl", {}).get("revision"))
+        panda devnets request <network> upgradoor GET /api/v1/public/hosts
 
     - name: Open rollouts and their approval policy
       description: >-
         List the rollouts upgradoor has open, with the team, the container
         kind and whether each waits for approval (policy manual)
       query: |
-        from ethpandaops import devnet
-
-        rollouts = devnet.request("pq-devnet-2", "upgradoor", "GET", "/api/v1/rollouts")
-        for r in rollouts["open"]:
-            print(r["id"], r.get("team", "-"), r.get("containerKind", "-"), r["policy"], r["title"])
+        panda devnets request <network> upgradoor GET /api/v1/rollouts
 
     - name: Approve a rollout that waits under a manual policy
       description: >-
         Write example: resume approves one open rollout, which upgradoor then
         rolls canary first and a few hosts at a time. Writes run as you and
-        need the manage feature on the devnet (the ethPandaOps team, or
-        team_manage for a rollout of your own client)
+        need the manage feature on the devnet
       query: |
-        from ethpandaops import devnet
+        panda devnets request <network> upgradoor POST /api/v1/actions/resume \
+          --data '{"rollout": "<rollout-id>", "reason": "roll the new image"}'
 
-        network, team = "pq-devnet-2", "prysm"
-        rollouts = devnet.request(network, "upgradoor", "GET", "/api/v1/rollouts")["open"]
-        for r in rollouts:
-            if r.get("team") == team and r["policy"] == "manual":
-                devnet.request(network, "upgradoor", "POST", "/api/v1/actions/resume",
-                               json={"rollout": r["id"], "reason": "roll the new image"})
-                print("approved", r["id"], r["title"])
-
-    - name: Let only one client roll automatically, and switch it off again
+    - name: Let only one client roll automatically
       description: >-
         Write example: upgradoor keeps an image policy per client and container
-        kind. With the devnet's default at manual, auto for one client lets
-        only that client's new images roll without approval; manual holds
-        them again and an empty policy returns the client to the default
+        kind. auto lets that client's new images roll without approval, manual
+        holds them, and an empty policy returns it to the kind's default
       query: |
-        from ethpandaops import devnet
-
-        network, client = "pq-devnet-2", "prysm"
-
-        def set_policy(policy, reason):
-            for kind in ("cl", "vc"):
-                devnet.request(network, "upgradoor", "POST", "/api/v1/actions/client-policy",
-                               json={"client": client, "kind": kind, "policy": policy, "reason": reason})
-
-        set_policy("auto", "prysm rolls by itself")
-        settings = devnet.request(network, "upgradoor", "GET", "/api/v1/settings")["settings"]
-        print(settings["policyImage"], settings["policyClients"])
-
-        set_policy("manual", "hold prysm again")
+        panda devnets request <network> upgradoor POST /api/v1/actions/client-policy \
+          --data '{"client": "prysm", "kind": "cl", "policy": "auto", "reason": "prysm rolls by itself"}'
+        panda devnets request <network> upgradoor GET /api/v1/settings

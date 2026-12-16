@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/sirupsen/logrus"
@@ -78,4 +79,89 @@ func TestPrometheusHandlerProxiesViaRewrite(t *testing.T) {
 	assert.Equal(t, "203.0.113.7", got.xff)
 	assert.NotEmpty(t, got.xfProto)
 	assert.NotEmpty(t, got.xfHost)
+}
+
+func TestPrometheusHandlerForwardsOnlyReadEndpoints(t *testing.T) {
+	t.Parallel()
+
+	assertReadEndpoints(t, func(url string) http.Handler {
+		return NewPrometheusHandler(logrus.New(), []PrometheusConfig{{Name: "ds", URL: url}})
+	}, "/prometheus", []readEndpointCase{
+		{method: http.MethodGet, path: "/api/v1/query?query=up", forward: true},
+		{method: http.MethodPost, path: "/api/v1/query", body: "query=up", forward: true},
+		{method: http.MethodGet, path: "/api/v1/query_range?query=up&start=0&end=1&step=1", forward: true},
+		{method: http.MethodPost, path: "/api/v1/query_range", body: "query=up", forward: true},
+		{method: http.MethodGet, path: "/api/v1/series?match[]=up", forward: true},
+		{method: http.MethodPost, path: "/api/v1/series", body: "match[]=up", forward: true},
+		{method: http.MethodGet, path: "/api/v1/labels", forward: true},
+		{method: http.MethodPost, path: "/api/v1/labels", forward: true},
+		{method: http.MethodGet, path: "/api/v1/label/job/values", forward: true},
+		{method: http.MethodGet, path: "/api/v1/metadata", forward: true},
+		{method: http.MethodGet, path: "/api/v1/status/buildinfo", forward: true},
+		{method: http.MethodPost, path: "/api/v1/write", body: "x"},
+		{method: http.MethodPost, path: "/api/v1/otlp/v1/metrics", body: "x"},
+		{method: http.MethodPost, path: "/api/v1/read", body: "x"},
+		{method: http.MethodPost, path: "/api/v1/admin/tsdb/delete_series?match[]=up"},
+		{method: http.MethodPut, path: "/api/v1/admin/tsdb/snapshot"},
+		{method: http.MethodPost, path: "/-/quit"},
+		{method: http.MethodPost, path: "/-/reload"},
+		{method: http.MethodGet, path: "/api/v1/status/config"},
+		{method: http.MethodGet, path: "/api/v1/targets"},
+		{method: http.MethodDelete, path: "/api/v1/query"},
+		{method: http.MethodPut, path: "/api/v1/query"},
+		{method: http.MethodPost, path: "/api/v1/metadata"},
+		{method: http.MethodPost, path: "/api/v1/label/job/values"},
+		{method: http.MethodGet, path: "/api/v1/label/../values"},
+		{method: http.MethodGet, path: "/api/v1/label/a%2Fb/values"},
+		{method: http.MethodGet, path: "/api/v1/query/"},
+		{method: http.MethodGet, path: "/"},
+	})
+}
+
+type readEndpointCase struct {
+	method, path, body string
+	forward            bool
+}
+
+func assertReadEndpoints(t *testing.T, newHandler func(url string) http.Handler, prefix string, cases []readEndpointCase) {
+	t.Helper()
+
+	var mu sync.Mutex
+	var forwarded []string
+
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		forwarded = append(forwarded, r.Method+" "+r.URL.Path)
+		mu.Unlock()
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(backend.Close)
+
+	handler := newHandler(backend.URL)
+
+	for _, tc := range cases {
+		mu.Lock()
+		forwarded = nil
+		mu.Unlock()
+
+		req := httptest.NewRequest(tc.method, prefix+tc.path, strings.NewReader(tc.body))
+		req.Header.Set(DatasourceHeader, "ds")
+		if tc.body != "" {
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		}
+
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+
+		mu.Lock()
+		reached := len(forwarded) > 0
+		mu.Unlock()
+
+		assert.Equal(t, tc.forward, reached, "%s %s", tc.method, tc.path)
+		if tc.forward {
+			assert.Equal(t, http.StatusOK, rec.Code, "%s %s", tc.method, tc.path)
+		} else {
+			assert.Equal(t, http.StatusForbidden, rec.Code, "%s %s", tc.method, tc.path)
+		}
+	}
 }

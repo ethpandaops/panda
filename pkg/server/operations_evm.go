@@ -24,8 +24,8 @@ const faucetClaimTimeout = 12 * time.Minute
 // transaction, which can precede inclusion — so the operation waits for the
 // receipt itself before returning.
 //
-// Each receipt poll batch is deliberately short. Mining already burns most of the caller's
-// budget (sandbox.timeout defaults to 60s). Jobs continue polling within
+// Each receipt poll batch is deliberately short so a waiting caller gets an
+// answer within a typical request timeout. Jobs continue polling within
 // their own lifetime; synchronous compatibility can return an unconfirmed hash.
 const (
 	faucetReceiptTimeout      = 30 * time.Second
@@ -104,7 +104,7 @@ func (s *service) handleEVMFaucet(w http.ResponseWriter, r *http.Request) {
 
 // decodeFaucetRequest validates both synchronous and asynchronous claims.
 func (s *service) decodeFaucetRequest(w http.ResponseWriter, r *http.Request) (string, string, *big.Int, map[string]any, bool) {
-	if s.credentials == nil || !s.credentials.Status().Authenticated {
+	if !s.faucetAuthenticated() {
 		writeAPIError(w, http.StatusUnauthorized,
 			"panda auth required to use the faucet: run 'panda auth login' first")
 
@@ -164,6 +164,10 @@ func (s *service) decodeFaucetRequest(w http.ResponseWriter, r *http.Request) (s
 	}
 
 	return network, address, amountWei, req.Args, true
+}
+
+func (s *service) faucetAuthenticated() bool {
+	return s.delegatedHeaders != nil || (s.credentials != nil && s.credentials.Status().Authenticated)
 }
 
 // awaitFaucetReceipt polls the network's load-balanced execution RPC until the

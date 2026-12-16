@@ -98,12 +98,14 @@ def build_payload(*, record: dict, runs: list[dict], history: list[dict]) -> dic
     """The data the report page renders from: the record, every run enriched with
     its case tags, and the comparison history. Injected into the template by
     ``build_html``, or published as a bare JSON file the template fetches at view
-    time (the gh-pages CI viewer)."""
+    time (the gh-pages CI viewer). The payload is public, so runs drop their trace
+    URLs; those stay in the run's eval.json artifact."""
     meta = _case_meta(record.get("cases", ""))
     enriched = []
     for run in runs:
         m = meta.get(run["id"], {})
-        out = dict(run, tags=m.get("tags", []))
+        out = {k: v for k, v in run.items() if k != "trace_url"}
+        out["tags"] = m.get("tags", [])
         # Older eval.json files predate per-run prompt capture: fall back to the
         # case's canonical wording and say so (paraphrase runs differ from it).
         if not out.get("question"):

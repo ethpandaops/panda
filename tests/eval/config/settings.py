@@ -15,19 +15,24 @@ CODEX_JUDGE_REASONING_EFFORT = "low"
 
 # Default values - single source of truth. Everything else references these; don't
 # re-hardcode the strings at call sites.
-# The subjects rode opencode-go/deepseek-v4-flash until 2026-08, when it went opt-in
-# provider-side and started answering with nothing at all; they ride the LiteLLM proxy
-# (LITELLM_PROXY_URL / LITELLM_PROXY_API_KEY) now.
-DEFAULT_AGENT_MODEL = "litellm/starflinger-anthropic"
 DEFAULT_AGENT_ROUTE = "cli"
-# A subject spec is "<provider>/<model>:<route>".
-DEFAULT_SUBJECT = f"{DEFAULT_AGENT_MODEL}:{DEFAULT_AGENT_ROUTE}"
-# The loop optimizes across every subject listed here, so a harness improvement has to help
-# all of them (it can't overfit to one). Only one for now: the proxy's other chat model is
-# not wanted as a subject, and starflinger-openai currently answers "No fallback model
-# group found". Add a second non-Claude model here when one is available — with a single
-# subject a harness change can pass by suiting one vendor.
-DEFAULT_SUBJECTS = [DEFAULT_SUBJECT]
+# A subject spec is "<provider>/<model>:<route>". Runs without --subject use EVAL_SUBJECT:
+# the model is whatever the deployment's gateway serves, so there is no built-in one.
+# The harden loop optimizes across every subject it is given, so pass more than one
+# --subject to keep a harness change from passing by suiting one vendor.
+SUBJECT_ENVAR = "EVAL_SUBJECT"
+
+
+def default_subjects() -> list[str]:
+    """The subjects to run when none are given on the command line."""
+    subject = os.environ.get(SUBJECT_ENVAR, "").strip()
+    if not subject:
+        raise SystemExit(
+            f"no subject: pass --subject or set {SUBJECT_ENVAR} to a <provider>/<model>:<route> spec"
+        )
+    return [subject]
+
+
 # Judge quality matters more than judge cost: a flaky judge contaminates the harden
 # gates, so the judge must be a reliable rubric-follower AND family-distinct from the
 # subjects (a judge scoring its own family is a self-preference risk — that rules out the
@@ -54,6 +59,9 @@ EF_KEY_ENVAR = "EF_INFERENCE_API_KEY"
 EF_JUDGE_REASONING_EFFORT = "high"
 # promptfoo caps non-OpenAI models at 1024 output tokens, which reasoning exhausts before the verdict.
 EF_JUDGE_MAX_TOKENS = 16384
+# promptfoo retries a judge request that times out 4 times by default, so one stalled
+# request costs five full REQUEST_TIMEOUT_MS windows; one retry is enough.
+JUDGE_MAX_RETRIES = 1
 
 
 def litellm_base_url() -> str:
@@ -92,6 +100,7 @@ def grader_for(model: str) -> dict:
                 "apiBaseUrl": EF_INFERENCE_BASE_URL,
                 "apiKeyEnvar": EF_KEY_ENVAR,
                 "max_tokens": EF_JUDGE_MAX_TOKENS,
+                "maxRetries": JUDGE_MAX_RETRIES,
                 # promptfoo only sends its own reasoning_effort for OpenAI reasoning models.
                 "passthrough": {"reasoning_effort": EF_JUDGE_REASONING_EFFORT},
             },
@@ -107,7 +116,11 @@ def grader_for(model: str) -> dict:
         return {
             "id": f"openai:chat:{spec}",
             "label": f"judge:litellm/{spec}",
-            "config": {"apiBaseUrl": base, "apiKeyEnvar": LITELLM_KEY_ENVAR},
+            "config": {
+                "apiBaseUrl": base,
+                "apiKeyEnvar": LITELLM_KEY_ENVAR,
+                "maxRetries": JUDGE_MAX_RETRIES,
+            },
         }
     if model.startswith("codex/"):
         spec = model[len("codex/") :]
@@ -124,6 +137,7 @@ def grader_for(model: str) -> dict:
         "config": {
             "apiBaseUrl": OPENCODE_ZEN_BASE_URL,
             "apiKeyEnvar": _opencode_key_envar(),
+            "maxRetries": JUDGE_MAX_RETRIES,
             "headers": {
                 "x-opencode-session": OPENCODE_JUDGE_SESSION,
                 "User-Agent": "panda-eval/1.0",
@@ -147,14 +161,14 @@ class EvalSettings(BaseSettings):
 
     # Model under test
     model: str = Field(
-        default=DEFAULT_AGENT_MODEL,
+        default="",
         description="Model under test as an opencode '<provider>/<model>' "
-        "(e.g. litellm/starflinger-anthropic).",
+        "(e.g. litellm/<model>), set from the subject spec.",
     )
     opencode_route: str = Field(
-        default="mcp",
-        description="'mcp' gives opencode panda's MCP server; 'cli' gives it a shell "
-        "+ the built `panda` binary and steers it through the CLI.",
+        default=DEFAULT_AGENT_ROUTE,
+        description="'cli' (the only route) gives opencode a shell + the built `panda` "
+        "binary and steers it through the CLI.",
     )
     opencode_sandbox: bool = Field(
         default=False,

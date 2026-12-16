@@ -32,7 +32,9 @@ type Runtime struct {
 	EIPIndex        *resource.RefreshableEIPIndex
 	SpecsRegistry   *consensusspecs.Registry
 	SpecsIndex      *resource.RefreshableConsensusSpecIndex
+	OperationIndex  *resource.RefreshableOperationIndex
 	embedder        embedding.Embedder
+	operations      []resource.OperationDoc
 
 	// Retained so the background refresher can rebuild every index under a new
 	// embedding model when the proxy's served model changes (the indices are
@@ -63,8 +65,8 @@ type Runtime struct {
 // is unchanged, so polling this often is cheap.
 const exampleRefreshInterval = 5 * time.Minute
 
-// Build creates a new search runtime with example, runbook, EIP, and
-// consensus spec indices.
+// Build creates a new search runtime with example, runbook, EIP, consensus
+// spec and operation indices.
 // Embedding is provided by the proxy's remote embedding service.
 // cacheDir enables a local filesystem cache for embedding vectors when non-empty.
 func Build(
@@ -74,8 +76,9 @@ func Build(
 	proxyService proxy.Service,
 	cacheDir string,
 	specsCfg config.ConsensusSpecsConfig,
+	operations []resource.OperationDoc,
 ) (*Runtime, error) {
-	runtime := &Runtime{stop: make(chan struct{})}
+	runtime := &Runtime{stop: make(chan struct{}), operations: operations}
 	runtime.log = log
 	runtime.moduleRegistry = moduleRegistry
 
@@ -140,6 +143,10 @@ func Build(
 
 	if runtime.SpecsRegistry != nil {
 		runtime.SpecsIndex = resource.NewRefreshableConsensusSpecIndex(nil)
+	}
+
+	if len(operations) > 0 {
+		runtime.OperationIndex = resource.NewRefreshableOperationIndex(nil)
 	}
 
 	// Build the indices now if embedding is already available so search is ready
@@ -415,6 +422,10 @@ func (r *Runtime) reindex(model string, dims int, protocol embedding.Protocol) {
 		r.SpecsIndex.Swap(nil)
 	}
 
+	if r.OperationIndex != nil {
+		r.OperationIndex.Swap(nil)
+	}
+
 	// Track whether every index rebuilt. builtModel only advances on full
 	// success: a partial failure (e.g. a transient proxy timeout on one index)
 	// must leave the model-change guard unsatisfied so the next tick re-enters
@@ -457,6 +468,16 @@ func (r *Runtime) reindex(model string, dims int, protocol embedding.Protocol) {
 			ok = false
 		} else {
 			r.SpecsIndex.Swap(idx)
+		}
+	}
+
+	if r.OperationIndex != nil {
+		if idx, err := resource.NewOperationIndex(r.log, embedder, r.operations); err != nil {
+			r.log.WithError(err).Warn("Re-index: operation index rebuild failed")
+
+			ok = false
+		} else {
+			r.OperationIndex.Swap(idx)
 		}
 	}
 

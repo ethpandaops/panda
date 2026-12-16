@@ -27,32 +27,24 @@ fixes it and why.
 
 ## Running a query
 
-Use the query surface that matches your environment — never reach ClickHouse directly
-with `clickhouse-client`, `curl`, or credentials from the environment.
+Run every query through the `panda` CLI — never reach ClickHouse directly with
+`clickhouse-client`, `curl`, or credentials from the environment:
 
-- **Terminal / CLI worker** — run through the `panda` CLI:
+```
+panda clickhouse query <datasource> "<sql>"
+```
 
-  ```
-  panda clickhouse query <datasource> "<sql>"
-  ```
+Add `--json` for machine-readable rows to pipe into `jq` or your own analysis tools.
+`EXPLAIN <query>` runs the same way. Look up a table's columns rather than guessing:
+`panda schema <datasource> <database> <table>` — hyphenated devnet databases work as
+positional arguments, and unlike a bare `DESCRIBE TABLE` it also prints the
+partition and order keys you must filter on. List a database's tables with
+`panda schema <datasource> <database>` (or ``SHOW TABLES FROM `<network>``` as a
+query). One statement per call — the server rejects multi-statement SQL
+(`Multi-statements are not allowed`); run several calls instead of chaining
+statements with `;`.
 
-  `EXPLAIN <query>` runs the same way. Look up a table's columns rather than guessing:
-  `panda schema <datasource> <database> <table>` — hyphenated devnet databases work as
-  positional arguments, and unlike a bare `DESCRIBE TABLE` it also prints the
-  partition and order keys you must filter on. List a database's tables with
-  `panda schema <datasource> <database>` (or ``SHOW TABLES FROM `<network>``` as a
-  query). One statement per call — the server rejects multi-statement SQL
-  (`Multi-statements are not allowed`); run several calls instead of chaining
-  statements with `;`.
-
-- **Python sandbox (`execute_python`)** — use the `ethpandaops` library:
-
-  ```python
-  from ethpandaops import clickhouse
-  df = clickhouse.query("<datasource>", "<sql>")
-  ```
-
-Both take the same `<datasource>` — a CLUSTER name such as `clickhouse-raw` or
+`<datasource>` is a CLUSTER name such as `clickhouse-raw` or
 `clickhouse-refined`, never a dataset name (`xatu-cbt` and `xatu-raw` are datasets;
 `panda datasets` maps each one to the datasource that holds it). Addressing by cluster:
 
@@ -116,9 +108,9 @@ Using the wrong view silently drops the very rows the question is about.
   `fct_block_canonical`. A `_head` read is not finalized truth.
 - **Coverage before absence.** Refined/CBT tables contain only what the pipeline has
   processed — an empty result can mean "not yet transformed", not "didn't happen".
-  Check `cbt.get_transformation_coverage(network, "{network}.<table>")` before
+  Check `panda cbt coverage <network> <network>.<table>` before
   concluding data is missing, and explain an unprocessed position (dependency bounds,
-  gaps) with `cbt.debug_coverage(network, id, position)`. A 404 from the coverage
+  gaps) with `panda cbt coverage <network> <id> --at <position>`. A 404 from the coverage
   calls means coverage is unavailable — the network may be unregistered with CBT, or
   listed by `cbt networks` yet not serving a coverage API. The 404 says nothing about
   whether refined tables exist: devnets with populated refined databases 404 too, so

@@ -106,7 +106,7 @@ func (u *devnetUpstream) counts() (exchanges, mints, seen int) {
 }
 
 func testIdentity() *DevnetIdentityConfig {
-	return &DevnetIdentityConfig{TokenURL: testTokenURL, ClientID: "devnet-authenticatoor"}
+	return &DevnetIdentityConfig{TokenURL: testTokenURL, ClientID: "devnet-relay"}
 }
 
 func newTestDevnetHandler(cfg DevnetConfig, upstream http.RoundTripper) *DevnetHandler {
@@ -120,6 +120,10 @@ func newTestDevnetHandler(cfg DevnetConfig, upstream http.RoundTripper) *DevnetH
 func serveDevnetAs(h http.Handler, caller, method, target string) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(method, target, nil)
 	if caller != "" {
+		// The proxy hands the verified caller token over in the context and
+		// strips the header; a header that slipped through must still not
+		// reach the service.
+		req = req.WithContext(WithCallerToken(req.Context(), caller))
 		req.Header.Set("Authorization", "Bearer "+caller)
 	}
 
@@ -181,7 +185,7 @@ func TestDevnetHandlerActsAsTheCaller(t *testing.T) {
 	require.Len(t, upstream.exchanges, 1, "the exchanged token is cached per caller")
 	ex := upstream.exchanges[0]
 	assert.Equal(t, "client_credentials", ex.Get("grant_type"))
-	assert.Equal(t, "devnet-authenticatoor", ex.Get("client_id"))
+	assert.Equal(t, "devnet-relay", ex.Get("client_id"))
 	assert.Equal(t, "urn:ietf:params:oauth:client-assertion-type:jwt-bearer", ex.Get("client_assertion_type"))
 	assert.Equal(t, coreCaller, ex.Get("client_assertion"))
 	assert.Equal(t, "openid email profile groups", ex.Get("scope"))

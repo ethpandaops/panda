@@ -1,4 +1,0 @@
-# The hosted Loki datasource has been retired — container logs now live in ClickHouse.
-# See modules/clickhouse/examples.yaml (production_devnet_logs for hosted multi-VM
-# devnets/testnets, devnet_logs for local Kurtosis devnets) and the "debug devnet"
-# runbook. This file is intentionally left without examples.

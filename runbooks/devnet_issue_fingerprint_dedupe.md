@@ -1,15 +1,15 @@
 ---
 name: Fingerprint and Dedupe Devnet Issues
-description: Build a stable fingerprint for an Ethereum devnet issue and decide whether two issues are duplicates, variants of one root cause, or separate — identity that survives restarts, snapshots, and repeated watch runs, and prevents one-issue-per-node inflation. Use when emitting an issue or comparing it against prior issues.
+description: Build a stable fingerprint for an Ethereum devnet issue and decide whether two issues are duplicates, variants of one root cause, or separate — identity that survives restarts, relaunches, and repeated watch runs, and prevents one-issue-per-node inflation. Use when emitting an issue or comparing it against prior issues.
 tags: [devnet, issue, fingerprint, dedupe, identity, triage]
 triggers:
   - are these two devnet issues the same bug
-  - deduplicate issues across watch runs or snapshots
+  - deduplicate issues across watch runs or relaunches
   - same error on many nodes one issue or many
   - stable issue id across devnets
 ---
 
-Owns issue IDENTITY: how to name and compare issues across snapshots, devnets, and
+Owns issue IDENTITY: how to name and compare issues across devnets, relaunches, and
 repeated runs. Called by `runbooks://devnet_issue_collation` and
 `runbooks://devnet_issue_root_cause`; it fills the `fingerprint` block of the issue
 record in `runbooks://devnet_issue_contract`.
@@ -40,7 +40,7 @@ fingerprint:
 
 ## The key
 
-Deterministic and intentionally boring — stable across restarts, sandbox/snapshot ids,
+Deterministic and intentionally boring — stable across restarts, enclave ids,
 timestamps, and repeated runs:
 
 ```text
@@ -58,7 +58,7 @@ v1:<category>:<layer>:<active_fork_or_phase>:<symptom_class>:<scope>:<component_
 - `artifact_signature`: a short stable phrase for the normalized artifact/error shape.
 
 Lowercase, hyphen-separated. Normalize by stripping UUIDs, container ids, ports,
-timestamps, sandbox/snapshot ids, peer ids, per-run numeric suffixes, and validator
+timestamps, enclave ids, peer ids, per-run numeric suffixes, and validator
 indices (unless the validator range itself is the issue).
 
 ## Identity fields
@@ -68,7 +68,7 @@ normalized error text; role + client families (exact versions only when material
 disagreement axis; presence/absence of configured demand, builders, relays, VCs, fork
 features; reproduced root-cause class when available.
 
-Identity excludes (context only): sandbox/snapshot/enclave/container ids; wall-clock
+Identity excludes (context only): enclave/container ids; wall-clock
 timestamps; a node index alone (`cl-3`); ports, localhost URLs, temp paths; one-off log
 ordering; speculation not yet backed by reproduction or trace.
 
@@ -108,7 +108,7 @@ start windows, or client versions/roles with no shared timeline).
 ## Self-Check
 
 Before returning:
-- The key contains no sandbox/snapshot/enclave id, port, timestamp, or raw node index.
+- The key contains no enclave id, port, timestamp, or raw node index.
 - Node/service names appear in evidence, never in identity.
 - Confidence is set per `runbooks://evidence_discipline`, with the capping criterion named.
 - Duplicates preserve the new occurrence; variants name the dimension rather than

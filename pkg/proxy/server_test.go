@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -16,7 +18,11 @@ import (
 	"time"
 
 	"github.com/sirupsen/logrus"
+	logtest "github.com/sirupsen/logrus/hooks/test"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
+	"github.com/ethpandaops/panda/pkg/access"
 	"github.com/ethpandaops/panda/pkg/auth"
 	"github.com/ethpandaops/panda/pkg/proxy/handlers"
 )
@@ -1064,4 +1070,248 @@ func TestServerClickHouseQueryRoutesInNoAuthMode(t *testing.T) {
 	if string(body) != "ok" {
 		t.Fatalf("ClickHouseQuery body = %q, want ok", body)
 	}
+}
+
+func TestServerStripsCallerCredentialsBeforeBackends(t *testing.T) {
+	t.Parallel()
+
+	var mu sync.Mutex
+	seen := map[string]http.Header{}
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		seen[r.URL.Path] = r.Header.Clone()
+		mu.Unlock()
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(backend.Close)
+
+	backendURL, err := url.Parse(backend.URL)
+	require.NoError(t, err)
+
+	port, err := strconv.Atoi(backendURL.Port())
+	require.NoError(t, err)
+
+	cfg := ServerConfig{
+		Auth:       AuthConfig{Mode: AuthModeNone},
+		ClickHouse: []ClickHouseClusterConfig{{BaseDatasourceConfig: BaseDatasourceConfig{Name: "xatu"}, Host: backendURL.Hostname(), Port: port}},
+		Prometheus: []PrometheusInstanceConfig{{BaseDatasourceConfig: BaseDatasourceConfig{Name: "metrics"}, URL: backend.URL}},
+	}
+	cfg.ApplyDefaults()
+
+	srv, err := newServer(logrus.New(), cfg, "http://proxy.test", "18081")
+	require.NoError(t, err)
+
+	for path, datasource := range map[string]string{
+		"/clickhouse/":                     "xatu",
+		"/prometheus/api/v1/query?query=1": "metrics",
+	} {
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		req.Header.Set(handlers.DatasourceHeader, datasource)
+		req.Header.Set("Authorization", "Bearer caller-token")
+		req.Header.Set(DelegationHeader, "caller-assertion")
+
+		rec := httptest.NewRecorder()
+		srv.mux.ServeHTTP(rec, req)
+		require.Equal(t, http.StatusOK, rec.Code, path)
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+
+	require.Len(t, seen, 2)
+	for path, header := range seen {
+		assert.Empty(t, header.Values(DelegationHeader), path)
+		assert.Empty(t, header.Values("Authorization"), path)
+	}
+}
+
+func TestServerStartsWithLegacyLokiConfig(t *testing.T) {
+	t.Parallel()
+
+	path := filepath.Join(t.TempDir(), "proxy-config.yaml")
+	require.NoError(t, os.WriteFile(path, []byte(`
+auth:
+  mode: none
+prometheus:
+  - name: metrics
+    url: http://prometheus:9090
+loki:
+  - name: logs
+    url: http://loki:3100
+    allowed_orgs:
+      - ethpandaops
+`), 0o600))
+
+	cfg, err := LoadServerConfig(path)
+	require.NoError(t, err)
+
+	log, hook := logtest.NewNullLogger()
+	srv, err := newServer(log, *cfg, "http://proxy.test", "18081")
+	require.NoError(t, err)
+
+	var warned bool
+	for _, entry := range hook.AllEntries() {
+		warned = warned || (entry.Level == logrus.WarnLevel && strings.Contains(entry.Message, "loki"))
+	}
+	assert.True(t, warned, "expected a warning about the ignored loki block")
+
+	req := httptest.NewRequest(http.MethodGet, "/loki/loki/api/v1/labels", nil)
+	req.Header.Set(handlers.DatasourceHeader, "logs")
+	rec := httptest.NewRecorder()
+	srv.mux.ServeHTTP(rec, req)
+	assert.Equal(t, http.StatusNotFound, rec.Code)
+}
+
+func TestInfrastructureServesSignedInClientsTheEntriesForTheirGroups(t *testing.T) {
+	t.Parallel()
+
+	idp, idpKey, _ := newTestOIDCProvider(t)
+
+	path := filepath.Join(t.TempDir(), "proxy-config.yaml")
+	require.NoError(t, os.WriteFile(path, []byte(`
+auth:
+  mode: oidc
+  issuers:
+    - issuer_url: `+idp.URL+`
+      client_id: panda-proxy
+prometheus:
+  - name: metrics
+    url: http://prometheus.example.com
+    allowed_orgs: ["*"]
+access:
+  - issuer_url: https://id.example.com/o/people/
+    client_id: people
+    subject_token_issuer_url: https://id.example.com/o/agents/
+    subject_token_client_id: agents
+    scopes: [openid, kubernetes]
+    kubernetes:
+      - {name: eu, server: https://eu.kube.example.com, audience: kubernetes-eu}
+    ssh:
+      ca_url: https://ca.example.com
+      audience: ssh-ca
+      jump: jump@ssh.example.com:2222
+      jump_host_key: ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBQn/FKf5QAQSK8LkK6gs0ElEDGjC5Y6n1m6aao5bUQ4
+  - issuer_url: https://id.example.com/o/staff/
+    client_id: staff
+    groups: [admins, platform]
+    kubernetes:
+      - {name: internal, server: https://internal.kube.example.com, audience: kubernetes-internal}
+  - issuer_url: https://id.example.com/o/nobody/
+    client_id: nobody
+    groups: []
+    kubernetes:
+      - {name: hidden, server: https://hidden.kube.example.com, audience: kubernetes-hidden}
+  - issuer_url: https://id.example.com/o/no-one/
+    client_id: no-one
+    groups:
+    kubernetes:
+      - {name: also-hidden, server: https://also-hidden.kube.example.com, audience: kubernetes-also-hidden}
+`), 0o600))
+
+	cfg, err := LoadServerConfig(path)
+	require.NoError(t, err)
+
+	srv, err := newServer(logrus.New(), *cfg, "http://proxy.test", "18084")
+	require.NoError(t, err)
+	require.NoError(t, srv.authenticator.Start(context.Background()))
+
+	get := func(token string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodGet, "/infrastructure", nil)
+		if token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
+		}
+
+		rec := httptest.NewRecorder()
+		srv.mux.ServeHTTP(rec, req)
+
+		return rec
+	}
+
+	assert.Equal(t, http.StatusUnauthorized, get("").Code, "without a token")
+	assert.Equal(t, http.StatusUnauthorized, get("not-a-jwt").Code, "with a malformed token")
+	assert.Equal(t, http.StatusUnauthorized,
+		get(signedRSATokenWithClaims(t, idpKey, idp.URL, map[string]any{"aud": []string{"another-client"}})).Code,
+		"with a token for another client")
+
+	everyone := `{
+		"issuer_url":"https://id.example.com/o/people/",
+		"client_id":"people",
+		"subject_token_issuer_url":"https://id.example.com/o/agents/",
+		"subject_token_client_id":"agents",
+		"scopes":["openid","kubernetes"],
+		"kubernetes":[{"name":"eu","server":"https://eu.kube.example.com","audience":"kubernetes-eu"}],
+		"ssh":{"ca_url":"https://ca.example.com","audience":"ssh-ca","jump":"jump@ssh.example.com:2222","jump_host_key":"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBQn/FKf5QAQSK8LkK6gs0ElEDGjC5Y6n1m6aao5bUQ4"}
+	}`
+	staff := `{
+		"issuer_url":"https://id.example.com/o/staff/",
+		"client_id":"staff",
+		"kubernetes":[{"name":"internal","server":"https://internal.kube.example.com","audience":"kubernetes-internal"}]
+	}`
+
+	rec := get(signedRSATokenWithClaims(t, idpKey, idp.URL, map[string]any{"groups": []string{"partners"}}))
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	assert.JSONEq(t, `{"access":[`+everyone+`]}`, rec.Body.String(), "a caller in none of the entry's groups")
+
+	rec = get(signedRSATokenWithClaims(t, idpKey, idp.URL, map[string]any{"groups": []string{"partners", "platform"}}))
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	assert.JSONEq(t, `{"access":[`+everyone+`,`+staff+`]}`, rec.Body.String(), "a caller in one of the entry's groups, and never an entry with empty groups")
+
+	req := httptest.NewRequest(http.MethodGet, "/infrastructure", nil)
+	req = req.WithContext(withAuthUser(req.Context(), &AuthUser{
+		Issuer:     idp.URL,
+		Subject:    "person",
+		Groups:     []string{"platform"},
+		Delegation: &Delegation{Client: "agent", Grant: "grant", Permissions: DelegatedPermissions{AllData: true}},
+	}))
+
+	rec = httptest.NewRecorder()
+	srv.handleInfrastructure(rec, req)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	assert.JSONEq(t, `{"access":[]}`, rec.Body.String(), "an agent acting for a person gets no entries")
+}
+
+func TestAccessConfigRejectsUnknownKeys(t *testing.T) {
+	t.Parallel()
+
+	for name, entry := range map[string]string{
+		"misspelled groups": `
+  - issuer_url: https://id.example.com/
+    client_id: people
+    group: [admins]`,
+		"misspelled cluster field": `
+  - issuer_url: https://id.example.com/
+    client_id: people
+    groups: [admins]
+    kubernetes:
+      - {name: eu, server: https://eu.example.com, audience: kubernetes-eu, group: admins}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			path := filepath.Join(t.TempDir(), "proxy-config.yaml")
+			require.NoError(t, os.WriteFile(path, []byte(`
+prometheus:
+  - name: metrics
+    url: http://prometheus.example.com
+access:`+entry+"\n"), 0o600))
+
+			_, err := LoadServerConfig(path)
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "field group not found")
+		})
+	}
+}
+
+func TestAccessConfigRejectsServedCommandsAndIncompleteEntries(t *testing.T) {
+	t.Parallel()
+
+	base := ServerConfig{Prometheus: []PrometheusInstanceConfig{{BaseDatasourceConfig: BaseDatasourceConfig{Name: "metrics"}, URL: "http://prometheus.example.com"}}}
+
+	withCommand := base
+	withCommand.Access = []AccessEntry{{Entry: access.Entry{IssuerURL: "https://id.example.com/", ClientID: "people", SubjectTokenCommand: "workload-id"}}}
+	require.ErrorContains(t, withCommand.Validate(), "access[0].subject_token_command is local only")
+
+	incomplete := base
+	incomplete.Access = []AccessEntry{{Entry: access.Entry{IssuerURL: "https://id.example.com/", ClientID: "people", Kubernetes: []access.Cluster{{Name: "eu", Server: "https://eu.example.com"}}}}}
+	require.ErrorContains(t, incomplete.Validate(), "access[0].kubernetes[0].audience is required")
 }

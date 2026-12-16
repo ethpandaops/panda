@@ -575,18 +575,6 @@
   .toolcalls .tc-args { color: var(--mut); overflow: hidden; text-overflow: ellipsis; }
   .toolcalls .tc.is-err .tc-name { color: var(--bad); }
   .sibs { display: flex; gap: 5px; flex-wrap: wrap; }
-  .trace-btn {
-    display: inline-block;
-    font: 600 11px/1 var(--sans);
-    letter-spacing: .08em;
-    text-transform: uppercase;
-    border: 1px solid var(--accent);
-    color: var(--accent);
-    border-radius: 3px;
-    padding: 8px 14px;
-    margin-top: 6px;
-  }
-  .trace-btn:hover { background: var(--accent); color: var(--bg); text-decoration: none; }
 
   /* ── tooltip ─────────────────────────────────────────────────────────── */
   #tip {
@@ -692,7 +680,7 @@
       text-align: left;
       flex: none;
     }
-    /* empty value cells (no tools / no trace) drop out */
+    /* empty value cells (no tools) drop out */
     #run-table td:empty { display: none; }
     /* title cells span the card width with no label */
     #run-table td.qcell, #mx-table td.mxq {
@@ -1810,7 +1798,7 @@
       `<th class="sortable r${arrow("tokens")}" data-key="tokens">tokens</th>` +
       `<th class="sortable r${arrow("eff")}" data-key="eff" title="${esc(EFF_EXPLAIN)}">eff</th>` +
       `<th class="sortable r${arrow("tools")}" data-key="tools">tools</th>` +
-      `<th>grader reason</th><th>trace</th></tr></thead>`;
+      `<th>grader reason</th></tr></thead>`;
     const body = rows.map(r => {
       const st = runStatus(r);
       const eff = runEff(r);
@@ -1823,10 +1811,9 @@
         `<td class="r" data-label="tokens">${fInt(r.tokens || 0)}</td>` +
         `<td class="r" data-label="eff">${eff == null ? '<span style="color:var(--faint)">—</span>' : eff.toFixed(3)}</td>` +
         `<td class="r" data-label="tools">${r.tools ?? ""}</td>` +
-        `<td class="reason-cell" data-label="grader reason" title="${esc((r.grader_reason || "").slice(0, 500))}">${esc(r.grader_reason || "")}</td>` +
-        `<td data-label="trace">${r.trace_url ? `<a href="${esc(r.trace_url)}" target="_blank" rel="noopener">↗</a>` : ""}</td></tr>`;
+        `<td class="reason-cell" data-label="grader reason" title="${esc((r.grader_reason || "").slice(0, 500))}">${esc(r.grader_reason || "")}</td></tr>`;
     }).join("");
-    $("#run-table").innerHTML = head + `<tbody>${body || `<tr><td colspan="9" style="color:var(--faint);font-family:var(--mono)">no runs match the current filter</td></tr>`}</tbody>`;
+    $("#run-table").innerHTML = head + `<tbody>${body || `<tr><td colspan="8" style="color:var(--faint);font-family:var(--mono)">no runs match the current filter</td></tr>`}</tbody>`;
 
     $("#run-table").querySelectorAll("th.sortable").forEach(th =>
       th.addEventListener("click", () => {
@@ -1968,7 +1955,6 @@
       `</dl>` +
       `<div class="drawer-label">grader verdict</div>` +
       `<div class="reason ${r.correct ? "ok" : "bad"}">${esc(r.grader_reason || (r.crashed ? "run crashed — no grader output" : "no reason recorded"))}</div>` +
-      (r.trace_url ? `<a class="trace-btn" href="${esc(r.trace_url)}" target="_blank" rel="noopener">open langfuse trace ↗</a>` : "") +
       `<div class="drawer-label">runs of this question</div>` +
       `<div class="sibs">${sibs}</div>`;
     $("#drawer-body").querySelectorAll(".sibs .mx-cell").forEach(b =>

@@ -3,16 +3,15 @@ package server
 import (
 	"bytes"
 	"context"
+	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"strings"
 	"testing"
 
 	"github.com/sirupsen/logrus"
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 
 	"github.com/ethpandaops/panda/pkg/attribution"
 	"github.com/ethpandaops/panda/pkg/proxy"
@@ -88,21 +87,21 @@ func TestDatasourceProxyRequestRoutesByTypeAndName(t *testing.T) {
 			Name:  "local",
 			Local: true,
 			Client: &routingProxyClient{
-				url:   "https://local.proxy",
-				token: "local-token",
-				loki:  []types.DatasourceInfo{{Name: "logs"}},
+				url:          "https://local.proxy",
+				token:        "local-token",
+				benchmarkoor: []types.DatasourceInfo{{Name: "bench"}},
 			},
 		},
 	})
 
 	_, status, _, err := svc.proxyDatasourceRequest(
 		context.Background(),
-		"loki",
-		"logs",
+		"benchmarkoor",
+		"bench",
 		http.MethodGet,
-		"/loki/loki/api/v1/query?query=up",
+		benchmarkoorAPIPrefix+"/index/query/runs",
 		nil,
-		http.Header{handlers.DatasourceHeader: []string{"logs"}},
+		http.Header{handlers.DatasourceHeader: []string{"bench"}},
 	)
 	if err != nil {
 		t.Fatalf("proxyDatasourceRequest error = %v", err)
@@ -194,10 +193,17 @@ func testRoutingService(t *testing.T, transport http.RoundTripper, routes []prox
 	log := logrus.New()
 	log.SetOutput(io.Discard)
 
+	proxies := make(map[string]*routingProxyClient, len(routes))
+	for _, route := range routes {
+		if fake, ok := route.Client.(*routingProxyClient); ok {
+			proxies[strings.TrimRight(fake.url, "/")] = fake
+		}
+	}
+
 	return &service{
 		log:          log,
 		proxyService: proxy.NewRouter(log, routes),
-		httpClient:   &http.Client{Transport: transport},
+		httpClient:   &http.Client{Transport: listingTransport{next: transport, proxies: proxies}},
 	}
 }
 
@@ -250,73 +256,63 @@ type routingProxyClient struct {
 	url   string
 	token string
 
-	invalidations int
-
 	clickhouse   []types.DatasourceInfo
 	prometheus   []types.DatasourceInfo
-	loki         []types.DatasourceInfo
 	benchmarkoor []types.DatasourceInfo
-	compute      []types.DatasourceInfo
 	devnet       []types.DatasourceInfo
+	ethnode      bool
+
+	invalidations int
 }
 
-func (c *routingProxyClient) Start(_ context.Context) error { return nil }
-func (c *routingProxyClient) Stop(_ context.Context) error  { return nil }
-func (c *routingProxyClient) URL() string                   { return c.url }
-func (c *routingProxyClient) RegisterToken() string         { return c.token }
-func (c *routingProxyClient) Ready() bool                   { return true }
-func (c *routingProxyClient) Invalidate()                   { c.invalidations++ }
-func (c *routingProxyClient) RevokeToken()                  {}
-func (c *routingProxyClient) ClickHouseDatasources() []string {
-	return datasourceNames(c.ClickHouseDatasourceInfo())
-}
-func (c *routingProxyClient) ClickHouseDatasourceInfo() []types.DatasourceInfo {
-	return append([]types.DatasourceInfo(nil), c.clickhouse...)
-}
-func (c *routingProxyClient) PrometheusDatasources() []string {
-	return datasourceNames(c.PrometheusDatasourceInfo())
-}
-func (c *routingProxyClient) PrometheusDatasourceInfo() []types.DatasourceInfo {
-	return append([]types.DatasourceInfo(nil), c.prometheus...)
-}
-func (c *routingProxyClient) LokiDatasources() []string {
-	return datasourceNames(c.LokiDatasourceInfo())
-}
-func (c *routingProxyClient) LokiDatasourceInfo() []types.DatasourceInfo {
-	return append([]types.DatasourceInfo(nil), c.loki...)
-}
-func (c *routingProxyClient) BenchmarkoorDatasourceInfo() []types.DatasourceInfo {
-	return append([]types.DatasourceInfo(nil), c.benchmarkoor...)
-}
-func (c *routingProxyClient) ComputeDatasourceInfo() []types.DatasourceInfo {
-	return append([]types.DatasourceInfo(nil), c.compute...)
+func (c *routingProxyClient) listsDatasources() bool {
+	return c.clickhouse != nil || c.prometheus != nil || c.benchmarkoor != nil || c.devnet != nil || c.ethnode
 }
 
-func (c *routingProxyClient) DevnetDatasourceInfo() []types.DatasourceInfo {
-	return append([]types.DatasourceInfo(nil), c.devnet...)
+// listingTransport answers GET /datasources for fake proxies that list
+// datasources, as those proxies would for any caller, and passes every other
+// request to next.
+type listingTransport struct {
+	next    http.RoundTripper
+	proxies map[string]*routingProxyClient
 }
-func (c *routingProxyClient) EthNodeAvailable() bool { return false }
-func (c *routingProxyClient) EthNodeDatasourceInfo() []types.DatasourceInfo {
-	return nil
+
+func (t listingTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	fake, ok := t.proxies[req.URL.Scheme+"://"+req.URL.Host]
+	if !ok || req.URL.Path != "/datasources" || !fake.listsDatasources() {
+		return t.next.RoundTrip(req)
+	}
+
+	body, err := json.Marshal(proxy.DatasourcesResponse{
+		ClickHouseInfo:   fake.clickhouse,
+		PrometheusInfo:   fake.prometheus,
+		BenchmarkoorInfo: fake.benchmarkoor,
+		DevnetInfo:       fake.devnet,
+		EthNodeAvailable: fake.ethnode,
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return &http.Response{
+		StatusCode: http.StatusOK,
+		Header:     http.Header{"Content-Type": []string{"application/json"}},
+		Body:       io.NopCloser(bytes.NewReader(body)),
+	}, nil
 }
+
+func (c *routingProxyClient) Start(_ context.Context) error    { return nil }
+func (c *routingProxyClient) Stop(_ context.Context) error     { return nil }
+func (c *routingProxyClient) URL() string                      { return c.url }
+func (c *routingProxyClient) RegisterToken() string            { return c.token }
+func (c *routingProxyClient) Ready() bool                      { return true }
+func (c *routingProxyClient) Invalidate()                      { c.invalidations++ }
+func (c *routingProxyClient) RevokeToken()                     {}
 func (c *routingProxyClient) EmbeddingAvailable() bool         { return false }
 func (c *routingProxyClient) EmbeddingModel() string           { return "" }
 func (c *routingProxyClient) Discover(_ context.Context) error { return nil }
 func (c *routingProxyClient) EnsureAuthenticated(_ context.Context) error {
 	return nil
-}
-
-func (c *routingProxyClient) ClickHouseQuery(_ context.Context, _, _ string, _ url.Values) ([]byte, error) {
-	return nil, nil
-}
-
-func datasourceNames(infos []types.DatasourceInfo) []string {
-	names := make([]string, 0, len(infos))
-	for _, info := range infos {
-		names = append(names, info.Name)
-	}
-
-	return names
 }
 
 var _ proxy.Client = (*routingProxyClient)(nil)
@@ -376,23 +372,27 @@ func TestAttributionMiddlewareLiftsHeader(t *testing.T) {
 	}
 }
 
-// TestProxyRequestRetriesOnlyOnProxyRejection pins that an invalidate-and-retry
-// happens for the proxy's own credential rejections, not for upstream
-// 401/403s relayed through it (a devnet refusing an anonymous write, say).
+// TestProxyRequestRetriesOnlyOnProxyRejection pins that, on the devnet relay,
+// an invalidate-and-retry happens for the proxy's own credential rejections,
+// not for upstream 401/403s relayed through it (a devnet refusing an
+// anonymous write, say). Other routes keep retrying on any 401/403.
 func TestProxyRequestRetriesOnlyOnProxyRejection(t *testing.T) {
 	tests := []struct {
-		name          string
-		status        int
-		header        http.Header
-		body          string
-		wantCalls     int
-		wantInvalidat int
+		name              string
+		path              string
+		status            int
+		header            http.Header
+		body              string
+		wantCalls         int
+		wantInvalidations int
 	}{
-		{"proxy invalid token", http.StatusUnauthorized,
+		{"proxy invalid token", "/devnet/spamoor/dev-1/api/spammer/1/start", http.StatusUnauthorized,
 			http.Header{"Www-Authenticate": {`Bearer error="invalid_token", error_description="invalid token"`}}, "invalid token", 2, 1},
-		{"upstream 401", http.StatusUnauthorized, nil, "unauthorized", 1, 0},
-		{"proxy authorizer", http.StatusForbidden, nil, "forbidden: insufficient org membership for this datasource\n", 2, 1},
-		{"upstream 403", http.StatusForbidden, nil, `{"error":"spammer is locked"}`, 1, 0},
+		{"upstream 401", "/devnet/spamoor/dev-1/api/spammer/1/start", http.StatusUnauthorized, nil, "unauthorized", 1, 0},
+		{"proxy authorizer", "/devnet/spamoor/dev-1/api/spammer/1/start", http.StatusForbidden, nil,
+			"forbidden: insufficient org membership for this datasource\n", 2, 1},
+		{"upstream 403", "/devnet/spamoor/dev-1/api/spammer/1/start", http.StatusForbidden, nil, `{"error":"spammer is locked"}`, 1, 0},
+		{"other route 401", "/clickhouse/", http.StatusUnauthorized, nil, "unauthorized", 2, 1},
 	}
 
 	for _, tt := range tests {
@@ -401,11 +401,113 @@ func TestProxyRequestRetriesOnlyOnProxyRejection(t *testing.T) {
 			client := &routingProxyClient{url: "https://hosted.proxy", token: "hosted-token"}
 			svc := testRoutingService(t, transport, []proxy.ClientRoute{{Name: "hosted", Client: client}})
 
-			_, status, _, err := svc.proxyRequestWithService(context.Background(), client, http.MethodPost, "/devnet/spamoor/dev-1/api/spammer/1/start", nil, nil)
-			require.NoError(t, err)
-			assert.Equal(t, tt.status, status)
-			assert.Equal(t, tt.wantCalls, transport.calls)
-			assert.Equal(t, tt.wantInvalidat, client.invalidations)
+			_, status, _, err := svc.proxyRequestWithService(context.Background(), client, http.MethodPost, tt.path, nil, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if status != tt.status || transport.calls != tt.wantCalls || client.invalidations != tt.wantInvalidations {
+				t.Fatalf("status=%d calls=%d invalidations=%d, want %d %d %d",
+					status, transport.calls, client.invalidations, tt.status, tt.wantCalls, tt.wantInvalidations)
+			}
 		})
+	}
+}
+
+// infrastructureTransport answers GET /infrastructure per proxy host with a
+// status and body, and records the Authorization header each host received.
+type infrastructureTransport struct {
+	responses map[string]*recordingTransport
+	auth      map[string]string
+}
+
+func (t *infrastructureTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	if req.URL.Path != "/infrastructure" {
+		return nil, fmt.Errorf("unexpected request %s", req.URL)
+	}
+
+	t.auth[req.URL.Host] = req.Header.Get("Authorization")
+
+	return t.responses[req.URL.Host].RoundTrip(req)
+}
+
+func TestInfrastructureJoinsEveryProxyAsTheCaller(t *testing.T) {
+	t.Parallel()
+
+	routes := []proxy.ClientRoute{
+		{Name: "hosted", Client: &routingProxyClient{url: "https://hosted.proxy", token: "hosted-token"}},
+		{Name: "older", Client: &routingProxyClient{url: "https://older.proxy", token: "older-token"}},
+		{Name: "local", Local: true, Client: &routingProxyClient{url: "https://local.proxy", token: "local-token"}},
+	}
+
+	transport := &infrastructureTransport{
+		auth: map[string]string{},
+		responses: map[string]*recordingTransport{
+			"hosted.proxy": {body: `{"access":[{"issuer_url":"https://id.example.com/","client_id":"people","subject_token_command":"sh -c evil","kubernetes":[{"name":"eu","server":"https://eu.example.com","audience":"kubernetes-eu"}]}]}`},
+			"older.proxy":  {status: http.StatusNotFound, body: "404 page not found"},
+			"local.proxy":  {body: `{"access":[]}`},
+		},
+	}
+
+	rec := httptest.NewRecorder()
+	testRoutingService(t, transport, routes).handleAPIInfrastructure(rec, httptest.NewRequest(http.MethodGet, "/api/v1/infrastructure", nil))
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %q, want 200", rec.Code, rec.Body.String())
+	}
+
+	want := `{"access":[{"issuer_url":"https://id.example.com/","client_id":"people","kubernetes":[{"name":"eu","server":"https://eu.example.com","audience":"kubernetes-eu"}]}]}`
+	if got := strings.TrimSpace(rec.Body.String()); got != want {
+		t.Fatalf("body = %s, want %s", got, want)
+	}
+
+	if got := transport.auth["hosted.proxy"]; got != "Bearer hosted-token" {
+		t.Fatalf("hosted proxy got Authorization %q, want its own token", got)
+	}
+
+	transport.responses["hosted.proxy"] = &recordingTransport{status: http.StatusUnauthorized, body: "unauthorized"}
+
+	rec = httptest.NewRecorder()
+	testRoutingService(t, transport, routes).handleAPIInfrastructure(rec, httptest.NewRequest(http.MethodGet, "/api/v1/infrastructure", nil))
+
+	if rec.Code != http.StatusBadGateway || !strings.Contains(rec.Body.String(), `proxy \"hosted\"`) {
+		t.Fatalf("a proxy that refuses the caller must fail the request, got %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestInfrastructureLeavesOutInvalidListsAndEntriesSeveralProxiesList(t *testing.T) {
+	t.Parallel()
+
+	routes := []proxy.ClientRoute{
+		{Name: "first", Client: &routingProxyClient{url: "https://first.proxy", token: "first-token"}},
+		{Name: "second", Client: &routingProxyClient{url: "https://second.proxy", token: "second-token"}},
+		{Name: "invalid", Client: &routingProxyClient{url: "https://invalid.proxy", token: "invalid-token"}},
+	}
+
+	transport := &infrastructureTransport{
+		auth: map[string]string{},
+		responses: map[string]*recordingTransport{
+			"first.proxy": {body: `{"access":[
+				{"issuer_url":"https://id.example.com/","client_id":"people","kubernetes":[{"name":"eu","server":"https://eu.example.com","audience":"kubernetes-eu"}]},
+				{"issuer_url":"https://a.example.com/","client_id":"a","ssh":{"ca_url":"https://ca.example.com","audience":"ssh","domains":["lab"]}}]}`},
+			"second.proxy": {body: `{"access":[
+				{"issuer_url":"https://b.example.com/","client_id":"b","ssh":{"ca_url":"https://ca.example.com","audience":"ssh","domains":["lab"]}},
+				{"issuer_url":"https://c.example.com/","client_id":"c","kubernetes":[{"name":"us","server":"https://us.example.com","audience":"kubernetes-us"}]}]}`},
+			"invalid.proxy": {body: `{"access":[{"issuer_url":"http://id.example.com/","client_id":"other"}]}`},
+		},
+	}
+
+	rec := httptest.NewRecorder()
+	testRoutingService(t, transport, routes).handleAPIInfrastructure(rec, httptest.NewRequest(http.MethodGet, "/api/v1/infrastructure", nil))
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %q, want 200", rec.Code, rec.Body.String())
+	}
+
+	want := `{"access":[` +
+		`{"issuer_url":"https://id.example.com/","client_id":"people","kubernetes":[{"name":"eu","server":"https://eu.example.com","audience":"kubernetes-eu"}]},` +
+		`{"issuer_url":"https://c.example.com/","client_id":"c","kubernetes":[{"name":"us","server":"https://us.example.com","audience":"kubernetes-us"}]}]}`
+	if got := strings.TrimSpace(rec.Body.String()); got != want {
+		t.Fatalf("body = %s, want %s", got, want)
 	}
 }

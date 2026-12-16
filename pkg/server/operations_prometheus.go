@@ -14,7 +14,7 @@ import (
 func (s *service) handlePrometheusOperation(operationID string, w http.ResponseWriter, r *http.Request) bool {
 	switch operationID {
 	case "prometheus.list_datasources":
-		s.handlePrometheusListDatasources(w)
+		s.handlePrometheusListDatasources(w, r)
 	case "prometheus.query":
 		s.handlePrometheusQuery(w, r, false)
 	case "prometheus.query_range":
@@ -30,9 +30,15 @@ func (s *service) handlePrometheusOperation(operationID string, w http.ResponseW
 	return true
 }
 
-func (s *service) handlePrometheusListDatasources(w http.ResponseWriter) {
+func (s *service) handlePrometheusListDatasources(w http.ResponseWriter, r *http.Request) {
+	view, err := s.view(r.Context())
+	if err != nil {
+		writeAPIError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+
 	items := make([]listItem, 0)
-	for _, info := range s.proxyService.PrometheusDatasourceInfo() {
+	for _, info := range view.ofType("prometheus") {
 		items = append(items, listItem{
 			Name:        info.Name,
 			Description: info.Description,

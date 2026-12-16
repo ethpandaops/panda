@@ -11,7 +11,7 @@ triggers:
 Owns synthesis of a runnable ethereum-package args file that models a public devnet
 locally. Consumes the Output of `runbooks://public_devnet_context` (network id,
 inventory, fork/blob schedule, images); the file it emits feeds
-`runbooks://kurtosis_devnet` or `runbooks://panda_compute_kurtosis_lifecycle`.
+`runbooks://kurtosis_devnet`.
 
 ## Inputs
 Required: grounded public-devnet context (`runbooks://public_devnet_context`).
@@ -50,8 +50,7 @@ handed directly to `kurtosis run --args-file`. Emit the file, not a prose plan.
    host bind mounts, or host PID namespace) additionally requires the LAUNCH to opt in
    with `kurtosis run --privileged` (this runbook owns that trigger list) — record it
    in the output's `launch_requirements` so the launcher
-   (`runbooks://kurtosis_devnet` or `runbooks://panda_compute_kurtosis_lifecycle`)
-   sees it.
+   (`runbooks://kurtosis_devnet`) sees it.
 6. **Validate (best-effort):** `--dry-run` proves the args parse and render — record
    it as exactly that, and read the rendered plan for Starlark errors rather than
    trusting the exit code alone. A dry-run still creates an (empty) enclave; remove it

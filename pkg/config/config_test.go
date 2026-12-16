@@ -16,8 +16,6 @@ func TestLoadPromotesSingularProxyToProxies(t *testing.T) {
 	path := writeConfig(t, `
 server:
   base_url: "http://localhost:2480"
-sandbox:
-  image: "test-image:latest"
 proxy:
   url: "http://hosted.example:18081/"
   auth:
@@ -44,8 +42,6 @@ func TestLoadProxiesListSetsPrimaryCompatibilityProxy(t *testing.T) {
 	path := writeConfig(t, `
 server:
   base_url: "http://localhost:2480"
-sandbox:
-  image: "test-image:latest"
 proxies:
   - name: hosted
     url: "https://proxy.example/"
@@ -74,8 +70,6 @@ func TestLoadRejectsSingularAndPluralProxyConfig(t *testing.T) {
 	path := writeConfig(t, `
 server:
   base_url: "http://localhost:2480"
-sandbox:
-  image: "test-image:latest"
 proxy:
   url: "http://hosted.example:18081"
 proxies:
@@ -86,6 +80,23 @@ proxies:
 	_, err := Load(path)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), `cannot set both "proxy" and "proxies"; use one or the other`)
+}
+
+func TestLoadClientReadsAnEmptyFileAsDefaults(t *testing.T) {
+	t.Parallel()
+
+	for name, content := range map[string]string{
+		"empty":         "",
+		"comments only": "# nothing here yet\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			cfg, err := LoadClient(writeConfig(t, content))
+			require.NoError(t, err)
+			assert.Equal(t, "http://localhost:2480", cfg.ServerURL())
+		})
+	}
 }
 
 func TestLoadClientPromotesSingularProxyToProxies(t *testing.T) {
@@ -160,8 +171,6 @@ func TestLoadLocalProxyDefaults(t *testing.T) {
 	path := writeConfig(t, `
 server:
   base_url: "http://localhost:2480"
-sandbox:
-  image: "test-image:latest"
 proxy:
   url: "http://hosted.example:18081"
 `)
@@ -189,8 +198,6 @@ func TestLoadLocalProxyClickHouseOverride(t *testing.T) {
 	path := writeConfig(t, `
 server:
   base_url: "http://localhost:2480"
-sandbox:
-  image: "test-image:latest"
 proxy:
   url: "http://hosted.example:18081"
 local_proxy:
@@ -233,8 +240,6 @@ func TestLoadRejectsDuplicateProxyNames(t *testing.T) {
 	path := writeConfig(t, `
 server:
   base_url: "http://localhost:2480"
-sandbox:
-  image: "test-image:latest"
 proxies:
   - name: hosted
     url: "https://one.example"
@@ -283,8 +288,6 @@ func TestLoadRejectsInvalidLocalProxyClickHouse(t *testing.T) {
 			path := writeConfig(t, `
 server:
   base_url: "http://localhost:2480"
-sandbox:
-  image: "test-image:latest"
 proxy:
   url: "http://hosted.example:18081"
 local_proxy:
@@ -298,120 +301,86 @@ local_proxy:
 	}
 }
 
-func TestLoadAllowsNoneBackendWithoutImage(t *testing.T) {
+func TestLoadIgnoresSandboxKeys(t *testing.T) {
 	t.Parallel()
 
 	path := writeConfig(t, `
 server:
   base_url: "http://localhost:2480"
-sandbox:
-  backend: none
-proxy:
-  url: "http://hosted.example:18081"
-`)
-
-	cfg, err := Load(path)
-	require.NoError(t, err)
-	assert.Equal(t, "none", cfg.Sandbox.Backend)
-	assert.Empty(t, cfg.Sandbox.Image)
-}
-
-func TestLoadAllowsNoneBackendWithImageSet(t *testing.T) {
-	t.Parallel()
-
-	path := writeConfig(t, `
-server:
-  base_url: "http://localhost:2480"
-sandbox:
-  backend: none
-  image: "ethpandaops-panda-sandbox:latest"
-proxy:
-  url: "http://hosted.example:18081"
-`)
-
-	cfg, err := Load(path)
-	require.NoError(t, err)
-	assert.Equal(t, "none", cfg.Sandbox.Backend)
-	assert.Equal(t, "ethpandaops-panda-sandbox:latest", cfg.Sandbox.Image)
-}
-
-func TestLoadRequiresImageForDockerBackend(t *testing.T) {
-	t.Parallel()
-
-	path := writeConfig(t, `
-server:
-  base_url: "http://localhost:2480"
-sandbox:
-  backend: docker
-proxy:
-  url: "http://hosted.example:18081"
-`)
-
-	_, err := Load(path)
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "sandbox.image is required")
-}
-
-func TestRuntimeSocketPathOnlyForDirectBackend(t *testing.T) {
-	t.Parallel()
-
-	for _, backend := range []string{"docker", "gvisor", "none", ""} {
-		assert.Empty(t, SandboxConfig{Backend: backend}.RuntimeSocketPath(),
-			"backend %q must not use a runtime socket", backend)
-	}
-
-	got := SandboxConfig{Backend: SandboxBackendDirect}.RuntimeSocketPath()
-	assert.Equal(t, filepath.Join(os.TempDir(), defaultRuntimeSocketName), got)
-
-	custom := SandboxConfig{Backend: SandboxBackendDirect, RuntimeSocket: "/run/panda/api.sock"}
-	assert.Equal(t, "/run/panda/api.sock", custom.RuntimeSocketPath())
-}
-
-func TestWorkspaceRootDefaultAndOverride(t *testing.T) {
-	t.Parallel()
-
-	assert.Equal(t, filepath.Join(os.TempDir(), defaultWorkspaceDirName),
-		SandboxConfig{Backend: SandboxBackendDirect}.WorkspaceRoot())
-
-	custom := SandboxConfig{Backend: SandboxBackendDirect, WorkspaceDir: "/var/lib/panda/ws"}
-	assert.Equal(t, "/var/lib/panda/ws", custom.WorkspaceRoot())
-}
-
-func TestDirectBackendRequiresExecIDs(t *testing.T) {
-	t.Parallel()
-
-	path := writeConfig(t, `
-server:
-  base_url: "http://localhost:2480"
+  sandbox_url: "http://panda-server:2480"
 sandbox:
   backend: direct
-proxy:
-  url: "http://hosted.example:18081"
-`)
-
-	_, err := Load(path)
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "exec_uid")
-}
-
-func TestDirectBackendAllowedWithExecIDsAndNoImage(t *testing.T) {
-	t.Parallel()
-
-	path := writeConfig(t, `
-server:
-  base_url: "http://localhost:2480"
-sandbox:
-  backend: direct
-  exec_uid: 65534
-  exec_gid: 65534
+  image: "ethpandaops/panda:sandbox-0.42.0"
+  exec_uid: 0
+  sessions:
+    enabled: true
+    ttl: 30m
+storage:
+  base_dir: "/data/storage"
 proxy:
   url: "http://hosted.example:18081"
 `)
 
 	cfg, err := Load(path)
 	require.NoError(t, err)
-	assert.Equal(t, "direct", cfg.Sandbox.Backend)
-	assert.Empty(t, cfg.Sandbox.Image)
+	assert.Equal(t, []string{"sandbox", "server.sandbox_url", "storage.base_dir"}, cfg.IgnoredKeys())
+
+	merged, err := LoadWithUserOverrides(path)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"sandbox", "server.sandbox_url", "storage.base_dir"}, merged.IgnoredKeys())
+
+	clean, err := Load(writeConfig(t, `
+proxy:
+  url: "http://hosted.example:18081"
+`))
+	require.NoError(t, err)
+	assert.Empty(t, clean.IgnoredKeys())
+}
+
+func TestLoadHostedDisablesLocalProxyByDefault(t *testing.T) {
+	t.Parallel()
+
+	cfg, err := Load(writeConfig(t, `
+proxy:
+  url: "https://proxy.example.com"
+  delegation_audience: "panda-proxy"
+hosted:
+  base_url: "https://panda.example.com"
+`))
+	require.NoError(t, err)
+
+	assert.False(t, cfg.LocalProxy.IsEnabled())
+}
+
+func TestLoadRejectsLocalProxyInHostedMode(t *testing.T) {
+	t.Parallel()
+
+	_, err := Load(writeConfig(t, `
+proxy:
+  url: "https://proxy.example.com"
+  delegation_audience: "panda-proxy"
+local_proxy:
+  enabled: true
+hosted:
+  base_url: "https://panda.example.com"
+`))
+	require.ErrorContains(t, err, "local_proxy cannot be enabled together with hosted")
+}
+
+func TestLoadHostedRequiresTheFirstProxysDelegationAudience(t *testing.T) {
+	t.Parallel()
+
+	_, err := Load(writeConfig(t, `
+proxies:
+  - name: plain
+    url: "https://plain.example.com"
+  - name: delegated
+    url: "https://proxy.example.com"
+    delegation_audience: "panda-proxy"
+hosted:
+  base_url: "https://panda.example.com"
+`))
+	require.ErrorContains(t, err, "proxies[0].delegation_audience is required with hosted")
 }
 
 func writeConfig(t *testing.T, content string) string {

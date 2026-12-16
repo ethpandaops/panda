@@ -34,7 +34,7 @@ func TestDevnetServicesConfigValidate(t *testing.T) {
 	identity := func(mutate func(*DevnetIdentityConfig)) *DevnetIdentityConfig {
 		id := &DevnetIdentityConfig{
 			TokenURL: "https://authentik.example/application/o/token/",
-			ClientID: "devnet-authenticatoor",
+			ClientID: "devnet-relay",
 		}
 		if mutate != nil {
 			mutate(id)
@@ -99,19 +99,19 @@ func TestDevnetServicesAloneIsAValidProxyConfig(t *testing.T) {
 
 	cfg.DevnetServices.Identity = &DevnetIdentityConfig{
 		TokenURL:               "https://authentik.example/application/o/token/",
-		ClientID:               "devnet-authenticatoor",
+		ClientID:               "devnet-relay",
 		AuthenticatoorProvider: "authentik",
 	}
 	require.NoError(t, cfg.Validate())
 	assert.Equal(t, &handlers.DevnetIdentityConfig{
 		TokenURL:               "https://authentik.example/application/o/token/",
-		ClientID:               "devnet-authenticatoor",
+		ClientID:               "devnet-relay",
 		AuthenticatoorProvider: "authentik",
 	}, cfg.ToDevnetHandlerConfig().Identity)
 }
 
 func TestAuthorizerGatesDevnetServiceFromPath(t *testing.T) {
-	a := NewAuthorizer(logrus.New(), devnetTestConfig())
+	a := newTestAuthorizer(t, logrus.New(), devnetTestConfig())
 	next := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusTeapot) })
 	mw := a.Middleware()(next)
 
@@ -126,6 +126,7 @@ func TestAuthorizerGatesDevnetServiceFromPath(t *testing.T) {
 		{"outsider denied spamoor", "/devnet/spamoor/dev-1/api/spammers", "spamoor", []string{"sigp"}, http.StatusForbidden},
 		{"header cannot unlock another service", "/devnet/spamoor/dev-1/api/spammers", "assertoor", []string{"sigp"}, http.StatusForbidden},
 		{"assertoor open to every authenticated user", "/devnet/assertoor/dev-1/api/v1/tests", "", []string{"sigp"}, http.StatusTeapot},
+		{"a service that is not relayed is denied", "/devnet/ethnode/dev-1/api/x", "", []string{"ethpandaops:Core"}, http.StatusForbidden},
 	}
 
 	for _, tt := range tests {
@@ -178,11 +179,89 @@ func TestDevnetDatasourcesAdvertAndFilter(t *testing.T) {
 func TestAuthorizerDeniesDevnetServiceWithoutAllowedOrgs(t *testing.T) {
 	cfg := devnetTestConfig()
 	cfg.DevnetServices.Services = []BaseDatasourceConfig{{Name: "spamoor"}}
-	mw := NewAuthorizer(logrus.New(), cfg).Middleware()(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	mw := newTestAuthorizer(t, logrus.New(), cfg).Middleware()(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusTeapot)
 	}))
 
 	rec := httptest.NewRecorder()
 	mw.ServeHTTP(rec, requestWithProxyUser(http.MethodGet, "/devnet/spamoor/dev-1/api/spammers", []string{"ethpandaops:Core"}))
 	assert.Equal(t, http.StatusForbidden, rec.Code)
+}
+
+// TestDevnetServiceIsAFeatureForPolicies pins that a relayed service is the
+// Cedar resource Feature::"<service>" (action use), so operators can grant it
+// with authorization.policies instead of allowed_orgs.
+func TestDevnetServiceIsAFeatureForPolicies(t *testing.T) {
+	cfg := devnetTestConfig()
+	cfg.DevnetServices.Services = []BaseDatasourceConfig{{Name: "spamoor"}}
+	cfg.Authorization.Policies = `permit (principal in Group::"spammers", action == Action::"use", resource == Feature::"spamoor");`
+
+	mw := newTestAuthorizer(t, logrus.New(), cfg).Middleware()(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusTeapot)
+	}))
+
+	for groups, want := range map[string]int{"spammers": http.StatusTeapot, "sigp": http.StatusForbidden} {
+		rec := httptest.NewRecorder()
+		mw.ServeHTTP(rec, requestWithProxyUser(http.MethodPost, "/devnet/spamoor/dev-1/api/spammer/1/pause", []string{groups}))
+		assert.Equal(t, want, rec.Code, groups)
+	}
+}
+
+// TestDevnetRelayIsNotDelegable pins that an agent acting for a person cannot
+// use the relay, whatever it was granted: the relay writes on devnets as the
+// person.
+func TestDevnetRelayIsNotDelegable(t *testing.T) {
+	cfg := devnetTestConfig()
+	cfg.DevnetServices.Services = []BaseDatasourceConfig{{Name: "spamoor", AllowedOrgs: []string{AllowAllAuthenticated}}}
+
+	mw := newTestAuthorizer(t, logrus.New(), cfg).Middleware()(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusTeapot)
+	}))
+
+	agent := &AuthUser{Issuer: "https://issuer.example", Subject: "s", Username: "s", Groups: []string{"ethpandaops:Core"},
+		Delegation: &Delegation{Client: "agent", Grant: "g", Permissions: DelegatedPermissions{
+			AllData: true, Features: []string{"spamoor", FeatureEthNode, FeatureFaucet, FeatureUploads},
+		}}}
+
+	req := httptest.NewRequest(http.MethodGet, "/devnet/spamoor/dev-1/api/spammers", nil)
+	req = req.WithContext(withAuthUser(req.Context(), agent))
+
+	rec := httptest.NewRecorder()
+	mw.ServeHTTP(rec, req)
+	assert.Equal(t, http.StatusForbidden, rec.Code)
+
+	person := *agent
+	person.Delegation = nil
+	req = req.WithContext(withAuthUser(req.Context(), &person))
+
+	rec = httptest.NewRecorder()
+	mw.ServeHTTP(rec, req)
+	assert.Equal(t, http.StatusTeapot, rec.Code, "the person themselves may use it")
+}
+
+// TestStripCallerCredentialsHandsTheTokenOnlyToTheRelay pins that the caller's
+// verified bearer reaches the devnet handler in the request context, and no
+// other route, while the Authorization header is stripped everywhere.
+func TestStripCallerCredentialsHandsTheTokenOnlyToTheRelay(t *testing.T) {
+	var seenHeader string
+
+	var seenToken bool
+
+	h := stripCallerCredentials(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		seenHeader = r.Header.Get("Authorization")
+		seenToken = handlers.CallerTokenInContext(r.Context())
+	}))
+
+	for path, want := range map[string]bool{
+		"/devnet/spamoor/dev-1/api/spammers": true,
+		"/prometheus/api/v1/query":           false,
+		"/devnetx/spamoor/dev-1/api":         false,
+	} {
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		req.Header.Set("Authorization", "Bearer caller-jwt")
+		h.ServeHTTP(httptest.NewRecorder(), req)
+
+		assert.Empty(t, seenHeader, path)
+		assert.Equal(t, want, seenToken, path)
+	}
 }

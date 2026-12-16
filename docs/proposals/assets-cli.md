@@ -108,8 +108,6 @@ An R2 writer key scoped RW to just the target bucket + the 1-year lifecycle rule
 ## Deliberately out of scope
 
 - `list` / `get` / `rm` — the URL is the receipt; download is `curl`.
-- Sandbox Python API (`assets.publish(fig)`) — natural next step, surfaced
-  through `execute_python` (never a 4th MCP tool).
 - Persisting private previews across sessions (they're intentionally ephemeral).
 
 ## Open decision

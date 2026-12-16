@@ -19,17 +19,13 @@ import (
 	"github.com/ethpandaops/panda/pkg/cartographoor"
 	"github.com/ethpandaops/panda/pkg/config"
 	"github.com/ethpandaops/panda/pkg/consensusspecs"
-	"github.com/ethpandaops/panda/pkg/execsvc"
+	"github.com/ethpandaops/panda/pkg/hosted"
 	"github.com/ethpandaops/panda/pkg/module"
 	"github.com/ethpandaops/panda/pkg/observability"
 	"github.com/ethpandaops/panda/pkg/proxy"
 	"github.com/ethpandaops/panda/pkg/resource"
 	"github.com/ethpandaops/panda/pkg/searchsvc"
 	"github.com/ethpandaops/panda/pkg/serverapi"
-	"github.com/ethpandaops/panda/pkg/storage"
-	"github.com/ethpandaops/panda/pkg/surface"
-	"github.com/ethpandaops/panda/pkg/tokenstore"
-	"github.com/ethpandaops/panda/pkg/tool"
 	"github.com/ethpandaops/panda/runbooks"
 )
 
@@ -45,12 +41,9 @@ type Service interface {
 type service struct {
 	log                  logrus.FieldLogger
 	cfg                  config.ServerConfig
-	toolRegistry         tool.Registry
 	resourceRegistry     resource.Registry
 	searchService        *searchsvc.Service
-	execService          *execsvc.Service
 	proxyService         proxy.Service
-	storageService       storage.Service
 	uploads              *uploadStore
 	moduleRegistry       *module.Registry
 	cartographoorClient  cartographoor.CartographoorClient
@@ -58,15 +51,12 @@ type service struct {
 	runbookRegistry      *runbooks.Registry
 	proxyAuthMetadata    *serverapi.ProxyAuthMetadataResponse
 	credentials          *credentialController
-	runtimeTokens        *tokenstore.Store
 	cleanup              func(context.Context) error
 	httpClient           *http.Client
 	mcpServer            *mcpserver.MCPServer
 	sseServer            *mcpserver.SSEServer
 	streamableHTTPServer *mcpserver.StreamableHTTPServer
 	httpServer           *http.Server
-	runtimeSocketPath    string
-	runtimeSocketServer  *http.Server
 	mu                   sync.Mutex
 	done                 chan struct{}
 	running              bool
@@ -76,38 +66,39 @@ type service struct {
 
 	blockArchiveCacheOnce         sync.Once
 	blockArchiveNetworksCacheInst *blockArchiveNetworksCache
+
+	hosted           *hosted.Service
+	delegatedHeaders func(ctx context.Context, audience string) (http.Header, error)
+	// delegationAudiences maps the URL of each proxy that accepts agents to
+	// the audience its delegation assertions carry.
+	delegationAudiences map[string]string
+
+	views callerViews
+
+	operationIndex operationSimilarity
 }
 
 // NewService creates a new MCP server service.
 func NewService(
 	log logrus.FieldLogger,
 	cfg config.ServerConfig,
-	toolRegistry tool.Registry,
 	resourceRegistry resource.Registry,
 	searchSvc *searchsvc.Service,
-	execSvc *execsvc.Service,
 	proxySvc proxy.Service,
-	storageSvc storage.Service,
 	moduleReg *module.Registry,
 	cartographoorClient cartographoor.CartographoorClient,
 	specsReg *consensusspecs.Registry,
 	runbookReg *runbooks.Registry,
 	proxyAuthMetadata *serverapi.ProxyAuthMetadataResponse,
 	credentials *credentialController,
-	runtimeTokens *tokenstore.Store,
-	runtimeSocketPath string,
 	cleanup func(context.Context) error,
 ) Service {
 	return &service{
 		log:                 log.WithField("component", "server"),
 		cfg:                 cfg,
-		runtimeSocketPath:   runtimeSocketPath,
-		toolRegistry:        toolRegistry,
 		resourceRegistry:    resourceRegistry,
 		searchService:       searchSvc,
-		execService:         execSvc,
 		proxyService:        proxySvc,
-		storageService:      storageSvc,
 		uploads:             newUploadStore(),
 		moduleRegistry:      moduleReg,
 		cartographoorClient: cartographoorClient,
@@ -115,7 +106,6 @@ func NewService(
 		runbookRegistry:     runbookReg,
 		proxyAuthMetadata:   proxyAuthMetadata,
 		credentials:         credentials,
-		runtimeTokens:       runtimeTokens,
 		cleanup:             cleanup,
 		httpClient:          &http.Client{Transport: &version.Transport{}, Timeout: 0},
 		done:                make(chan struct{}),
@@ -136,20 +126,7 @@ func (s *service) Start(ctx context.Context) error {
 
 	s.log.WithField("version", version.Version).Info("Starting MCP server")
 
-	// Create the MCP server
-	s.mcpServer = mcpserver.NewMCPServer(
-		"ethpandaops-panda",
-		version.Version,
-		mcpserver.WithToolCapabilities(true),
-		mcpserver.WithResourceCapabilities(true, true),
-		mcpserver.WithLogging(),
-	)
-
-	// Register tools
-	s.registerTools()
-
-	// Register resources
-	s.registerResources()
+	s.buildLocalMCP()
 
 	// Free idle upload previews for the server's lifetime.
 	go s.uploads.sweeper(s.done)
@@ -203,24 +180,18 @@ func (s *service) Stop() error {
 		}
 	}
 
-	if s.runtimeTokens != nil {
-		s.runtimeTokens.Stop()
-	}
-
 	s.log.Info("MCP server stopped")
 
 	return nil
 }
 
-// registerTools registers all tools with the MCP server.
-func (s *service) registerTools() {
-	for _, def := range s.toolRegistry.Definitions() {
-		s.log.WithField("tool", def.Tool.Name).Debug("Registering tool with MCP server")
+func (s *service) buildLocalMCP() {
+	s.mcpServer = s.newAgentMCPServer(localAgentCaller,
+		mcpserver.WithResourceCapabilities(true, true),
+		mcpserver.WithLogging(),
+	)
 
-		// Wrap the handler to add metrics
-		handler := s.wrapToolHandler(def.Tool.Name, def.Handler)
-		s.mcpServer.AddTool(def.Tool, handler)
-	}
+	s.registerResources()
 }
 
 // registerResources registers all resources with the MCP server.
@@ -247,7 +218,7 @@ func (s *service) registerResources() {
 }
 
 // wrapToolHandler wraps a tool handler with metrics.
-func (s *service) wrapToolHandler(toolName string, handler tool.Handler) mcpserver.ToolHandlerFunc {
+func (s *service) wrapToolHandler(toolName string, handler mcpserver.ToolHandlerFunc) mcpserver.ToolHandlerFunc {
 	return func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		startTime := time.Now()
 
@@ -272,7 +243,7 @@ func (s *service) wrapToolHandler(toolName string, handler tool.Handler) mcpserv
 // createResourceHandler creates a resource handler for a static resource.
 func (s *service) createResourceHandler(uri string) mcpserver.ResourceHandlerFunc {
 	return func(ctx context.Context, req mcp.ReadResourceRequest) ([]mcp.ResourceContents, error) {
-		content, mimeType, err := s.resourceRegistry.Read(ctx, uri, surface.MCP)
+		content, mimeType, err := s.resourceRegistry.Read(ctx, uri)
 		if err != nil {
 			return nil, s.resourceReadError(uri, err)
 		}
@@ -290,7 +261,7 @@ func (s *service) createResourceHandler(uri string) mcpserver.ResourceHandlerFun
 // createResourceTemplateHandler creates a handler for template resources.
 func (s *service) createResourceTemplateHandler() mcpserver.ResourceTemplateHandlerFunc {
 	return func(ctx context.Context, req mcp.ReadResourceRequest) ([]mcp.ResourceContents, error) {
-		content, mimeType, err := s.resourceRegistry.Read(ctx, req.Params.URI, surface.MCP)
+		content, mimeType, err := s.resourceRegistry.Read(ctx, req.Params.URI)
 		if err != nil {
 			return nil, s.resourceReadError(req.Params.URI, err)
 		}
@@ -327,29 +298,13 @@ func (s *service) runHTTP(ctx context.Context) error {
 
 	s.log.WithField("address", addr).Info("Running MCP server with HTTP transport (SSE + streamable-http)")
 
-	// Create SSE server.
-	sseOpts := []mcpserver.SSEOption{
-		mcpserver.WithKeepAlive(true),
+	var handler http.Handler
+
+	if s.hosted != nil {
+		handler = s.buildHostedHandler()
+	} else {
+		handler = s.buildLocalHandler()
 	}
-
-	if s.cfg.BaseURL != "" {
-		sseOpts = append(sseOpts, mcpserver.WithBaseURL(s.cfg.BaseURL))
-	}
-
-	s.sseServer = mcpserver.NewSSEServer(s.mcpServer, sseOpts...)
-
-	// Create streamable-http server.
-	s.streamableHTTPServer = mcpserver.NewStreamableHTTPServer(s.mcpServer)
-
-	// Mount both transports on the same handler.
-	handler := s.buildHTTPHandler(map[string]http.Handler{
-		"/sse":       s.sseServer,
-		"/sse/*":     s.sseServer,
-		"/message":   s.sseServer,
-		"/message/*": s.sseServer,
-		"/mcp":       s.streamableHTTPServer,
-		"/mcp/*":     s.streamableHTTPServer,
-	})
 
 	s.httpServer = &http.Server{
 		Addr:              addr,
@@ -363,16 +318,6 @@ func (s *service) runHTTP(ctx context.Context) error {
 	go func() {
 		errCh <- s.httpServer.ListenAndServe()
 	}()
-
-	// The direct backend's sandbox has no network route, so serve the same handler
-	// over a unix socket (fail-closed: a broken socket aborts startup).
-	if s.runtimeSocketPath != "" {
-		if err := s.serveRuntimeSocket(handler); err != nil {
-			return fmt.Errorf("serving runtime socket: %w", err)
-		}
-
-		defer s.stopRuntimeSocket()
-	}
 
 	observability.ActiveConnections.Inc()
 	defer observability.ActiveConnections.Dec()
@@ -392,6 +337,33 @@ func (s *service) runHTTP(ctx context.Context) error {
 
 		return nil
 	}
+}
+
+func (s *service) buildLocalHandler() http.Handler {
+	sseOpts := []mcpserver.SSEOption{
+		mcpserver.WithKeepAlive(true),
+	}
+
+	if s.cfg.BaseURL != "" {
+		sseOpts = append(sseOpts, mcpserver.WithBaseURL(s.cfg.BaseURL))
+	}
+
+	s.sseServer = mcpserver.NewSSEServer(s.mcpServer, sseOpts...)
+
+	// Create streamable-http server.
+	s.streamableHTTPServer = mcpserver.NewStreamableHTTPServer(s.mcpServer)
+
+	streamable := serveSkills(agentSkills, s.streamableHTTPServer)
+
+	// Mount both transports on the same handler.
+	return s.buildHTTPHandler(map[string]http.Handler{
+		"/sse":       s.sseServer,
+		"/sse/*":     s.sseServer,
+		"/message":   s.sseServer,
+		"/message/*": s.sseServer,
+		"/mcp":       streamable,
+		"/mcp/*":     streamable,
+	})
 }
 
 // buildHTTPHandler creates an HTTP handler with health, API, and MCP routes.
@@ -427,6 +399,7 @@ func (s *service) buildHTTPHandler(routes map[string]http.Handler) http.Handler 
 	if s.cfg.UploadsEnabled() {
 		r.Get("/u/{id}", s.handleUploadPreviewPage)
 		r.Get("/u/{id}/raw", s.handleUploadServeRaw)
+		r.Put("/upload/{token}", s.handleUploadLink)
 	}
 
 	s.mountAPIRoutes(r)

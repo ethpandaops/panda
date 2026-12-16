@@ -34,15 +34,16 @@ Handoff shape (values illustrative):
 ```yaml
 first_bad: { kind: block, value: "0xab12…", at: "slot 4711 / 2026-07-01T10:42:07Z" }   # kind: slot|block|epoch|log|rpc|test|service-state
 evidence:
-  - { source: tracoor, ref: "tracoor.list_beacon_bad_blocks('<network>', after='2026-07-01T10:00Z', before='2026-07-01T11:00Z')", at: "slot 4711", detail: "rejected by lighthouse (beacon_implementation), root 0xab12…" }
+  - { source: tracoor, ref: "panda tracoor bad-blocks <network> --after 2026-07-01T10:00:00Z --before 2026-07-01T11:00:00Z", at: "slot 4711", detail: "rejected by lighthouse (beacon_implementation), root 0xab12…" }
 ```
 
 ## Procedure
 
-Python is a shape to adapt — substitute network and window.
+Commands are a shape to adapt — substitute network and window. Add `--json` to a
+listing to pipe it into `jq` for grouping and sorting.
 
 1. **Confirm the network is registered.** Not every network has a Tracoor instance —
-   list them first (`tracoor.list_networks()`). An unregistered network fails every
+   list them first (`panda tracoor networks`). An unregistered network fails every
    call with `HTTP 404: unknown network`; one 404 answers for the whole network, so
    do not re-probe per artifact kind. Record the invalid-artifact lane as
    UNAVAILABLE — not as zero rejections — and fall back to client validation errors
@@ -51,22 +52,21 @@ Python is a shape to adapt — substitute network and window.
 2. **Count before listing.** Establish the scale of EVERY artifact kind in the
    window first — zero in one kind says nothing about the others:
 
-   ```python
-   from ethpandaops import tracoor
-   w = dict(after="<iso>", before="<iso>")
-   n_blocks = tracoor.count_beacon_bad_blocks("<network>", **w)
-   n_blobs  = tracoor.count_beacon_bad_blobs("<network>", **w)
-   n_exec   = tracoor.count_execution_bad_blocks("<network>", **w)
+   ```bash
+   panda tracoor bad-blocks <network> --after <rfc3339> --before <rfc3339> --count
+   panda tracoor bad-blobs <network> --after <rfc3339> --before <rfc3339> --count
+   panda tracoor bad-execution-blocks <network> --after <rfc3339> --before <rfc3339> --count
    ```
 
    Zero rejected artifacts is a finding: the incident evidence lies elsewhere
    (missed production, network partition) — return to
    `runbooks://debug_ethereum_network`'s branch table.
 
-3. **List each artifact kind in the window** — beacon bad blocks, bad blobs (by
-   `block_root` + `index`), execution bad blocks. Record per artifact: slot or block
-   number, root/hash, the rejecting node, and the rejecting implementation
-   (`beacon_implementation` / `execution_implementation`).
+3. **List each artifact kind in the window** — the same three commands without
+   `--count` (raise `--limit` above the count; the default is 100): beacon bad
+   blocks, bad blobs (by `block_root` + `index`), execution bad blocks. Record per
+   artifact: slot or block number, root/hash, the rejecting node, and the rejecting
+   implementation (`beacon_implementation` / `execution_implementation`).
 
 4. **Map rejections to clients.** Group by implementation: one client family
    rejecting what others accept points at that family's validation path (or everyone
@@ -96,7 +96,7 @@ Python is a shape to adapt — substitute network and window.
   spec rule or cross-client agreement.
 - **Absence is bounded.** Tracoor records what its connected nodes captured; an empty
   window means no capture by those nodes, not that no invalid artifact existed.
-- Every listed artifact keeps its re-derivable ref (the exact tracoor call + window).
+- Every listed artifact keeps its re-derivable ref (the exact `panda tracoor` command + window).
 
 ## Self-Check
 

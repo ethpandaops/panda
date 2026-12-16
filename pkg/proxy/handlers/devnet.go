@@ -551,15 +551,40 @@ func refusal(reason string) devnetCred {
 	return devnetCred{refused: reason, expires: time.Now().Add(devnetRefusalTTL)}
 }
 
-// callerToken returns the caller's bearer token, already verified by the
-// proxy's authenticator.
-func callerToken(r *http.Request) string {
-	scheme, token, ok := strings.Cut(r.Header.Get("Authorization"), " ")
+type callerTokenKey struct{}
+
+// WithCallerToken carries the caller's verified bearer token to the devnet
+// handler. The proxy strips the Authorization header before any handler runs,
+// so the token travels in the request context, and only for /devnet requests.
+func WithCallerToken(ctx context.Context, token string) context.Context {
+	return context.WithValue(ctx, callerTokenKey{}, token)
+}
+
+// CallerTokenFromHeader returns the bearer token of an Authorization header
+// value, or "" when it is not a bearer credential.
+func CallerTokenFromHeader(value string) string {
+	scheme, token, ok := strings.Cut(value, " ")
 	if !ok || !strings.EqualFold(scheme, "Bearer") {
 		return ""
 	}
 
 	return strings.TrimSpace(token)
+}
+
+// CallerTokenInContext reports whether ctx carries a caller token for the
+// relay.
+func CallerTokenInContext(ctx context.Context) bool {
+	token, _ := ctx.Value(callerTokenKey{}).(string)
+
+	return token != ""
+}
+
+// callerToken returns the caller's bearer token, already verified by the
+// proxy's authenticator.
+func callerToken(r *http.Request) string {
+	token, _ := r.Context().Value(callerTokenKey{}).(string)
+
+	return token
 }
 
 // tokenKey keys caches by a digest so raw caller tokens are not map keys.

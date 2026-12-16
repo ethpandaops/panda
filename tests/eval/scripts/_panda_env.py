@@ -5,20 +5,17 @@ the candidate source as a LOCAL server on a scratch port, so a proposal can be m
 and measured without touching your real (docker) stack:
 
   - scratch config = your ~/.config/panda/config.yaml with a few overrides:
-      port/base_url -> scratch port; sandbox_url -> host.docker.internal (so the docker
-      sandbox containers call back to the host server); sandbox.image -> the locally
-      built image; storage/cache -> dirs OUTSIDE the repo (so the loop's git-revert/clean
-      never wipes them, and the embedding cache persists -> ~7s warm restarts, offline).
-  - apply() rebuilds only what the proposal touched (go build for Go, make docker-sandbox
-    for the Python sandbox API) and restarts the server only when the Go binary changed
-    (a sandbox image rebuild is picked up live on the next execute, no restart needed).
+      port/base_url -> scratch port; cache -> a dir OUTSIDE the repo (so the loop's
+      git-revert/clean never wipes it, and the embedding cache persists -> ~7s warm
+      restarts, offline).
+  - apply() rebuilds the Go binaries and restarts the server, so what's live always
+    matches the working tree.
 
 Datasources come from the hosted proxy in your config, which a local server reaches fine.
 """
 
 from __future__ import annotations
 
-import json
 import os
 import shutil
 import subprocess
@@ -41,32 +38,12 @@ def write_scratch_config(port: int, *, source: Path | None = None) -> Path:
     cfg = yaml.safe_load(source.read_text()) or {}
 
     cache = HARDEN_HOME / "cache"
-    storage = HARDEN_HOME / "storage"
-    shared = HARDEN_HOME / "shared"
-    for d in (cache, storage, shared):
-        d.mkdir(parents=True, exist_ok=True)
+    cache.mkdir(parents=True, exist_ok=True)
 
     cfg.setdefault("server", {})
     cfg["server"]["port"] = port
     cfg["server"]["base_url"] = f"http://localhost:{port}"
-    cfg["server"]["sandbox_url"] = f"http://host.docker.internal:{port}"
-    sb = cfg.setdefault("sandbox", {})
-    sb["image"] = "ethpandaops-panda-sandbox:latest"
-    sb["network"] = "ethpandaops-panda-harden"
-    sb["host_shared_path"] = str(shared)
-    # Eval runs many agents at once (questions x phrasings x subjects, -j concurrent).
-    # Primary cleanup is per-test and owner-scoped (provider.py tears down each worker's
-    # sessions when its test finishes). This short TTL is only a BACKSTOP for crashed or
-    # missed workers: the server's idle reaper (pkg/sandbox/session.go) self-reaps a leaked
-    # session once it's idle past the TTL. 5m is comfortably longer than any inter-turn gap
-    # in a multi-turn run (an actively-used session's lastUsed is bumped per call and is
-    # never reaped mid-execution), yet far shorter than the 30m default. With both the
-    # per-test delete and the reaper, the cap no longer needs to be huge — 100 sits well
-    # above run concurrency (~24) plus a TTL-window backlog.
-    sessions = sb.setdefault("sessions", {})
-    sessions["ttl"] = "5m"
-    sessions["max_sessions"] = 100
-    cfg["storage"] = {"base_dir": str(storage), "cache_dir": str(cache)}
+    cfg["storage"] = {"cache_dir": str(cache)}
     cfg.setdefault("observability", {})["metrics_enabled"] = False
 
     out = HARDEN_HOME / "config.yaml"
@@ -93,7 +70,6 @@ class ScratchServer:
 
     def stop(self) -> None:
         if self._proc and self._proc.poll() is None:
-            purge_sessions(self.port)  # tear down sandbox containers before the server dies
             self._proc.terminate()
             try:
                 self._proc.wait(timeout=10)
@@ -128,56 +104,18 @@ class ScratchServer:
         raise RuntimeError(f"scratch server not ready within {self.ready_timeout:.0f}s")
 
 
-def purge_sessions(port: int) -> int:
-    """Destroy all remaining sandbox sessions on the SCRATCH server, called only as it
-    shuts down — its containers would otherwise outlive it as orphans (the server's idle
-    reaper handles the during-run case via TTL; this is the final sweep of a dying server,
-    never a server anyone else uses). Best-effort: a dead/unreachable server just means
-    nothing to purge."""
-    base = f"http://localhost:{port}/api/v1/sessions"
-    try:
-        with urllib.request.urlopen(base, timeout=10) as r:  # noqa: S310
-            sessions = (json.loads(r.read().decode()) or {}).get("sessions") or []
-    except Exception:  # noqa: BLE001 - server gone -> nothing to purge
-        return 0
-    purged = 0
-    for s in sessions:
-        sid = s.get("session_id")
-        if not sid:
-            continue
-        req = urllib.request.Request(f"{base}/{sid}", method="DELETE")  # noqa: S310
-        try:
-            with urllib.request.urlopen(req, timeout=10):  # noqa: S310
-                purged += 1
-        except Exception:  # noqa: BLE001 - already gone is fine
-            continue
-    if purged:
-        _log.info(f"[cyan]sandbox[/cyan] purged {purged} session(s)")
-    return purged
-
-
-def _sandbox_hash(repo: str) -> str:
-    """The repo's own content hash of everything baked into the sandbox image."""
-    return subprocess.run(
-        ["./scripts/sandbox-hash.sh"], cwd=repo, text=True, capture_output=True, check=True
-    ).stdout.strip()
-
-
 def make_apply(server: ScratchServer, *, sandbox: bool = False):
     """Build the loop's apply(): make the CURRENT working tree live.
 
     Always rebuilds the Go binaries (incremental, ~instant when unchanged) and restarts
     the server (~7s warm), so what's deployed always matches the tree — including after a
-    git revert, which a "diff vs HEAD" check would miss. The sandbox image is rebuilt only
-    when its content hash changes (the repo's sandbox-hash.sh), since that build is the
-    only slow step.
+    git revert, which a "diff vs HEAD" check would miss.
 
     When ``sandbox`` (the subject runs in a container), each rebuild also re-cross-compiles
     the candidate linux ``panda`` the container mounts, so the sandboxed agent always uses
     the current CLI.
     """
     repo = server.repo_dir
-    state = {"sandbox_hash": None}
 
     def apply() -> None:
         _log.info("[cyan]build[/cyan] go build panda-server")
@@ -189,11 +127,6 @@ def make_apply(server: ScratchServer, *, sandbox: bool = False):
         if sandbox:
             _log.info("[cyan]build[/cyan] cross-compiling linux panda (sandbox)")
             cross_build_panda_linux(repo)
-        h = _sandbox_hash(repo)
-        if h != state["sandbox_hash"]:
-            _log.info("[cyan]build[/cyan] make docker-sandbox (slow on first build)")
-            _run(["make", "docker-sandbox"], repo)
-            state["sandbox_hash"] = h
         _log.info(f"[cyan]server[/cyan] starting on :{server.port} (waiting for /health)")
         server.start()
         _log.info(f"[green]server[/green] ready on :{server.port}")

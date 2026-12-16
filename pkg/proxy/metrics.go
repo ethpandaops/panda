@@ -204,12 +204,6 @@ func (s *server) metricsDatasourceLabel(dsType, candidate string) string {
 				return candidate
 			}
 		}
-	case "loki":
-		for _, cfg := range s.cfg.Loki {
-			if cfg.Name == candidate {
-				return candidate
-			}
-		}
 	case "devnet":
 		if s.cfg.DevnetServices != nil {
 			for _, svc := range s.cfg.DevnetServices.Services {
@@ -278,24 +272,26 @@ func extractDatasourceType(path string) string {
 		return "clickhouse"
 	case "prometheus":
 		return "prometheus"
-	case "loki":
-		return "loki"
 	case "beacon", "execution":
 		return "ethnode"
 	case "benchmarkoor":
 		return "benchmarkoor"
-	case "compute":
-		return "compute"
-	case "devnet":
-		return "devnet"
 	case "github":
 		return "github"
+	case "workflows":
+		return "workflows"
 	case "uploads":
 		return "uploads"
 	case "faucet":
 		return "faucet"
+	case "devnet":
+		return "devnet"
 	case "datasources":
 		return "datasources"
+	case "access":
+		return "access"
+	case "infrastructure":
+		return "infrastructure"
 	case "embed":
 		return "embed"
 	default:

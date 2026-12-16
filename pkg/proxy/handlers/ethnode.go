@@ -169,7 +169,7 @@ func (h *EthNodeHandler) getOrCreateProxy(host string) *httputil.ReverseProxy {
 		pr.SetURL(targetURL)
 		pr.SetXForwarded()
 
-		// Remove the sandbox's Authorization header (Bearer token).
+		// Remove the caller's Authorization header (Bearer token).
 		pr.Out.Header.Del("Authorization")
 
 		// Add basic auth credentials.

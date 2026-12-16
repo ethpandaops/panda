@@ -246,10 +246,8 @@ func (d *configDisplay) showEditModal(p *configParam, onSave func()) {
 
 	accept := func(textToCheck string, lastChar rune) bool {
 		switch p.Type {
-		case paramInt, paramPort:
+		case paramPort:
 			return lastChar >= '0' && lastChar <= '9'
-		case paramFloat:
-			return (lastChar >= '0' && lastChar <= '9') || lastChar == '.'
 		default:
 			return true
 		}

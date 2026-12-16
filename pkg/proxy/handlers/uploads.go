@@ -188,44 +188,45 @@ func (h *UploadsHandler) handlePut(w http.ResponseWriter, r *http.Request) {
 		contentType = "application/octet-stream"
 	}
 
-	key := prefix + hex.EncodeToString(hasher.Sum(nil))[:6] + "/" + name
+	key := prefix + hex.EncodeToString(hasher.Sum(nil)) + "/" + name
 
-	// Identical bytes map to the same key, so a re-publish keeps the existing
-	// owner — or lack of one: ownerless legacy objects must not be adoptable.
-	uploader, exists := uploaderFrom(r.Context()), false
-	if info, err := h.client.StatObject(r.Context(), h.cfg.Bucket, key, minio.StatObjectOptions{}); err == nil {
-		uploader, exists = info.UserMetadata[uploaderMetaKey], true
-	} else if minio.ToErrorResponse(err).Code != "NoSuchKey" {
+	// The key holds the full digest, so an object already at it has these
+	// exact bytes. It is never written again: the first publisher stays its
+	// owner, and an ownerless legacy object cannot be adopted.
+	if published, err := h.publishedWithSize(r, key, size); err != nil {
 		h.fail(w, http.StatusBadGateway, "checking object", err)
 		return
-	}
-
-	// Single-part so R2 evaluates If-None-Match atomically (it does not for
-	// multipart); objects are capped well below R2's 5 GiB single-PUT limit.
-	opts := minio.PutObjectOptions{ContentType: contentType, DisableMultipart: true}
-	if uploader != "" {
-		opts.UserMetadata = map[string]string{uploaderMetaKey: uploader}
-	}
-	// A first publish only creates: of two concurrent first publishes, the
-	// later one must not overwrite the earlier one's ownership.
-	if !exists {
+	} else if !published {
+		// Single-part so R2 evaluates If-None-Match atomically (it does not
+		// for multipart); objects are capped well below R2's 5 GiB single-PUT
+		// limit.
+		opts := minio.PutObjectOptions{ContentType: contentType, DisableMultipart: true}
 		opts.SetMatchETagExcept("*")
-	}
-	// Types a browser would execute in the bucket origin (HTML, SVG, JS) are
-	// forced to download — defuses phishing/XSS on a public bucket while charts,
-	// PDFs and text render inline. The one exception is text/html when RenderHTML
-	// is on: the operator has confirmed the Cloudflare CSP-sandbox rule, so HTML
-	// diagnostics can render inside that opaque origin instead of downloading.
-	if h.forceDownload(contentType) {
-		opts.ContentDisposition = fmt.Sprintf("attachment; filename=%q", name)
-	}
 
-	// Losing the create race is success: the key is content-addressed, so the
-	// winner stored these exact bytes under this name.
-	if _, err := h.client.PutObject(r.Context(), h.cfg.Bucket, key, tmp, size, opts); err != nil &&
-		(exists || minio.ToErrorResponse(err).StatusCode != http.StatusPreconditionFailed) {
-		h.fail(w, http.StatusBadGateway, "putting object", err)
-		return
+		if uploader := uploaderFrom(r.Context()); uploader != "" {
+			opts.UserMetadata = map[string]string{uploaderMetaKey: uploader}
+		}
+		// Types a browser would execute in the bucket origin (HTML, SVG, JS)
+		// are forced to download — defuses phishing/XSS on a public bucket
+		// while charts, PDFs and text render inline. The one exception is
+		// text/html when RenderHTML is on: the operator has confirmed the
+		// Cloudflare CSP-sandbox rule, so HTML diagnostics can render inside
+		// that opaque origin instead of downloading.
+		if h.forceDownload(contentType) {
+			opts.ContentDisposition = fmt.Sprintf("attachment; filename=%q", name)
+		}
+
+		if _, err := h.client.PutObject(r.Context(), h.cfg.Bucket, key, tmp, size, opts); err != nil {
+			if minio.ToErrorResponse(err).StatusCode != http.StatusPreconditionFailed {
+				h.fail(w, http.StatusBadGateway, "putting object", err)
+				return
+			}
+
+			if published, err := h.publishedWithSize(r, key, size); err != nil || !published {
+				h.fail(w, http.StatusBadGateway, "checking object after a concurrent publish", err)
+				return
+			}
+		}
 	}
 
 	w.Header().Set("Content-Type", "application/json")
@@ -235,6 +236,25 @@ func (h *UploadsHandler) handlePut(w http.ResponseWriter, r *http.Request) {
 		Size:        size,
 		ContentType: contentType,
 	})
+}
+
+// publishedWithSize reports whether key already holds an object, and fails
+// when that object's size differs from size.
+func (h *UploadsHandler) publishedWithSize(r *http.Request, key string, size int64) (bool, error) {
+	info, err := h.client.StatObject(r.Context(), h.cfg.Bucket, key, minio.StatObjectOptions{})
+	if err != nil {
+		if minio.ToErrorResponse(err).Code == "NoSuchKey" {
+			return false, nil
+		}
+
+		return false, err
+	}
+
+	if info.Size != size {
+		return false, fmt.Errorf("object %s holds %d bytes, not %d", key, info.Size, size)
+	}
+
+	return true, nil
 }
 
 // deletableKey reports whether a key sits under one of the prefixes this

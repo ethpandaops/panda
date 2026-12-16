@@ -45,14 +45,15 @@ var upgradeCmd = &cobra.Command{
 	GroupID: groupSetup,
 	Use:     "upgrade",
 	Short:   "Upgrade panda CLI and server to the latest version",
-	Long: `Upgrade the panda CLI binary, server container, sandbox container,
-and docker-compose configuration to the latest release.
+	Long: `Upgrade the panda CLI binary, server container, and docker-compose
+configuration to the latest release.
 
 By default, upgrades everything. Use flags to limit scope:
-  panda upgrade               # upgrade CLI + server + sandbox
+  panda upgrade               # upgrade CLI + server
   panda upgrade --cli-only    # only upgrade the CLI binary
-  panda upgrade --server-only # only upgrade server/sandbox containers
+  panda upgrade --server-only # only upgrade the server container
   panda upgrade --pre-release # accept pre-release builds (release candidates)`,
+	Args: noArgs,
 	RunE: runUpgrade,
 }
 
@@ -119,19 +120,7 @@ func runUpgrade(cmd *cobra.Command, _ []string) error {
 		}
 
 		fmt.Printf("  Server container:  pull %s\n", serverImageForVersion(targetVersion))
-		fmt.Printf("  Sandbox container: pull %s\n", sandboxImageForVersion(targetVersion))
 		fmt.Println("  Docker Compose:    regenerate (pinned to this version)")
-
-		if outcome, current, err := pinSandboxImageInConfig(targetVersion, true); err == nil {
-			switch outcome {
-			case sandboxPinUpdated:
-				fmt.Printf("  Server config:     pin sandbox image (%s -> %s)\n",
-					current, sandboxImageForVersion(targetVersion))
-			case sandboxPinCustomImage:
-				fmt.Printf("  Server config:     keep custom sandbox image (%s)\n", current)
-			case sandboxPinAlreadyPinned, sandboxPinNotApplicable:
-			}
-		}
 	}
 
 	fmt.Println()
@@ -230,17 +219,29 @@ func downloadAndReplaceBinary(ctx context.Context, release *github.Release) erro
 	return nil
 }
 
-// upgradeServer regenerates the compose file, pulls images, and restarts.
+// upgradeServer regenerates the compose file, pulls images, and restarts. It
+// first moves a proxy login the proxy no longer uses onto the one it
+// advertises, so the restarted server loads it.
 func upgradeServer(ctx context.Context) error {
+	migration, migrationErr := migrateProxyLogin(ctx)
+	switch {
+	case migrationErr == nil:
+		recordLoginCheck()
+	case !errors.Is(migrationErr, errProxyLoginUnknown):
+		recordLoginCheck()
+		warnLoginMigrationFailed(migrationErr)
+	}
+
+	if migration != nil {
+		migration.printSummary()
+		fmt.Println()
+	}
+
 	fmt.Println("Regenerating docker-compose.yaml...")
 
 	if err := regenerateComposeFile(); err != nil {
 		return err
 	}
-
-	// The compose file pins the server image, but sandbox.image lives in the
-	// server config — pin it too so sessions run this release's sandbox.
-	pinSandboxImage()
 
 	compose := resolveComposeFile()
 
@@ -250,20 +251,22 @@ func upgradeServer(ctx context.Context) error {
 		return err
 	}
 
-	fmt.Println("Pulling sandbox image...")
-
-	if err := pullSandboxImage(ctx); err != nil {
-		fmt.Fprintf(os.Stderr, "Warning: failed to pull sandbox image: %v\n", err)
-	}
-
 	fmt.Println("Restarting server...")
 
-	return runComposeAndWait(
+	if err := runComposeAndWait(
 		ctx,
 		compose,
-		[]string{"up", "-d"},
+		[]string{"up", "-d", "--force-recreate"},
 		defaultServerHealthWaitTimeout,
-	)
+	); err != nil {
+		return err
+	}
+
+	if migration != nil {
+		migration.signIn(ctx, true, true)
+	}
+
+	return nil
 }
 
 // regenerateComposeFile overwrites the docker-compose.yaml with the
@@ -320,18 +323,6 @@ func execNewBinary(ctx context.Context, args ...string) error {
 	cmd.Stdin = os.Stdin
 
 	return cmd.Run()
-}
-
-// pullSandboxImage pulls the sandbox container image pinned to the running
-// binary's version.
-func pullSandboxImage(ctx context.Context) error {
-	cli, err := newDockerClient()
-	if err != nil {
-		return err
-	}
-	defer func() { _ = cli.Close() }()
-
-	return pullImage(ctx, cli, sandboxImageForVersion(version.Version))
 }
 
 // promptConfirm prints a prompt and waits for Y/n input.

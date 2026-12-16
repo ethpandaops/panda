@@ -45,7 +45,8 @@ style, and validation. This skill is the procedure for producing one runbook.
    Procedure; tables for decision matrices, numbered lists for procedures, positive
    directives, decisive rule up front. If the output feeds another stage: one filled
    example, ≤10 top-level fields, summary/reasoning before verdicts, confidence as
-   `low|medium|high` per `runbooks://evidence_discipline`.
+   `low|medium|high` per `runbooks://evidence_discipline`. Write data-access steps as
+   literal `panda …` commands, with `--json` where the output is piped onward.
 
 ## Verify
 

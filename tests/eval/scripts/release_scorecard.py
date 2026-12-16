@@ -63,11 +63,6 @@ def _parse_args() -> argparse.Namespace:
     )
     ap.add_argument("--out-dir", required=True, help="where to write the three artifacts")
     ap.add_argument(
-        "--langfuse-links",
-        default="",
-        help="langfuse_links.md from scripts.eval (folded into the scorecard when present)",
-    )
-    ap.add_argument(
         "--repo", default="", help="owner/name, for the trend-chart asset URL in the markdown"
     )
     ap.add_argument(
@@ -285,23 +280,6 @@ def _question_flips(prev: dict, current: dict[str, dict]) -> list[str]:
     return rows
 
 
-def _fold_langfuse(path: str, lines: list[str]) -> None:
-    if not path or not Path(path).exists():
-        return
-    content = Path(path).read_text().strip()
-    # Drop the file's own "### 🔭 Langfuse traces" heading; the <details> summary replaces it.
-    body = [ln for ln in content.splitlines() if not ln.startswith("#")]
-    n_links = sum(1 for ln in body if ln.lstrip().startswith("- "))
-    lines += [
-        "",
-        f"<details><summary>🔭 Langfuse traces ({n_links} runs; ⚠️ = failed)</summary>",
-        "",
-        *body,
-        "",
-        "</details>",
-    ]
-
-
 def _build_markdown(
     args: argparse.Namespace,
     record: dict,
@@ -402,8 +380,6 @@ def _build_markdown(
             f"![eval trend](https://github.com/{args.repo}/releases/download/"
             f"{record['tag']}/eval-trend.png)",
         ]
-
-    _fold_langfuse(args.langfuse_links, lines)
 
     lines += [
         "",
