@@ -1,10 +1,19 @@
 package cli
 
 import (
+	"context"
+	"encoding/json"
 	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/spf13/cobra"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestWrapClickHouseError(t *testing.T) {
@@ -101,6 +110,16 @@ func TestParseClickHouseParams(t *testing.T) {
 			in:      []string{"=4595712"},
 			wantErr: true,
 		},
+		{
+			name:    "name with spaces is an error",
+			in:      []string{"slot =5"},
+			wantErr: true,
+		},
+		{
+			name:    "duplicate name is an error",
+			in:      []string{"slot=1", "slot=2"},
+			wantErr: true,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -121,4 +140,82 @@ func TestParseClickHouseParams(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestRunClickHouseOperationSendsParameters(t *testing.T) {
+	var gotArgs map[string]any
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v1/operations/clickhouse.query" {
+			http.NotFound(w, r)
+			return
+		}
+
+		body, err := io.ReadAll(r.Body)
+		require.NoError(t, err)
+		var envelope struct {
+			Args map[string]any `json:"args"`
+		}
+		require.NoError(t, json.Unmarshal(body, &envelope))
+		gotArgs = envelope.Args
+
+		_, err = w.Write([]byte("col\nvalue\n"))
+		require.NoError(t, err)
+	}))
+	defer server.Close()
+
+	setClientConfig(t, server.URL)
+	setOutputFormat(t, "text")
+
+	cmd := &cobra.Command{}
+	cmd.SetContext(context.Background())
+	cmd.Flags().StringArray("param", nil, "")
+	require.NoError(t, cmd.Flags().Set("param", "a=1"))
+	require.NoError(t, cmd.Flags().Set("param", "b=x=y"))
+
+	output := captureStdout(t, func() {
+		err := runClickHouseOperation(cmd, "clickhouse.query", "clickhouse-refined", "SELECT 1", false)
+		require.NoError(t, err)
+	})
+
+	assert.Equal(t, map[string]any{
+		"datasource": "clickhouse-refined",
+		"sql":        "SELECT 1",
+		"parameters": map[string]any{"a": "1", "b": "x=y"},
+	}, gotArgs)
+	assert.Contains(t, output, "value")
+}
+
+func TestRunClickHouseOperationOmitsParametersWithoutFlag(t *testing.T) {
+	var gotArgs map[string]any
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, err := io.ReadAll(r.Body)
+		require.NoError(t, err)
+		var envelope struct {
+			Args map[string]any `json:"args"`
+		}
+		require.NoError(t, json.Unmarshal(body, &envelope))
+		gotArgs = envelope.Args
+
+		_, err = w.Write([]byte("col\nvalue\n"))
+		require.NoError(t, err)
+	}))
+	defer server.Close()
+
+	setClientConfig(t, server.URL)
+	setOutputFormat(t, "text")
+
+	cmd := &cobra.Command{}
+	cmd.SetContext(context.Background())
+	// The flag is defined on every clickhouse command; leaving it unset is the
+	// case under test.
+	cmd.Flags().StringArray("param", nil, "")
+	output := captureStdout(t, func() {
+		err := runClickHouseOperation(cmd, "clickhouse.query", "clickhouse-refined", "SELECT 1", false)
+		require.NoError(t, err)
+	})
+
+	assert.NotContains(t, gotArgs, "parameters")
+	assert.Contains(t, output, "value")
 }
