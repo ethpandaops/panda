@@ -6,7 +6,9 @@ import (
 	"github.com/ethpandaops/panda/pkg/hosted"
 
 	"bytes"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -280,7 +282,7 @@ func Load(path string) (*Config, error) {
 	decoder := yaml.NewDecoder(bytes.NewReader([]byte(substituted)))
 	decoder.KnownFields(true)
 
-	if err := decoder.Decode(&cfg); err != nil {
+	if err := decoder.Decode(&cfg); err != nil && !errors.Is(err, io.EOF) {
 		return nil, fmt.Errorf("parsing config: %w", err)
 	}
 

@@ -273,6 +273,34 @@ func TestKubeLoginFallsBackToLocalAccess(t *testing.T) {
 	assert.Len(t, readTestKubeconfig(t, kubeconfig).Users, 1)
 }
 
+func TestKubeLoginNamesAServerWithoutAnAccessList(t *testing.T) {
+	isolateKubeState(t)
+	pandaOnPath(t)
+	t.Setenv(subjectTokenCommandEnv, "")
+
+	issuer := newFakeKubeIssuer(t, 3600)
+
+	older := httptest.NewServer(http.NotFoundHandler())
+	t.Cleanup(older.Close)
+
+	writePandaConfig(t, older.URL, `access:
+  - issuer_url: `+issuer.URL+`
+    client_id: agents
+    subject_token_command: echo agent-jwt
+    kubernetes:
+      - {name: lab, server: https://lab.example.com, audience: kubernetes-lab}
+`)
+
+	kubeconfig := filepath.Join(t.TempDir(), "config")
+
+	_, stderr, err := runKubeLoginCommand(t, "--kubeconfig", kubeconfig)
+	require.NoError(t, err)
+	assert.Contains(t, stderr, "The panda server doesn't serve an access list; run 'panda server update'")
+	assert.NotContains(t, stderr, "hint:")
+	assert.NotContains(t, stderr, "Could not get the access list")
+	assert.Len(t, readTestKubeconfig(t, kubeconfig).Users, 1)
+}
+
 func TestKubeLoginRunsAnEnvironmentCommandOnlyForLocalIssuers(t *testing.T) {
 	isolateKubeState(t)
 	pandaOnPath(t)

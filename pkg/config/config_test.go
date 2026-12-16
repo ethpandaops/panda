@@ -82,6 +82,23 @@ proxies:
 	assert.Contains(t, err.Error(), `cannot set both "proxy" and "proxies"; use one or the other`)
 }
 
+func TestLoadClientReadsAnEmptyFileAsDefaults(t *testing.T) {
+	t.Parallel()
+
+	for name, content := range map[string]string{
+		"empty":         "",
+		"comments only": "# nothing here yet\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			cfg, err := LoadClient(writeConfig(t, content))
+			require.NoError(t, err)
+			assert.Equal(t, "http://localhost:2480", cfg.ServerURL())
+		})
+	}
+}
+
 func TestLoadClientPromotesSingularProxyToProxies(t *testing.T) {
 	t.Parallel()
 
