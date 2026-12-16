@@ -376,7 +376,7 @@ func TestHostedClickHouseQueryForwardsParametersOnlyAsQueryParameters(t *testing
 	}})
 
 	rec := httptest.NewRecorder()
-	svc.handleClickHouseQuery(rec, httptest.NewRequest(http.MethodPost, "/api/v1/operations/clickhouse.query", bytes.NewReader(body)))
+	svc.handleClickHouseQuery("clickhouse.query", rec, httptest.NewRequest(http.MethodPost, "/api/v1/operations/clickhouse.query", bytes.NewReader(body)))
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, body = %q", rec.Code, rec.Body.String())
@@ -394,6 +394,75 @@ func TestHostedClickHouseQueryForwardsParametersOnlyAsQueryParameters(t *testing
 
 	if string(transport.lastBody) != sql {
 		t.Fatalf("body = %q, want the SQL unchanged", transport.lastBody)
+	}
+}
+
+func TestHostedClickHouseQueryForwardsFormat(t *testing.T) {
+	t.Parallel()
+
+	transport := &recordingTransport{body: "PAR1", contentType: "application/octet-stream"}
+	svc := hostedTestService(t, transport, []proxy.ClientRoute{{
+		Name:   "hosted",
+		Client: &routingProxyClient{url: "https://hosted.proxy", clickhouse: []types.DatasourceInfo{{Name: "xatu"}}},
+	}})
+
+	body, _ := json.Marshal(map[string]any{"args": map[string]any{
+		"datasource": "xatu",
+		"sql":        "SELECT 1",
+		"format":     "Parquet",
+	}})
+
+	rec := httptest.NewRecorder()
+	svc.handleClickHouseQuery("clickhouse.query", rec, httptest.NewRequest(http.MethodPost, "/api/v1/operations/clickhouse.query", bytes.NewReader(body)))
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %q", rec.Code, rec.Body.String())
+	}
+
+	want := url.Values{
+		"default_format": {"Parquet"},
+		// FixedString hash columns must arrive as typed strings, not binary.
+		"output_format_parquet_fixed_string_as_fixed_byte_array": {"0"},
+	}
+	if got := transport.last.URL.Query(); got.Encode() != want.Encode() {
+		t.Fatalf("query = %s, want %s", got.Encode(), want.Encode())
+	}
+
+	// Binary passthrough must be byte-exact with the upstream Content-Type.
+	if got := rec.Header().Get("Content-Type"); got != "application/octet-stream" {
+		t.Fatalf("Content-Type = %q, want application/octet-stream", got)
+	}
+	if rec.Body.String() != "PAR1" {
+		t.Fatalf("body = %q, want the upstream bytes unchanged", rec.Body.String())
+	}
+}
+
+func TestHostedClickHouseQueryRawRejectsFormat(t *testing.T) {
+	t.Parallel()
+
+	transport := &recordingTransport{body: "x\n1\n", contentType: "text/tab-separated-values"}
+	svc := hostedTestService(t, transport, []proxy.ClientRoute{{
+		Name:   "hosted",
+		Client: &routingProxyClient{url: "https://hosted.proxy", clickhouse: []types.DatasourceInfo{{Name: "xatu"}}},
+	}})
+
+	body, _ := json.Marshal(map[string]any{"args": map[string]any{
+		"datasource": "xatu",
+		"sql":        "SELECT 1",
+		"format":     "Parquet",
+	}})
+
+	rec := httptest.NewRecorder()
+	svc.handleClickHouseQuery("clickhouse.query_raw", rec, httptest.NewRequest(http.MethodPost, "/api/v1/operations/clickhouse.query_raw", bytes.NewReader(body)))
+
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400", rec.Code)
+	}
+	if !strings.Contains(rec.Body.String(), "query_raw") {
+		t.Fatalf("body = %q, want a query_raw-specific message", rec.Body.String())
+	}
+	if transport.last != nil {
+		t.Fatalf("upstream called despite the rejection: %v", transport.last.URL)
 	}
 }
 

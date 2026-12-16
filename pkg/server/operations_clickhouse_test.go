@@ -3,6 +3,8 @@ package server
 import (
 	"encoding/json"
 	"testing"
+
+	"github.com/ethpandaops/panda/pkg/types"
 )
 
 func TestFormatClickHouseParamValueScalars(t *testing.T) {
@@ -49,6 +51,84 @@ func TestFormatClickHouseParamValueArrays(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			if got := formatClickHouseParamValue(tt.value); got != tt.want {
 				t.Fatalf("formatClickHouseParamValue(%v) = %q, want %q", tt.value, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestClickHouseOutputFormatOrDefault(t *testing.T) {
+	tests := []struct {
+		name        string
+		operationID string
+		args        map[string]any
+		want        string
+		wantErr     bool
+	}{
+		{
+			name:        "no format is the default",
+			operationID: "clickhouse.query",
+			args:        map[string]any{},
+			want:        "",
+		},
+		{
+			name:        "empty format is the default",
+			operationID: "clickhouse.query",
+			args:        map[string]any{"format": ""},
+			want:        "",
+		},
+		{
+			name:        "valid format passes through",
+			operationID: "clickhouse.query",
+			args:        map[string]any{"format": "Parquet"},
+			want:        "Parquet",
+		},
+		{
+			name:        "unsupported format is an error",
+			operationID: "clickhouse.query",
+			args:        map[string]any{"format": "JSON"},
+			wantErr:     true,
+		},
+		{
+			// ClickHouse format names are case-sensitive; the lookup is too.
+			name:        "lowercase spelling is an error",
+			operationID: "clickhouse.query",
+			args:        map[string]any{"format": "parquet"},
+			wantErr:     true,
+		},
+		{
+			name:        "query_raw rejects format",
+			operationID: "clickhouse.query_raw",
+			args:        map[string]any{"format": "Parquet"},
+			wantErr:     true,
+		},
+	}
+
+	for _, format := range types.ClickHouseOutputFormats {
+		t.Run("allowlisted "+format, func(t *testing.T) {
+			got, err := clickHouseOutputFormatOrDefault("clickhouse.query", map[string]any{"format": format})
+			if err != nil {
+				t.Fatalf("clickHouseOutputFormatOrDefault(%q) returned error: %v", format, err)
+			}
+			if got != format {
+				t.Fatalf("clickHouseOutputFormatOrDefault(%q) = %q", format, got)
+			}
+		})
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := clickHouseOutputFormatOrDefault(tt.operationID, tt.args)
+			if tt.wantErr {
+				if err == nil {
+					t.Fatalf("clickHouseOutputFormatOrDefault(%q, %v) = %q, want error", tt.operationID, tt.args, got)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("clickHouseOutputFormatOrDefault(%q, %v) returned error: %v", tt.operationID, tt.args, err)
+			}
+			if got != tt.want {
+				t.Fatalf("clickHouseOutputFormatOrDefault(%q, %v) = %q, want %q", tt.operationID, tt.args, got, tt.want)
 			}
 		})
 	}

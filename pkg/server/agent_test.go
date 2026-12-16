@@ -611,3 +611,45 @@ func TestUploadLinkCarriesOneFileFromDisk(t *testing.T) {
 		}
 	}
 }
+
+func TestCallOperationRejectsBinaryFormat(t *testing.T) {
+	t.Parallel()
+
+	transport := &recordingTransport{body: "x\n1\n", contentType: "text/tab-separated-values"}
+	svc := hostedTestService(t, transport, []proxy.ClientRoute{{
+		Name:   "hosted",
+		Client: &routingProxyClient{url: "https://hosted.proxy", clickhouse: []types.DatasourceInfo{{Name: "xatu"}}},
+	}})
+	caller := agentCaller{conn: &hosted.Caller{
+		Principal:   "alice",
+		GrantID:     "grt_test",
+		Permissions: hosted.Permissions{AllData: true},
+	}}
+
+	for _, format := range []string{"Parquet", "ArrowStream"} {
+		status, _, err := svc.callOperation(context.Background(), caller, "clickhouse.query", map[string]any{
+			"datasource": "xatu",
+			"sql":        "SELECT 1",
+			"format":     format,
+		}, false)
+		if status != http.StatusBadRequest || err == nil {
+			t.Fatalf("format %s: status = %d, err = %v, want 400 with a CLI hint", format, status, err)
+		}
+		if !strings.Contains(err.Error(), "panda clickhouse query") {
+			t.Fatalf("format %s: err = %v, want a CLI hint pointing at the CLI", format, err)
+		}
+		if transport.last != nil {
+			t.Fatalf("format %s: upstream called despite the rejection", format)
+		}
+	}
+
+	// Text formats are the agent-facing contract and still flow through.
+	status, _, err := svc.callOperation(context.Background(), caller, "clickhouse.query", map[string]any{
+		"datasource": "xatu",
+		"sql":        "SELECT 1",
+		"format":     "JSONEachRow",
+	}, false)
+	if status != http.StatusOK {
+		t.Fatalf("JSONEachRow: status = %d, err = %v, want 200", status, err)
+	}
+}

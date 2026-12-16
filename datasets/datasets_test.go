@@ -68,9 +68,10 @@ func TestExamplesPreserveTotalCount(t *testing.T) {
 	// The packs were split from the original clickhouse examples.yaml
 	// (164 examples); xatu-cbt later gained the table_coverage example and
 	// otel-logs gained hosted-network debugging examples, then the
-	// python_composition examples (pandas wrapper, --param binding).
-	if total != 171 {
-		t.Fatalf("total examples = %d, want 171", total)
+	// python_composition examples (pandas wrapper, --param binding, Parquet
+	// handles).
+	if total != 172 {
+		t.Fatalf("total examples = %d, want 172", total)
 	}
 }
 
@@ -127,8 +128,8 @@ func TestResourcesScopeToDeclaredDatasets(t *testing.T) {
 		total += len(cat.Examples)
 	}
 
-	if total != 171 {
-		t.Fatalf("Examples() total = %d, want 171 regardless of the caller", total)
+	if total != 172 {
+		t.Fatalf("Examples() total = %d, want 172 regardless of the caller", total)
 	}
 }
 

@@ -22,6 +22,7 @@ import (
 	"github.com/ethpandaops/panda/pkg/hosted"
 	"github.com/ethpandaops/panda/pkg/resource"
 	"github.com/ethpandaops/panda/pkg/searchsvc"
+	"github.com/ethpandaops/panda/pkg/types"
 )
 
 const (
@@ -275,6 +276,20 @@ func (s *service) callOperation(ctx context.Context, caller agentCaller, id stri
 		caller.recordUse(ctx, id, false, true)
 
 		return http.StatusForbidden, "", errors.New(reason)
+	}
+
+	// Binary formats only make sense when the consumer can redirect a file,
+	// which is a CLI capability. Agent surfaces return text; letting Parquet
+	// through here would truncate it at the agent result limit and mangle
+	// every non-UTF-8 byte on the way out.
+	if id == "clickhouse.query" {
+		if format := optionalStringArg(args, "format"); types.IsBinaryClickHouseOutputFormat(format) {
+			caller.recordUse(ctx, id, true, false)
+
+			return http.StatusBadRequest, "", fmt.Errorf(
+				"format %q is binary and only the CLI can handle it: run `panda clickhouse query <datasource> \"<sql>\" --format %s > file` instead",
+				format, format)
+		}
 	}
 
 	rec, err := s.runCatalogOperation(ctx, op, args)

@@ -11,6 +11,7 @@ import (
 
 	"github.com/ethpandaops/panda/pkg/operations"
 	"github.com/ethpandaops/panda/pkg/proxy/handlers"
+	"github.com/ethpandaops/panda/pkg/types"
 )
 
 func (s *service) handleClickHouseOperation(operationID string, w http.ResponseWriter, r *http.Request) bool {
@@ -18,7 +19,7 @@ func (s *service) handleClickHouseOperation(operationID string, w http.ResponseW
 	case "clickhouse.list_datasources":
 		s.handleClickHouseListDatasources(w, r)
 	case "clickhouse.query", "clickhouse.query_raw":
-		s.handleClickHouseQuery(w, r)
+		s.handleClickHouseQuery(operationID, w, r)
 	default:
 		return false
 	}
@@ -81,7 +82,7 @@ func (s *service) handleClickHouseListDatasources(w http.ResponseWriter, r *http
 	})
 }
 
-func (s *service) handleClickHouseQuery(w http.ResponseWriter, r *http.Request) {
+func (s *service) handleClickHouseQuery(operationID string, w http.ResponseWriter, r *http.Request) {
 	req, err := decodeOperationRequest(r)
 	if err != nil {
 		writeAPIError(w, http.StatusBadRequest, err.Error())
@@ -101,6 +102,21 @@ func (s *service) handleClickHouseQuery(w http.ResponseWriter, r *http.Request) 
 	}
 
 	params := url.Values{"default_format": {"TabSeparatedWithNames"}}
+	if format, err := clickHouseOutputFormatOrDefault(operationID, req.Args); err != nil {
+		writeAPIError(w, http.StatusBadRequest, err.Error())
+		return
+	} else if format != "" {
+		params.Set("default_format", format)
+		switch format {
+		case "Parquet":
+			// FixedString hash columns (block_root, pubkeys, tx hashes)
+			// otherwise arrive as untyped fixed byte arrays, which pandas
+			// reads as bytes and duckdb as BLOB — string is the useful type.
+			params.Set("output_format_parquet_fixed_string_as_fixed_byte_array", "0")
+		case "ArrowStream":
+			params.Set("output_format_arrow_fixed_string_as_fixed_byte_array", "0")
+		}
+	}
 	for key, value := range optionalMapArg(req.Args, "parameters") {
 		params.Set("param_"+key, formatClickHouseParamValue(value))
 	}
@@ -123,11 +139,40 @@ func (s *service) handleClickHouseQuery(w http.ResponseWriter, r *http.Request) 
 	}
 
 	if status < 200 || status >= 300 {
-		writeAPIError(w, status, strings.TrimSpace(string(body)))
+		writeAPIError(w, status, clickHouseErrorBody(string(body)))
 		return
 	}
 
 	writePassthroughResponse(w, http.StatusOK, headers.Get("Content-Type"), body)
+}
+
+// clickHouseErrorBody strips partial binary output from an error body: when
+// ClickHouse fails mid-stream, the response starts with the binary rows
+// written so far (Parquet/Arrow) and the exception text follows. The
+// exception is the message; the binary prefix is terminal noise.
+func clickHouseErrorBody(body string) string {
+	trimmed := strings.TrimSpace(body)
+	if idx := strings.LastIndex(trimmed, "Code: "); idx > 0 {
+		return trimmed[idx:]
+	}
+	return trimmed
+}
+
+// clickHouseOutputFormatOrDefault validates the optional format argument and
+// returns the default_format to request upstream. An empty result means the
+// default (TabSeparatedWithNames).
+func clickHouseOutputFormatOrDefault(operationID string, args map[string]any) (string, error) {
+	format := optionalStringArg(args, "format")
+	if format == "" {
+		return "", nil
+	}
+	if operationID == "clickhouse.query_raw" {
+		return "", fmt.Errorf("clickhouse.query_raw requires TabSeparatedWithNames; format applies to clickhouse.query only")
+	}
+	if !types.IsValidClickHouseOutputFormat(format) {
+		return "", fmt.Errorf("unsupported format %q; supported: %s", format, types.ClickHouseOutputFormatList())
+	}
+	return format, nil
 }
 
 // formatClickHouseParamValue renders a parameter value in the escaped text

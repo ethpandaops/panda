@@ -51,7 +51,7 @@ func TestClickHouseQueryRoutesToDatasourceOwnerProxy(t *testing.T) {
 	}`))
 	rec := httptest.NewRecorder()
 
-	svc.handleClickHouseQuery(rec, req)
+	svc.handleClickHouseQuery("clickhouse.query", rec, req)
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, body = %q, want 200", rec.Code, rec.Body.String())
