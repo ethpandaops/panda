@@ -16,7 +16,7 @@ panda -> server -> proxy/proxies -> datasources
 
 - `panda`: local CLI that talks to `server` over HTTP.
 - `server`: runs MCP transports, the CLI-facing HTTP API, and search.
-- `proxy`: credential boundary for ClickHouse, Prometheus, and ethnode. The server can route across multiple configured proxies plus its embedded local proxy.
+- `proxy`: credential boundary for ClickHouse, Prometheus, ethnode, and the devnet service relay (spamoor, assertoor), which acts as the caller via IdP token exchange. The server can route across multiple configured proxies plus its embedded local proxy.
 - `modules`: datasource integrations, docs, resources, examples, and schema discovery.
 
 ## Local Docker Compose

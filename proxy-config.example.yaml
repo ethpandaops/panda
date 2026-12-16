@@ -231,6 +231,31 @@ prometheus:
 #   allowed_orgs:
 #     - ethpandaops
 
+# Devnet service relay: spamoor and assertoor APIs at
+# https://{service}.{devnet}.{domain_suffix}/api/..., called as the caller.
+# The proxy holds no devnet credential: it exchanges the caller's token at the
+# IdP for a token of the identity client (Authentik JWT federation), presents
+# that at the devnet authenticatoor's /<authenticatoor_provider>/token
+# (oidc.bearer) and sends the minted devnet token upstream. The devnet's grants
+# decide what the caller may do; without identity every request is anonymous.
+# Each service is the feature Feature::"<name>": allowed_orgs (or an
+# authorization policy on it) decides who may use the relay at all. Agents
+# acting for a person cannot use it.
+# devnet_services:
+#   # domain_suffix: "ethpandaops.io"
+#   identity:
+#     token_url: "https://authentik.example/application/o/token/"
+#     client_id: "devnet-relay"
+#     # authenticatoor_provider: "authentik"
+#     # scopes: [openid, email, profile, groups]
+#   services:
+#     - name: spamoor
+#       description: "Devnet transaction spammers"
+#       allowed_orgs: ["*"]
+#     - name: assertoor
+#       description: "Devnet test runner"
+#       allowed_orgs: ["*"]
+
 # Embedding API v1 (optional — enables legacy symmetric remote embedding).
 # embedding:
 #   api_key: "${OPENROUTER_API_KEY}"
