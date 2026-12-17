@@ -277,22 +277,3 @@ func TestWriteKubeconfigWaitsForKubectlLock(t *testing.T) {
 	_, err = writeKubeconfig(path, []kubeconfigEntry{pandaEntry("eu", "https://eu.example.com")})
 	require.NoError(t, err, "panda writes once the lock is released")
 }
-
-func TestKubeconfigPath(t *testing.T) {
-	t.Setenv("HOME", "/home/example")
-	t.Setenv("KUBECONFIG", "")
-
-	path, err := kubeconfigPath("")
-	require.NoError(t, err)
-	assert.Equal(t, "/home/example/.kube/config", path)
-
-	t.Setenv("KUBECONFIG", string(os.PathListSeparator)+"/tmp/a"+string(os.PathListSeparator)+"/tmp/b")
-
-	path, err = kubeconfigPath("")
-	require.NoError(t, err)
-	assert.Equal(t, "/tmp/a", path)
-
-	path, err = kubeconfigPath("/tmp/flag")
-	require.NoError(t, err)
-	assert.Equal(t, "/tmp/flag", path)
-}

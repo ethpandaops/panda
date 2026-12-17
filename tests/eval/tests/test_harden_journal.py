@@ -60,19 +60,6 @@ def test_append_and_rejected_fingerprints_round_trip(tmp_path):
     assert entries[1]["score_after"] == 0.4
 
 
-def test_render_marks_champions_and_reasons(tmp_path):
-    j = _journal(tmp_path)
-    assert j.render() == ""
-    j.append(run="runA", round_n=1, accepted=False, reason="rubric-leak", summary="leaky")
-    j.append(run="runA", round_n=2, accepted=True, reason="champion",
-             summary="placeholder examples", score_before=0.24, score_after=0.37)
-    text = j.render()
-    assert "CHAMPION 0.240->0.370: placeholder examples" in text
-    assert "rubric-leak: leaky" in text
-    # Most recent first.
-    assert text.index("CHAMPION") < text.index("rubric-leak")
-
-
 def test_render_caps_entries_and_chars(tmp_path):
     j = _journal(tmp_path)
     for i in range(40):

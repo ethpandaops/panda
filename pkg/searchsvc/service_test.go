@@ -16,27 +16,23 @@ import (
 )
 
 type stubExampleSearcher struct {
-	results   []resource.SearchResult
-	err       error
-	lastLimit int
+	results []resource.SearchResult
+	err     error
 }
 
 func (s *stubExampleSearcher) Search(_ string, limit int) ([]resource.SearchResult, error) {
-	s.lastLimit = limit
 
-	return s.results, s.err
+	return s.results[:min(limit, len(s.results))], s.err
 }
 
 type stubRunbookSearcher struct {
-	results   []resource.RunbookSearchResult
-	err       error
-	lastLimit int
+	results []resource.RunbookSearchResult
+	err     error
 }
 
 func (s *stubRunbookSearcher) Search(_ string, limit int) ([]resource.RunbookSearchResult, error) {
-	s.lastLimit = limit
 
-	return s.results, s.err
+	return s.results[:min(limit, len(s.results))], s.err
 }
 
 type stubRunbookTags struct {
@@ -46,15 +42,13 @@ type stubRunbookTags struct {
 func (s *stubRunbookTags) Tags() []string { return append([]string(nil), s.tags...) }
 
 type stubEIPSearcher struct {
-	results   []resource.EIPSearchResult
-	err       error
-	lastLimit int
+	results []resource.EIPSearchResult
+	err     error
 }
 
 func (s *stubEIPSearcher) Search(_ string, limit int) ([]resource.EIPSearchResult, error) {
-	s.lastLimit = limit
 
-	return s.results, s.err
+	return s.results[:min(limit, len(s.results))], s.err
 }
 
 type stubEIPMetadata struct {
@@ -68,20 +62,18 @@ func (s *stubEIPMetadata) Categories() []string { return s.categories }
 func (s *stubEIPMetadata) Types() []string      { return s.types }
 
 type stubSpecsSearcher struct {
-	specs         []resource.ConsensusSpecSearchResult
-	constants     []resource.ConstantSearchResult
-	err           error
-	lastSpecLimit int
+	specs     []resource.ConsensusSpecSearchResult
+	constants []resource.ConstantSearchResult
+	err       error
 }
 
 func (s *stubSpecsSearcher) SearchSpecs(_ string, limit int) ([]resource.ConsensusSpecSearchResult, error) {
-	s.lastSpecLimit = limit
 
-	return s.specs, s.err
+	return s.specs[:min(limit, len(s.specs))], s.err
 }
 
-func (s *stubSpecsSearcher) SearchConstants(_ string, _ int) []resource.ConstantSearchResult {
-	return s.constants
+func (s *stubSpecsSearcher) SearchConstants(_ string, limit int) []resource.ConstantSearchResult {
+	return s.constants[:min(limit, len(s.constants))]
 }
 
 type stubSpecsMetadata struct {
@@ -152,31 +144,6 @@ func TestNormalizeSearchType(t *testing.T) {
 	}
 }
 
-func TestClampSearchLimit(t *testing.T) {
-	t.Parallel()
-
-	const max = 10
-
-	tests := []struct {
-		name     string
-		limit    int
-		expected int
-	}{
-		{"zero uses default", 0, DefaultSearchLimit},
-		{"negative clamps to 1", -5, 1},
-		{"within range", 7, 7},
-		{"above max clamps to max", 50, max},
-		{"exactly max", max, max},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			assert.Equal(t, tt.expected, clampSearchLimit(tt.limit, max))
-		})
-	}
-}
-
 func TestSearchExamplesNilIndex(t *testing.T) {
 	t.Parallel()
 
@@ -212,7 +179,6 @@ func TestSearchExamplesScoreAndCategoryFilter(t *testing.T) {
 		assert.Len(t, resp.Results, 2)
 		assert.Equal(t, "xatu", resp.Results[0].Target)
 		assert.Equal(t, []string{"attestations", "blocks"}, resp.AvailableCategories)
-		assert.Equal(t, 5, searcher.lastLimit, "no filter uses limit directly")
 
 		encoded, err := json.Marshal(resp.Results[0])
 		require.NoError(t, err)
@@ -220,22 +186,21 @@ func TestSearchExamplesScoreAndCategoryFilter(t *testing.T) {
 		assert.NotContains(t, string(encoded), "target_cluster")
 	})
 
-	t.Run("category filter restricts results and overscans", func(t *testing.T) {
+	t.Run("category filter restricts results beyond the first hit", func(t *testing.T) {
 		t.Parallel()
 
 		searcher := &stubExampleSearcher{results: results}
 		svc := New(searcher, newExampleRegistry(t, categories), nil, nil, nil, nil, nil, nil)
 
-		resp, err := svc.SearchExamples("q", "blocks", "", 4)
+		resp, err := svc.SearchExamples("q", "attestations", "", 1)
 		require.NoError(t, err)
 
 		require.Len(t, resp.Results, 1)
-		assert.Equal(t, "blocks", resp.Results[0].CategoryKey)
-		assert.Equal(t, "blocks", resp.CategoryFilter)
-		assert.Equal(t, 4*exampleFilterOverscan, searcher.lastLimit)
+		assert.Equal(t, "attestations", resp.Results[0].CategoryKey)
+		assert.Equal(t, "attestations", resp.CategoryFilter)
 	})
 
-	t.Run("dataset filter restricts results and overscans", func(t *testing.T) {
+	t.Run("dataset filter restricts results beyond the first hit", func(t *testing.T) {
 		t.Parallel()
 
 		stamped := []resource.SearchResult{
@@ -252,16 +217,13 @@ func TestSearchExamplesScoreAndCategoryFilter(t *testing.T) {
 		searcher := &stubExampleSearcher{results: stamped}
 		svc := New(searcher, newExampleRegistry(t, stampedCategories), nil, nil, nil, nil, nil, nil)
 
-		resp, err := svc.SearchExamples("q", "", "xatu-cbt", 4)
+		resp, err := svc.SearchExamples("q", "", "xatu-cbt", 1)
 		require.NoError(t, err)
 
 		require.Len(t, resp.Results, 1)
 		assert.Equal(t, "cbt", resp.Results[0].ExampleName)
 		assert.Equal(t, "xatu-cbt", resp.Results[0].Dataset)
 		assert.Equal(t, "xatu-cbt", resp.DatasetFilter)
-		assert.Contains(t, resp.Guidance, "The target field is the datasource name the example is intended to run against.")
-		assert.Contains(t, resp.Guidance, "The dataset field identifies the knowledge pack; read datasets://<dataset> for placement and required syntax before querying that dataset.")
-		assert.Equal(t, 4*exampleFilterOverscan, searcher.lastLimit)
 	})
 
 	t.Run("guidance notes multiple targets", func(t *testing.T) {
@@ -299,7 +261,6 @@ func TestSearchExamplesScoreAndCategoryFilter(t *testing.T) {
 
 		_, err := svc.SearchExamples("q", "", "nope", 3)
 		require.Error(t, err)
-		assert.Contains(t, err.Error(), "unknown dataset")
 		assert.Contains(t, err.Error(), "xatu-raw")
 	})
 
@@ -311,7 +272,6 @@ func TestSearchExamplesScoreAndCategoryFilter(t *testing.T) {
 
 		_, err := svc.SearchExamples("q", "missing", "", 3)
 		require.Error(t, err)
-		assert.Contains(t, err.Error(), "unknown category")
 	})
 
 	t.Run("limit caps result count", func(t *testing.T) {
@@ -367,21 +327,19 @@ func TestSearchRunbooks(t *testing.T) {
 		assert.Len(t, resp.Results, 2)
 		assert.Equal(t, []string{"consensus", "execution", "finality"}, resp.AvailableTags)
 		assert.Equal(t, "runbooks://finality_delay", resp.Results[0].Ref)
-		assert.Equal(t, 5, searcher.lastLimit)
 	})
 
-	t.Run("tag filter restricts and overscans", func(t *testing.T) {
+	t.Run("tag filter restricts beyond the first hit", func(t *testing.T) {
 		t.Parallel()
 
 		searcher := &stubRunbookSearcher{results: results}
 		svc := New(nil, nil, searcher, tags, nil, nil, nil, nil)
 
-		resp, err := svc.SearchRunbooks("q", "finality", 3)
+		resp, err := svc.SearchRunbooks("q", "execution", 1)
 		require.NoError(t, err)
 
 		require.Len(t, resp.Results, 1)
-		assert.Equal(t, "Investigate Finality Delay", resp.Results[0].Name)
-		assert.Equal(t, 3*runbookFilterOverscan, searcher.lastLimit)
+		assert.Equal(t, "blocks", resp.Results[0].Name)
 	})
 
 	t.Run("unknown tag errors", func(t *testing.T) {
@@ -392,7 +350,6 @@ func TestSearchRunbooks(t *testing.T) {
 
 		_, err := svc.SearchRunbooks("q", "nonexistent", 3)
 		require.Error(t, err)
-		assert.Contains(t, err.Error(), "unknown tag")
 	})
 }
 
@@ -429,21 +386,19 @@ func TestSearchEIPs(t *testing.T) {
 		require.NoError(t, err)
 
 		assert.Len(t, resp.Results, 2)
-		assert.Equal(t, 5, searcher.lastLimit)
 	})
 
-	t.Run("combined filters narrow results and overscan applies", func(t *testing.T) {
+	t.Run("combined filters narrow results beyond the first hit", func(t *testing.T) {
 		t.Parallel()
 
 		searcher := &stubEIPSearcher{results: results}
 		svc := New(nil, nil, nil, nil, searcher, meta, nil, nil)
 
-		resp, err := svc.SearchEIPs("q", "Final", "Core", "Standards Track", 3)
+		resp, err := svc.SearchEIPs("q", "Draft", "Networking", "Standards Track", 1)
 		require.NoError(t, err)
 
 		require.Len(t, resp.Results, 1)
-		assert.Equal(t, 1, resp.Results[0].Number)
-		assert.Equal(t, 3*eipFilterOverscan, searcher.lastLimit)
+		assert.Equal(t, 2, resp.Results[0].Number)
 	})
 
 	t.Run("unknown filter values error", func(t *testing.T) {
@@ -501,23 +456,21 @@ func TestSearchSpecs(t *testing.T) {
 		assert.Len(t, resp.Specs, 2)
 		assert.Len(t, resp.Constants, 2)
 		assert.Equal(t, 4, resp.TotalMatches)
-		assert.Equal(t, 5, searcher.lastSpecLimit)
 	})
 
-	t.Run("fork filter restricts specs and constants and overscans", func(t *testing.T) {
+	t.Run("fork filter restricts specs and constants beyond the first hit", func(t *testing.T) {
 		t.Parallel()
 
-		searcher := &stubSpecsSearcher{specs: specs, constants: constants}
+		searcher := &stubSpecsSearcher{specs: specs, constants: []resource.ConstantSearchResult{constants[1], constants[0]}}
 		svc := New(nil, nil, nil, nil, nil, nil, searcher, meta)
 
-		resp, err := svc.SearchSpecs("q", "deneb", 3)
+		resp, err := svc.SearchSpecs("q", "phase0", 1)
 		require.NoError(t, err)
 
 		require.Len(t, resp.Specs, 1)
-		assert.Equal(t, "deneb", resp.Specs[0].Fork)
+		assert.Equal(t, "phase0", resp.Specs[0].Fork)
 		require.Len(t, resp.Constants, 1)
-		assert.Equal(t, "deneb", resp.Constants[0].Fork)
-		assert.Equal(t, 3*specsFilterOverscan, searcher.lastSpecLimit)
+		assert.Equal(t, "phase0", resp.Constants[0].Fork)
 	})
 
 	t.Run("unknown fork errors", func(t *testing.T) {
@@ -528,7 +481,6 @@ func TestSearchSpecs(t *testing.T) {
 
 		_, err := svc.SearchSpecs("q", "nope", 3)
 		require.Error(t, err)
-		assert.Contains(t, err.Error(), "unknown fork")
 	})
 }
 

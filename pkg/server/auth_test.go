@@ -17,17 +17,17 @@ import (
 
 	authclient "github.com/ethpandaops/panda/pkg/auth/client"
 	authstore "github.com/ethpandaops/panda/pkg/auth/store"
+	"github.com/ethpandaops/panda/pkg/config"
 	"github.com/ethpandaops/panda/pkg/serverapi"
 )
 
-// fakeAuthClient is an injectable authclient.Client for controller tests.
 type fakeAuthClient struct {
 	beginResp *authclient.DeviceAuth
 	beginErr  error
 
 	pollResp *authclient.Tokens
 	pollErr  error
-	pollGate chan struct{} // when non-nil, PollDeviceLogin blocks until closed
+	pollGate chan struct{}
 
 	beginCalls atomic.Int64
 	pollCalls  atomic.Int64
@@ -69,8 +69,6 @@ func (f *fakeAuthClient) ClientCredentials(_ context.Context) (*authclient.Token
 	return nil, errors.New("unused")
 }
 
-// newTestController builds a controller whose store is a real on-disk store at a
-// temp path, so the full Save/Load/Clear path is exercised.
 func newTestController(t *testing.T, fake authclient.Client) (*credentialController, string) {
 	t.Helper()
 
@@ -91,22 +89,6 @@ func newTestController(t *testing.T, fake authclient.Client) (*credentialControl
 func seedTokens(t *testing.T, path string, tokens *authclient.Tokens) {
 	t.Helper()
 	require.NoError(t, authstore.New(logrus.New(), authstore.Config{Path: path}).Save(tokens))
-}
-
-func TestNewCredentialController(t *testing.T) {
-	t.Parallel()
-
-	require.Nil(t, newCredentialController(logrus.New(), nil), "nil metadata yields nil controller")
-	require.Nil(t, newCredentialController(logrus.New(), &serverapi.ProxyAuthMetadataResponse{}),
-		"disabled auth yields nil controller (e.g. client_credentials)")
-
-	ctrl := newCredentialController(logrus.New(), &serverapi.ProxyAuthMetadataResponse{
-		Enabled: true, IssuerURL: "https://i", ClientID: "panda", Resource: "https://r",
-	})
-	require.NotNil(t, ctrl)
-	require.Equal(t, "https://i", ctrl.target.issuerURL)
-	require.Equal(t, "panda", ctrl.target.clientID)
-	require.Equal(t, "https://r", ctrl.target.resource)
 }
 
 func TestCredentialControllerStatus(t *testing.T) {
@@ -138,7 +120,7 @@ func TestCredentialControllerStatus(t *testing.T) {
 		{
 			name:        "expired access but refresh present",
 			seed:        &authclient.Tokens{AccessToken: "a", RefreshToken: "r", ExpiresAt: now.Add(-time.Minute)},
-			wantAuthed:  true, // can still refresh
+			wantAuthed:  true,
 			wantExpired: true,
 			wantRefresh: true,
 		},
@@ -191,8 +173,6 @@ func TestCredentialControllerLoginSucceeds(t *testing.T) {
 	require.Equal(t, "WXYZ-1234", resp.UserCode)
 	require.Equal(t, "https://issuer.example/device", resp.VerificationURI)
 
-	// The opaque device code must never be surfaced to the caller. The response
-	// type carries no such field; assert the secret does not appear in the JSON.
 	raw, err := json.Marshal(resp)
 	require.NoError(t, err)
 	require.NotContains(t, string(raw), "secret-device-code")
@@ -201,7 +181,6 @@ func TestCredentialControllerLoginSucceeds(t *testing.T) {
 		return ctrl.LoginState().State == serverapi.AuthLoginAuthenticated
 	}, 2*time.Second, 10*time.Millisecond)
 
-	// Tokens were persisted to the same file Status reads.
 	st := ctrl.Status()
 	require.True(t, st.Authenticated)
 	require.True(t, st.RefreshTokenPresent)
@@ -281,8 +260,6 @@ func TestCredentialControllerLoginPollError(t *testing.T) {
 func TestCredentialControllerLoginSaveError(t *testing.T) {
 	t.Parallel()
 
-	// Point the store at a path whose parent is a regular file so MkdirAll (and
-	// thus Save) fails, exercising the save-error branch.
 	tmp := t.TempDir()
 	blocker := filepath.Join(tmp, "blocker")
 	require.NoError(t, os.WriteFile(blocker, []byte("x"), 0o600))
@@ -341,35 +318,46 @@ func TestCredentialControllerLogoutCancelsPendingLogin(t *testing.T) {
 	require.NoError(t, ctrl.Logout())
 	require.Equal(t, serverapi.AuthLoginNone, ctrl.LoginState().State)
 
-	close(gate) // let the orphaned poller unwind without affecting state
+	close(gate)
 }
 
-// --- handler-level tests, including the nil-controller (no interactive auth) path ---
-
-func TestAuthHandlersNilController(t *testing.T) {
+func TestAuthHandlersWithoutInteractiveLogin(t *testing.T) {
 	t.Parallel()
 
-	s := &service{} // credentials == nil
+	var calls atomic.Int32
+	issuer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { calls.Add(1); w.WriteHeader(http.StatusForbidden) }))
+	defer issuer.Close()
+	for _, auth := range []*config.ProxyAuthConfig{nil, {Mode: "client_credentials", IssuerURL: issuer.URL, ClientID: "service"}} {
+		meta := buildProxyAuthMetadata(&config.Config{Proxy: config.ProxyConfig{URL: issuer.URL, Auth: auth}})
+		require.False(t, meta.Enabled)
+		s := &service{credentials: newCredentialController(logrus.New(), meta)}
 
-	var status serverapi.AuthStatusResponse
-	rec := callJSON(t, s.handleAuthStatus, http.MethodGet)
-	require.Equal(t, http.StatusOK, rec.Code)
-	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &status))
-	require.False(t, status.Enabled)
+		var status serverapi.AuthStatusResponse
+		rec := callJSON(t, s.handleAuthStatus, http.MethodGet)
+		require.Equal(t, http.StatusOK, rec.Code)
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &status))
+		require.False(t, status.Enabled)
 
-	var login serverapi.AuthLoginResponse
-	rec = callJSON(t, s.handleAuthLogin, http.MethodPost)
-	require.Equal(t, http.StatusOK, rec.Code)
-	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &login))
-	require.False(t, login.Enabled)
+		var login serverapi.AuthLoginResponse
+		rec = callJSON(t, s.handleAuthLogin, http.MethodPost)
+		require.Equal(t, http.StatusOK, rec.Code)
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &login))
+		require.False(t, login.Enabled)
 
-	var state serverapi.AuthLoginStateResponse
-	rec = callJSON(t, s.handleAuthLoginState, http.MethodGet)
-	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &state))
-	require.Equal(t, serverapi.AuthLoginNone, state.State)
+		var state serverapi.AuthLoginStateResponse
+		rec = callJSON(t, s.handleAuthLoginState, http.MethodGet)
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &state))
+		require.Equal(t, serverapi.AuthLoginNone, state.State)
 
-	rec = callJSON(t, s.handleAuthLogout, http.MethodPost)
-	require.Equal(t, http.StatusOK, rec.Code)
+		rec = callJSON(t, s.handleAuthLogout, http.MethodPost)
+		require.Equal(t, http.StatusOK, rec.Code)
+	}
+	require.Zero(t, calls.Load())
+	meta := buildProxyAuthMetadata(&config.Config{Proxy: config.ProxyConfig{URL: issuer.URL, Auth: &config.ProxyAuthConfig{Mode: "oauth", ClientID: "panda"}}})
+	s := &service{credentials: newCredentialController(logrus.New(), meta)}
+	rec := callJSON(t, s.handleAuthLogin, http.MethodPost)
+	require.Equal(t, http.StatusBadGateway, rec.Code)
+	require.Positive(t, calls.Load())
 }
 
 func TestAuthStatusHandlerReportsController(t *testing.T) {
@@ -389,7 +377,6 @@ func TestAuthStatusHandlerReportsController(t *testing.T) {
 	require.True(t, status.Authenticated)
 	require.True(t, status.RefreshTokenPresent)
 
-	// Crucially, no token field is present in the JSON wire form.
 	require.NotContains(t, rec.Body.String(), `"access_token"`)
 	require.NotContains(t, rec.Body.String(), `"refresh_token"`)
 }

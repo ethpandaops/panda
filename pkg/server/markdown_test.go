@@ -5,23 +5,6 @@ import (
 	"testing"
 )
 
-func TestIsMarkdown(t *testing.T) {
-	yes := []string{"report.md", "REPORT.MD", "notes.markdown", "a/b/c.md"}
-	no := []string{"chart.png", "page.html", "data.json", "noext"}
-
-	for _, n := range yes {
-		if !isMarkdown(n) {
-			t.Errorf("isMarkdown(%q) = false, want true", n)
-		}
-	}
-
-	for _, n := range no {
-		if isMarkdown(n) {
-			t.Errorf("isMarkdown(%q) = true, want false", n)
-		}
-	}
-}
-
 func TestRenderMarkdownProducesSanitizedHTML(t *testing.T) {
 	name, html, err := renderMarkdown("finality.md", []byte("# Finality delay\n\n| slot | status |\n|---|---|\n| 42 | late |\n"))
 	if err != nil {

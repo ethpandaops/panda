@@ -23,11 +23,10 @@ var (
 	dockerComposeRunner = runDockerComposeContext
 )
 
-const defaultServerHealthWaitTimeout = 5 * time.Minute
-
-var (
-	serverHealthPollInterval     = 10 * time.Second
-	serverHealthProgressInterval = 10 * time.Second
+const (
+	defaultServerHealthWaitTimeout = 5 * time.Minute
+	serverHealthPollInterval       = 10 * time.Second
+	serverHealthProgressInterval   = 10 * time.Second
 )
 
 var serverCmd = &cobra.Command{

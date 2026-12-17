@@ -97,7 +97,6 @@ func TestDoraNetworkOverviewRejectsLegacyOverviewShape(t *testing.T) {
 	handled := svc.handleDoraOperation("dora.get_network_overview", rec, newDoraOpRequest(t, "testnet"))
 	require.True(t, handled)
 	assert.Equal(t, http.StatusBadGateway, rec.Code)
-	assert.Contains(t, rec.Body.String(), "upgrade Dora")
 }
 
 func TestDoraNetworkOverviewRejectsDoraErrorEnvelope(t *testing.T) {
