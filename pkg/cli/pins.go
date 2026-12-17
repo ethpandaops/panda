@@ -7,8 +7,10 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"golang.org/x/crypto/ssh"
@@ -114,16 +116,36 @@ func pinSSHDomains(entries []access.Entry, only string, local localDestinations,
 					JumpHostKey: jumpKeyFingerprint(entry.SSH.JumpHostKey),
 				}
 
-				old, ok := pins.SSH[domain]
-				if ok && old != pin && !accept && !local.domains[domain] {
-					changed = append(changed, describeChanges("ssh "+domain, [][3]string{
-						{"issuer", old.IssuerURL + " (client " + old.ClientID + ")", pin.IssuerURL + " (client " + pin.ClientID + ")"},
-						{"CA", old.CAURL, pin.CAURL},
-						{"jump host", old.Jump, pin.Jump},
-						{"jump host key", old.JumpHostKey, pin.JumpHostKey},
-					})...)
+				var differing []string
+
+				for _, pinned := range slices.Sorted(maps.Keys(pins.SSH)) {
+					if access.DomainsOverlap(pinned, domain) && pins.SSH[pinned] != pin {
+						differing = append(differing, pinned)
+					}
+				}
+
+				if len(differing) > 0 && !accept && !local.domains[domain] {
+					for _, pinned := range differing {
+						old, what := pins.SSH[pinned], "ssh "+domain
+						if pinned != domain {
+							what += " (overlaps pinned " + pinned + ")"
+						}
+
+						changed = append(changed, describeChanges(what, [][3]string{
+							{"issuer", old.IssuerURL + " (client " + old.ClientID + ")", pin.IssuerURL + " (client " + pin.ClientID + ")"},
+							{"CA", old.CAURL, pin.CAURL},
+							{"jump host", old.Jump, pin.Jump},
+							{"jump host key", old.JumpHostKey, pin.JumpHostKey},
+						})...)
+					}
 
 					continue
+				}
+
+				if accept {
+					for _, pinned := range differing {
+						delete(pins.SSH, pinned)
+					}
 				}
 
 				pins.SSH[domain] = pin

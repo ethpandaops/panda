@@ -81,7 +81,7 @@ access:
 
 The proxy serves an entry with `groups` only to callers whose identity carries at least one of them, and an entry without `groups` to every caller. An empty list, `groups: []` or a bare `groups:`, serves the entry to nobody. The proxy reads each entry strictly, so a misspelled key such as `group` stops it from starting rather than serving the entry to everyone. An agent acting for a person through hosted panda gets no entries. The groups are the ones the proxy authorizes datasources by: an OIDC token's `groups` claim, or its `orgs` claim when it has no groups, and a GitHub user's orgs in `oauth` mode. With auth mode `none` no caller has groups, so only entries without `groups` are served. The proxy never serves the `groups` themselves, and panda's own `access` section has no `groups` field.
 
-The panda server joins every configured proxy's list at `GET /api/v1/infrastructure`, asking each proxy as the caller with the proxy login `panda auth login` made. A proxy without the route is skipped, and any other failure fails the request. The server checks each proxy's list on its own and leaves out a list that isn't valid. It drops every entry that shares its issuer and client, a cluster name or an SSH domain with another proxy's entry, as it does with a datasource that more than one proxy lists, so no proxy can shadow or break another's entries. `panda auth login` lists the clusters and signs you in for them, and `panda kube setup` reads it.
+The panda server joins every configured proxy's list at `GET /api/v1/infrastructure`, asking each proxy as the caller with the proxy login `panda auth login` made. A proxy without the route is skipped, and any other failure fails the request. The server checks each proxy's list on its own and leaves out a list that isn't valid. It drops every entry that shares its issuer and client or a cluster name with another proxy's entry, or has an SSH domain that equals one of another proxy's, is under it or is above it, as it does with a datasource that more than one proxy lists, so no proxy can shadow or break another's entries. `panda auth login` lists the clusters and signs you in for them, and `panda kube setup` reads it.
 
 ### Your config overrides and extends it
 
@@ -90,7 +90,7 @@ Put an `access` section in `config.user.yaml` next to your panda config, so it s
 - Entries match on `issuer_url`, ignoring a trailing slash, and `client_id`.
 - A matching local entry's non-empty fields replace the served entry's. Its `scopes` replace the served scopes, and its `ssh` block replaces the served one.
 - A local cluster replaces the served cluster with the same name, wherever that cluster is, and is added otherwise.
-- A local SSH domain removes that domain, and the domains under it, from every served entry, so your own entry handles those hosts.
+- A local SSH domain removes that domain, the domains under it and the domains above it from every served entry, so your own entry handles those hosts and no served entry overlaps it.
 - Local entries that match no served entry are added after the served ones.
 - When the panda server can't be reached, or serves a list that isn't valid, panda warns and uses your `access` section alone.
 
@@ -108,7 +108,7 @@ https://id.example.com/o/people/ (client people)
 
 The first time panda sees a cluster or an SSH domain, it pins it in `access_pins.json` in panda's config directory, written atomically with mode 0600. A cluster's pin is its entry's issuer and client and its server. An SSH domain's pin is its entry's issuer and client, the CA URL, the jump host and the jump host key. First use needs no confirmation, so a new machine or sandbox works straight away.
 
-After that, panda refuses a served list that changes a pinned destination, including one that moves a cluster or domain to another issuer, and changes nothing:
+After that, panda refuses a served list that changes a pinned destination, including one that moves a cluster or domain to another issuer, and changes nothing. An SSH domain counts as changed when any pinned domain that it equals, is under or is above has another pin, since hosts under both would go to its destination:
 
 ```text
 the access list changed destinations that panda pinned:

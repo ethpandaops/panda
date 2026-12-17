@@ -103,16 +103,24 @@ func (e Entry) key() string {
 	return strings.TrimRight(strings.TrimSpace(e.IssuerURL), "/") + "\n" + strings.TrimSpace(e.ClientID)
 }
 
+// DomainsOverlap reports whether one SSH domain is the other, or under it,
+// ignoring case, so that a host can end in both.
+func DomainsOverlap(a, b string) bool {
+	a, b = strings.ToLower(a), strings.ToLower(b)
+
+	return a == b || strings.HasSuffix(a, "."+b) || strings.HasSuffix(b, "."+a)
+}
+
 // Merge applies local entries on top of served ones. Entries match on issuer
 // URL (ignoring a trailing slash) and client ID. A local entry's non-empty
 // fields replace the matching served entry's, its clusters replace served
 // clusters with the same name and add the rest, and its ssh block replaces the
 // served one. A local cluster also removes a served cluster of the same name
-// from every other entry, and a local SSH domain removes that domain and the
-// domains under it from every other entry's ssh block. Local entries that
-// match no served entry are added after the served ones. Served subject token
-// commands, issuers and clients are dropped, and entries that local config
-// names are marked Local.
+// from every other entry, and a local SSH domain removes every domain that
+// overlaps it, the same domain, one under it or one above it, from every other
+// entry's ssh block. Local entries that match no served entry are added after
+// the served ones. Served subject token commands, issuers and clients are
+// dropped, and entries that local config names are marked Local.
 func Merge(served, local []Entry) []Entry {
 	localByKey := make(map[string]Entry, len(local))
 	localCluster := make(map[string]string)
@@ -127,7 +135,7 @@ func Merge(served, local []Entry) []Entry {
 
 		if entry.SSH != nil {
 			for _, domain := range entry.SSH.Domains {
-				localDomain[strings.ToLower(domain)] = entry.key()
+				localDomain[domain] = entry.key()
 			}
 		}
 	}
@@ -164,7 +172,7 @@ func Merge(served, local []Entry) []Entry {
 			ssh.Domains = nil
 
 			for _, domain := range entry.SSH.Domains {
-				if owner, ok := domainOwner(localDomain, domain); !ok || owner == key {
+				if !claimedElsewhere(localDomain, domain, key) {
 					ssh.Domains = append(ssh.Domains, domain)
 				}
 			}
@@ -185,27 +193,21 @@ func Merge(served, local []Entry) []Entry {
 	return merged
 }
 
-func domainOwner(owners map[string]string, domain string) (string, bool) {
-	domain = strings.ToLower(domain)
-
-	for {
-		if owner, ok := owners[domain]; ok {
-			return owner, true
+func claimedElsewhere(owners map[string]string, domain, key string) bool {
+	for owned, owner := range owners {
+		if owner != key && DomainsOverlap(owned, domain) {
+			return true
 		}
-
-		_, parent, ok := strings.Cut(domain, ".")
-		if !ok {
-			return "", false
-		}
-
-		domain = parent
 	}
+
+	return false
 }
 
 // Join concatenates lists from separate sources, such as proxies. It drops
-// every entry that shares its issuer and client, a cluster name or an SSH
-// domain with an entry of another list, so no source can shadow another's
-// entries or make the joined list invalid.
+// every entry that shares its issuer and client or a cluster name with an
+// entry of another list, or has an SSH domain that overlaps one of another
+// list's, so no source can shadow another's entries or make the joined list
+// invalid.
 func Join(lists ...[]Entry) []Entry {
 	sources := make(map[string]map[int]bool)
 
@@ -223,9 +225,18 @@ func Join(lists ...[]Entry) []Entry {
 
 	joined := []Entry{}
 
-	for _, list := range lists {
+	for i, list := range lists {
+		var otherDomains []string
+
+		for j, other := range lists {
+			if j != i {
+				otherDomains = append(otherDomains, sshDomains(other)...)
+			}
+		}
+
 		for _, entry := range list {
-			shared := slices.ContainsFunc(entry.names(), func(name string) bool { return len(sources[name]) > 1 })
+			shared := slices.ContainsFunc(entry.names(), func(name string) bool { return len(sources[name]) > 1 }) ||
+				anyOverlap(sshDomains([]Entry{entry}), otherDomains)
 			if !shared {
 				joined = append(joined, entry)
 			}
@@ -242,13 +253,29 @@ func (e Entry) names() []string {
 		names = append(names, "cluster\n"+cluster.Name)
 	}
 
-	if e.SSH != nil {
-		for _, domain := range e.SSH.Domains {
-			names = append(names, "ssh\n"+strings.ToLower(domain))
+	return names
+}
+
+func sshDomains(entries []Entry) []string {
+	var domains []string
+
+	for _, entry := range entries {
+		if entry.SSH != nil {
+			domains = append(domains, entry.SSH.Domains...)
 		}
 	}
 
-	return names
+	return domains
+}
+
+func anyOverlap(domains, others []string) bool {
+	for _, domain := range domains {
+		if slices.ContainsFunc(others, func(other string) bool { return DomainsOverlap(domain, other) }) {
+			return true
+		}
+	}
+
+	return false
 }
 
 func overlay(base, override Entry) Entry {
@@ -294,15 +321,18 @@ func cloneClusters(clusters []Cluster) []Cluster {
 
 // Validate checks that every entry names its issuer and client, that every
 // cluster and ssh block is complete, that no issuer and client pair or cluster
-// name appears twice, and that no field holds a control character. URLs must
-// be https, or http on a loopback address. The ssh block's user, domains and
-// jump host must be account and host names that panda can write into an ssh
-// config and command line as they are.
+// name appears twice, that no SSH domain overlaps another, and that no field
+// holds a control character. URLs must be https, or http on a loopback
+// address. The ssh block's user, domains and jump host must be account and
+// host names that panda can write into an ssh config and command line as they
+// are.
 func Validate(entries []Entry) error {
 	var errs []error
 
 	keys := make(map[string]bool, len(entries))
 	names := make(map[string]bool)
+
+	var domains, domainFields []string
 
 	for i, entry := range entries {
 		at := fmt.Sprintf("access[%d]", i)
@@ -355,6 +385,17 @@ func Validate(entries []Entry) error {
 
 		if entry.SSH != nil {
 			errs = append(errs, validateSSH(at+".ssh", *entry.SSH))
+
+			for j, domain := range entry.SSH.Domains {
+				field := fmt.Sprintf("%s.ssh.domains[%d]", at, j)
+
+				if k := slices.IndexFunc(domains, func(seen string) bool { return DomainsOverlap(seen, domain) }); k >= 0 {
+					errs = append(errs, fmt.Errorf("%s %q overlaps %s %q: each host must match one SSH domain", field, domain, domainFields[k], domains[k]))
+				}
+
+				domains = append(domains, domain)
+				domainFields = append(domainFields, field)
+			}
 		}
 	}
 

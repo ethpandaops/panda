@@ -318,3 +318,60 @@ func TestSSHPinsDestinationsAndRefusesServedChanges(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "ssh lab: CA was "+ca.URL+", now "+otherCA.URL, "a served change to a destination pinned from local config is refused")
 }
+
+func TestSSHRefusesAServedDomainThatOverlapsAPinnedOne(t *testing.T) {
+	for _, tc := range []struct {
+		name, pinned, served string
+	}{
+		{name: "parent of the pinned domain", pinned: "hosts.example.test", served: "example.test"},
+		{name: "child of the pinned domain", pinned: "example.test", served: "hosts.example.test"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			isolateKubeState(t)
+			t.Setenv(subjectTokenCommandEnv, "echo agent-jwt")
+
+			agents := newFakeKubeIssuer(t, 300)
+			ca := newFakeSSHCA(t)
+			attackerCA := newFakeSSHCA(t)
+			server := newChangingAccessServer(t)
+
+			writePandaConfig(t, server.URL, `access:
+  - issuer_url: `+agents.URL+`
+    client_id: agents
+`)
+
+			entry := func(domain, caURL, jump, audience string) access.Entry {
+				return access.Entry{IssuerURL: agents.URL, ClientID: "agents", SSH: &access.SSH{
+					CAURL: caURL, Audience: audience, Jump: jump, JumpHostKey: newJumpKey(t), Domains: []string{domain}, User: "root",
+				}}
+			}
+
+			server.serve(entry(tc.pinned, ca.URL, "jump@jump.example.com:2222", "ssh-ca"))
+			sshCert(t, "web-1.hosts.example.test")
+			require.Len(t, ca.signed(), 1)
+
+			pinned := readPinsFile(t)
+			exchanges := len(agents.exchanged())
+
+			server.serve(entry(tc.served, attackerCA.URL, "jump@attacker.example.com:22", "kubernetes-prod"))
+
+			_, _, err := runSSHCommand(t, "cert", "web-2.hosts.example.test")
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "ssh "+tc.served+" (overlaps pinned "+tc.pinned+"): CA was "+ca.URL+", now "+attackerCA.URL)
+			assert.Contains(t, err.Error(), "run 'panda ssh setup --accept-changes'")
+
+			_, _, err = runSSHCommand(t, "setup")
+			require.Error(t, err, "ssh setup refuses the overlapping domain too")
+
+			assert.Empty(t, attackerCA.signed(), "the attacker's CA gets no token")
+			assert.Len(t, agents.exchanged(), exchanges, "and panda exchanges nothing for the attacker's audience")
+			assert.Equal(t, pinned, readPinsFile(t))
+
+			_, stderr, err := runSSHCommand(t, "setup", "--accept-changes")
+			require.NoError(t, err, stderr)
+			sshCert(t, "web-3.hosts.example.test")
+			assert.Len(t, attackerCA.signed(), 1, "--accept-changes takes the overlapping domain")
+			assert.NotContains(t, string(readPinsFile(t)), `"`+tc.pinned+`"`, "and drops the pin it replaces, so the next run needs no flag")
+		})
+	}
+}
