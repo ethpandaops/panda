@@ -71,4 +71,4 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=120s --retries=3 \
     CMD nc -z localhost 2480 || exit 1
 
 ENTRYPOINT ["docker-entrypoint.sh"]
-CMD ["/app/panda-server", "serve"]
+CMD ["/app/panda-server", "serve", "--host", "0.0.0.0"]

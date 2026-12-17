@@ -66,7 +66,7 @@ func (s *service) handleHostedOperation(w http.ResponseWriter, r *http.Request) 
 	}
 
 	if r.ContentLength != 0 {
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		if err := decodeJSONNumbers(r.Body, &req); err != nil {
 			if ok {
 				caller.recordUse(r.Context(), recordedOperation(id), true, false)
 			}

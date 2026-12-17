@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -16,7 +17,7 @@ func decodeOperationRequest(r *http.Request) (operations.Request, error) {
 	defer func() { _ = r.Body.Close() }()
 
 	var req operations.Request
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := decodeJSONNumbers(r.Body, &req); err != nil {
 		return operations.Request{}, fmt.Errorf("invalid request body: %w", err)
 	}
 
@@ -25,6 +26,13 @@ func decodeOperationRequest(r *http.Request) (operations.Request, error) {
 	}
 
 	return req, nil
+}
+
+func decodeJSONNumbers(r io.Reader, dst any) error {
+	decoder := json.NewDecoder(r)
+	decoder.UseNumber()
+
+	return decoder.Decode(dst)
 }
 
 func writeOperationResponse(log logrus.FieldLogger, w http.ResponseWriter, status int, response operations.Response) {
@@ -76,16 +84,12 @@ func optionalSliceArg(args map[string]any, key string) []any {
 }
 
 func optionalIntArg(args map[string]any, key string, fallback int) int {
-	switch value := args[key].(type) {
-	case float64:
-		return int(value)
-	case int:
-		return value
-	case int64:
-		return int(value)
-	default:
+	value, err := parseInt64Arg(args[key], key)
+	if err != nil {
 		return fallback
 	}
+
+	return int(value)
 }
 
 func optionalBoolArg(args map[string]any, key string) (*bool, error) {
