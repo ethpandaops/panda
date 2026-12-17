@@ -594,6 +594,8 @@ func (s *service) newAgentMCPServer(callerFrom agentCallerFunc, opts ...mcpserve
 
 			args, err := operationToolArgs(req)
 			if err != nil {
+				caller.recordUse(ctx, recordedOperation(req.GetString("operation", "")), true, false)
+
 				return mcp.NewToolResultError(err.Error()), nil
 			}
 

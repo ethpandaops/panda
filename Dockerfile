@@ -65,10 +65,12 @@ RUN mkdir -p /config /data/cache && \
 COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 RUN chmod +x /usr/local/bin/docker-entrypoint.sh
 
+ENV PANDA_SERVER_DEFAULT_HOST=0.0.0.0
+
 EXPOSE 2480 2490
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=120s --retries=3 \
     CMD nc -z localhost 2480 || exit 1
 
 ENTRYPOINT ["docker-entrypoint.sh"]
-CMD ["/app/panda-server", "serve", "--host", "0.0.0.0"]
+CMD ["/app/panda-server", "serve"]

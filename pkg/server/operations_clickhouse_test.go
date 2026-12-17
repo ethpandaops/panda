@@ -8,12 +8,14 @@ import (
 	"testing"
 )
 
-const clickHouseLargeIntegerParameters = `{"slot": 4595712, "max": 18446744073709551615, "slots": [4595712, 9007199254740993]}`
+const clickHouseLargeIntegerParameters = `{"slot": 4595712, "max": 18446744073709551615, "slots": [4595712, 9007199254740993, 1e3], "limit": 100.0, "ratio": 1.5}`
 
 var clickHouseLargeIntegerParams = map[string]string{
 	"param_slot":  "4595712",
 	"param_max":   "18446744073709551615",
-	"param_slots": "[4595712,9007199254740993]",
+	"param_slots": "[4595712,9007199254740993,1000]",
+	"param_limit": "100",
+	"param_ratio": "1.5",
 }
 
 func TestClickHouseQueryPassesLargeIntegerParametersUnchanged(t *testing.T) {
@@ -27,7 +29,7 @@ func TestClickHouseQueryPassesLargeIntegerParametersUnchanged(t *testing.T) {
 
 		body := `{"args": {"datasource": "local-kurtosis", "sql": "SELECT 1", "parameters": ` + clickHouseLargeIntegerParameters + `}}`
 		rec := httptest.NewRecorder()
-		svc.handleClickHouseQuery(rec, httptest.NewRequest(http.MethodPost, "/api/v1/operations/clickhouse.query", strings.NewReader(body)))
+		localMCPHandler(svc).ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "http://localhost/api/v1/operations/clickhouse.query", strings.NewReader(body)))
 
 		if rec.Code != http.StatusOK {
 			t.Fatalf("status = %d, body = %q, want 200", rec.Code, rec.Body.String())
