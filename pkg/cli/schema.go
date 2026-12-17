@@ -21,10 +21,10 @@ var schemaCmd = &cobra.Command{
 	Long: `Show available ClickHouse tables and their schemas, scoped by cluster.
 
 Arguments progressively narrow the view:
-  panda schema                              list the available clusters
-  panda schema <cluster>                    list databases/table namespaces in one cluster
-  panda schema <cluster> <database>         list the tables in one database
-  panda schema <cluster> <database> <table> show the full schema for one table
+  panda schema                               list the available clusters
+  panda schema <cluster>                     list databases/table namespaces in one cluster
+  panda schema <cluster> <database>          list the tables in one database
+  panda schema <cluster> <database> <table>  show the full schema for one table
 
 Run 'panda datasources --type clickhouse' (or 'panda schema' with no arguments)
 to see the available cluster names. On large databases, use --contains to narrow
