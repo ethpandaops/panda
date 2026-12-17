@@ -17,6 +17,7 @@ import (
 
 	blockarchive "github.com/ethpandaops/panda/modules/block_archive"
 	"github.com/ethpandaops/panda/pkg/module"
+	"github.com/ethpandaops/panda/pkg/operations"
 )
 
 func TestBlockArchiveLive_ListNetworks(t *testing.T) {
@@ -24,37 +25,20 @@ func TestBlockArchiveLive_ListNetworks(t *testing.T) {
 
 	body := callOp(t, svc, "block_archive.list_networks", map[string]any{"active": true})
 
-	var payload struct {
-		Kind string `json:"kind"`
-		Data struct {
-			Networks []struct {
-				Name  string `json:"name"`
-				Extra struct {
-					Status  string `json:"status"`
-					Source  string `json:"source"`
-					Polling bool   `json:"polling"`
-				} `json:"extra"`
-			} `json:"networks"`
-		} `json:"data"`
-	}
-
+	var payload operations.BlockArchiveNetworks
 	if err := json.Unmarshal(body, &payload); err != nil {
 		t.Fatalf("decode response: %v\nraw: %s", err, body)
 	}
 
-	if payload.Kind != "object" {
-		t.Fatalf("unexpected kind %q", payload.Kind)
-	}
-
-	names := make(map[string]bool, len(payload.Data.Networks))
-	for _, n := range payload.Data.Networks {
+	names := make(map[string]bool, len(payload.Networks))
+	for _, n := range payload.Networks {
 		names[n.Name] = true
-		if !n.Extra.Polling {
+		if !n.Polling {
 			t.Errorf("active=true should only return polling networks, got %+v", n)
 		}
 	}
 
-	t.Logf("active networks: %d (%v)", len(payload.Data.Networks), names)
+	t.Logf("active networks: %d (%v)", len(payload.Networks), names)
 	for _, want := range []string{"mainnet", "sepolia", "hoodi"} {
 		if !names[want] {
 			t.Errorf("expected %q in active networks, got %v", want, names)
@@ -67,32 +51,22 @@ func TestBlockArchiveLive_ListNetworks_All(t *testing.T) {
 
 	body := callOp(t, svc, "block_archive.list_networks", nil)
 
-	var payload struct {
-		Data struct {
-			Networks []struct {
-				Name  string `json:"name"`
-				Extra struct {
-					Source string `json:"source"`
-				} `json:"extra"`
-			} `json:"networks"`
-		} `json:"data"`
-	}
-
+	var payload operations.BlockArchiveNetworks
 	if err := json.Unmarshal(body, &payload); err != nil {
 		t.Fatalf("decode response: %v", err)
 	}
 
-	if len(payload.Data.Networks) < 4 {
-		t.Errorf("expected at least 4 networks (3 static + ≥1 devnet), got %d", len(payload.Data.Networks))
+	if len(payload.Networks) < 4 {
+		t.Errorf("expected at least 4 networks (3 static + ≥1 devnet), got %d", len(payload.Networks))
 	}
 
 	hasStatic := false
 	hasCartographoor := false
-	for _, n := range payload.Data.Networks {
-		if n.Extra.Source == "static" {
+	for _, n := range payload.Networks {
+		if n.Source == "static" {
 			hasStatic = true
 		}
-		if n.Extra.Source == "cartographoor" {
+		if n.Source == "cartographoor" {
 			hasCartographoor = true
 		}
 	}

@@ -60,8 +60,6 @@ var completeNetworkNames = completeServiceNetworkNames(operations.DoraListNetwor
 
 var completeForkyNetworkNames = completeServiceNetworkNames(operations.ForkyListNetworks)
 
-var completeCBTNetworkNames = completeOperationNetworkNames("cbt.list_networks")
-
 var completeTracoorNetworkNames = completeServiceNetworkNames(operations.TracoorListNetworks)
 
 func completeEthNodeArgs(cmd *cobra.Command, args []string, _ string) ([]string, cobra.ShellCompDirective) {

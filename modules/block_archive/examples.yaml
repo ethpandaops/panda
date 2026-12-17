@@ -6,14 +6,14 @@ block_archive_fetch:
       description: Show which networks the archive is currently polling (mainnet/sepolia/hoodi plus rotating devnets)
       query: |
         panda block-archive networks --json \
-          | jq -r '.data.networks[] | "\(.name)  status=\(.extra.status)  source=\(.extra.source)"'
+          | jq -r '.networks[] | "\(.name)  status=\(.status)  source=\(.source)"'
 
     - name: Include inactive devnets
       description: Inactive devnets keep their archived history; pass --all to see them
       query: |
-        panda block-archive networks --all --json | jq '.data.networks | {
-          active_polling: map(select(.extra.polling)) | length,
-          archived_only: map(select(.extra.polling | not)) | length
+        panda block-archive networks --all --json | jq '.networks | {
+          active_polling: map(select(.polling)) | length,
+          archived_only: map(select(.polling | not)) | length
         }'
 
     - name: Download SSZ for a block

@@ -54,8 +54,8 @@ func TestBenchmarkoorListRunsBuildsQuery(t *testing.T) {
 		"client":  "geth",
 		"status":  "completed",
 		"order":   "timestamp.desc",
-		"limit":   json.Number("25.0"),
-		"offset":  json.Number("5e0"),
+		"limit":   25,
+		"offset":  5,
 		"filters": map[string]any{"tests_failed": "gt.0"},
 	})
 
@@ -74,9 +74,14 @@ func TestBenchmarkoorListRunsBuildsQuery(t *testing.T) {
 	assert.Equal(t, "5", query.Get("offset"))
 	assert.Equal(t, "gt.0", query.Get("tests_failed"))
 
-	rec = callBenchmarkoorOp(t, svc, "benchmarkoor.list_runs", map[string]any{"limit": json.Number("25.9")})
-	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-	assert.False(t, transport.last.URL.Query().Has("limit"), "a fractional limit must not reach benchmarkoor")
+	transport.last = nil
+
+	for _, limit := range []any{json.Number("25.9"), json.Number("25.0"), -1, "25"} {
+		rec = callBenchmarkoorOp(t, svc, "benchmarkoor.list_runs", map[string]any{"limit": limit})
+		assert.Equal(t, http.StatusBadRequest, rec.Code, "limit %v", limit)
+	}
+
+	assert.Nil(t, transport.last, "a limit that is not a non-negative integer never reaches benchmarkoor")
 }
 
 func TestBenchmarkoorDatasourceDefaultsWhenSingle(t *testing.T) {
@@ -141,26 +146,28 @@ func TestBenchmarkoorFilterValidation(t *testing.T) {
 func TestBenchmarkoorGetRunUnwrapsEnvelope(t *testing.T) {
 	t.Parallel()
 
-	transport := &recordingTransport{
-		body:        `{"data":[{"run_id":"abc123","client":"geth"}],"limit":1,"offset":0}`,
-		contentType: "application/json",
-	}
+	transport := &recordingTransport{body: string(recorded(t, "benchmarkoor_run.json")), contentType: "application/json"}
 	svc := newBenchmarkoorService(t, transport, types.DatasourceInfo{Name: "production"})
 
-	rec := callBenchmarkoorOp(t, svc, "benchmarkoor.get_run", map[string]any{"run_id": "abc123"})
+	rec := callBenchmarkoorOp(t, svc, "benchmarkoor.get_run", map[string]any{"run_id": "1765960000_geth_a1b2c3"})
 
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-	assert.JSONEq(t, `{"run_id":"abc123","client":"geth"}`, rec.Body.String())
+
+	var envelope struct {
+		Data []json.RawMessage `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(recorded(t, "benchmarkoor_run.json"), &envelope))
+	assert.JSONEq(t, string(envelope.Data[0]), rec.Body.String(), "the run is the recorded row, every field kept")
 
 	query := transport.last.URL.Query()
-	assert.Equal(t, "eq.abc123", query.Get("run_id"))
+	assert.Equal(t, "eq.1765960000_geth_a1b2c3", query.Get("run_id"))
 	assert.Equal(t, "1", query.Get("limit"))
 }
 
 func TestBenchmarkoorGetRunNotFound(t *testing.T) {
 	t.Parallel()
 
-	transport := &recordingTransport{body: `{"data":[],"limit":1,"offset":0}`, contentType: "application/json"}
+	transport := &recordingTransport{body: string(recorded(t, "benchmarkoor_run_missing.json")), contentType: "application/json"}
 	svc := newBenchmarkoorService(t, transport, types.DatasourceInfo{Name: "production"})
 
 	rec := callBenchmarkoorOp(t, svc, "benchmarkoor.get_run", map[string]any{"run_id": "missing"})

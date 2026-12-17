@@ -18,37 +18,10 @@ import (
 	"github.com/ethpandaops/panda/pkg/operations"
 )
 
-const pendingCLICoverageCeiling = 48
+const pendingCLICoverageCeiling = 21
 
 var pendingCLICoverage = strings.Fields(`
-	benchmarkoor.get_file
-	benchmarkoor.get_index
-	benchmarkoor.get_run
-	benchmarkoor.get_suite_stats
-	benchmarkoor.link_run
-	benchmarkoor.link_suite
 	benchmarkoor.list_datasources
-	benchmarkoor.list_live_runs
-	benchmarkoor.list_runs
-	benchmarkoor.list_suites
-	benchmarkoor.query_block_logs
-	benchmarkoor.query_test_stats
-	block_archive.get_base_url
-	block_archive.get_block_json
-	block_archive.link
-	block_archive.list_networks
-	cbt.debug_coverage
-	cbt.get_external_bounds
-	cbt.get_external_model
-	cbt.get_interval_types
-	cbt.get_scheduled_runs
-	cbt.get_transformation
-	cbt.get_transformation_coverage
-	cbt.link_model
-	cbt.list_external_models
-	cbt.list_models
-	cbt.list_networks
-	cbt.list_transformations
 	clickhouse.list_datasources
 	datasources.list
 	devnet.list_networks
@@ -213,9 +186,38 @@ var coverageSamples = map[string][]string{
 	"panda ethnode peers":                {"hoodi", "lb"},
 	"panda ethnode syncing":              {"hoodi", "lb"},
 	"panda ethnode version":              {"hoodi", "lb"},
+	"panda benchmarkoor block-logs":      {},
+	"panda benchmarkoor file":            {"repricings/results/runs/r1/result.json"},
+	"panda benchmarkoor index":           {},
+	"panda benchmarkoor link":            {"r1", "--suite=false"},
+	"panda benchmarkoor live":            {},
+	"panda benchmarkoor run":             {"r1"},
+	"panda benchmarkoor runs":            {},
+	"panda benchmarkoor suite-stats":     {"s1"},
+	"panda benchmarkoor suites":          {},
+	"panda benchmarkoor tests":           {},
+	"panda block-archive get":            {"hoodi", "1", "0x" + strings.Repeat("ab", 32)},
+	"panda block-archive link":           {"hoodi", "1", "0x" + strings.Repeat("ab", 32)},
+	"panda block-archive networks":       {},
+	"panda cbt bounds":                   {"mainnet"},
+	"panda cbt coverage":                 {"mainnet", "--at=-1"},
+	"panda cbt external":                 {"mainnet"},
+	"panda cbt intervals":                {"mainnet"},
+	"panda cbt link":                     {"mainnet", "mainnet.fct_block"},
+	"panda cbt models":                   {"mainnet"},
+	"panda cbt networks":                 {},
+	"panda cbt runs":                     {"mainnet"},
+	"panda cbt transformation":           {"mainnet", "mainnet.fct_block"},
+	"panda cbt transformations":          {"mainnet"},
 }
 
-func sampleInvocation(cmd *cobra.Command) ([]string, bool) {
+var operationSamples = map[string][]string{
+	"benchmarkoor.link_suite": {"s1", "--suite=true"},
+	"cbt.debug_coverage":      {"mainnet", "mainnet.fct_block", "--at=1749600000"},
+	"cbt.get_external_model":  {"mainnet", "default.canonical_beacon_block"},
+}
+
+func sampleInvocation(cmd *cobra.Command, id string) ([]string, bool) {
 	var path []string
 
 	for c := cmd; c != rootCmd; c = c.Parent() {
@@ -225,6 +227,10 @@ func sampleInvocation(cmd *cobra.Command) ([]string, bool) {
 		}
 
 		path = append([]string{name}, path...)
+	}
+
+	if args, ok := operationSamples[id]; ok {
+		return append(path, args...), true
 	}
 
 	if args, ok := coverageSamples[cmd.CommandPath()]; ok {
@@ -262,7 +268,7 @@ func TestEveryCommandRunsTheOperationsItCovers(t *testing.T) {
 				continue
 			}
 
-			args, ok := sampleInvocation(cmd)
+			args, ok := sampleInvocation(cmd, id)
 			if !ok {
 				t.Errorf("%s covers %s but has no sample in coverageSamples, so nothing checks that it runs it", cmd.CommandPath(), id)
 
