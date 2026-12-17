@@ -88,7 +88,9 @@ func Declared() []Definition {
 type Body []byte
 
 // Media is a result that carries bytes in the content type the upstream used.
-// Status is the HTTP status the result is served with; zero means 200.
+// Status is the HTTP status the result is served with; zero means 200. Header
+// holds the other response headers the operation sets, such as Cache-Control,
+// which HTTP transports write with the result.
 type Media struct {
 	Status      int
 	ContentType string
@@ -97,7 +99,8 @@ type Media struct {
 }
 
 // Error is a failed operation as transports return it: an HTTP status and the
-// body describing the failure.
+// body describing the failure. Header holds the other response headers the
+// operation set, which HTTP transports write with the error.
 type Error struct {
 	Status      int
 	ContentType string

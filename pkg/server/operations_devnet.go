@@ -325,13 +325,6 @@ type devnetTokenResult struct {
 func (s *service) handleDevnetToken(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 
-	if r.Method != http.MethodPost {
-		w.Header().Set("Allow", http.MethodPost)
-		writeAPIError(w, http.StatusMethodNotAllowed, "devnet.token mints a token and takes POST")
-
-		return
-	}
-
 	opReq, err := decodeOperationRequest(r)
 	if err != nil {
 		writeAPIError(w, http.StatusBadRequest, err.Error())
