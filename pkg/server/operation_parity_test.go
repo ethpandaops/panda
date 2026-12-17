@@ -89,7 +89,7 @@ func (u *parityUpstream) RoundTrip(req *http.Request) (*http.Response, error) {
 	u.calls = append(u.calls, line)
 	u.mu.Unlock()
 
-	header := http.Header{"Content-Type": []string{"application/json"}}
+	header := http.Header{"Content-Type": []string{"application/json"}, "Set-Cookie": []string{"upstream=1"}, "X-Upstream": []string{"1"}}
 	payload := fmt.Sprintf(`{"jsonrpc":"2.0","id":1,"result":"0x10","status":"OK","data":{"echo":%q}}`, req.Method+" "+req.URL.Path)
 	if strings.HasPrefix(req.URL.Path, "/devnet/token/") {
 		payload = `{"token":"eyJ.parity.jwt","user":"alice@example.com","expires_at":"2099-01-01T00:00:00Z"}`
@@ -596,5 +596,46 @@ func TestOperationsKeepTheirRoutesResultsAndUsage(t *testing.T) {
 
 	if len(got.Calls) != len(want.Calls) {
 		t.Errorf("recorded %d calls, golden has %d", len(got.Calls), len(want.Calls))
+	}
+}
+
+func TestOnlyPOSTRunsATriggerOnTheLocalRoute(t *testing.T) {
+	upstream := &parityUpstream{}
+	svc := parityService(t, upstream, false)
+	handler := localMCPHandler(svc)
+
+	registry, err := svc.operationRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, def := range registry.Definitions() {
+		if _, own := operationsWithOwnRoutes[def.ID]; own {
+			continue
+		}
+
+		body, err := json.Marshal(map[string]any{"args": paritySampleArgs(def.ID)})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		for _, method := range []string{http.MethodGet, http.MethodHead, http.MethodPut, http.MethodDelete} {
+			req := httptest.NewRequest(method, "http://localhost/api/v1/operations/"+def.ID, bytes.NewReader(body))
+			req.Header.Set("Content-Type", "application/json")
+
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, req)
+
+			calls := upstream.take()
+
+			switch {
+			case def.Effect != operations.Trigger:
+				if rec.Code == http.StatusMethodNotAllowed {
+					t.Errorf("%s %s: a read answered 405", method, def.ID)
+				}
+			case rec.Code != http.StatusMethodNotAllowed || rec.Header().Get("Allow") != http.MethodPost || len(calls) > 0:
+				t.Errorf("%s %s: status %d, Allow %q, upstream %v", method, def.ID, rec.Code, rec.Header().Get("Allow"), calls)
+			}
+		}
 	}
 }
