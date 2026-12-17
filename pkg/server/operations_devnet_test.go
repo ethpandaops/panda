@@ -56,7 +56,7 @@ func devnetTestService(t *testing.T, transport http.RoundTripper, relayed ...typ
 }
 
 func postDevnetOperation(svc *service, operation, args string) *httptest.ResponseRecorder {
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/operations/"+operation, strings.NewReader(`{"args":`+args+`}`))
+	req := httptest.NewRequest(http.MethodPost, "/api/v2/operations/"+operation, strings.NewReader(`{"args":`+args+`}`))
 	rec := httptest.NewRecorder()
 	serveAsOperator(svc, operation, rec, req)
 
@@ -359,7 +359,7 @@ func TestDevnetTokenFailsFast(t *testing.T) {
 			transport := &recordingTransport{body: devnetTestMinted}
 			svc := devnetTokenTestService(t, transport, tt.relayed...)
 
-			req := httptest.NewRequest(tt.method, "/api/v1/operations/devnet.token", strings.NewReader(`{"args":`+tt.args+`}`))
+			req := httptest.NewRequest(tt.method, "/api/v2/operations/devnet.token", strings.NewReader(`{"args":`+tt.args+`}`))
 			rec := httptest.NewRecorder()
 			serveAsOperator(svc, "devnet.token", rec, req)
 

@@ -5,7 +5,7 @@ description: Answer Ethereum network questions with panda's data. Use when a tas
 
 # Using panda
 
-panda has three tools. `search` finds operations and knowledge, `query` runs read operations, and `trigger` runs operations with side effects. Over HTTP, `search` is `GET /api/v1/search?q=` and both `query` and `trigger` are `POST /api/v1/operations/<operation id>` with `{"args": {...}}`. You act with the access of the person you work for, and only within what they granted you.
+panda has three tools. `search` finds operations and knowledge, `query` runs read operations, and `trigger` runs operations with side effects. Over HTTP, `search` is `GET /api/v2/search?q=` and both `query` and `trigger` are `POST /api/v2/operations/<operation id>` with `{"args": {...}}`. You act with the access of the person you work for, and only within what they granted you.
 
 ## Find before you query
 

@@ -37,7 +37,7 @@ func TestUploadCreatesALinkAndSendsTheFileThroughIt(t *testing.T) {
 		body, _ := io.ReadAll(r.Body)
 
 		switch {
-		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/operations/uploads.create":
+		case r.Method == http.MethodPost && r.URL.Path == "/api/v2/operations/uploads.create":
 			created = append(created, string(body))
 			_, _ = io.WriteString(w, `{"upload_url":"https://panda.elsewhere.example/upload/tok123","method":"PUT","max_bytes":100000000,"expires_at":"2026-12-17T10:00:00Z","next":"PUT it"}`)
 		case r.Method == http.MethodPut && r.URL.Path == "/upload/tok123":

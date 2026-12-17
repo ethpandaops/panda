@@ -51,7 +51,7 @@ func TestArgumentKeysMustMatchExactlyOnBothListeners(t *testing.T) {
 
 			call := func(args string) int {
 				rec := httptest.NewRecorder()
-				req := httptest.NewRequest(http.MethodPost, "/api/v1/operations/"+operations.DoraGetValidator.ID, strings.NewReader(`{"args":`+args+`}`))
+				req := httptest.NewRequest(http.MethodPost, "/api/v2/operations/"+operations.DoraGetValidator.ID, strings.NewReader(`{"args":`+args+`}`))
 				handler.ServeHTTP(rec, req)
 
 				return rec.Code
@@ -108,7 +108,7 @@ func hostedOperation(t *testing.T, svc *service, perms hosted.Permissions, id, a
 
 	handler := publicTestHandler(svc, asTestConnection(testConnection(svc, perms, nil)))
 	rec := httptest.NewRecorder()
-	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/operations/"+id, strings.NewReader(`{"args":`+args+`}`)))
+	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v2/operations/"+id, strings.NewReader(`{"args":`+args+`}`)))
 
 	return rec
 }

@@ -51,7 +51,7 @@ func call[A, R any](ctx context.Context, op *operations.Operation[A, R], args A)
 		return res, fmt.Errorf("encoding %s arguments: %w", op.ID, err)
 	}
 
-	data, status, header, err := serverDo(ctx, http.MethodPost, "/api/v1/operations/"+op.ID, bytes.NewReader(body), nil,
+	data, status, header, err := serverDo(ctx, http.MethodPost, "/api/v2/operations/"+op.ID, bytes.NewReader(body), nil,
 		map[string]string{"Content-Type": "application/json"})
 	if err != nil {
 		return res, err
