@@ -7,11 +7,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -21,7 +23,50 @@ import (
 	"github.com/ethpandaops/panda/pkg/operations"
 )
 
-var serverHTTP = &http.Client{Timeout: 0}
+const serverDialTimeout = 5 * time.Second
+
+var (
+	serverProbeInterval = 10 * time.Second
+	serverProbeTimeout  = 5 * time.Second
+)
+
+var serverHTTP = &http.Client{Transport: serverTransport()}
+
+func serverTransport() *http.Transport {
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.DialContext = (&net.Dialer{Timeout: serverDialTimeout, KeepAlive: 30 * time.Second}).DialContext
+
+	return transport
+}
+
+type serverUnreachableError struct {
+	url    string
+	reason string
+}
+
+func (e *serverUnreachableError) Error() string {
+	return fmt.Sprintf("the panda server at %s is not reachable: %s\n\n  hint: %s", e.url, e.reason, serverRecoveryHint(e.url))
+}
+
+func serverRecoveryHint(serverURL string) string {
+	parsed, err := url.Parse(serverURL)
+	if err != nil || !isLoopbackHost(parsed.Hostname()) {
+		return "check that the server URL in your panda config is right and that the server is up"
+	}
+
+	return "run 'panda server status' to see its container and 'panda server logs' for why it stopped. " +
+		"If a 'panda upgrade' stopped partway, run 'panda upgrade' again to finish it; otherwise run 'panda server start'"
+}
+
+func isLoopbackHost(host string) bool {
+	if host == "localhost" {
+		return true
+	}
+
+	ip := net.ParseIP(host)
+
+	return ip != nil && ip.IsLoopback()
+}
 
 type rawServerResponse struct {
 	Body        []byte
@@ -49,10 +94,17 @@ func serverDo(
 		return nil, 0, nil, err
 	}
 
-	reqURL := strings.TrimRight(baseURL, "/") + path
+	baseURL = strings.TrimRight(baseURL, "/")
+
+	reqURL := baseURL + path
 	if len(query) > 0 {
 		reqURL += "?" + query.Encode()
 	}
+
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+
+	go watchServer(ctx, cancel, baseURL)
 
 	req, err := http.NewRequestWithContext(ctx, method, reqURL, body)
 	if err != nil {
@@ -69,11 +121,8 @@ func serverDo(
 
 	resp, err := serverHTTP.Do(req)
 	if err != nil {
-		if isConnectionRefused(err) {
-			return nil, 0, nil, fmt.Errorf(
-				"server is not running at %s — run 'panda init' or 'panda server start' first",
-				baseURL,
-			)
+		if unreachable := asServerUnreachable(ctx, baseURL, err); unreachable != nil {
+			return nil, 0, nil, unreachable
 		}
 
 		return nil, 0, nil, fmt.Errorf("request failed: %w", err)
@@ -82,10 +131,75 @@ func serverDo(
 
 	data, err := io.ReadAll(resp.Body)
 	if err != nil {
+		if unreachable := asServerUnreachable(ctx, baseURL, err); unreachable != nil {
+			return nil, resp.StatusCode, resp.Header.Clone(), unreachable
+		}
+
 		return nil, resp.StatusCode, resp.Header.Clone(), fmt.Errorf("reading response: %w", err)
 	}
 
 	return data, resp.StatusCode, resp.Header.Clone(), nil
+}
+
+func watchServer(ctx context.Context, cancel context.CancelCauseFunc, baseURL string) {
+	ticker := time.NewTicker(serverProbeInterval)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+
+		if err := probeServerHealth(ctx, baseURL); err != nil && ctx.Err() == nil {
+			cancel(&serverUnreachableError{
+				url:    baseURL,
+				reason: fmt.Sprintf("it stopped answering (no reply to /health within %s)", serverProbeTimeout),
+			})
+
+			return
+		}
+	}
+}
+
+func probeServerHealth(ctx context.Context, baseURL string) error {
+	ctx, cancel := context.WithTimeout(ctx, serverProbeTimeout)
+	defer cancel()
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, baseURL+"/health", nil)
+	if err != nil {
+		return err
+	}
+
+	resp, err := serverHTTP.Do(req)
+	if err != nil {
+		return err
+	}
+
+	_ = resp.Body.Close()
+
+	return nil
+}
+
+func asServerUnreachable(ctx context.Context, baseURL string, err error) error {
+	var unreachable *serverUnreachableError
+	if errors.As(context.Cause(ctx), &unreachable) {
+		return unreachable
+	}
+
+	var opErr *net.OpError
+
+	switch {
+	case isConnectionRefused(err):
+		return &serverUnreachableError{url: baseURL, reason: "nothing is listening there (connection refused)"}
+	case errors.As(err, &opErr) && opErr.Op == "dial":
+		return &serverUnreachableError{url: baseURL, reason: opErr.Err.Error()}
+	case errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF), errors.Is(err, syscall.ECONNRESET):
+		return &serverUnreachableError{url: baseURL, reason: "it closed the connection without answering"}
+	default:
+		return nil
+	}
 }
 
 func serverGetJSON(ctx context.Context, path string, query url.Values, target any) error {

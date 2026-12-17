@@ -19,6 +19,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/moby/moby/api/types/container"
+	dockerclient "github.com/moby/moby/client"
 	"github.com/spf13/cobra"
 
 	"github.com/ethpandaops/panda/internal/github"
@@ -89,25 +91,44 @@ func runUpgrade(cmd *cobra.Command, _ []string) error {
 		release, err = checker.LatestRelease(ctx)
 	}
 
-	if err != nil {
-		return fmt.Errorf("checking for updates: %w", err)
+	latest := version.Version
+	if err == nil {
+		latest = release.TagName
 	}
 
-	if !version.IsNewer(version.Version, release.TagName) {
+	cliBehind := version.IsNewer(version.Version, latest)
+	doCLI := cliBehind && !upgradeServerOnly
+	doServer := !upgradeCLIOnly && (cliBehind || localServerBehind(baseCtx))
+
+	if err != nil {
+		if !doServer {
+			return fmt.Errorf("checking for updates: %w", err)
+		}
+
+		fmt.Fprintf(os.Stderr, "Could not check for a newer release: %v\n", err)
+	}
+
+	if !doCLI && !doServer {
 		fmt.Printf("Already up to date (%s).\n", version.Version)
 		return nil
 	}
 
-	doCLI := !upgradeServerOnly
-	doServer := !upgradeCLIOnly
+	if !cliBehind {
+		fmt.Printf("\nThe local server does not run this CLI's version (%s) yet, for example\n"+
+			"because an earlier 'panda upgrade' stopped partway.\n", version.Version)
+	}
 
 	fmt.Printf("\nCurrent version: %s\n", version.Version)
-	fmt.Printf("Latest version:  %s\n", release.TagName)
+
+	if release != nil {
+		fmt.Printf("Latest version:  %s\n", latest)
+	}
+
 	fmt.Println()
 	fmt.Println("Upgrade plan:")
 
 	if doCLI {
-		fmt.Printf("  CLI binary:        %s -> %s\n", version.Version, release.TagName)
+		fmt.Printf("  CLI binary:        %s -> %s\n", version.Version, latest)
 	}
 
 	if doServer {
@@ -116,7 +137,7 @@ func runUpgrade(cmd *cobra.Command, _ []string) error {
 		// --server-only keeps containers in lockstep with the current CLI.
 		targetVersion := version.Version
 		if doCLI {
-			targetVersion = release.TagName
+			targetVersion = latest
 		}
 
 		fmt.Printf("  Server container:  pull %s\n", serverImageForVersion(targetVersion))
@@ -147,13 +168,13 @@ func runUpgrade(cmd *cobra.Command, _ []string) error {
 		// would use the old compose template — missing any fixes the
 		// new version added (e.g. group_add for Docker socket perms).
 		if doCLI {
-			if err := execNewBinary(baseCtx, "server", "update"); err != nil {
-				return fmt.Errorf("upgrading server: %w", err)
-			}
+			err = execNewBinary(baseCtx, "server", "update")
 		} else {
-			if err := upgradeServer(baseCtx); err != nil {
-				return fmt.Errorf("upgrading server: %w", err)
-			}
+			err = upgradeServer(baseCtx)
+		}
+
+		if err != nil {
+			return fmt.Errorf("upgrading server: %w\n\n  hint: run 'panda upgrade' again to finish the upgrade", err)
 		}
 	}
 
@@ -219,10 +240,26 @@ func downloadAndReplaceBinary(ctx context.Context, release *github.Release) erro
 	return nil
 }
 
-// upgradeServer regenerates the compose file, pulls images, and restarts. It
-// first moves a proxy login the proxy no longer uses onto the one it
+// upgradeServer pulls this version's server image, then swaps in its compose
+// file and restarts the server. Until the swap the old compose file and
+// server stay as they were, so an interrupted pull changes nothing. Before
+// the swap it moves a proxy login the proxy no longer uses onto the one it
 // advertises, so the restarted server loads it.
 func upgradeServer(ctx context.Context) error {
+	compose := resolveComposeFile()
+
+	staged, err := stageComposeFile(compose)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.Remove(staged) }()
+
+	fmt.Println("Pulling server image...")
+
+	if err := dockerComposeRunner(ctx, staged, "pull"); err != nil {
+		return err
+	}
+
 	migration, migrationErr := migrateProxyLogin(ctx)
 	switch {
 	case migrationErr == nil:
@@ -237,18 +274,10 @@ func upgradeServer(ctx context.Context) error {
 		fmt.Println()
 	}
 
-	fmt.Println("Regenerating docker-compose.yaml...")
+	fmt.Println("Updating docker-compose.yaml...")
 
-	if err := regenerateComposeFile(); err != nil {
-		return err
-	}
-
-	compose := resolveComposeFile()
-
-	fmt.Println("Pulling server image...")
-
-	if err := runDockerComposeContext(ctx, compose, "pull"); err != nil {
-		return err
+	if err := os.Rename(staged, compose); err != nil {
+		return fmt.Errorf("writing compose file: %w", err)
 	}
 
 	fmt.Println("Restarting server...")
@@ -269,33 +298,97 @@ func upgradeServer(ctx context.Context) error {
 	return nil
 }
 
-// regenerateComposeFile overwrites the docker-compose.yaml with the
-// current template, picking up any fixes (e.g. group_add for Docker
-// socket permissions).
-func regenerateComposeFile() error {
-	composePath := resolveComposeFile()
-	configDir := filepath.Dir(composePath)
-
-	absConfigDir, err := filepath.Abs(configDir)
+func stageComposeFile(compose string) (string, error) {
+	content, err := composeFileContent(compose)
 	if err != nil {
-		return fmt.Errorf("resolving config directory: %w", err)
+		return "", err
 	}
 
-	// Ensure user config file exists (compose bind mount requires it).
-	userConfigPath := filepath.Join(absConfigDir, config.UserConfigFilename)
+	// The compose bind mount requires the user config file to exist.
+	userConfigPath := filepath.Join(filepath.Dir(compose), config.UserConfigFilename)
 	if _, err := os.Stat(userConfigPath); os.IsNotExist(err) {
 		if writeErr := os.WriteFile(userConfigPath, []byte(config.UserConfigPlaceholder()), 0o644); writeErr != nil {
-			return fmt.Errorf("creating user config placeholder: %w", writeErr)
+			return "", fmt.Errorf("creating user config placeholder: %w", writeErr)
 		}
 	}
 
-	content := buildComposeTemplate(serverImageForVersion(version.Version), absConfigDir)
-
-	if err := os.WriteFile(composePath, []byte(content), 0o644); err != nil {
-		return fmt.Errorf("writing compose file: %w", err)
+	staged := compose + ".new"
+	if err := os.WriteFile(staged, []byte(content), 0o644); err != nil {
+		return "", fmt.Errorf("writing compose file: %w", err)
 	}
 
-	return nil
+	return staged, nil
+}
+
+func composeFileContent(compose string) (string, error) {
+	configDir, err := filepath.Abs(filepath.Dir(compose))
+	if err != nil {
+		return "", fmt.Errorf("resolving config directory: %w", err)
+	}
+
+	return buildComposeTemplate(serverImageForVersion(version.Version), configDir), nil
+}
+
+func localServerBehind(ctx context.Context) bool {
+	if !isReleaseVersion(version.Version) {
+		return false
+	}
+
+	compose := resolveComposeFile()
+
+	current, err := os.ReadFile(compose)
+	if err != nil {
+		return false
+	}
+
+	want, err := composeFileContent(compose)
+	if err != nil {
+		return false
+	}
+
+	if string(current) != want {
+		return true
+	}
+
+	containers, err := listServerContainers(ctx)
+	if err != nil {
+		log.WithError(err).Debug("Could not list server containers")
+
+		return false
+	}
+
+	image := serverImageForVersion(version.Version)
+
+	for _, c := range containers {
+		if c.Image != image || c.State != container.StateRunning {
+			return true
+		}
+	}
+
+	return false
+}
+
+var listServerContainers = dockerServerContainers
+
+func dockerServerContainers(ctx context.Context) ([]container.Summary, error) {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+
+	cli, err := newDockerClient()
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = cli.Close() }()
+
+	list, err := cli.ContainerList(ctx, dockerclient.ContainerListOptions{
+		All:     true,
+		Filters: make(dockerclient.Filters).Add("label", "com.docker.compose.service=panda-server"),
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return list.Items, nil
 }
 
 // execNewBinary runs the newly installed panda binary with the given

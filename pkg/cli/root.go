@@ -3,6 +3,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/signal"
@@ -136,8 +137,10 @@ func executeWithSignals() error {
 		return nil
 	}
 
+	var unreachable *serverUnreachableError
+
 	hint := unknownCommandHint(err)
-	if hint == "" && ctx.Err() == nil {
+	if hint == "" && ctx.Err() == nil && !errors.As(err, &unreachable) {
 		hint = authRequiredHint(ctx, cmd)
 	}
 
