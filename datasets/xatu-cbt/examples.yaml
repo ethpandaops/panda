@@ -1,5 +1,87 @@
 # Query examples for the xatu-cbt dataset.
 
+python_composition:
+  name: Python Composition (pandas)
+  description: >-
+    Composing several panda queries into one analysis script with pandas:
+    the wrapper pattern, typed parsing, and parameter binding
+  examples:
+  - name: Join two queries in one pandas session
+    description: >-
+      Wrap the CLI once, then compose queries as DataFrames. Output is
+      TabSeparatedWithNames (a header row, then one row per line) whether or
+      not stdout is a terminal. NULL arrives as \N, IEEE NaN as nan/-nan, and
+      string values keep their backslash escapes (\t, \n) — pass na_values and
+      quoting=QUOTE_NONE, and use FORMAT CSVWithNames when string fidelity
+      matters. dtype_backend='numpy_nullable' keeps Nullable(UInt64) columns
+      exact instead of rounding to float64 through NaN. Values from '-o json'
+      arrive as strings instead — cast them before comparing. Substitute
+      <Target> with the datasource that serves this dataset in your deployment
+      and {network} with the network.
+    query: |
+      import csv, io, subprocess, pandas as pd
+
+      def panda(*args):
+          return subprocess.run(["panda", *args], capture_output=True, text=True, check=True).stdout
+
+      def ch(target, sql):
+          raw = panda("clickhouse", "query", target, sql)
+          df = pd.read_csv(
+              io.StringIO(raw),
+              sep="\t", na_values=[r"\N", "nan", "-nan"], keep_default_na=False,
+              quoting=csv.QUOTE_NONE, dtype_backend="numpy_nullable",
+          )
+          # TabSeparatedWithNames always sends the header, so a 0-row result
+          # parses to an empty frame rather than an empty body — check the
+          # frame, not the raw text.
+          if df.empty:
+              raise ValueError("query matched 0 rows — narrow the filter or check the table")
+          return df
+
+      blocks = ch("<Target>", """
+          SELECT toStartOfHour(slot_start_date_time) AS hour, uniqExact(slot) AS blocks
+          FROM {network}.fct_block_head FINAL
+          WHERE slot_start_date_time >= now() - INTERVAL 1 DAY
+          GROUP BY hour ORDER BY hour
+      """)
+      # fct_block_proposer_entity holds scheduled proposer duties (see the
+      # 'Entity missed slots' example), so join it with produced blocks to
+      # count ethpandaops duties that actually proposed. The joined table
+      # gets its own bounded subquery: a bare join scans fct_block_head
+      # unbounded and force_primary_key rejects it. Count distinct slots —
+      # forks can put two block_root rows on one slot, and blocks counts
+      # slots, not rows.
+      proposers = ch("<Target>", """
+          SELECT toStartOfHour(p.slot_start_date_time) AS hour, uniqExact(p.slot) AS ep
+          FROM {network}.fct_block_proposer_entity p FINAL
+          GLOBAL INNER JOIN (
+              SELECT slot
+              FROM {network}.fct_block_head FINAL
+              WHERE slot_start_date_time >= now() - INTERVAL 1 DAY
+          ) b ON p.slot = b.slot
+          WHERE p.slot_start_date_time >= now() - INTERVAL 1 DAY
+            AND p.entity ILIKE '%ethpanda%'
+          GROUP BY hour ORDER BY hour
+      """)
+      # Hours with no ethpandaops proposals stay in the join at 0%.
+      merged = blocks.merge(proposers, on="hour", how="left").fillna({"ep": 0})
+      merged["share_pct"] = 100 * merged.ep / merged.blocks
+      merged["hour"] = pd.to_datetime(merged["hour"])
+      print(merged)
+  - name: Bind values with --param instead of interpolating them into SQL
+    description: >-
+      Declare the type in the SQL as a {name:Type} placeholder and pass values
+      with repeatable --param name=value flags; ClickHouse parses each value
+      against the placeholder's type. Quote values that contain spaces. Values
+      travel as URL parameters in ClickHouse's escaped form, so backslash
+      sequences in them are unescaped server-side.
+    query: |
+      panda clickhouse query <Target> \
+        "SELECT toStartOfHour(slot_start_date_time) AS hour, uniqExact(slot) AS blocks \
+         FROM {network}.fct_block_head FINAL \
+         WHERE slot_start_date_time >= {from_time:DateTime} GROUP BY hour ORDER BY hour" \
+        --param "from_time=2026-12-16 00:00:00"
+
 table_coverage:
   name: Table Coverage and Freshness
   description: >-

@@ -2,9 +2,10 @@ package cli
 
 import (
 	"bytes"
-	"encoding/csv"
 	"errors"
 	"fmt"
+	"net/http"
+	"regexp"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -19,6 +20,8 @@ var clickhouseCmd = &cobra.Command{
 Datasource names come from 'panda datasources'; query syntax rules for a
 dataset come from 'panda datasets <name>'. Use 'panda search examples "<topic>"'
 for query patterns and 'panda schema' for table names, columns, and keys.
+Queries return TabSeparatedWithNames — see 'panda clickhouse query --help'
+for the pandas recipe and --param binding.
 
 Examples:
   panda clickhouse list-datasources
@@ -47,6 +50,43 @@ func init() {
 
 	clickhouseQueryCmd.ValidArgsFunction = completeDatasourceNames("clickhouse")
 	clickhouseQueryRawCmd.ValidArgsFunction = completeDatasourceNames("clickhouse")
+
+	// The type lives in the SQL as a {name:Type} placeholder; ClickHouse parses
+	// each value against it, so the flag always carries string values. The bare
+	// 'panda clickhouse <datasource> <sql>' form takes the flag too.
+	clickhouseCmd.Flags().StringArray("param", nil, paramFlagUsage)
+	clickhouseQueryCmd.Flags().StringArray("param", nil, paramFlagUsage)
+	clickhouseQueryRawCmd.Flags().StringArray("param", nil, paramFlagUsage)
+}
+
+const paramFlagUsage = "Bind a query parameter, repeatable: --param name=value; declare the type in the SQL as {name:Type}"
+
+var clickHouseParamNameRe = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+
+// parseClickHouseParams turns repeated --param name=value flags into the
+// parameters map the clickhouse.query and clickhouse.query_raw operations
+// expect. Values stay strings: ClickHouse parses each one against the
+// {name:Type} placeholder declared in the SQL.
+func parseClickHouseParams(values []string) (map[string]any, error) {
+	if len(values) == 0 {
+		return nil, nil
+	}
+
+	params := make(map[string]any, len(values))
+	for _, value := range values {
+		name, val, found := strings.Cut(value, "=")
+		if !found {
+			return nil, fmt.Errorf("invalid --param %q: expected name=value", value)
+		}
+		if !clickHouseParamNameRe.MatchString(name) {
+			return nil, fmt.Errorf("invalid --param %q: name must match [A-Za-z_][A-Za-z0-9_]*", value)
+		}
+		if _, dup := params[name]; dup {
+			return nil, fmt.Errorf("duplicate --param %q: bind each name once", name)
+		}
+		params[name] = val
+	}
+	return params, nil
 }
 
 var clickhouseListDatasourcesCmd = &cobra.Command{
@@ -72,8 +112,37 @@ Read 'panda datasets <name>' for a dataset's query syntax rules, use
 'panda search examples "<topic>"' for query patterns, and
 'panda schema <cluster> <database> <table>' to inspect a table before querying it.
 
+Output is TabSeparatedWithNames: a header row, then one line per row, unless
+the SQL sets its own FORMAT clause. For pandas:
+
+  pd.read_csv(io.StringIO(out), sep="\t", na_values=[r"\N", "nan", "-nan"],
+              keep_default_na=False, quoting=csv.QUOTE_NONE,
+              dtype_backend="numpy_nullable")
+
+NULL arrives as \N and IEEE NaN as nan/-nan, and values are unquoted — hence
+the na_values and quoting=QUOTE_NONE. dtype_backend keeps Nullable(UInt64)
+columns as exact integers instead of rounding them to float64 through NaN.
+na_values applies to every column: a String column holding the literal text
+'nan' also parses as NaN. DateTime columns stay strings until pd.to_datetime.
+Escaped sequences (\t, \n, \', \\) inside string values arrive verbatim; use
+FORMAT CSVWithNames when string fidelity matters (it still writes NULL as
+\N, so keep na_values, and drop quoting=QUOTE_NONE — CSV values are
+quoted). '-o json' instead returns column names plus rows with every value
+as a string (NULL as \N) — cast numbers before comparing them, and note it
+assumes the default TSV wire format.
+
+Bind values with repeatable --param name=value flags and {name:Type}
+placeholders in the SQL instead of interpolating values into it. ClickHouse
+parses parameter values in its escaped form: backslash sequences (\n, \t,
+\N) are interpreted server-side, so write \\ for a literal backslash and
+escape literal tabs or newlines. Each value travels in the URL, which fails
+past roughly 60 KB with HTTP 414 — inline large values in the SQL instead
+(the operation request itself, SQL and parameters alike, caps at 1 MiB
+through hosted servers).
+
 Examples:
   panda clickhouse query <datasource> "SHOW DATABASES"
+  panda clickhouse query <datasource> "SELECT count() FROM t WHERE d >= {from_time:DateTime}" --param "from_time=2026-12-16 00:00:00"
   panda clickhouse query-raw <datasource> "SELECT 1"`,
 	Args: cobra.ExactArgs(2),
 	RunE: func(cmd *cobra.Command, args []string) error {
@@ -88,7 +157,9 @@ var clickhouseQueryRawCmd = &cobra.Command{
 
 Keep result sets bounded: aggregate in SQL or add a LIMIT when inspecting rows.
 For cross-source analysis, run separate bounded queries and combine them in a
-client-side step instead of dumping unbounded rows through shell JSON.`,
+client-side step instead of dumping unbounded rows through shell JSON.
+Every value in the returned rows arrives as a string (NULL arrives as \N);
+cast numbers before comparing them.`,
 	Args: cobra.ExactArgs(2),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		return runClickHouseOperation(cmd, "clickhouse.query_raw", args[0], args[1], true)
@@ -96,10 +167,24 @@ client-side step instead of dumping unbounded rows through shell JSON.`,
 }
 
 func runClickHouseOperation(cmd *cobra.Command, operationID, datasource, sql string, raw bool) error {
-	response, err := serverOperationRaw(commandContext(cmd), operationID, map[string]any{
+	args := map[string]any{
 		"datasource": datasource,
 		"sql":        sql,
-	})
+	}
+	// All three clickhouse query forms carry --param.
+	values, err := cmd.Flags().GetStringArray("param")
+	if err != nil {
+		return err
+	}
+	params, err := parseClickHouseParams(values)
+	if err != nil {
+		return err
+	}
+	if params != nil {
+		args["parameters"] = params
+	}
+
+	response, err := serverOperationRaw(commandContext(cmd), operationID, args)
 	if err != nil {
 		return wrapClickHouseError(err)
 	}
@@ -124,10 +209,19 @@ const clickHouseUnknownTableHint = "ClickHouse could not find that table. List r
 // wrapClickHouseError swaps the generic status hint for a table-specific hint
 // when ClickHouse reports an unknown table/database. ClickHouse returns these
 // as HTTP 404, whose generic hint would wrongly suggest the datasource itself
-// is missing.
+// is missing. HTTP 414 gets its own hint too: the URL carries the --param
+// values, so the message must point at them.
 func wrapClickHouseError(err error) error {
 	var apiErr *apiError
-	if !errors.As(err, &apiErr) || !isUnknownClickHouseTableError(apiErr.Message) {
+	if !errors.As(err, &apiErr) {
+		return err
+	}
+
+	if apiErr.Status == http.StatusRequestURITooLong {
+		return fmt.Errorf("HTTP %d: %s\n\n  hint: a --param value made the request URL too long; shorten the parameter values or inline them in the SQL body", apiErr.Status, apiErr.Message)
+	}
+
+	if !isUnknownClickHouseTableError(apiErr.Message) {
 		return err
 	}
 
@@ -177,24 +271,32 @@ func printClickHouseJSON(data []byte, raw bool) error {
 	})
 }
 
+// parseClickHouseTSV splits ClickHouse's TabSeparatedWithNames wire format:
+// a header line, then one line per row, fields separated by tabs. TSV has no
+// quoting — a value that starts with a double quote is data, not a field
+// wrapper — and the body carries exactly one trailing newline. encoding/csv
+// merges quoted fields across tabs (LazyQuotes) and a whole-body TrimSpace
+// drops a trailing empty field; both silently corrupt rows.
 func parseClickHouseTSV(data []byte) ([]string, [][]string, error) {
-	trimmed := bytes.TrimSpace(data)
-	if len(trimmed) == 0 {
+	trimmed := bytes.TrimSuffix(data, []byte("\n"))
+	if len(bytes.TrimSpace(trimmed)) == 0 {
 		return nil, nil, nil
 	}
 
-	reader := csv.NewReader(bytes.NewReader(trimmed))
-	reader.Comma = '\t'
-	reader.FieldsPerRecord = -1
-	reader.LazyQuotes = true
-
-	records, err := reader.ReadAll()
-	if err != nil {
-		return nil, nil, err
-	}
-	if len(records) == 0 {
-		return nil, nil, nil
+	lines := bytes.Split(trimmed, []byte("\n"))
+	splitFields := func(line []byte) []string {
+		parts := bytes.Split(line, []byte("\t"))
+		fields := make([]string, len(parts))
+		for i, part := range parts {
+			fields[i] = string(part)
+		}
+		return fields
 	}
 
-	return records[0], records[1:], nil
+	columns := splitFields(lines[0])
+	rows := make([][]string, 0, len(lines)-1)
+	for _, line := range lines[1:] {
+		rows = append(rows, splitFields(line))
+	}
+	return columns, rows, nil
 }
