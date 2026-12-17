@@ -92,6 +92,12 @@ func (u *parityUpstream) RoundTrip(req *http.Request) (*http.Response, error) {
 		payload = `{"status":"OK","data":{"validatorindex":1,"pubkey":"0x` + strings.Repeat("ab", 48) + `","name":"","status":"active_ongoing","isonline":true,"slashed":false,` +
 			`"balance":32000000000,"effectivebalance":32000000000,"activationeligibilityepoch":0,"activationepoch":0,` +
 			`"exitepoch":18446744073709551615,"withdrawableepoch":18446744073709551615,"withdrawalcredentials":"0x01"}}`
+	case req.URL.Path == "/workflows":
+		payload = `{"workflows":[{"id":"deploy","repository":"example/app","workflow":"deploy.yml","ref":"main","inputs":[{"name":"mode","enum":["fast","full"],"max_length":0}]}]}`
+	case req.URL.Path == "/workflows/dispatch":
+		payload = `{"workflow_url":"https://github.com/example/app/actions/workflows/deploy.yml","run_id":1,"run_url":"https://github.com/example/app/actions/runs/1"}`
+	case req.URL.Path == "/workflows/run-status":
+		payload = `{"run_id":1,"status":"completed","conclusion":"success","html_url":"https://github.com/example/app/actions/runs/1"}`
 	case req.URL.Path == "/prometheus/api/v1/query":
 		payload = `{"status":"success","data":{"resultType":"vector","result":[{"metric":{"__name__":"up"},"value":[1797540240,"1"]}]}}`
 	case strings.HasPrefix(req.URL.Path, "/prometheus/api/v1/label"):
@@ -293,17 +299,12 @@ var parityFixedArgs = map[string]any{
 }
 
 var parityUncataloguedArgs = map[string]map[string]any{
-	"benchmarkoor.list_datasources": {},
-	"block_archive.download_ssz":    {"network": "testnet", "slot": 1, "block_root": "0x" + strings.Repeat("ab", 32)},
-	"clickhouse.list_datasources":   {},
-	"devnet.list_networks":          {},
-	"devnet.token":                  {"network": "devnet-a"},
-	"devnet.request":                {"network": "devnet-a", "service": "spamoor", "method": "POST", "path": "/api/spammer/1/start", "body": map[string]any{"x": 1}},
-	"ethnode.beacon_post":           {"network": "testnet", "instance": "node-1", "path": "/eth/v1/beacon/pool/attestations", "body": []any{}},
-	"ethnode.list_datasources":      {},
-	"ethnode.web3_client_version":   {"network": "testnet", "instance": "node-1"},
-	"evm.faucet":                    {"network": "testnet", "address": "not-an-address"},
-	"prometheus.list_datasources":   {},
+	"block_archive.download_ssz":  {"network": "testnet", "slot": 1, "block_root": "0x" + strings.Repeat("ab", 32)},
+	"devnet.list_networks":        {},
+	"devnet.token":                {"network": "devnet-a"},
+	"devnet.request":              {"network": "devnet-a", "service": "spamoor", "method": "POST", "path": "/api/spammer/1/start", "body": map[string]any{"x": 1}},
+	"ethnode.beacon_post":         {"network": "testnet", "instance": "node-1", "path": "/eth/v1/beacon/pool/attestations", "body": []any{}},
+	"ethnode.web3_client_version": {"network": "testnet", "instance": "node-1"},
 }
 
 func paritySampleArgs(id string) map[string]any {
@@ -666,10 +667,6 @@ func TestOnlyPOSTRunsATriggerOnTheLocalRoute(t *testing.T) {
 	}
 
 	for _, def := range registry.Definitions() {
-		if _, own := operationsWithOwnRoutes[def.ID]; own {
-			continue
-		}
-
 		body, err := json.Marshal(map[string]any{"args": paritySampleArgs(def.ID)})
 		if err != nil {
 			t.Fatal(err)

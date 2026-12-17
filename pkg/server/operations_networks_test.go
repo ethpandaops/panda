@@ -102,10 +102,8 @@ func newNetworkOpRequest(t *testing.T, args map[string]any) *http.Request {
 func decodeNetworkData(t *testing.T, rec *httptest.ResponseRecorder) map[string]any {
 	t.Helper()
 
-	var response operations.Response
-	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &response))
-	data, ok := response.Data.(map[string]any)
-	require.True(t, ok)
+	var data map[string]any
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &data))
 
 	return data
 }

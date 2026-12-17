@@ -1,0 +1,1 @@
+{"workflows":[{"id":"ci","description":"Run panda's CI on a ref","repository":"ethpandaops/panda","workflow":"ci.yml","ref":"master","inputs":[{"name":"image","value":"ethpandaops/panda:master","max_length":4096},{"name":"mode","enum":["fast","full"],"max_length":16}]}]}

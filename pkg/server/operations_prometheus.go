@@ -17,35 +17,11 @@ import (
 
 func (s *service) prometheusBindings() []operations.Binding {
 	return []operations.Binding{
-		bindHandler(operations.PrometheusListDatasources, s.handlePrometheusListDatasources),
 		operations.Bind(operations.PrometheusQuery, s.prometheusQuery),
 		operations.Bind(operations.PrometheusQueryRange, s.prometheusQueryRange),
 		operations.Bind(operations.PrometheusGetLabels, s.prometheusGetLabels),
 		operations.Bind(operations.PrometheusGetLabelValues, s.prometheusGetLabelValues),
 	}
-}
-
-func (s *service) handlePrometheusListDatasources(w http.ResponseWriter, r *http.Request) {
-	view, err := s.view(r.Context())
-	if err != nil {
-		writeAPIError(w, http.StatusBadGateway, err.Error())
-		return
-	}
-
-	items := make([]listItem, 0)
-	for _, info := range view.ofType("prometheus") {
-		items = append(items, listItem{
-			Name:        info.Name,
-			Description: info.Description,
-			URL:         info.Metadata["url"],
-			Type:        info.Type,
-		})
-	}
-
-	writeOperationResponse(s.log, w, http.StatusOK, operations.Response{
-		Kind: operations.ResultKindObject,
-		Data: map[string]any{"datasources": items},
-	})
 }
 
 func (s *service) prometheusQuery(ctx context.Context, args operations.PrometheusQueryArgs) (operations.PrometheusQueryResult, error) {

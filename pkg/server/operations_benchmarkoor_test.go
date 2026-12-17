@@ -251,28 +251,3 @@ func TestBenchmarkoorLinkWithoutUIURL(t *testing.T) {
 	assert.Equal(t, http.StatusNotFound, rec.Code)
 	assert.Contains(t, rec.Body.String(), "ui_url")
 }
-
-func TestBenchmarkoorListDatasources(t *testing.T) {
-	t.Parallel()
-
-	transport := &recordingTransport{body: `{}`}
-	svc := newBenchmarkoorService(t, transport,
-		types.DatasourceInfo{Name: "staging", Description: "staging results"},
-		types.DatasourceInfo{Name: "production", Metadata: map[string]string{"url": "https://api.example.com"}},
-	)
-
-	rec := callBenchmarkoorOp(t, svc, "benchmarkoor.list_datasources", nil)
-
-	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-
-	var response struct {
-		Data struct {
-			Datasources []listItem `json:"datasources"`
-		} `json:"data"`
-	}
-	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &response))
-	require.Len(t, response.Data.Datasources, 2)
-	assert.Equal(t, "production", response.Data.Datasources[0].Name)
-	assert.Equal(t, "https://api.example.com", response.Data.Datasources[0].URL)
-	assert.Equal(t, "staging", response.Data.Datasources[1].Name)
-}

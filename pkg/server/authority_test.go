@@ -506,6 +506,7 @@ func TestGrantsAreCheckedAgainstTheTargetTheOperationResolves(t *testing.T) {
 		{"granted workflow", deploy, "workflows.dispatch", `{"workflow":"deploy"}`, true},
 		{"workflow key in another case", deploy, "workflows.dispatch", `{"Workflow":"release"}`, false},
 		{"workflow key with a Kelvin sign after the granted one", deploy, "workflows.dispatch", `{"workflow":"deploy","wor\u212aflow":"release"}`, false},
+		{"workflow key with a Kelvin sign before the granted one", deploy, "workflows.dispatch", `{"wor\u212aflow":"release","workflow":"deploy"}`, false},
 		{"granted default datasource", bench, "benchmarkoor.list_runs", `{}`, true},
 		{"ungranted default datasource", otherBench, "benchmarkoor.list_runs", `{}`, false},
 		{"ungranted named datasource", otherBench, "benchmarkoor.list_runs", `{"datasource":"bench"}`, false},

@@ -23,7 +23,6 @@ var ethnodeSegmentPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*[a-z0-9]$|^[a
 
 func (s *service) ethNodeBindings() []operations.Binding {
 	return []operations.Binding{
-		bindHandler(operations.EthNodeListDatasources, s.handleEthNodeListDatasources),
 		operations.Bind(operations.EthNodeListNetworks, s.ethNodeListNetworks),
 		operations.Bind(operations.EthNodeBeaconGet, s.ethNodeBeaconGet),
 		operations.Bind(operations.EthNodeBeaconPost, s.ethNodeBeaconPost),
@@ -51,27 +50,6 @@ func (s *service) ethNodeBindings() []operations.Binding {
 		}),
 		operations.Bind(operations.EthNodeWeb3ClientVersion, s.ethNodeWeb3ClientVersion),
 	}
-}
-
-func (s *service) handleEthNodeListDatasources(w http.ResponseWriter, r *http.Request) {
-	view, ok := s.ethNodeView(w, r)
-	if !ok {
-		return
-	}
-
-	items := make([]listItem, 0)
-	for _, info := range view.ofType("ethnode") {
-		items = append(items, listItem{
-			Name:        info.Name,
-			Description: info.Description,
-			Type:        info.Type,
-		})
-	}
-
-	writeOperationResponse(s.log, w, http.StatusOK, operations.Response{
-		Kind: operations.ResultKindObject,
-		Data: map[string]any{"datasources": items},
-	})
 }
 
 func (s *service) ethNodeListNetworks(ctx context.Context, _ operations.EthNodeListNetworksArgs) (operations.EthNodeNetworks, error) {

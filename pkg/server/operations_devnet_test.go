@@ -446,7 +446,7 @@ func TestDevnetTokenIsNotAnAgentOperation(t *testing.T) {
 }
 
 func TestDevnetListNetworksReadsTheRecordedCartographoorNetworks(t *testing.T) {
-	data, err := os.ReadFile("testdata/contracts/cartographoor_networks.json")
+	data, err := os.ReadFile("testdata/contracts/cartographoor_devnet_networks.json")
 	require.NoError(t, err)
 
 	var recorded struct {
