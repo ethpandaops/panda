@@ -5,7 +5,8 @@ the candidate source as a LOCAL server on a scratch port, so a proposal can be m
 and measured without touching your real (docker) stack:
 
   - scratch config = your ~/.config/panda/config.yaml with a few overrides:
-      port/base_url -> scratch port; cache -> a dir OUTSIDE the repo (so the loop's
+      port/base_url -> scratch port; allowed_hosts -> host.docker.internal, the name
+      a sandboxed subject reaches it by; cache -> a dir OUTSIDE the repo (so the loop's
       git-revert/clean never wipes it, and the embedding cache persists -> ~7s warm
       restarts, offline).
   - apply() rebuilds the Go binaries and restarts the server, so what's live always
@@ -43,6 +44,7 @@ def write_scratch_config(port: int, *, source: Path | None = None) -> Path:
     cfg.setdefault("server", {})
     cfg["server"]["port"] = port
     cfg["server"]["base_url"] = f"http://localhost:{port}"
+    cfg["server"]["allowed_hosts"] = ["host.docker.internal"]
     cfg["storage"] = {"cache_dir": str(cache)}
     cfg.setdefault("observability", {})["metrics_enabled"] = False
 

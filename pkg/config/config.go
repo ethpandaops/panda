@@ -83,6 +83,11 @@ type ServerConfig struct {
 	BaseURL string `yaml:"base_url"`
 	URL     string `yaml:"url,omitempty"`
 
+	// AllowedHosts are host names, besides localhost and base_url's host, that
+	// a local server answers requests for. Requests by IP address are always
+	// answered.
+	AllowedHosts []string `yaml:"allowed_hosts,omitempty"`
+
 	// SandboxURL is ignored; kept so existing configs still parse.
 	SandboxURL string `yaml:"sandbox_url,omitempty"`
 

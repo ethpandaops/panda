@@ -6,6 +6,10 @@ server:
   host: "0.0.0.0"
   port: 2480
   base_url: "http://localhost:2480"  # ep clients should point at this URL
+  # The server answers requests for localhost, IP addresses and base_url's host,
+  # so a web page can't reach it under its own name. List any other name clients
+  # use, such as host.docker.internal for agents running in containers.
+  # allowed_hosts: ["host.docker.internal"]
   # uploads: false  # opt out of `panda upload` (upload/publish API + /u/ preview pages)
 
 # Proxies the server connects to over HTTP. Each holds upstream credentials and

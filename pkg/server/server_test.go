@@ -1,0 +1,101 @@
+package server
+
+import (
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/ethpandaops/panda/pkg/resource"
+)
+
+func TestLocalServerRefusesWebPagesButNotItsClients(t *testing.T) {
+	transport := &recordingTransport{body: `{"ok":true}`, contentType: "application/json"}
+	svc := devnetTestService(t, transport, devnetTestUpgradoor)
+	svc.resourceRegistry = resource.NewRegistry(svc.log)
+	svc.cfg.BaseURL = "http://panda.example.test:2480"
+	svc.cfg.AllowedHosts = []string{"Host.Docker.Internal"}
+
+	srv := httptest.NewServer(localMCPHandler(svc))
+	t.Cleanup(srv.Close)
+
+	_, port, err := net.SplitHostPort(strings.TrimPrefix(srv.URL, "http://"))
+	require.NoError(t, err)
+
+	send := func(method, path, host, contentType string, header map[string]string) int {
+		t.Helper()
+
+		body := `{"args":{"network":"devnet-2","service":"upgradoor","method":"POST","path":"/api/v1/actions/resume","body":{"rollout":"r-1"}}}`
+
+		req, err := http.NewRequest(method, srv.URL+path, strings.NewReader(body))
+		require.NoError(t, err)
+
+		req.Host = host
+		req.Header.Set("Content-Type", contentType)
+
+		for name, value := range header {
+			req.Header.Set(name, value)
+		}
+
+		resp, err := http.DefaultClient.Do(req)
+		require.NoError(t, err)
+		_ = resp.Body.Close()
+
+		return resp.StatusCode
+	}
+
+	const resume = "/api/v1/operations/devnet.request"
+
+	for name, tc := range map[string]struct {
+		method, path, host string
+		header             map[string]string
+	}{
+		"cross-site form post": {
+			method: http.MethodPost, path: resume, host: "127.0.0.1:" + port,
+			header: map[string]string{"Origin": "https://attacker.example", "Sec-Fetch-Site": "cross-site"},
+		},
+		"cross-site post from a browser without Sec-Fetch-Site": {
+			method: http.MethodPost, path: resume, host: "localhost:" + port,
+			header: map[string]string{"Origin": "https://attacker.example"},
+		},
+		"page on another local port": {
+			method: http.MethodPost, path: resume, host: "localhost:" + port,
+			header: map[string]string{"Origin": "http://localhost:8000", "Sec-Fetch-Site": "same-site"},
+		},
+		"page that points its own name at 127.0.0.1": {
+			method: http.MethodPost, path: resume, host: "attacker.example:" + port,
+			header: map[string]string{"Origin": "http://attacker.example:" + port, "Sec-Fetch-Site": "same-origin"},
+		},
+		"read by such a page":                   {method: http.MethodGet, path: "/api/v1/infrastructure", host: "attacker.example:" + port},
+		"name that only ends in an allowed one": {method: http.MethodPost, path: resume, host: "evil-localhost:" + port},
+	} {
+		assert.Equal(t, http.StatusForbidden, send(tc.method, tc.path, tc.host, "text/plain", tc.header), name)
+	}
+
+	assert.Zero(t, transport.calls, "no refused request reaches the proxy")
+
+	for name, tc := range map[string]struct {
+		host   string
+		header map[string]string
+	}{
+		"panda at 127.0.0.1":         {host: "127.0.0.1:" + port},
+		"panda at localhost":         {host: "localhost:" + port},
+		"panda at [::1]":             {host: "[::1]:" + port},
+		"panda at base_url":          {host: "panda.example.test:2480"},
+		"panda at an allowed host":   {host: "host.docker.internal:" + port},
+		"panda at another address":   {host: "10.0.0.7:" + port},
+		"the server's own page":      {host: "localhost:" + port, header: map[string]string{"Origin": "http://localhost:" + port, "Sec-Fetch-Site": "same-origin"}},
+		"a URL typed in the browser": {host: "localhost:" + port, header: map[string]string{"Sec-Fetch-Site": "none"}},
+	} {
+		calls := transport.calls
+
+		assert.Equal(t, http.StatusOK, send(http.MethodPost, resume, tc.host, "application/json", tc.header), name)
+		assert.Equal(t, calls+1, transport.calls, name)
+	}
+
+	assert.Equal(t, "/devnet/upgradoor/pq-devnet-2/api/v1/actions/resume", transport.last.URL.Path)
+}
