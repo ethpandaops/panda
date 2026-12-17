@@ -572,7 +572,7 @@ func TestUploadLinkCarriesOneFileFromDisk(t *testing.T) {
 
 	put := func(body string) *httptest.ResponseRecorder {
 		rec := httptest.NewRecorder()
-		handler.ServeHTTP(rec, httptest.NewRequest(http.MethodPut, strings.TrimPrefix(link.UploadURL, "https://panda.test"), strings.NewReader(body)))
+		handler.ServeHTTP(rec, httptest.NewRequest(http.MethodPut, link.UploadURL, strings.NewReader(body)))
 
 		return rec
 	}

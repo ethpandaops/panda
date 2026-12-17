@@ -15,7 +15,9 @@ make studio        # from the repo root → http://127.0.0.1:2499
 Startup runs a preflight and fails early with the fix for anything missing:
 opencode (+ opencode-go key), codex (+ login), gh auth, OPENROUTER_API_KEY
 (judge for auto-triage/auto-draft), a running docker daemon, a panda-server on
-:2480 (`docker compose up -d`), and the go toolchain.
+:2480 (`docker compose up -d`), and the go toolchain. The sandboxed agents reach
+that server as `host.docker.internal`, so its `config.yaml` needs
+`allowed_hosts: ["host.docker.internal"]` under `server:`.
 
 ## Flows
 

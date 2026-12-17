@@ -5,7 +5,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -356,13 +358,50 @@ func (s *service) buildLocalHandler() http.Handler {
 	streamable := serveSkills(agentSkills, s.streamableHTTPServer)
 
 	// Mount both transports on the same handler.
-	return s.buildHTTPHandler(map[string]http.Handler{
+	return s.refuseWebPages(s.buildHTTPHandler(map[string]http.Handler{
 		"/sse":       s.sseServer,
 		"/sse/*":     s.sseServer,
 		"/message":   s.sseServer,
 		"/message/*": s.sseServer,
 		"/mcp":       streamable,
 		"/mcp/*":     streamable,
+	}))
+}
+
+// refuseWebPages refuses what a web page can make the person's browser send
+// to the local server, which acts as them: cross-origin requests that change
+// something, and requests for a Host other than localhost, an IP address,
+// base_url's host or an allowed host, since a page that points its own DNS
+// name at 127.0.0.1 sends that name.
+func (s *service) refuseWebPages(next http.Handler) http.Handler {
+	names := map[string]bool{"localhost": true}
+
+	if base, err := url.Parse(s.cfg.BaseURL); err == nil && base.Hostname() != "" {
+		names[strings.ToLower(base.Hostname())] = true
+	}
+
+	for _, host := range s.cfg.AllowedHosts {
+		names[strings.ToLower(host)] = true
+	}
+
+	sameOrigin := http.NewCrossOriginProtection().Handler(next)
+
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		host := r.Host
+		if name, _, err := net.SplitHostPort(host); err == nil {
+			host = name
+		}
+
+		host = strings.ToLower(strings.Trim(host, "[]"))
+
+		if !names[host] && net.ParseIP(host) == nil {
+			writeAPIError(w, http.StatusForbidden, fmt.Sprintf("this panda server answers only for localhost, IP addresses, "+
+				"the host of server.base_url and server.allowed_hosts, not %q", host))
+
+			return
+		}
+
+		sameOrigin.ServeHTTP(w, r)
 	})
 }
 
