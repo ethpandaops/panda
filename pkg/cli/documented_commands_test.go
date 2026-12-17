@@ -20,17 +20,18 @@ import (
 )
 
 type documentedCommand struct {
-	where string
-	line  string
-	// reference is true for a mention in running text, such as `panda ssh`,
-	// which names a command without running it.
+	where     string
+	line      string
 	reference bool
 }
 
 func TestEveryDocumentedCommandParses(t *testing.T) {
 	var commands []documentedCommand
 
-	for _, pattern := range []string{"../../README.md", "../../docs/*.md", "../../runbooks/*.md", "../../datasets/*/*.md"} {
+	for _, pattern := range []string{
+		"../../README.md", "../../docs/*.md", "../../runbooks/*.md", "../../datasets/*/*.md", "../../.claude/skills/*/SKILL.md",
+		"../../specs/README.md", "../../pkg/server/skills/panda/SKILL.md", "../../tests/eval/README.md",
+	} {
 		paths, err := filepath.Glob(pattern)
 		require.NoError(t, err)
 
@@ -103,6 +104,8 @@ func TestDocumentedCommandCheckCatchesWhatDoesNotParse(t *testing.T) {
 		"panda kube setup [--cluster NAME]... [--no-browser]",
 		"panda auth ...",
 		"panda cbt coverage {network} {network}.<table> --at <position>",
+		"panda {name} ...",
+		"panda …",
 	} {
 		if err := checkDocumentedCommand(line, false); err != nil {
 			t.Errorf("%s = %v, want it to parse", line, err)
@@ -233,8 +236,6 @@ func helpCommands(cmd *cobra.Command) []documentedCommand {
 	return found
 }
 
-// cutHelpColumn drops the description help text aligns in a column after a
-// command, two or more spaces after it.
 func cutHelpColumn(line string) string {
 	indent := len(line) - len(strings.TrimLeft(line, " \t"))
 	if loc := helpColumn.FindStringIndex(line[indent:]); loc != nil {
@@ -264,12 +265,6 @@ func codeCommands(where string, lines []string, reference bool) []documentedComm
 	return found
 }
 
-// checkDocumentedCommand parses line as a shell command line starting with
-// panda and checks that it names a command, its flags exist and take the values
-// given, and its positional arguments fit. A <placeholder>, $variable or
-// [optional] word counts as one argument or flag value; a placeholder where a
-// subcommand goes stands for any of them. A reference only has to name a
-// command.
 func checkDocumentedCommand(line string, reference bool) error {
 	words := shellWords(line)[1:]
 
@@ -385,13 +380,10 @@ func freshValue(v pflag.Value) pflag.Value {
 }
 
 func isPlaceholder(word string) bool {
-	return word == "..." || strings.HasPrefix(word, "$") || (strings.HasPrefix(word, "<") && strings.HasSuffix(word, ">"))
+	return word == "..." || word == "…" || strings.HasPrefix(word, "$") ||
+		(strings.HasPrefix(word, "<") && strings.HasSuffix(word, ">")) || (strings.HasPrefix(word, "{") && strings.HasSuffix(word, "}"))
 }
 
-// shellWords splits line the way a shell would, up to the end of the panda
-// command: a pipe, redirect, ; or &, a closing parenthesis, or a comment. A
-// $( ) substitution and a <placeholder> are one word even with spaces in them,
-// and [optional]... loses its brackets and ellipsis.
 func shellWords(line string) []string {
 	var (
 		words []string
