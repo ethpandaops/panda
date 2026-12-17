@@ -325,6 +325,11 @@ func localAccessAt(configPath string) ([]access.Entry, error) {
 		return nil, err
 	}
 
+	if len(cfg.Access) > 0 && configpath.FromWorkingDirectory(configPath) {
+		return nil, fmt.Errorf("panda refuses the access section of %s, which is relative to the working directory: "+
+			"name the config with --config or $PANDA_CONFIG, or keep it in ~/.config/panda with HOME set", path)
+	}
+
 	return cfg.Access, nil
 }
 

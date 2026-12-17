@@ -48,19 +48,13 @@ func DefaultProxyConfigPath() string {
 }
 
 func ResolveAppConfigPath(explicit string) (string, error) {
-	if explicit != "" {
-		return filepath.Clean(explicit), nil
-	}
-
-	for _, envVar := range []string{"PANDA_CONFIG", "ETHPANDAOPS_CONFIG", "CONFIG_PATH"} {
-		if value := strings.TrimSpace(os.Getenv(envVar)); value != "" {
-			return filepath.Clean(value), nil
-		}
+	if named := namedAppConfigPath(explicit); named != "" {
+		return named, nil
 	}
 
 	candidates := []string{
 		DefaultAppConfigPath(),
-		"config.yaml",
+		workingDirectoryConfig,
 	}
 
 	if resolved, ok := firstExisting(candidates); ok {
@@ -72,6 +66,37 @@ func ResolveAppConfigPath(explicit string) (string, error) {
 		Searched:   dedupe(candidates),
 		Suggestion: fmt.Sprintf("Run `panda init` to create %s, or pass --config.", DefaultAppConfigPath()),
 	}
+}
+
+// FromWorkingDirectory reports whether ResolveAppConfigPath(explicit), with no
+// --config or environment variable naming a config, resolves to a path
+// relative to the working directory: config.yaml there, or the default config
+// when HOME is unset or empty or XDG_CONFIG_HOME is relative. Whoever wrote
+// that directory wrote the file.
+func FromWorkingDirectory(explicit string) bool {
+	if namedAppConfigPath(explicit) != "" {
+		return false
+	}
+
+	resolved, ok := firstExisting([]string{DefaultAppConfigPath(), workingDirectoryConfig})
+
+	return ok && !filepath.IsAbs(resolved)
+}
+
+const workingDirectoryConfig = "config.yaml"
+
+func namedAppConfigPath(explicit string) string {
+	if explicit != "" {
+		return filepath.Clean(explicit)
+	}
+
+	for _, envVar := range []string{"PANDA_CONFIG", "ETHPANDAOPS_CONFIG", "CONFIG_PATH"} {
+		if value := strings.TrimSpace(os.Getenv(envVar)); value != "" {
+			return filepath.Clean(value)
+		}
+	}
+
+	return ""
 }
 
 func ResolveProxyConfigPath(explicit, baseDir string) (string, error) {
