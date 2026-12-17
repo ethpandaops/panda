@@ -374,7 +374,7 @@ type AssertoorClientResponse struct {
 
 type AssertoorGetClientsResponse struct {
 	ClientCount *int64                    `json:"client_count,omitempty"`
-	Clients     []AssertoorClientResponse `json:"clients,omitempty"`
+	Clients     []AssertoorClientResponse `json:"clients,omitzero"`
 }
 
 type AssertoorGetClientsResult struct {
@@ -391,7 +391,7 @@ type AssertoorGetDashboardConfigArgs struct {
 }
 
 type AssertoorResponse struct {
-	Data   any     `json:"data,omitempty"`
+	Data   any     `json:"data,omitzero"`
 	Status *string `json:"status,omitempty"`
 }
 
@@ -400,7 +400,7 @@ type AssertoorUpdateDashboardConfigArgs struct {
 }
 
 type AssertoorGetGlobalVariablesResponse struct {
-	Names []string `json:"names,omitempty"`
+	Names []string `json:"names,omitzero"`
 }
 
 type AssertoorGetGlobalVariablesResult struct {
@@ -413,7 +413,7 @@ type AssertoorGetGlobalVariablesArgs struct {
 }
 
 type AssertoorLogEntry struct {
-	Data    map[string]string `json:"data,omitempty"`
+	Data    map[string]string `json:"data,omitzero"`
 	Datalen *int64            `json:"datalen,omitempty"`
 	Level   *int64            `json:"level,omitempty"`
 	Msg     *string           `json:"msg,omitempty"`
@@ -422,7 +422,7 @@ type AssertoorLogEntry struct {
 }
 
 type AssertoorGetLogsResponse struct {
-	Log []AssertoorLogEntry `json:"log,omitempty"`
+	Log []AssertoorLogEntry `json:"log,omitzero"`
 }
 
 type AssertoorGetLogsResult struct {
@@ -478,17 +478,17 @@ type AssertoorPlaybookEntry struct {
 	File        *string  `json:"file,omitempty"`
 	ID          *string  `json:"id,omitempty"`
 	Name        *string  `json:"name,omitempty"`
-	Tags        []string `json:"tags,omitempty"`
+	Tags        []string `json:"tags,omitzero"`
 	Timeout     *string  `json:"timeout,omitempty"`
 	Version     *string  `json:"version,omitempty"`
 }
 
 type AssertoorIndexResponse struct {
 	BaseURL   *string                  `json:"base_url,omitempty"`
-	Folders   []AssertoorFolderEntry   `json:"folders,omitempty"`
+	Folders   []AssertoorFolderEntry   `json:"folders,omitzero"`
 	Generated *string                  `json:"generated,omitempty"`
 	IndexURL  *string                  `json:"index_url,omitempty"`
-	Playbooks []AssertoorPlaybookEntry `json:"playbooks,omitempty"`
+	Playbooks []AssertoorPlaybookEntry `json:"playbooks,omitzero"`
 }
 
 type AssertoorGetPlaybookLibraryResult struct {
@@ -531,23 +531,23 @@ type AssertoorGetTaskDescriptorsArgs struct {
 }
 
 type AssertoorTestSchedule struct {
-	Cron      []string `json:"cron,omitempty"`
+	Cron      []string `json:"cron,omitzero"`
 	SkipQueue *bool    `json:"skipQueue,omitempty"`
 	Startup   *bool    `json:"startup,omitempty"`
 }
 
 type AssertoorGetTestResponse struct {
 	BasePath    *string                `json:"basePath,omitempty"`
-	Config      map[string]any         `json:"config,omitempty"`
-	ConfigVars  map[string]string      `json:"configVars,omitempty"`
+	Config      map[string]any         `json:"config,omitzero"`
+	ConfigVars  map[string]string      `json:"configVars,omitzero"`
 	Description *string                `json:"description,omitempty"`
 	ID          *string                `json:"id,omitempty"`
 	Name        *string                `json:"name,omitempty"`
 	Schedule    *AssertoorTestSchedule `json:"schedule,omitempty"`
 	Source      *string                `json:"source,omitempty"`
-	Tags        []string               `json:"tags,omitempty"`
+	Tags        []string               `json:"tags,omitzero"`
 	Timeout     *int64                 `json:"timeout,omitempty"`
-	Vars        map[string]any         `json:"vars,omitempty"`
+	Vars        map[string]any         `json:"vars,omitzero"`
 	Version     *string                `json:"version,omitempty"`
 }
 
@@ -579,7 +579,7 @@ type AssertoorGetTestNextRunEntry struct {
 
 type AssertoorGetTestNextRunResponse struct {
 	Earliest *AssertoorGetTestNextRunEntryEarliest `json:"earliest,omitempty"`
-	Entries  []AssertoorGetTestNextRunEntry        `json:"entries,omitempty"`
+	Entries  []AssertoorGetTestNextRunEntry        `json:"entries,omitzero"`
 	TestID   *string                               `json:"test_id,omitempty"`
 }
 
@@ -596,7 +596,7 @@ type AssertoorGetTestNextRunArgs struct {
 type AssertoorUpdateTestScheduleArgs struct {
 	Network  string         `json:"network" required:"true" description:"Devnet that runs assertoor; network.list with devnets_only lists devnets"`
 	TestID   string         `json:"test_id" required:"true" description:"Test ID"`
-	Schedule map[string]any `json:"schedule,omitempty" description:"Schedule is the new schedule. May be null to clear."`
+	Schedule map[string]any `json:"schedule,omitzero" description:"Schedule is the new schedule. May be null to clear."`
 }
 
 type AssertoorGetTestYamlResponse struct {
@@ -622,7 +622,7 @@ type AssertoorGetTestQueueEntry struct {
 }
 
 type AssertoorGetTestQueueResponse struct {
-	Queue []AssertoorGetTestQueueEntry `json:"queue,omitempty"`
+	Queue []AssertoorGetTestQueueEntry `json:"queue,omitzero"`
 }
 
 type AssertoorGetTestQueueResult struct {
@@ -649,7 +649,7 @@ type AssertoorGetTestRunTask struct {
 	ParentIndex   *int64                          `json:"parent_index,omitempty"`
 	Result        *string                         `json:"result,omitempty"`
 	ResultError   *string                         `json:"result_error,omitempty"`
-	ResultFiles   []AssertoorGetTestRunTaskResult `json:"result_files,omitempty"`
+	ResultFiles   []AssertoorGetTestRunTaskResult `json:"result_files,omitzero"`
 	RunConcurrent *bool                           `json:"run_concurrent,omitempty"`
 	Runtime       *int64                          `json:"runtime,omitempty"`
 	StartTime     *int64                          `json:"start_time,omitempty"`
@@ -666,7 +666,7 @@ type AssertoorGetTestRunResponse struct {
 	StartTime *int64                    `json:"start_time,omitempty"`
 	Status    *string                   `json:"status,omitempty"`
 	StopTime  *int64                    `json:"stop_time,omitempty"`
-	Tasks     []AssertoorGetTestRunTask `json:"tasks,omitempty"`
+	Tasks     []AssertoorGetTestRunTask `json:"tasks,omitzero"`
 	TestID    *string                   `json:"test_id,omitempty"`
 }
 
@@ -699,7 +699,7 @@ type AssertoorCancelTestRunArgs struct {
 }
 
 type AssertoorGetTestRunDetailedTaskLog struct {
-	Data    map[string]string `json:"data,omitempty"`
+	Data    map[string]string `json:"data,omitzero"`
 	Datalen *int64            `json:"datalen,omitempty"`
 	Level   *string           `json:"level,omitempty"`
 	Msg     *string           `json:"msg,omitempty"`
@@ -710,14 +710,14 @@ type AssertoorGetTestRunDetailedTask struct {
 	Completed       *bool                                `json:"completed,omitempty"`
 	ConfigYaml      *string                              `json:"config_yaml,omitempty"`
 	Index           *int64                               `json:"index,omitempty"`
-	Log             []AssertoorGetTestRunDetailedTaskLog `json:"log,omitempty"`
+	Log             []AssertoorGetTestRunDetailedTaskLog `json:"log,omitzero"`
 	Name            *string                              `json:"name,omitempty"`
 	ParentIndex     *int64                               `json:"parent_index,omitempty"`
 	Progress        *float64                             `json:"progress,omitempty"`
 	ProgressMessage *string                              `json:"progress_message,omitempty"`
 	Result          *string                              `json:"result,omitempty"`
 	ResultError     *string                              `json:"result_error,omitempty"`
-	ResultFiles     []AssertoorGetTestRunTaskResult      `json:"result_files,omitempty"`
+	ResultFiles     []AssertoorGetTestRunTaskResult      `json:"result_files,omitzero"`
 	ResultYaml      *string                              `json:"result_yaml,omitempty"`
 	RunConcurrent   *bool                                `json:"run_concurrent,omitempty"`
 	Runtime         *int64                               `json:"runtime,omitempty"`
@@ -735,7 +735,7 @@ type AssertoorGetTestRunDetailsResponse struct {
 	StartTime *int64                            `json:"start_time,omitempty"`
 	Status    *string                           `json:"status,omitempty"`
 	StopTime  *int64                            `json:"stop_time,omitempty"`
-	Tasks     []AssertoorGetTestRunDetailedTask `json:"tasks,omitempty"`
+	Tasks     []AssertoorGetTestRunDetailedTask `json:"tasks,omitzero"`
 	TestID    *string                           `json:"test_id,omitempty"`
 }
 
@@ -785,7 +785,7 @@ type AssertoorGetTestRunsResponse struct {
 }
 
 type AssertoorGetTestRunsResult struct {
-	Data   []AssertoorGetTestRunsResponse `json:"data,omitempty"`
+	Data   []AssertoorGetTestRunsResponse `json:"data,omitzero"`
 	Status *string                        `json:"status,omitempty"`
 }
 
@@ -795,8 +795,8 @@ type AssertoorGetTestRunsArgs struct {
 }
 
 type AssertoorPostTestRunsDeleteResponse struct {
-	Deleted []int64  `json:"deleted,omitempty"`
-	Errors  []string `json:"errors,omitempty"`
+	Deleted []int64  `json:"deleted,omitzero"`
+	Errors  []string `json:"errors,omitzero"`
 }
 
 type AssertoorDeleteTestRunsResult struct {
@@ -806,11 +806,11 @@ type AssertoorDeleteTestRunsResult struct {
 
 type AssertoorDeleteTestRunsArgs struct {
 	Network  string  `json:"network" required:"true" description:"Devnet that runs assertoor; network.list with devnets_only lists devnets"`
-	TestRuns []int64 `json:"test_runs,omitempty"`
+	TestRuns []int64 `json:"test_runs,omitzero"`
 }
 
 type AssertoorPostTestRunsScheduleResponse struct {
-	Config map[string]any `json:"config,omitempty"`
+	Config map[string]any `json:"config,omitzero"`
 	Name   *string        `json:"name,omitempty"`
 	RunID  *int64         `json:"run_id,omitempty"`
 	TestID *string        `json:"test_id,omitempty"`
@@ -824,8 +824,8 @@ type AssertoorScheduleTestRunResult struct {
 type AssertoorScheduleTestRunArgs struct {
 	Network        string         `json:"network" required:"true" description:"Devnet that runs assertoor; network.list with devnets_only lists devnets"`
 	AllowDuplicate *bool          `json:"allow_duplicate,omitempty"`
-	Config         map[string]any `json:"config,omitempty"`
-	Queue          map[string]any `json:"queue,omitempty" description:"Queue is the modern (v2) way of expressing where the new test should slot relative to the runner's pending queue. When unset the request falls back to SkipQueue. See ScheduleQueueOption."`
+	Config         map[string]any `json:"config,omitzero"`
+	Queue          map[string]any `json:"queue,omitzero" description:"Queue is the modern (v2) way of expressing where the new test should slot relative to the runner's pending queue. When unset the request falls back to SkipQueue. See ScheduleQueueOption."`
 	SkipQueue      *bool          `json:"skip_queue,omitempty" description:"SkipQueue is the legacy boolean that drove \"off-queue parallel execution\". Kept for backward compatibility — when Queue is supplied it wins; otherwise we fall through to this field. Deprecated: use Queue with mode=\"immediate\"."`
 	TestID         *string        `json:"test_id,omitempty"`
 }
@@ -836,12 +836,12 @@ type AssertoorGetTestsResponse struct {
 	ID          *string  `json:"id,omitempty"`
 	Name        *string  `json:"name,omitempty"`
 	Source      *string  `json:"source,omitempty"`
-	Tags        []string `json:"tags,omitempty"`
+	Tags        []string `json:"tags,omitzero"`
 	Version     *string  `json:"version,omitempty"`
 }
 
 type AssertoorGetTestsResult struct {
-	Data   []AssertoorGetTestsResponse `json:"data,omitempty"`
+	Data   []AssertoorGetTestsResponse `json:"data,omitzero"`
 	Status *string                     `json:"status,omitempty"`
 }
 
@@ -850,8 +850,8 @@ type AssertoorGetTestsArgs struct {
 }
 
 type AssertoorPostTestsDeleteResponse struct {
-	Deleted []string `json:"deleted,omitempty"`
-	Errors  []string `json:"errors,omitempty"`
+	Deleted []string `json:"deleted,omitzero"`
+	Errors  []string `json:"errors,omitzero"`
 }
 
 type AssertoorDeleteTestsResult struct {
@@ -861,11 +861,11 @@ type AssertoorDeleteTestsResult struct {
 
 type AssertoorDeleteTestsArgs struct {
 	Network string   `json:"network" required:"true" description:"Devnet that runs assertoor; network.list with devnets_only lists devnets"`
-	Tests   []string `json:"tests,omitempty"`
+	Tests   []string `json:"tests,omitzero"`
 }
 
 type AssertoorPostTestsRegisterResponse struct {
-	Config map[string]any `json:"config,omitempty"`
+	Config map[string]any `json:"config,omitzero"`
 	Name   *string        `json:"name,omitempty"`
 	TestID *string        `json:"test_id,omitempty"`
 }
@@ -877,18 +877,18 @@ type AssertoorRegisterTestResult struct {
 
 type AssertoorRegisterTestArgs struct {
 	Network      string         `json:"network" required:"true" description:"Devnet that runs assertoor; network.list with devnets_only lists devnets"`
-	CleanupTasks []any          `json:"cleanup_tasks,omitempty"`
-	Config       map[string]any `json:"config,omitempty"`
-	ConfigVars   map[string]any `json:"config_vars,omitempty"`
+	CleanupTasks []any          `json:"cleanup_tasks,omitzero"`
+	Config       map[string]any `json:"config,omitzero"`
+	ConfigVars   map[string]any `json:"config_vars,omitzero"`
 	ID           *string        `json:"id,omitempty"`
 	Name         *string        `json:"name,omitempty"`
-	Schedule     map[string]any `json:"schedule,omitempty"`
-	Tasks        []any          `json:"tasks,omitempty"`
+	Schedule     map[string]any `json:"schedule,omitzero"`
+	Tasks        []any          `json:"tasks,omitzero"`
 	Timeout      *string        `json:"timeout,omitempty"`
 }
 
 type AssertoorPostTestsRegisterExternalResponse struct {
-	Config map[string]any `json:"config,omitempty"`
+	Config map[string]any `json:"config,omitzero"`
 	Name   *string        `json:"name,omitempty"`
 	TestID *string        `json:"test_id,omitempty"`
 }
@@ -900,11 +900,11 @@ type AssertoorRegisterExternalTestResult struct {
 
 type AssertoorRegisterExternalTestArgs struct {
 	Network    string         `json:"network" required:"true" description:"Devnet that runs assertoor; network.list with devnets_only lists devnets"`
-	Config     map[string]any `json:"config,omitempty"`
-	ConfigVars map[string]any `json:"config_vars,omitempty"`
+	Config     map[string]any `json:"config,omitzero"`
+	ConfigVars map[string]any `json:"config_vars,omitzero"`
 	File       *string        `json:"file,omitempty"`
 	Name       *string        `json:"name,omitempty"`
-	Schedule   map[string]any `json:"schedule,omitempty"`
+	Schedule   map[string]any `json:"schedule,omitzero"`
 	Timeout    *int64         `json:"timeout,omitempty"`
 }
 

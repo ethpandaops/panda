@@ -258,11 +258,12 @@ func TestTypedOperationsGetGoTypesFromTheSpecAndTheirEffectFromServicesYAML(t *t
 	require.NoError(t, err, "the typed source must be valid Go:\n%s", typedSource(svc))
 
 	for _, want := range []string{
-		"type SvcGetTestRunsResult struct {\n\tData   []SvcTestRun `json:\"data,omitempty\"`\n\tStatus *string      `json:\"status,omitempty\"`\n}",
+		"type SvcGetTestRunsResult struct {\n\tData   []SvcTestRun `json:\"data,omitzero\"`\n\tStatus *string      `json:\"status,omitempty\"`\n}",
 		"type SvcTestRun struct {\n\tName      *string          `json:\"name,omitempty\"`\n\tRunID     int64            `json:\"run_id\" required:\"true\"`",
-		"\tTasks     []map[string]any `json:\"tasks,omitempty\"`",
+		"\tTasks     []map[string]any `json:\"tasks,omitzero\"`",
 		"type SvcGetTestRunsArgs struct {\n\tNetwork string  `json:\"network\" required:\"true\"",
 		"\tTestID  *string `json:\"test_id,omitempty\" description:\"Only this test\"`",
+		"\tConfig         map[string]any `json:\"config,omitzero\"`",
 		"var SvcGetTestRuns = &operations.Operation[SvcGetTestRunsArgs, SvcGetTestRunsResult]{Definition: operations.Definition{",
 		"\tEffect:  operations.Read,\n\tNeeds:   operations.NeedsFeature(\"svc\"),\n\tAgent:   true,",
 	} {

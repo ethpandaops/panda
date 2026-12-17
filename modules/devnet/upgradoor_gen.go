@@ -698,9 +698,9 @@ var upgradoorAPI = serviceapi.Service{
 }
 
 type UpgradoorActionResult struct {
-	Hosts    []string          `json:"hosts,omitempty"`
+	Hosts    []string          `json:"hosts,omitzero"`
 	Message  string            `json:"message" required:"true"`
-	Rejected map[string]string `json:"rejected,omitempty"`
+	Rejected map[string]string `json:"rejected,omitzero"`
 	Rollout  *string           `json:"rollout,omitempty"`
 }
 
@@ -728,10 +728,10 @@ type UpgradoorClientOverrideArgs struct {
 	Hosts       []string `json:"hosts" required:"true" description:"The hosts, each once."`
 	Kind        string   `json:"kind" required:"true" description:"Kind of the client's container, e.g. cl for a consensus client's beacon node or vc for its validator client; not \"none\"."`
 	Part        string   `json:"part" required:"true" description:"Which part of the override to set or take away." enum:"image,flags"`
-	AddFlags    []string `json:"add_flags,omitempty" description:"For part flags: flags to add, under the rules of flag-override; no flags at all takes the flag override away."`
+	AddFlags    []string `json:"add_flags,omitzero" description:"For part flags: flags to add, under the rules of flag-override; no flags at all takes the flag override away."`
 	Image       *string  `json:"image,omitempty" description:"For part image: the image reference to run, without whitespace; empty takes the image override away."`
 	Reason      *string  `json:"reason,omitempty" description:"Why, for the audit log and the overrides file."`
-	RemoveFlags []string `json:"remove_flags,omitempty" description:"For part flags: flags to remove, under the rules of flag-override."`
+	RemoveFlags []string `json:"remove_flags,omitzero" description:"For part flags: flags to remove, under the rules of flag-override."`
 	Until       *string  `json:"until,omitempty" description:"When the override ends: by default 24h from now, at most 7 days ahead, in the future."`
 }
 
@@ -753,23 +753,23 @@ type UpgradoorFlagOverrideArgs struct {
 	Network     string   `json:"network" required:"true" description:"Devnet that runs upgradoor; network.list with devnets_only lists devnets"`
 	Container   string   `json:"container" required:"true" description:"Name of the managed container."`
 	Host        string   `json:"host" required:"true" description:"The host."`
-	AddFlags    []string `json:"add_flags,omitempty" description:"Flags to add to the command line. Each is 1 to 2048 characters, without leading or trailing whitespace, NUL, CR or LF, and with at most one space. Both lists empty takes the flag override away."`
+	AddFlags    []string `json:"add_flags,omitzero" description:"Flags to add to the command line. Each is 1 to 2048 characters, without leading or trailing whitespace, NUL, CR or LF, and with at most one space. Both lists empty takes the flag override away."`
 	Reason      *string  `json:"reason,omitempty" description:"Why, for the audit log and the overrides file."`
-	RemoveFlags []string `json:"remove_flags,omitempty" description:"Flags to remove from the command line, under the same rules as addFlags."`
+	RemoveFlags []string `json:"remove_flags,omitzero" description:"Flags to remove from the command line, under the same rules as addFlags."`
 	Until       *string  `json:"until,omitempty" description:"When the override ends: by default 24h from now, at most 7 days ahead, in the future. Not read when both lists are empty."`
 }
 
 type UpgradoorForgetArgs struct {
 	Network string   `json:"network" required:"true" description:"Devnet that runs upgradoor; network.list with devnets_only lists devnets"`
 	Hosts   []string `json:"hosts" required:"true" description:"The hosts, each once."`
-	Holders []string `json:"holders,omitempty" description:"Unhold only: the holds to lift, \"staff\" or team names (never \"host\", the host's own hold), each once; empty lifts the holds the login sets."`
+	Holders []string `json:"holders,omitzero" description:"Unhold only: the holds to lift, \"staff\" or team names (never \"host\", the host's own hold), each once; empty lifts the holds the login sets."`
 	Reason  *string  `json:"reason,omitempty" description:"Why, for the audit log and the hold."`
 }
 
 type UpgradoorHoldHostsArgs struct {
 	Network string   `json:"network" required:"true" description:"Devnet that runs upgradoor; network.list with devnets_only lists devnets"`
 	Hosts   []string `json:"hosts" required:"true" description:"The hosts, each once."`
-	Holders []string `json:"holders,omitempty" description:"Unhold only: the holds to lift, \"staff\" or team names (never \"host\", the host's own hold), each once; empty lifts the holds the login sets."`
+	Holders []string `json:"holders,omitzero" description:"Unhold only: the holds to lift, \"staff\" or team names (never \"host\", the host's own hold), each once; empty lifts the holds the login sets."`
 	Reason  *string  `json:"reason,omitempty" description:"Why, for the audit log and the hold."`
 }
 
@@ -778,7 +778,7 @@ type UpgradoorHostActionArgs struct {
 	Action           string   `json:"action" required:"true" description:"Name of the host action, as the hosts' agent.yaml defines it."`
 	All              *bool    `json:"all,omitempty" description:"Select every host that reports the action."`
 	Client           *string  `json:"client,omitempty" description:"Select the hosts that run a managed container of this client (team)."`
-	Hosts            []string `json:"hosts,omitempty" description:"The hosts to run it on, each once."`
+	Hosts            []string `json:"hosts,omitzero" description:"The hosts to run it on, each once."`
 	IgnoreGate       *bool    `json:"ignore_gate,omitempty" description:"Pass a closed network gate. Audited."`
 	IgnoreWindow     *bool    `json:"ignore_window,omitempty" description:"Pass a closed grant window. Audited."`
 	PauseAfterCanary *bool    `json:"pause_after_canary,omitempty" description:"Pause the rollout at its first success."`
@@ -829,7 +829,7 @@ type UpgradoorRebootArgs struct {
 	Network      string   `json:"network" required:"true" description:"Devnet that runs upgradoor; network.list with devnets_only lists devnets"`
 	All          *bool    `json:"all,omitempty" description:"Select every host; hosts must then be empty."`
 	Force        *bool    `json:"force,omitempty" description:"Skip ordering and readiness for a staggered rollout as well."`
-	Hosts        []string `json:"hosts,omitempty" description:"Hosts to reboot, each once; empty with all selects every host."`
+	Hosts        []string `json:"hosts,omitzero" description:"Hosts to reboot, each once; empty with all selects every host."`
 	IgnoreBudget *bool    `json:"ignore_budget,omitempty" description:"Also skip the budget and the network gate. Audited."`
 	IgnoreGate   *bool    `json:"ignore_gate,omitempty" description:"Pass a closed network gate. Audited."`
 	IgnoreWindow *bool    `json:"ignore_window,omitempty" description:"Pass the host group's closed grant window. Audited."`
@@ -846,16 +846,16 @@ type UpgradoorResumeArgs struct {
 type UpgradoorRetryArgs struct {
 	Network string   `json:"network" required:"true" description:"Devnet that runs upgradoor; network.list with devnets_only lists devnets"`
 	Rollout string   `json:"rollout" required:"true" description:"The rollout ID."`
-	Hosts   []string `json:"hosts,omitempty" description:"Member hosts, each once; required by skip. For retry, empty means every failed host."`
+	Hosts   []string `json:"hosts,omitzero" description:"Member hosts, each once; required by skip. For retry, empty means every failed host."`
 	Reason  *string  `json:"reason,omitempty" description:"Why, for the audit log."`
 }
 
 type UpgradoorRollArgs struct {
 	Network      string   `json:"network" required:"true" description:"Devnet that runs upgradoor; network.list with devnets_only lists devnets"`
 	All          *bool    `json:"all,omitempty" description:"Select every host; hosts must then be empty."`
-	Containers   []string `json:"containers,omitempty" description:"Limits the roll to these container names; empty means every managed container of each host."`
+	Containers   []string `json:"containers,omitzero" description:"Limits the roll to these container names; empty means every managed container of each host."`
 	Force        *bool    `json:"force,omitempty" description:"Skip ordering and readiness for a staggered rollout as well."`
-	Hosts        []string `json:"hosts,omitempty" description:"Hosts to roll, each once; empty with all selects every host."`
+	Hosts        []string `json:"hosts,omitzero" description:"Hosts to roll, each once; empty with all selects every host."`
 	IgnoreBudget *bool    `json:"ignore_budget,omitempty" description:"Also skip the budget and the network gate. Audited."`
 	IgnoreGate   *bool    `json:"ignore_gate,omitempty" description:"Pass a closed network gate; budget, host limit and order still apply. Audited."`
 	IgnoreWindow *bool    `json:"ignore_window,omitempty" description:"Pass the host group's closed grant window. Audited."`
@@ -866,14 +866,14 @@ type UpgradoorRollArgs struct {
 type UpgradoorSkipArgs struct {
 	Network string   `json:"network" required:"true" description:"Devnet that runs upgradoor; network.list with devnets_only lists devnets"`
 	Rollout string   `json:"rollout" required:"true" description:"The rollout ID."`
-	Hosts   []string `json:"hosts,omitempty" description:"Member hosts, each once; required by skip. For retry, empty means every failed host."`
+	Hosts   []string `json:"hosts,omitzero" description:"Member hosts, each once; required by skip. For retry, empty means every failed host."`
 	Reason  *string  `json:"reason,omitempty" description:"Why, for the audit log."`
 }
 
 type UpgradoorUnholdArgs struct {
 	Network string   `json:"network" required:"true" description:"Devnet that runs upgradoor; network.list with devnets_only lists devnets"`
 	Hosts   []string `json:"hosts" required:"true" description:"The hosts, each once."`
-	Holders []string `json:"holders,omitempty" description:"Unhold only: the holds to lift, \"staff\" or team names (never \"host\", the host's own hold), each once; empty lifts the holds the login sets."`
+	Holders []string `json:"holders,omitzero" description:"Unhold only: the holds to lift, \"staff\" or team names (never \"host\", the host's own hold), each once; empty lifts the holds the login sets."`
 	Reason  *string  `json:"reason,omitempty" description:"Why, for the audit log and the hold."`
 }
 
@@ -897,7 +897,7 @@ type UpgradoorAuditActors struct {
 type UpgradoorAuditEntry struct {
 	Action string         `json:"action" required:"true"`
 	Actor  string         `json:"actor" required:"true"`
-	Detail map[string]any `json:"detail,omitempty"`
+	Detail map[string]any `json:"detail,omitzero"`
 	ID     int64          `json:"id" required:"true"`
 	Target *string        `json:"target,omitempty"`
 	Time   string         `json:"time" required:"true"`
@@ -927,9 +927,9 @@ type UpgradoorListAuditArgs struct {
 
 type UpgradoorClientImage struct {
 	Behind       int64    `json:"behind" required:"true"`
-	Command      []string `json:"command,omitempty"`
+	Command      []string `json:"command,omitzero"`
 	CommandHosts int64    `json:"commandHosts" required:"true"`
-	CommonArgs   []string `json:"commonArgs,omitempty"`
+	CommonArgs   []string `json:"commonArgs,omitzero"`
 	Digest       *string  `json:"digest,omitempty"`
 	Hosts        int64    `json:"hosts" required:"true"`
 	Image        string   `json:"image" required:"true"`
@@ -964,13 +964,13 @@ type UpgradoorListClientsArgs struct {
 }
 
 type UpgradoorContainerOverride struct {
-	AddFlags    []string `json:"addFlags,omitempty"`
+	AddFlags    []string `json:"addFlags,omitzero"`
 	Applied     bool     `json:"applied" required:"true"`
 	By          *string  `json:"by,omitempty"`
 	Error       *string  `json:"error,omitempty"`
 	Image       *string  `json:"image,omitempty"`
 	Reason      *string  `json:"reason,omitempty"`
-	RemoveFlags []string `json:"removeFlags,omitempty"`
+	RemoveFlags []string `json:"removeFlags,omitzero"`
 	Restoring   *bool    `json:"restoring,omitempty"`
 	Until       *string  `json:"until,omitempty"`
 }
@@ -991,7 +991,7 @@ type UpgradoorContainerStats struct {
 }
 
 type UpgradoorContainer struct {
-	Command         []string                    `json:"command,omitempty"`
+	Command         []string                    `json:"command,omitzero"`
 	ConfiguredImage *string                     `json:"configuredImage,omitempty"`
 	Digest          *string                     `json:"digest,omitempty"`
 	ExitCode        *int64                      `json:"exitCode,omitempty"`
@@ -1024,7 +1024,7 @@ type UpgradoorDiskUsage struct {
 type UpgradoorHostUsage struct {
 	Cpu    *int64               `json:"cpu,omitempty"`
 	Disk   *int64               `json:"disk,omitempty"`
-	Disks  []UpgradoorDiskUsage `json:"disks,omitempty"`
+	Disks  []UpgradoorDiskUsage `json:"disks,omitzero"`
 	Memory *int64               `json:"memory,omitempty"`
 }
 
@@ -1043,7 +1043,7 @@ type UpgradoorClientHosts struct {
 	Hosts   []UpgradoorClientHost `json:"hosts" required:"true"`
 	Limit   int64                 `json:"limit" required:"true"`
 	Matched int64                 `json:"matched" required:"true"`
-	Names   []string              `json:"names,omitempty"`
+	Names   []string              `json:"names,omitzero"`
 	Offset  int64                 `json:"offset" required:"true"`
 	Total   int64                 `json:"total" required:"true"`
 	Version string                `json:"version" required:"true"`
@@ -1086,7 +1086,7 @@ type UpgradoorWindowSpan struct {
 }
 
 type UpgradoorGrantWindow struct {
-	Spans []UpgradoorWindowSpan `json:"spans,omitempty"`
+	Spans []UpgradoorWindowSpan `json:"spans,omitzero"`
 }
 
 type UpgradoorSettings struct {
@@ -1120,7 +1120,7 @@ type UpgradoorSettings struct {
 }
 
 type UpgradoorHostGroupSettings struct {
-	ActionPolicies           map[string]string     `json:"actionPolicies,omitempty"`
+	ActionPolicies           map[string]string     `json:"actionPolicies,omitzero"`
 	Canary                   *bool                 `json:"canary,omitempty"`
 	GrantWindow              *UpgradoorGrantWindow `json:"grantWindow,omitempty"`
 	MaxIndependentPercent    *float64              `json:"maxIndependentPercent,omitempty"`
@@ -1156,9 +1156,9 @@ type UpgradoorListHostGroupsArgs struct {
 type UpgradoorUpdateHostGroupSettingsArgs struct {
 	Network                  string         `json:"network" required:"true" description:"Devnet that runs upgradoor; network.list with devnets_only lists devnets"`
 	Group                    string         `json:"group" required:"true" description:"The host group's name."`
-	ActionPolicies           map[string]any `json:"action_policies,omitempty" description:"Policy per host action name, merged per action over the global actionPolicies. Replaces the group's stored object; null or {} clears it."`
+	ActionPolicies           map[string]any `json:"action_policies,omitzero" description:"Policy per host action name, merged per action over the global actionPolicies. Replaces the group's stored object; null or {} clears it."`
 	Canary                   *bool          `json:"canary,omitempty" description:"Let one host of a rollout go alone until its first success."`
-	GrantWindow              map[string]any `json:"grant_window,omitempty" description:"When new leases are granted to the group's hosts; null inherits the global grant window."`
+	GrantWindow              map[string]any `json:"grant_window,omitzero" description:"When new leases are granted to the group's hosts; null inherits the global grant window."`
 	MaxIndependentPercent    *float64       `json:"max_independent_percent,omitempty" description:"Share of the group's hosts that may hold a lease for independent containers at once."`
 	MaxLeasedPercent         *float64       `json:"max_leased_percent,omitempty" description:"Share of the group's hosts that may hold a node or slot lease at once; above 0."`
 	MaxUnavailablePercent    *float64       `json:"max_unavailable_percent,omitempty" description:"Share of tracked validator weight of the group that may be unavailable at once."`
@@ -1180,7 +1180,7 @@ type UpgradoorActionInfo struct {
 	Feature     *string  `json:"feature,omitempty"`
 	Impact      string   `json:"impact" required:"true"`
 	Name        string   `json:"name" required:"true"`
-	Teams       []string `json:"teams,omitempty"`
+	Teams       []string `json:"teams,omitzero"`
 	When        *string  `json:"when,omitempty"`
 }
 
@@ -1204,7 +1204,7 @@ type UpgradoorHostHold struct {
 }
 
 type UpgradoorHold struct {
-	Holds       []UpgradoorHostHold `json:"holds,omitempty"`
+	Holds       []UpgradoorHostHold `json:"holds,omitzero"`
 	Local       bool                `json:"local" required:"true"`
 	LocalReason *string             `json:"localReason,omitempty"`
 }
@@ -1223,7 +1223,7 @@ type UpgradoorOsSummary struct {
 	ID             string   `json:"id" required:"true"`
 	NewestKernel   string   `json:"newestKernel" required:"true"`
 	PrettyName     string   `json:"prettyName" required:"true"`
-	RebootPackages []string `json:"rebootPackages,omitempty"`
+	RebootPackages []string `json:"rebootPackages,omitzero"`
 	RebootRequired bool     `json:"rebootRequired" required:"true"`
 	RunningKernel  string   `json:"runningKernel" required:"true"`
 	VersionID      string   `json:"versionId" required:"true"`
@@ -1245,7 +1245,7 @@ type UpgradoorPendingHold struct {
 
 type UpgradoorHostPlan struct {
 	Busy         *string                `json:"busy,omitempty"`
-	HoldRequests []UpgradoorPendingHold `json:"holdRequests,omitempty"`
+	HoldRequests []UpgradoorPendingHold `json:"holdRequests,omitzero"`
 	LeaseID      *string                `json:"leaseId,omitempty"`
 	Live         int64                  `json:"live" required:"true"`
 	LiveKnown    bool                   `json:"liveKnown" required:"true"`
@@ -1259,7 +1259,7 @@ type UpgradoorHostListing struct {
 	Actions       []UpgradoorActionInfo       `json:"actions" required:"true"`
 	AgentProtocol int64                       `json:"agentProtocol" required:"true"`
 	AgentVersion  string                      `json:"agentVersion" required:"true"`
-	ChecksFailing []string                    `json:"checksFailing,omitempty"`
+	ChecksFailing []string                    `json:"checksFailing,omitzero"`
 	ChecksTotal   *int64                      `json:"checksTotal,omitempty"`
 	Containers    []UpgradoorContainerListing `json:"containers" required:"true"`
 	Group         *string                     `json:"group,omitempty"`
@@ -1359,8 +1359,8 @@ type UpgradoorRebootNeed struct {
 }
 
 type UpgradoorCommandDelta struct {
-	Added     []string `json:"added,omitempty"`
-	Removed   []string `json:"removed,omitempty"`
+	Added     []string `json:"added,omitzero"`
+	Removed   []string `json:"removed,omitzero"`
 	Truncated *bool    `json:"truncated,omitempty"`
 }
 
@@ -1402,7 +1402,7 @@ type UpgradoorPeerCheck struct {
 type UpgradoorLease struct {
 	AgentDoneAt  *string                 `json:"agentDoneAt,omitempty"`
 	Approved     *UpgradoorLeaseApproval `json:"approved,omitempty"`
-	Baseline     map[string]any          `json:"baseline,omitempty"`
+	Baseline     map[string]any          `json:"baseline,omitzero"`
 	Cancelled    *UpgradoorLeaseCancel   `json:"cancelled,omitempty"`
 	Charged      int64                   `json:"charged" required:"true"`
 	DisruptedAt  *string                 `json:"disruptedAt,omitempty"`
@@ -1418,9 +1418,9 @@ type UpgradoorLease struct {
 	Needs        []UpgradoorNeed         `json:"needs" required:"true"`
 	NoWorseSince *string                 `json:"noWorseSince,omitempty"`
 	NoWorseUntil *string                 `json:"noWorseUntil,omitempty"`
-	Operation    map[string]any          `json:"operation,omitempty"`
+	Operation    map[string]any          `json:"operation,omitzero"`
 	Outcome      *string                 `json:"outcome,omitempty"`
-	PeerChecks   []UpgradoorPeerCheck    `json:"peerChecks,omitempty"`
+	PeerChecks   []UpgradoorPeerCheck    `json:"peerChecks,omitzero"`
 	Readiness    *string                 `json:"readiness,omitempty"`
 	ReadyAt      *string                 `json:"readyAt,omitempty"`
 	Recheck      *bool                   `json:"recheck,omitempty"`
@@ -1459,7 +1459,7 @@ type UpgradoorKindHealth struct {
 type UpgradoorNodeHealth struct {
 	Cl     *UpgradoorClHealth    `json:"cl,omitempty"`
 	El     *UpgradoorElHealth    `json:"el,omitempty"`
-	Probes []UpgradoorKindHealth `json:"probes,omitempty"`
+	Probes []UpgradoorKindHealth `json:"probes,omitzero"`
 }
 
 type UpgradoorCpuStats struct {
@@ -1486,7 +1486,7 @@ type UpgradoorMemoryStats struct {
 
 type UpgradoorResources struct {
 	Cpu    *UpgradoorCpuStats    `json:"cpu" required:"true"`
-	Disks  []UpgradoorDiskStats  `json:"disks,omitempty"`
+	Disks  []UpgradoorDiskStats  `json:"disks,omitzero"`
 	Memory *UpgradoorMemoryStats `json:"memory" required:"true"`
 }
 
@@ -1495,17 +1495,17 @@ type UpgradoorHostDetail struct {
 	AgentProtocol      int64                  `json:"agentProtocol" required:"true"`
 	AgentVersion       string                 `json:"agentVersion" required:"true"`
 	AssignedValidators int64                  `json:"assignedValidators" required:"true"`
-	Broken             map[string]string      `json:"broken,omitempty"`
-	Busy               []UpgradoorBusyState   `json:"busy,omitempty"`
+	Broken             map[string]string      `json:"broken,omitzero"`
+	Busy               []UpgradoorBusyState   `json:"busy,omitzero"`
 	CertHash           string                 `json:"certHash" required:"true"`
-	Checks             []UpgradoorCheckResult `json:"checks,omitempty"`
+	Checks             []UpgradoorCheckResult `json:"checks,omitzero"`
 	Containers         []UpgradoorContainer   `json:"containers" required:"true"`
 	FirstSeen          string                 `json:"firstSeen" required:"true"`
 	Group              *string                `json:"group,omitempty"`
 	History            []UpgradoorAuditEntry  `json:"history" required:"true"`
 	Hold               *UpgradoorHold         `json:"hold" required:"true"`
 	Incompatible       *string                `json:"incompatible,omitempty"`
-	Inventory          map[string]any         `json:"inventory,omitempty"`
+	Inventory          map[string]any         `json:"inventory,omitzero"`
 	LastSeen           string                 `json:"lastSeen" required:"true"`
 	Leases             []UpgradoorLease       `json:"leases" required:"true"`
 	Name               string                 `json:"name" required:"true"`
@@ -1656,7 +1656,7 @@ type UpgradoorNetworkHealth struct {
 	LivenessEpoch        int64                `json:"livenessEpoch" required:"true"`
 	LivenessError        *string              `json:"livenessError,omitempty"`
 	LivenessKnown        bool                 `json:"livenessKnown" required:"true"`
-	Phases               []UpgradoorSlotPhase `json:"phases,omitempty"`
+	Phases               []UpgradoorSlotPhase `json:"phases,omitzero"`
 	SecondsPerSlot       int64                `json:"secondsPerSlot" required:"true"`
 	SlotsPerEpoch        int64                `json:"slotsPerEpoch" required:"true"`
 	Split                *string              `json:"split,omitempty"`
@@ -1738,7 +1738,7 @@ type UpgradoorStatus struct {
 }
 
 type UpgradoorPublicImage struct {
-	Commits     map[string]string `json:"commits,omitempty"`
+	Commits     map[string]string `json:"commits,omitzero"`
 	Digest      *string           `json:"digest,omitempty"`
 	HostsBehind []string          `json:"hostsBehind" required:"true"`
 	HostsOn     []string          `json:"hostsOn" required:"true"`
@@ -1864,12 +1864,12 @@ type UpgradoorSlotHistory struct {
 	Missed                  []int64           `json:"missed" required:"true"`
 	OffSlots                *int64            `json:"offSlots,omitempty"`
 	OutageHosts             *int64            `json:"outageHosts,omitempty"`
-	Outages                 []UpgradoorOutage `json:"outages,omitempty"`
+	Outages                 []UpgradoorOutage `json:"outages,omitzero"`
 	Recorded                []int64           `json:"recorded" required:"true"`
 	SlotMs                  int64             `json:"slotMs" required:"true"`
 	SlotsPerEpoch           int64             `json:"slotsPerEpoch" required:"true"`
-	WorstAssigned           []int64           `json:"worstAssigned,omitempty"`
-	WorstIncluded           []int64           `json:"worstIncluded,omitempty"`
+	WorstAssigned           []int64           `json:"worstAssigned,omitzero"`
+	WorstIncluded           []int64           `json:"worstIncluded,omitzero"`
 }
 
 type UpgradoorGetPublicSlotsArgs struct {
@@ -1918,7 +1918,7 @@ type UpgradoorRolloutView struct {
 	IgnoreWindow     bool                     `json:"ignoreWindow" required:"true"`
 	Key              string                   `json:"key" required:"true"`
 	Kind             string                   `json:"kind" required:"true"`
-	Packages         []UpgradoorPackageChange `json:"packages,omitempty"`
+	Packages         []UpgradoorPackageChange `json:"packages,omitzero"`
 	PauseAfterCanary *bool                    `json:"pauseAfterCanary,omitempty"`
 	PauseReason      *string                  `json:"pauseReason,omitempty"`
 	Paused           bool                     `json:"paused" required:"true"`
@@ -1926,7 +1926,7 @@ type UpgradoorRolloutView struct {
 	PolicySource     *string                  `json:"policySource,omitempty"`
 	Reason           *string                  `json:"reason,omitempty"`
 	State            string                   `json:"state" required:"true"`
-	Targets          []UpgradoorRolloutTarget `json:"targets,omitempty"`
+	Targets          []UpgradoorRolloutTarget `json:"targets,omitzero"`
 	Team             *string                  `json:"team,omitempty"`
 	Title            string                   `json:"title" required:"true"`
 	UpdatedAt        string                   `json:"updatedAt" required:"true"`
@@ -1956,10 +1956,10 @@ type UpgradoorGetSettingsArgs struct {
 
 type UpgradoorUpdateSettingsArgs struct {
 	Network                  string         `json:"network" required:"true" description:"Devnet that runs upgradoor; network.list with devnets_only lists devnets"`
-	ActionPolicies           map[string]any `json:"action_policies,omitempty" description:"Policy per host action name; an action not listed is manual. Replaces the stored object; at most 64 actions."`
+	ActionPolicies           map[string]any `json:"action_policies,omitzero" description:"Policy per host action name; an action not listed is manual. Replaces the stored object; at most 64 actions."`
 	BaselineGrace            *string        `json:"baseline_grace,omitempty" description:"How long a host that was not ready before its lease waits for the full readiness check; between readyStableFor and readinessTimeout."`
 	Canary                   *bool          `json:"canary,omitempty" description:"Let one host of a rollout go alone until its first success."`
-	GrantWindow              map[string]any `json:"grant_window,omitempty" description:"GrantWindow is a recurring weekly schedule in UTC of when new leases are granted. No spans is always open."`
+	GrantWindow              map[string]any `json:"grant_window,omitzero" description:"GrantWindow is a recurring weekly schedule in UTC of when new leases are granted. No spans is always open."`
 	HostStaleAfter           *string        `json:"host_stale_after,omitempty" description:"The sync silence after which a host counts as stale; at least 30s."`
 	LeaseTtl                 *string        `json:"lease_ttl,omitempty" description:"How long an agent has to start a granted lease, and the silence after which a started lease fails; at least 1m."`
 	LookupInterval           *string        `json:"lookup_interval,omitempty" description:"How often a tag is looked up at its registry; 30s to 24h."`
@@ -1974,9 +1974,9 @@ type UpgradoorUpdateSettingsArgs struct {
 	PauseAfterCanaryPackages *bool          `json:"pause_after_canary_packages,omitempty" description:"Pause a packages rollout at its first success."`
 	PauseAfterCanaryReboot   *bool          `json:"pause_after_canary_reboot,omitempty" description:"Pause a reboot rollout at its first success."`
 	Paused                   *bool          `json:"paused,omitempty" description:"The global pause."`
-	PolicyClients            map[string]any `json:"policy_clients,omitempty" description:"Image policy per container kind and client, e.g. {\"cl\": {\"lighthouse\": \"manual\"}}; \"other\" is the kind of unlabelled containers. The object replaces the stored one; at most 256 entries, kinds and clients in lowercase name form, kind not \"none\". Needs the teams module."`
+	PolicyClients            map[string]any `json:"policy_clients,omitzero" description:"Image policy per container kind and client, e.g. {\"cl\": {\"lighthouse\": \"manual\"}}; \"other\" is the kind of unlabelled containers. The object replaces the stored one; at most 256 entries, kinds and clients in lowercase name form, kind not \"none\". Needs the teams module."`
 	PolicyImage              *string        `json:"policy_image,omitempty" description:"Policy of the image rollouts that no client or kind policy decides." enum:"auto,manual"`
-	PolicyKinds              map[string]any `json:"policy_kinds,omitempty" description:"Image policy per container kind, e.g. {\"cl\": \"manual\"}; \"other\" is the kind of unlabelled containers. Replaces the stored object; at most 64 kinds."`
+	PolicyKinds              map[string]any `json:"policy_kinds,omitzero" description:"Image policy per container kind, e.g. {\"cl\": \"manual\"}; \"other\" is the kind of unlabelled containers. Replaces the stored object; at most 64 kinds."`
 	PolicyPackages           *string        `json:"policy_packages,omitempty" description:"Policy of packages rollouts." enum:"auto,manual"`
 	PolicyReboot             *string        `json:"policy_reboot,omitempty" description:"Policy of reboot rollouts." enum:"auto,manual"`
 	ReadinessTimeout         *string        `json:"readiness_timeout,omitempty" description:"How long the controller waits for readiness after the agent reports done; at least 1m, and at least baselineGrace."`

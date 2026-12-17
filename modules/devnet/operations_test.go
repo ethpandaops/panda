@@ -231,3 +231,45 @@ func TestATypedOperationWithoutAJSONResultPassesTheAnswerThrough(t *testing.T) {
 	assert.Equal(t, "cancelling", string(body))
 	assert.Equal(t, "/api/runs/7/cancel", sent.Path)
 }
+
+func TestEmptyObjectsAndListsReachTheServiceAndComeBack(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		id, args, sent string
+	}{
+		{UpgradoorUpdateSettings.ID, `{"network":"devnet-a","policy_kinds":{}}`, `{"policyKinds":{}}`},
+		{UpgradoorUpdateHostGroupSettings.ID, `{"network":"devnet-a","group":"g","action_policies":{}}`, `{"actionPolicies":{}}`},
+		{SpamoorUpdateClientGroup.ID, `{"network":"devnet-a","index":1,"groups":[]}`, `{"groups":[]}`},
+	} {
+		var sent []byte
+
+		op := generatedOperation(t, tc.id)
+		binding := op.Bind(func(_ context.Context, _, _ string, req serviceapi.Request) (operations.Media, error) {
+			sent = req.Body
+
+			return operations.Media{}, operations.NewError(http.StatusTeapot, "stop after the request")
+		})
+
+		registry, err := operations.NewRegistry([]operations.Definition{op.Definition}, []operations.Binding{binding})
+		require.NoError(t, err)
+
+		_, _ = registry.Execute(context.Background(), op.ID, operations.Body(`{"args":`+tc.args+`}`))
+		assert.JSONEq(t, tc.sent, string(sent), tc.id)
+	}
+
+	op := generatedOperation(t, AssertoorGetTestRuns.ID)
+	binding := op.Bind(func(context.Context, string, string, serviceapi.Request) (operations.Media, error) {
+		return operations.Media{ContentType: "application/json", Body: bytes.NewReader([]byte(`{"status":"OK","data":[]}`))}, nil
+	})
+
+	registry, err := operations.NewRegistry([]operations.Definition{op.Definition}, []operations.Binding{binding})
+	require.NoError(t, err)
+
+	media, err := registry.Execute(context.Background(), op.ID, operations.Body(`{"args":{"network":"devnet-a"}}`))
+	require.NoError(t, err)
+
+	result, err := io.ReadAll(media.Body)
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"status":"OK","data":[]}`, string(result))
+}

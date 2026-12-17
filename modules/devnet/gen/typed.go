@@ -128,8 +128,12 @@ func argsStruct(service string, params []serviceapi.Param) string {
 
 	for _, p := range params {
 		typ, tag := paramType(p), p.Name
-		if !p.Required {
+		switch {
+		case p.Required:
+		case strings.HasPrefix(typ, "*"):
 			tag += ",omitempty"
+		default:
+			tag += ",omitzero"
 		}
 
 		fmt.Fprintf(&b, "%s %s `json:%q", goName(p.Name), typ, tag)
@@ -246,7 +250,7 @@ func (g *goTypes) structOf(schema *openapi3.Schema, name, path string) string {
 		case required:
 			typ, tag = "*"+typ, fmt.Sprintf("`json:%q required:\"true\"`", wire)
 		case strings.HasPrefix(typ, "[]"), strings.HasPrefix(typ, "map["), typ == "any":
-			tag = fmt.Sprintf("`json:%q`", wire+",omitempty")
+			tag = fmt.Sprintf("`json:%q`", wire+",omitzero")
 		default:
 			typ, tag = "*"+typ, fmt.Sprintf("`json:%q`", wire+",omitempty")
 		}
