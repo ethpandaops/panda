@@ -2,7 +2,10 @@
 
 package devnet
 
-import "github.com/ethpandaops/panda/modules/devnet/serviceapi"
+import (
+	"github.com/ethpandaops/panda/modules/devnet/serviceapi"
+	"github.com/ethpandaops/panda/pkg/operations"
+)
 
 var spamoorAPI = serviceapi.Service{
 	Name:  "spamoor",
@@ -471,3 +474,43 @@ var spamoorAPI = serviceapi.Service{
 		},
 	},
 }
+
+type SpamoorGroupConfig struct {
+	AutoRestartCooldown *int64  `json:"auto_restart_cooldown,omitempty"`
+	AutoRestartFailed   *bool   `json:"auto_restart_failed,omitempty"`
+	ThroughputMode      *string `json:"throughput_mode,omitempty"`
+	TotalCount          *int64  `json:"total_count,omitempty"`
+	TotalMaxPending     *int64  `json:"total_max_pending,omitempty"`
+	TotalThroughput     *int64  `json:"total_throughput,omitempty"`
+}
+
+type SpamoorMemberConfig struct {
+	Enabled   *bool  `json:"enabled,omitempty"`
+	SortOrder *int64 `json:"sort_order,omitempty"`
+	Weight    *int64 `json:"weight,omitempty"`
+}
+
+type SpamoorSpammerListEntry struct {
+	CreatedAt    *string              `json:"created_at,omitempty"`
+	Description  *string              `json:"description,omitempty"`
+	GroupConfig  *SpamoorGroupConfig  `json:"group_config,omitempty"`
+	GroupID      *int64               `json:"group_id,omitempty"`
+	ID           *int64               `json:"id,omitempty"`
+	IsGroup      *bool                `json:"is_group,omitempty"`
+	MemberConfig *SpamoorMemberConfig `json:"member_config,omitempty"`
+	Name         *string              `json:"name,omitempty"`
+	Scenario     *string              `json:"scenario,omitempty"`
+	Status       *int64               `json:"status,omitempty"`
+}
+
+type SpamoorGetSpammerListArgs struct {
+	Network string `json:"network" required:"true" description:"Devnet that runs spamoor; network.list with devnets_only lists devnets"`
+}
+
+var SpamoorGetSpammerList = &operations.Operation[SpamoorGetSpammerListArgs, []SpamoorSpammerListEntry]{Definition: operations.Definition{
+	ID:      "spamoor.get_spammer_list",
+	Summary: "Get all spammers (spamoor, the devnet transaction spammer)",
+	Effect:  operations.Read,
+	Needs:   operations.NeedsFeature("spamoor"),
+	Agent:   true,
+}}

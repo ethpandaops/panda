@@ -14,6 +14,7 @@ import (
 	"github.com/sirupsen/logrus"
 
 	"github.com/ethpandaops/panda/pkg/attribution"
+	"github.com/ethpandaops/panda/pkg/operations"
 	"github.com/ethpandaops/panda/pkg/proxy"
 	"github.com/ethpandaops/panda/pkg/proxy/handlers"
 	"github.com/ethpandaops/panda/pkg/types"
@@ -51,7 +52,7 @@ func TestClickHouseQueryRoutesToDatasourceOwnerProxy(t *testing.T) {
 	}`))
 	rec := httptest.NewRecorder()
 
-	svc.handleClickHouseQuery(rec, asOperatorRequest(req))
+	svc.serveOperation(operations.ClickHouseQuery.ID, rec, asOperatorRequest(req))
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, body = %q, want 200", rec.Code, rec.Body.String())

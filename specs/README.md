@@ -67,10 +67,45 @@ services:
         columns: [id, title, state, policy]
     exclude:                         # leave an operation out, and say why
       <operationId>: why panda leaves it out
+    typed:                           # generate Go argument and result types
+      getSpammerList:
+        effect: read                 # read or trigger; a POST, PUT or DELETE is a trigger
+        grant: spamoor               # the feature a connection's grant must hold; must be the service
+        name: SpamoorListSpammers    # optional Go name, when the default collides with another
 ```
 
-Keys under `commands`, `tables` and `exclude` are operationIds, or
+Keys under `commands`, `tables`, `exclude` and `typed` are operationIds, or
 `METHOD /path` for an operation without one.
+
+## Typed operations
+
+An operation listed under `typed` becomes an `operations.Operation[A, R]` in
+`<service>_gen.go`. `A` holds the network and the spec's parameters, with the
+same names, types, descriptions and enums an untyped operation takes, so the
+CLI sends an integer path parameter as a JSON number. `R` comes from the JSON
+schema of the success response, with a Go type per named schema, such as
+`SpamoorSpammerListEntry`. A property the schema requires is a value with
+`required:"true"`; any other is a pointer, slice or map left out when absent,
+so a missing field is never read as zero.
+
+The executor relays the request and decodes the answer into `R`. An answer that
+is not JSON, is `null`, lacks a required field or shares no field with `R`
+fails with 502 instead of passing through. For a trigger, that error says the
+service accepted the request, so nobody repeats an action that already ran.
+`R` holds only the fields the pinned spec describes: a field a service sends
+that its spec lacks, such as one a newer version added, is dropped, where the
+untyped relay showed it. Update the spec to show it.
+
+An operation whose spec declares no JSON success response, such as one that
+answers text or nothing, becomes an `Operation[A, operations.Media]`: its
+arguments are typed and it passes the service's answer through unchanged.
+
+Its effect comes from `services.yaml`, not from the HTTP method, but a POST,
+PUT or DELETE cannot be declared a read. Its grant must be the service's own
+feature. When a Go name collides, such as an operation with a schema type or two
+types in one response, the generator fails and asks for a `name`. An operation not listed
+under `typed` keeps its untyped binding, which returns what the service
+answered.
 
 ## Updating a spec
 

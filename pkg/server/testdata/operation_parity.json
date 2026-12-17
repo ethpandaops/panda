@@ -252,6 +252,7 @@
   "GET /api/v1/search/consensus-specs",
   "GET /api/v1/search/eips",
   "GET /api/v1/search/examples",
+  "GET /api/v1/search/operations",
   "GET /api/v1/search/runbooks",
   "GET /api/v1/workflows",
   "GET /health",
@@ -406,6 +407,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"POST /devnet/assertoor/devnet-a/api/v1/test_run/1/cancel\"}}",
     "upstream": [
      "POST hosted.proxy/devnet/assertoor/devnet-a/api/v1/test_run/1/cancel? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"assertoor\" body=\"{}\""
@@ -476,6 +481,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"POST /devnet/assertoor/devnet-a/api/v1/test_runs/delete\"}}",
     "upstream": [
      "POST hosted.proxy/devnet/assertoor/devnet-a/api/v1/test_runs/delete? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"assertoor\" body=\"{}\""
@@ -546,6 +555,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"POST /devnet/assertoor/devnet-a/api/v1/tests/delete\"}}",
     "upstream": [
      "POST hosted.proxy/devnet/assertoor/devnet-a/api/v1/tests/delete? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"assertoor\" body=\"{}\""
@@ -622,6 +635,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /devnet/assertoor/devnet-a/api/v1/clients\"}}",
     "upstream": [
      "GET hosted.proxy/devnet/assertoor/devnet-a/api/v1/clients? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"assertoor\" body=\"\""
@@ -698,6 +715,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /devnet/assertoor/devnet-a/api/v1/dashboard_config\"}}",
     "upstream": [
      "GET hosted.proxy/devnet/assertoor/devnet-a/api/v1/dashboard_config? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"assertoor\" body=\"\""
@@ -774,6 +795,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /devnet/assertoor/devnet-a/api/v1/global_variables\"}}",
     "upstream": [
      "GET hosted.proxy/devnet/assertoor/devnet-a/api/v1/global_variables? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"assertoor\" body=\"\""
@@ -850,6 +875,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /devnet/assertoor/devnet-a/api/v1/logs/x\"}}",
     "upstream": [
      "GET hosted.proxy/devnet/assertoor/devnet-a/api/v1/logs/x? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"assertoor\" body=\"\""
@@ -926,6 +955,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /devnet/assertoor/devnet-a/api/v1/network_status\"}}",
     "upstream": [
      "GET hosted.proxy/devnet/assertoor/devnet-a/api/v1/network_status? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"assertoor\" body=\"\""
@@ -1002,6 +1035,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /devnet/assertoor/devnet-a/api/v1/playbook_library\"}}",
     "upstream": [
      "GET hosted.proxy/devnet/assertoor/devnet-a/api/v1/playbook_library? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"assertoor\" body=\"\""
@@ -1078,6 +1115,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /devnet/assertoor/devnet-a/api/v1/playbook_library/check\"}}",
     "upstream": [
      "GET hosted.proxy/devnet/assertoor/devnet-a/api/v1/playbook_library/check?file=x auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"assertoor\" body=\"\""
@@ -1154,6 +1195,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /devnet/assertoor/devnet-a/api/v1/task_descriptor/SLOTS_PER_EPOCH\"}}",
     "upstream": [
      "GET hosted.proxy/devnet/assertoor/devnet-a/api/v1/task_descriptor/SLOTS_PER_EPOCH? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"assertoor\" body=\"\""
@@ -1230,6 +1275,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /devnet/assertoor/devnet-a/api/v1/task_descriptors\"}}",
     "upstream": [
      "GET hosted.proxy/devnet/assertoor/devnet-a/api/v1/task_descriptors? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"assertoor\" body=\"\""
@@ -1306,6 +1355,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /devnet/assertoor/devnet-a/api/v1/test/x\"}}",
     "upstream": [
      "GET hosted.proxy/devnet/assertoor/devnet-a/api/v1/test/x? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"assertoor\" body=\"\""
@@ -1382,6 +1435,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /devnet/assertoor/devnet-a/api/v1/test/x/latest_result\"}}",
     "upstream": [
      "GET hosted.proxy/devnet/assertoor/devnet-a/api/v1/test/x/latest_result? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"assertoor\" body=\"\""
@@ -1458,6 +1515,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /devnet/assertoor/devnet-a/api/v1/test/x/next_run\"}}",
     "upstream": [
      "GET hosted.proxy/devnet/assertoor/devnet-a/api/v1/test/x/next_run? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"assertoor\" body=\"\""
@@ -1534,6 +1595,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /devnet/assertoor/devnet-a/api/v1/test_queue\"}}",
     "upstream": [
      "GET hosted.proxy/devnet/assertoor/devnet-a/api/v1/test_queue? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"assertoor\" body=\"\""
@@ -1610,6 +1675,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /devnet/assertoor/devnet-a/api/v1/test_run/1\"}}",
     "upstream": [
      "GET hosted.proxy/devnet/assertoor/devnet-a/api/v1/test_run/1? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"assertoor\" body=\"\""
@@ -1686,6 +1755,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /devnet/assertoor/devnet-a/api/v1/test_run/1/details\"}}",
     "upstream": [
      "GET hosted.proxy/devnet/assertoor/devnet-a/api/v1/test_run/1/details? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"assertoor\" body=\"\""
@@ -1762,6 +1835,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /devnet/assertoor/devnet-a/api/v1/test_run/1/result\"}}",
     "upstream": [
      "GET hosted.proxy/devnet/assertoor/devnet-a/api/v1/test_run/1/result? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"assertoor\" body=\"\""
@@ -1838,6 +1915,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /devnet/assertoor/devnet-a/api/v1/test_run/1/status\"}}",
     "upstream": [
      "GET hosted.proxy/devnet/assertoor/devnet-a/api/v1/test_run/1/status? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"assertoor\" body=\"\""
@@ -1914,6 +1995,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /devnet/assertoor/devnet-a/api/v1/test_run/1/task/x/details\"}}",
     "upstream": [
      "GET hosted.proxy/devnet/assertoor/devnet-a/api/v1/test_run/1/task/x/details? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"assertoor\" body=\"\""
@@ -1990,6 +2075,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /devnet/assertoor/devnet-a/api/v1/test_runs\"}}",
     "upstream": [
      "GET hosted.proxy/devnet/assertoor/devnet-a/api/v1/test_runs? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"assertoor\" body=\"\""
@@ -2066,6 +2155,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /devnet/assertoor/devnet-a/api/v1/test/x/yaml\"}}",
     "upstream": [
      "GET hosted.proxy/devnet/assertoor/devnet-a/api/v1/test/x/yaml? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"assertoor\" body=\"\""
@@ -2142,6 +2235,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /devnet/assertoor/devnet-a/api/v1/tests\"}}",
     "upstream": [
      "GET hosted.proxy/devnet/assertoor/devnet-a/api/v1/tests? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"assertoor\" body=\"\""
@@ -2218,6 +2315,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /devnet/assertoor/devnet-a/api/v1/version\"}}",
     "upstream": [
      "GET hosted.proxy/devnet/assertoor/devnet-a/api/v1/version? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"assertoor\" body=\"\""
@@ -2288,6 +2389,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"POST /devnet/assertoor/devnet-a/api/v1/tests/register_external\"}}",
     "upstream": [
      "POST hosted.proxy/devnet/assertoor/devnet-a/api/v1/tests/register_external? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"assertoor\" body=\"{}\""
@@ -2358,6 +2463,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"POST /devnet/assertoor/devnet-a/api/v1/tests/register\"}}",
     "upstream": [
      "POST hosted.proxy/devnet/assertoor/devnet-a/api/v1/tests/register? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"assertoor\" body=\"{}\""
@@ -2428,6 +2537,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"POST /devnet/assertoor/devnet-a/api/v1/test_runs/schedule\"}}",
     "upstream": [
      "POST hosted.proxy/devnet/assertoor/devnet-a/api/v1/test_runs/schedule? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"assertoor\" body=\"{}\""
@@ -2498,6 +2611,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"PUT /devnet/assertoor/devnet-a/api/v1/dashboard_config\"}}",
     "upstream": [
      "PUT hosted.proxy/devnet/assertoor/devnet-a/api/v1/dashboard_config? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"assertoor\" body=\"\""
@@ -2568,6 +2685,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"PUT /devnet/assertoor/devnet-a/api/v1/test/x/schedule\"}}",
     "upstream": [
      "PUT hosted.proxy/devnet/assertoor/devnet-a/api/v1/test/x/schedule? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"assertoor\" body=\"{}\""
@@ -2644,6 +2765,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /benchmarkoor/api/v1/files/eth/v1/node/version\"}}",
     "upstream": [
      "GET hosted.proxy/benchmarkoor/api/v1/files/eth/v1/node/version? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"bench\" body=\"\""
@@ -2687,6 +2812,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /benchmarkoor/api/v1/index/\"}}",
     "upstream": [
      "GET hosted.proxy/benchmarkoor/api/v1/index/? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"bench\" body=\"\""
@@ -2730,6 +2859,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /benchmarkoor/api/v1/index/\"}}",
     "upstream": [
      "GET hosted.proxy/benchmarkoor/api/v1/index/? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"bench\" body=\"\""
@@ -2884,6 +3017,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /benchmarkoor/api/v1/index/suites/abc/stats\"}}",
     "upstream": [
      "GET hosted.proxy/benchmarkoor/api/v1/index/suites/abc/stats? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"bench\" body=\"\""
@@ -3125,6 +3262,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /benchmarkoor/api/v1/index/live_runs\"}}",
     "upstream": [
      "GET hosted.proxy/benchmarkoor/api/v1/index/live_runs? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"bench\" body=\"\""
@@ -3168,6 +3309,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /benchmarkoor/api/v1/index/live_runs\"}}",
     "upstream": [
      "GET hosted.proxy/benchmarkoor/api/v1/index/live_runs? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"bench\" body=\"\""
@@ -3211,6 +3356,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /benchmarkoor/api/v1/index/query/runs\"}}",
     "upstream": [
      "GET hosted.proxy/benchmarkoor/api/v1/index/query/runs? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"bench\" body=\"\""
@@ -3254,6 +3403,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /benchmarkoor/api/v1/index/query/runs\"}}",
     "upstream": [
      "GET hosted.proxy/benchmarkoor/api/v1/index/query/runs? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"bench\" body=\"\""
@@ -3297,6 +3450,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /benchmarkoor/api/v1/index/query/suites\"}}",
     "upstream": [
      "GET hosted.proxy/benchmarkoor/api/v1/index/query/suites? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"bench\" body=\"\""
@@ -3340,6 +3497,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /benchmarkoor/api/v1/index/query/suites\"}}",
     "upstream": [
      "GET hosted.proxy/benchmarkoor/api/v1/index/query/suites? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"bench\" body=\"\""
@@ -3383,6 +3544,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /benchmarkoor/api/v1/index/query/test_stats_block_logs\"}}",
     "upstream": [
      "GET hosted.proxy/benchmarkoor/api/v1/index/query/test_stats_block_logs? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"bench\" body=\"\""
@@ -3426,6 +3591,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /benchmarkoor/api/v1/index/query/test_stats_block_logs\"}}",
     "upstream": [
      "GET hosted.proxy/benchmarkoor/api/v1/index/query/test_stats_block_logs? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"bench\" body=\"\""
@@ -3469,6 +3638,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /benchmarkoor/api/v1/index/query/test_stats\"}}",
     "upstream": [
      "GET hosted.proxy/benchmarkoor/api/v1/index/query/test_stats? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"bench\" body=\"\""
@@ -3512,6 +3685,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /benchmarkoor/api/v1/index/query/test_stats\"}}",
     "upstream": [
      "GET hosted.proxy/benchmarkoor/api/v1/index/query/test_stats? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"bench\" body=\"\""
@@ -3725,6 +3902,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /testnet/1/0xabababababababababababababababababababababababababababababababab.json\"}}",
     "upstream": [
      "GET block-archiver.analytics.production.platform.ethpandaops.io/testnet/1/0xabababababababababababababababababababababababababababababababab.json? auth=\"\" delegation=\"\" datasource=\"\" body=\"\""
@@ -3791,6 +3972,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"kind\":\"object\",\"data\":{\"download_url\":\"https://block-archiver.analytics.production.platform.ethpandaops.io/testnet/1/0xabababababababababababababababababababababababababababababababab.ssz\",\"url\":\"https://block-archiver.analytics.production.platform.ethpandaops.io/testnet/1/\"},\"meta\":{\"network\":\"testnet\"}}\n",
     "usage": [
      "block_archive.link failed=false denied=false"
@@ -3833,6 +4018,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"kind\":\"object\",\"data\":{\"networks\":[]}}\n",
     "upstream": [
      "GET block-archiver.analytics.production.platform.ethpandaops.io/api/v1/networks? auth=\"\" delegation=\"\" datasource=\"\" body=\"\""
@@ -3878,6 +4067,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"kind\":\"object\",\"data\":{\"networks\":[]}}\n",
     "upstream": [
      "GET block-archiver.analytics.production.platform.ethpandaops.io/api/v1/networks? auth=\"\" delegation=\"\" datasource=\"\" body=\"\""
@@ -3956,6 +4149,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /api/v1/models/transformations/x/coverage/1\"}}",
     "upstream": [
      "GET cbt.testnet.ethpandaops.io/api/v1/models/transformations/x/coverage/1? auth=\"\" delegation=\"\" datasource=\"\" body=\"\""
@@ -4034,6 +4231,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /api/v1/models/external/bounds\"}}",
     "upstream": [
      "GET cbt.testnet.ethpandaops.io/api/v1/models/external/bounds? auth=\"\" delegation=\"\" datasource=\"\" body=\"\""
@@ -4112,6 +4313,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /api/v1/models/external/x\"}}",
     "upstream": [
      "GET cbt.testnet.ethpandaops.io/api/v1/models/external/x? auth=\"\" delegation=\"\" datasource=\"\" body=\"\""
@@ -4190,6 +4395,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /api/v1/interval/types\"}}",
     "upstream": [
      "GET cbt.testnet.ethpandaops.io/api/v1/interval/types? auth=\"\" delegation=\"\" datasource=\"\" body=\"\""
@@ -4268,6 +4477,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /api/v1/models/transformations/runs\"}}",
     "upstream": [
      "GET cbt.testnet.ethpandaops.io/api/v1/models/transformations/runs? auth=\"\" delegation=\"\" datasource=\"\" body=\"\""
@@ -4346,6 +4559,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /api/v1/models/transformations/x\"}}",
     "upstream": [
      "GET cbt.testnet.ethpandaops.io/api/v1/models/transformations/x? auth=\"\" delegation=\"\" datasource=\"\" body=\"\""
@@ -4424,6 +4641,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /api/v1/models/transformations/coverage\"}}",
     "upstream": [
      "GET cbt.testnet.ethpandaops.io/api/v1/models/transformations/coverage? auth=\"\" delegation=\"\" datasource=\"\" body=\"\""
@@ -4490,6 +4711,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"kind\":\"object\",\"data\":{\"url\":\"https://cbt.testnet.ethpandaops.io/models/x\"},\"meta\":{\"network\":\"testnet\"}}\n",
     "usage": [
      "cbt.link_model failed=false denied=false"
@@ -4565,6 +4790,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /api/v1/models/external\"}}",
     "upstream": [
      "GET cbt.testnet.ethpandaops.io/api/v1/models/external? auth=\"\" delegation=\"\" datasource=\"\" body=\"\""
@@ -4643,6 +4872,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /api/v1/models\"}}",
     "upstream": [
      "GET cbt.testnet.ethpandaops.io/api/v1/models? auth=\"\" delegation=\"\" datasource=\"\" body=\"\""
@@ -4676,6 +4909,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"kind\":\"object\",\"data\":{\"networks\":[{\"name\":\"devnet-a\",\"description\":\"\",\"url\":\"https://cbt.devnet-a.ethpandaops.io\",\"type\":\"cbt\"},{\"name\":\"testnet\",\"description\":\"\",\"url\":\"https://cbt.testnet.ethpandaops.io\",\"type\":\"cbt\"}]}}\n",
     "usage": [
      "cbt.list_networks failed=false denied=false"
@@ -4706,6 +4943,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"kind\":\"object\",\"data\":{\"networks\":[{\"name\":\"devnet-a\",\"description\":\"\",\"url\":\"https://cbt.devnet-a.ethpandaops.io\",\"type\":\"cbt\"},{\"name\":\"testnet\",\"description\":\"\",\"url\":\"https://cbt.testnet.ethpandaops.io\",\"type\":\"cbt\"}]}}\n",
     "usage": [
      "cbt.list_networks failed=false denied=false"
@@ -4781,6 +5022,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /api/v1/models/transformations\"}}",
     "upstream": [
      "GET cbt.testnet.ethpandaops.io/api/v1/models/transformations? auth=\"\" delegation=\"\" datasource=\"\" body=\"\""
@@ -4923,6 +5168,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"POST /clickhouse/\"}}",
     "upstream": [
      "POST hosted.proxy/clickhouse/?default_format=TabSeparatedWithNames auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"xatu\" body=\"SELECT 1\""
@@ -5025,6 +5274,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"datasources\":[{\"type\":\"clickhouse\",\"name\":\"xatu\",\"proxy_name\":\"hosted\"},{\"type\":\"prometheus\",\"name\":\"metrics\",\"proxy_name\":\"hosted\"},{\"type\":\"benchmarkoor\",\"name\":\"bench\",\"proxy_name\":\"hosted\"},{\"type\":\"devnet\",\"name\":\"spamoor\",\"proxy_name\":\"hosted\",\"metadata\":{\"domain_suffix\":\"ethpandaops.io\"}},{\"type\":\"devnet\",\"name\":\"assertoor\",\"proxy_name\":\"hosted\",\"metadata\":{\"domain_suffix\":\"ethpandaops.io\"}},{\"type\":\"devnet\",\"name\":\"upgradoor\",\"proxy_name\":\"hosted\",\"metadata\":{\"domain_suffix\":\"ethpandaops.io\"}},{\"type\":\"devnet\",\"name\":\"token\",\"proxy_name\":\"hosted\",\"metadata\":{\"domain_suffix\":\"ethpandaops.io\"}},{\"type\":\"ethnode\",\"name\":\"ethnode\",\"proxy_name\":\"hosted\"}]}\n",
     "usage": [
      "datasources.list failed=false denied=false"
@@ -5055,6 +5308,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"datasources\":[{\"type\":\"clickhouse\",\"name\":\"xatu\",\"proxy_name\":\"hosted\"},{\"type\":\"prometheus\",\"name\":\"metrics\",\"proxy_name\":\"hosted\"},{\"type\":\"benchmarkoor\",\"name\":\"bench\",\"proxy_name\":\"hosted\"},{\"type\":\"devnet\",\"name\":\"spamoor\",\"proxy_name\":\"hosted\",\"metadata\":{\"domain_suffix\":\"ethpandaops.io\"}},{\"type\":\"devnet\",\"name\":\"assertoor\",\"proxy_name\":\"hosted\",\"metadata\":{\"domain_suffix\":\"ethpandaops.io\"}},{\"type\":\"devnet\",\"name\":\"upgradoor\",\"proxy_name\":\"hosted\",\"metadata\":{\"domain_suffix\":\"ethpandaops.io\"}},{\"type\":\"devnet\",\"name\":\"token\",\"proxy_name\":\"hosted\",\"metadata\":{\"domain_suffix\":\"ethpandaops.io\"}},{\"type\":\"ethnode\",\"name\":\"ethnode\",\"proxy_name\":\"hosted\"}]}\n",
     "usage": [
      "datasources.list failed=false denied=false"
@@ -5406,6 +5663,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /api/v1/epoch/1\"}}",
     "upstream": [
      "GET dora.testnet.example/api/v1/epoch/1? auth=\"\" delegation=\"\" datasource=\"\" body=\"\""
@@ -5565,6 +5826,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /api/v1/slot/1\"}}",
     "upstream": [
      "GET dora.testnet.example/api/v1/slot/1? auth=\"\" delegation=\"\" datasource=\"\" body=\"\""
@@ -5611,19 +5876,19 @@
    "http": {
     "status": 200,
     "content_type": "application/json",
-    "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /api/v1/validator/1\"}}",
+    "body": "{\"validatorindex\":1,\"pubkey\":\"0xabababababababababababababababababababababababababababababababababababababababababababababababab\",\"name\":\"\",\"status\":\"active_ongoing\",\"isonline\":true,\"slashed\":false,\"balance\":32000000000,\"effectivebalance\":32000000000,\"activationeligibilityepoch\":0,\"activationepoch\":0,\"exitepoch\":18446744073709551615,\"withdrawableepoch\":18446744073709551615,\"withdrawalcredentials\":\"0x01\"}",
     "upstream": [
      "GET dora.testnet.example/api/v1/validator/1? auth=\"\" delegation=\"\" datasource=\"\" body=\"\""
     ]
    },
    "mcp": {
-    "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /api/v1/validator/1\"}}",
+    "body": "{\"validatorindex\":1,\"pubkey\":\"0xabababababababababababababababababababababababababababababababababababababababababababababababab\",\"name\":\"\",\"status\":\"active_ongoing\",\"isonline\":true,\"slashed\":false,\"balance\":32000000000,\"effectivebalance\":32000000000,\"activationeligibilityepoch\":0,\"activationepoch\":0,\"exitepoch\":18446744073709551615,\"withdrawableepoch\":18446744073709551615,\"withdrawalcredentials\":\"0x01\"}",
     "upstream": [
      "GET dora.testnet.example/api/v1/validator/1? auth=\"\" delegation=\"\" datasource=\"\" body=\"\""
     ]
    },
    "agent_all": {
-    "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /api/v1/validator/1\"}}",
+    "body": "{\"validatorindex\":1,\"pubkey\":\"0xabababababababababababababababababababababababababababababababababababababababababababababababab\",\"name\":\"\",\"status\":\"active_ongoing\",\"isonline\":true,\"slashed\":false,\"balance\":32000000000,\"effectivebalance\":32000000000,\"activationeligibilityepoch\":0,\"activationepoch\":0,\"exitepoch\":18446744073709551615,\"withdrawableepoch\":18446744073709551615,\"withdrawalcredentials\":\"0x01\"}",
     "upstream": [
      "GET dora.testnet.example/api/v1/validator/1? auth=\"\" delegation=\"\" datasource=\"\" body=\"\""
     ],
@@ -5632,7 +5897,7 @@
     ]
    },
    "agent_none": {
-    "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /api/v1/validator/1\"}}",
+    "body": "{\"validatorindex\":1,\"pubkey\":\"0xabababababababababababababababababababababababababababababababababababababababababababababababab\",\"name\":\"\",\"status\":\"active_ongoing\",\"isonline\":true,\"slashed\":false,\"balance\":32000000000,\"effectivebalance\":32000000000,\"activationeligibilityepoch\":0,\"activationepoch\":0,\"exitepoch\":18446744073709551615,\"withdrawableepoch\":18446744073709551615,\"withdrawalcredentials\":\"0x01\"}",
     "upstream": [
      "GET dora.testnet.example/api/v1/validator/1? auth=\"\" delegation=\"\" datasource=\"\" body=\"\""
     ],
@@ -5643,7 +5908,11 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
-    "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /api/v1/validator/1\"}}",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
+    "body": "{\"validatorindex\":1,\"pubkey\":\"0xabababababababababababababababababababababababababababababababababababababababababababababababab\",\"name\":\"\",\"status\":\"active_ongoing\",\"isonline\":true,\"slashed\":false,\"balance\":32000000000,\"effectivebalance\":32000000000,\"activationeligibilityepoch\":0,\"activationepoch\":0,\"exitepoch\":18446744073709551615,\"withdrawableepoch\":18446744073709551615,\"withdrawalcredentials\":\"0x01\"}",
     "upstream": [
      "GET dora.testnet.example/api/v1/validator/1? auth=\"\" delegation=\"\" datasource=\"\" body=\"\""
     ],
@@ -5721,6 +5990,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /api/v1/validators\"}}",
     "upstream": [
      "GET dora.testnet.example/api/v1/validators?limit=100 auth=\"\" delegation=\"\" datasource=\"\" body=\"\""
@@ -5787,6 +6060,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"kind\":\"object\",\"data\":{\"url\":\"https://dora.testnet.example/address/not-an-address\"},\"meta\":{\"network\":\"testnet\"}}\n",
     "usage": [
      "dora.link_address failed=false denied=false"
@@ -5850,6 +6127,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"kind\":\"object\",\"data\":{\"url\":\"https://dora.testnet.example/block/x\"},\"meta\":{\"network\":\"testnet\"}}\n",
     "usage": [
      "dora.link_block failed=false denied=false"
@@ -5913,6 +6194,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"kind\":\"object\",\"data\":{\"url\":\"https://dora.testnet.example/epoch/1\"},\"meta\":{\"network\":\"testnet\"}}\n",
     "usage": [
      "dora.link_epoch failed=false denied=false"
@@ -5976,6 +6261,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"kind\":\"object\",\"data\":{\"url\":\"https://dora.testnet.example/slot/1\"},\"meta\":{\"network\":\"testnet\"}}\n",
     "usage": [
      "dora.link_slot failed=false denied=false"
@@ -6039,6 +6328,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"kind\":\"object\",\"data\":{\"url\":\"https://dora.testnet.example/validator/1\"},\"meta\":{\"network\":\"testnet\"}}\n",
     "usage": [
      "dora.link_validator failed=false denied=false"
@@ -6069,6 +6362,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"kind\":\"object\",\"data\":{\"networks\":[{\"name\":\"testnet\",\"description\":\"\",\"url\":\"https://dora.testnet.example\",\"type\":\"dora\"}]}}\n",
     "usage": [
      "dora.list_networks failed=false denied=false"
@@ -6099,6 +6396,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"kind\":\"object\",\"data\":{\"networks\":[{\"name\":\"testnet\",\"description\":\"\",\"url\":\"https://dora.testnet.example\",\"type\":\"dora\"}]}}\n",
     "usage": [
      "dora.list_networks failed=false denied=false"
@@ -6172,6 +6473,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /beacon/testnet/node-1/eth/v1/node/version\"}}",
     "upstream": [
      "GET hosted.proxy/beacon/testnet/node-1/eth/v1/node/version? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"\" body=\"\""
@@ -6317,6 +6622,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"kind\":\"object\",\"data\":{\"block_number\":16,\"hex\":\"0x10\"},\"meta\":{\"instance\":\"node-1\",\"method\":\"eth_blockNumber\",\"network\":\"testnet\"}}\n",
     "upstream": [
      "POST hosted.proxy/execution/testnet/node-1/? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"\" body=\"{\\\"id\\\":1,\\\"jsonrpc\\\":\\\"2.0\\\",\\\"method\\\":\\\"eth_blockNumber\\\",\\\"params\\\":null}\""
@@ -6393,6 +6702,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"kind\":\"object\",\"data\":{\"chain_id\":16,\"hex\":\"0x10\"},\"meta\":{\"instance\":\"node-1\",\"method\":\"eth_chainId\",\"network\":\"testnet\"}}\n",
     "upstream": [
      "POST hosted.proxy/execution/testnet/node-1/? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"\" body=\"{\\\"id\\\":1,\\\"jsonrpc\\\":\\\"2.0\\\",\\\"method\\\":\\\"eth_chainId\\\",\\\"params\\\":null}\""
@@ -6469,6 +6782,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"kind\":\"object\",\"data\":\"0x10\",\"meta\":{\"instance\":\"node-1\",\"method\":\"eth_getBlockByNumber\",\"network\":\"testnet\"}}\n",
     "upstream": [
      "POST hosted.proxy/execution/testnet/node-1/? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"\" body=\"{\\\"id\\\":1,\\\"jsonrpc\\\":\\\"2.0\\\",\\\"method\\\":\\\"eth_getBlockByNumber\\\",\\\"params\\\":[\\\"latest\\\",false]}\""
@@ -6545,6 +6862,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"kind\":\"object\",\"data\":\"0x10\",\"meta\":{\"instance\":\"node-1\",\"method\":\"eth_syncing\",\"network\":\"testnet\"}}\n",
     "upstream": [
      "POST hosted.proxy/execution/testnet/node-1/? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"\" body=\"{\\\"id\\\":1,\\\"jsonrpc\\\":\\\"2.0\\\",\\\"method\\\":\\\"eth_syncing\\\",\\\"params\\\":null}\""
@@ -6621,6 +6942,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"POST /execution/testnet/node-1/\"}}",
     "upstream": [
      "POST hosted.proxy/execution/testnet/node-1/? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"\" body=\"{\\\"id\\\":1,\\\"jsonrpc\\\":\\\"2.0\\\",\\\"method\\\":\\\"eth_blockNumber\\\",\\\"params\\\":null}\""
@@ -6697,6 +7022,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"kind\":\"object\",\"data\":{\"data\":{\"echo\":\"GET /beacon/testnet/node-1/eth/v1/beacon/headers/head\"},\"id\":1,\"jsonrpc\":\"2.0\",\"result\":\"0x10\",\"status\":\"OK\"},\"meta\":{\"instance\":\"node-1\",\"network\":\"testnet\",\"path\":\"/eth/v1/beacon/headers/head\"}}\n",
     "upstream": [
      "GET hosted.proxy/beacon/testnet/node-1/eth/v1/beacon/headers/head? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"\" body=\"\""
@@ -6773,6 +7102,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"kind\":\"object\",\"data\":{\"data\":{\"echo\":\"GET /beacon/testnet/node-1/eth/v1/config/spec\"},\"id\":1,\"jsonrpc\":\"2.0\",\"result\":\"0x10\",\"status\":\"OK\"},\"meta\":{\"instance\":\"node-1\",\"network\":\"testnet\",\"path\":\"/eth/v1/config/spec\"}}\n",
     "upstream": [
      "GET hosted.proxy/beacon/testnet/node-1/eth/v1/config/spec? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"\" body=\"\""
@@ -6849,6 +7182,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"kind\":\"object\",\"data\":{\"data\":{\"echo\":\"GET /beacon/testnet/node-1/eth/v1/config/deposit_contract\"},\"id\":1,\"jsonrpc\":\"2.0\",\"result\":\"0x10\",\"status\":\"OK\"},\"meta\":{\"instance\":\"node-1\",\"network\":\"testnet\",\"path\":\"/eth/v1/config/deposit_contract\"}}\n",
     "upstream": [
      "GET hosted.proxy/beacon/testnet/node-1/eth/v1/config/deposit_contract? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"\" body=\"\""
@@ -6925,6 +7262,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"kind\":\"object\",\"data\":{\"data\":{\"echo\":\"GET /beacon/testnet/node-1/eth/v1/beacon/states/head/finality_checkpoints\"},\"id\":1,\"jsonrpc\":\"2.0\",\"result\":\"0x10\",\"status\":\"OK\"},\"meta\":{\"instance\":\"node-1\",\"network\":\"testnet\",\"path\":\"/eth/v1/beacon/states/head/finality_checkpoints\"}}\n",
     "upstream": [
      "GET hosted.proxy/beacon/testnet/node-1/eth/v1/beacon/states/head/finality_checkpoints? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"\" body=\"\""
@@ -7001,6 +7342,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"kind\":\"object\",\"data\":{\"data\":{\"echo\":\"GET /beacon/testnet/node-1/eth/v1/config/fork_schedule\"},\"id\":1,\"jsonrpc\":\"2.0\",\"result\":\"0x10\",\"status\":\"OK\"},\"meta\":{\"instance\":\"node-1\",\"network\":\"testnet\",\"path\":\"/eth/v1/config/fork_schedule\"}}\n",
     "upstream": [
      "GET hosted.proxy/beacon/testnet/node-1/eth/v1/config/fork_schedule? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"\" body=\"\""
@@ -7077,6 +7422,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"kind\":\"object\",\"data\":{\"status_code\":200},\"meta\":{\"instance\":\"node-1\",\"network\":\"testnet\"}}\n",
     "upstream": [
      "GET hosted.proxy/beacon/testnet/node-1/eth/v1/node/health? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"\" body=\"\""
@@ -7153,6 +7502,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"kind\":\"object\",\"data\":{\"data\":{\"echo\":\"GET /beacon/testnet/node-1/eth/v1/node/syncing\"},\"id\":1,\"jsonrpc\":\"2.0\",\"result\":\"0x10\",\"status\":\"OK\"},\"meta\":{\"instance\":\"node-1\",\"network\":\"testnet\",\"path\":\"/eth/v1/node/syncing\"}}\n",
     "upstream": [
      "GET hosted.proxy/beacon/testnet/node-1/eth/v1/node/syncing? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"\" body=\"\""
@@ -7229,6 +7582,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"kind\":\"object\",\"data\":{\"data\":{\"echo\":\"GET /beacon/testnet/node-1/eth/v1/node/version\"},\"id\":1,\"jsonrpc\":\"2.0\",\"result\":\"0x10\",\"status\":\"OK\"},\"meta\":{\"instance\":\"node-1\",\"network\":\"testnet\",\"path\":\"/eth/v1/node/version\"}}\n",
     "upstream": [
      "GET hosted.proxy/beacon/testnet/node-1/eth/v1/node/version? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"\" body=\"\""
@@ -7305,6 +7662,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"kind\":\"object\",\"data\":{\"data\":{\"echo\":\"GET /beacon/testnet/node-1/eth/v1/node/peer_count\"},\"id\":1,\"jsonrpc\":\"2.0\",\"result\":\"0x10\",\"status\":\"OK\"},\"meta\":{\"instance\":\"node-1\",\"network\":\"testnet\",\"path\":\"/eth/v1/node/peer_count\"}}\n",
     "upstream": [
      "GET hosted.proxy/beacon/testnet/node-1/eth/v1/node/peer_count? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"\" body=\"\""
@@ -7381,6 +7742,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"kind\":\"object\",\"data\":{\"data\":{\"echo\":\"GET /beacon/testnet/node-1/eth/v1/node/peers\"},\"id\":1,\"jsonrpc\":\"2.0\",\"result\":\"0x10\",\"status\":\"OK\"},\"meta\":{\"instance\":\"node-1\",\"network\":\"testnet\",\"path\":\"/eth/v1/node/peers\"}}\n",
     "upstream": [
      "GET hosted.proxy/beacon/testnet/node-1/eth/v1/node/peers? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"\" body=\"\""
@@ -7481,6 +7846,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"kind\":\"object\",\"data\":{\"networks\":[{\"name\":\"devnet-a\",\"description\":\"\",\"url\":\"\",\"type\":\"ethnode\"},{\"name\":\"testnet\",\"description\":\"\",\"url\":\"\",\"type\":\"ethnode\"}]}}\n",
     "usage": [
      "ethnode.list_networks failed=false denied=false"
@@ -7512,6 +7881,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"kind\":\"object\",\"data\":{\"networks\":[{\"name\":\"devnet-a\",\"description\":\"\",\"url\":\"\",\"type\":\"ethnode\"},{\"name\":\"testnet\",\"description\":\"\",\"url\":\"\",\"type\":\"ethnode\"}]}}\n",
     "usage": [
      "ethnode.list_networks failed=false denied=false"
@@ -7585,6 +7958,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"kind\":\"object\",\"data\":{\"hex\":\"0x10\",\"peer_count\":16},\"meta\":{\"instance\":\"node-1\",\"method\":\"net_peerCount\",\"network\":\"testnet\"}}\n",
     "upstream": [
      "POST hosted.proxy/execution/testnet/node-1/? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"\" body=\"{\\\"id\\\":1,\\\"jsonrpc\\\":\\\"2.0\\\",\\\"method\\\":\\\"net_peerCount\\\",\\\"params\\\":null}\""
@@ -7731,7 +8108,7 @@
   },
   "evm.faucet_start empty": {
    "http": {
-    "status": 401,
+    "status": 400,
     "content_type": "application/json",
     "body": ""
    },
@@ -7761,7 +8138,7 @@
   },
   "evm.faucet_start sample": {
    "http": {
-    "status": 401,
+    "status": 400,
     "content_type": "application/json",
     "body": ""
    },
@@ -7791,7 +8168,7 @@
   },
   "evm.faucet_status empty": {
    "http": {
-    "status": 401,
+    "status": 400,
     "content_type": "application/json",
     "body": ""
    },
@@ -7990,6 +8367,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /api/v1/frames/frame-1\"}}",
     "upstream": [
      "GET forky.testnet.example/api/v1/frames/frame-1? auth=\"\" delegation=\"\" datasource=\"\" body=\"\""
@@ -8068,6 +8449,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"kind\":\"object\",\"data\":{\"echo\":\"GET /api/v1/ethereum/now\"},\"meta\":{\"network\":\"testnet\"}}\n",
     "upstream": [
      "GET forky.testnet.example/api/v1/ethereum/now? auth=\"\" delegation=\"\" datasource=\"\" body=\"\""
@@ -8146,6 +8531,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"kind\":\"object\",\"data\":{\"echo\":\"GET /api/v1/ethereum/spec\"},\"meta\":{\"network\":\"testnet\"}}\n",
     "upstream": [
      "GET forky.testnet.example/api/v1/ethereum/spec? auth=\"\" delegation=\"\" datasource=\"\" body=\"\""
@@ -8212,6 +8601,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"kind\":\"object\",\"data\":{\"url\":\"https://forky.testnet.example/snapshot/frame-1\"},\"meta\":{\"network\":\"testnet\"}}\n",
     "usage": [
      "forky.link_frame failed=false denied=false"
@@ -8275,6 +8668,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"kind\":\"object\",\"data\":{\"url\":\"https://forky.testnet.example/node/x\"},\"meta\":{\"network\":\"testnet\"}}\n",
     "usage": [
      "forky.link_node failed=false denied=false"
@@ -8350,6 +8747,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"kind\":\"object\",\"data\":{\"epochs\":null},\"meta\":{\"network\":\"testnet\"}}\n",
     "upstream": [
      "POST forky.testnet.example/api/v1/metadata/epochs? auth=\"\" delegation=\"\" datasource=\"\" body=\"{\\\"filter\\\":{},\\\"pagination\\\":{\\\"limit\\\":100,\\\"offset\\\":0}}\""
@@ -8428,6 +8829,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"kind\":\"object\",\"data\":{\"frames\":null},\"meta\":{\"network\":\"testnet\"}}\n",
     "upstream": [
      "POST forky.testnet.example/api/v1/metadata? auth=\"\" delegation=\"\" datasource=\"\" body=\"{\\\"filter\\\":{},\\\"pagination\\\":{\\\"limit\\\":100,\\\"offset\\\":0}}\""
@@ -8506,6 +8911,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"kind\":\"object\",\"data\":{\"labels\":null},\"meta\":{\"network\":\"testnet\"}}\n",
     "upstream": [
      "POST forky.testnet.example/api/v1/metadata/labels? auth=\"\" delegation=\"\" datasource=\"\" body=\"{\\\"filter\\\":{},\\\"pagination\\\":{\\\"limit\\\":100,\\\"offset\\\":0}}\""
@@ -8539,6 +8948,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"kind\":\"object\",\"data\":{\"networks\":[{\"name\":\"testnet\",\"description\":\"\",\"url\":\"https://forky.testnet.example\",\"type\":\"forky\"}]}}\n",
     "usage": [
      "forky.list_networks failed=false denied=false"
@@ -8569,6 +8982,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"kind\":\"object\",\"data\":{\"networks\":[{\"name\":\"testnet\",\"description\":\"\",\"url\":\"https://forky.testnet.example\",\"type\":\"forky\"}]}}\n",
     "usage": [
      "forky.list_networks failed=false denied=false"
@@ -8644,6 +9061,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"kind\":\"object\",\"data\":{\"nodes\":null},\"meta\":{\"network\":\"testnet\"}}\n",
     "upstream": [
      "POST forky.testnet.example/api/v1/metadata/nodes? auth=\"\" delegation=\"\" datasource=\"\" body=\"{\\\"filter\\\":{},\\\"pagination\\\":{\\\"limit\\\":100,\\\"offset\\\":0}}\""
@@ -8722,6 +9143,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"kind\":\"object\",\"data\":{\"slots\":null},\"meta\":{\"network\":\"testnet\"}}\n",
     "upstream": [
      "POST forky.testnet.example/api/v1/metadata/slots? auth=\"\" delegation=\"\" datasource=\"\" body=\"{\\\"filter\\\":{},\\\"pagination\\\":{\\\"limit\\\":100,\\\"offset\\\":0}}\""
@@ -8788,6 +9213,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"kind\":\"object\",\"data\":{\"id\":\"testnet\",\"name\":\"\",\"status\":\"\",\"is_devnet\":false,\"endpoints\":{\"cbt\":\"https://cbt.testnet.example\",\"cbt_api\":\"https://cbt-api.testnet.example\",\"dora\":\"https://dora.testnet.example\",\"forky\":\"https://forky.testnet.example\",\"tracoor\":\"https://tracoor.testnet.example\"}}}\n",
     "usage": [
      "network.get failed=false denied=false"
@@ -8884,6 +9313,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"kind\":\"object\",\"data\":{\"networks\":[{\"id\":\"devnet-a\",\"name\":\"\",\"status\":\"active\",\"is_devnet\":false},{\"id\":\"testnet\",\"name\":\"\",\"status\":\"\",\"is_devnet\":false}],\"groups\":[],\"active_devnet_groups\":null}}\n",
     "usage": [
      "network.list failed=false denied=false"
@@ -8914,6 +9347,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"kind\":\"object\",\"data\":{\"networks\":[{\"id\":\"devnet-a\",\"name\":\"\",\"status\":\"active\",\"is_devnet\":false},{\"id\":\"testnet\",\"name\":\"\",\"status\":\"\",\"is_devnet\":false}],\"groups\":[],\"active_devnet_groups\":null}}\n",
     "usage": [
      "network.list failed=false denied=false"
@@ -8987,6 +9424,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /prometheus/api/v1/label/x/values\"}}",
     "upstream": [
      "GET hosted.proxy/prometheus/api/v1/label/x/values? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"metrics\" body=\"\""
@@ -9063,6 +9504,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /prometheus/api/v1/labels\"}}",
     "upstream": [
      "GET hosted.proxy/prometheus/api/v1/labels? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"metrics\" body=\"\""
@@ -9205,6 +9650,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /prometheus/api/v1/query\"}}",
     "upstream": [
      "GET hosted.proxy/prometheus/api/v1/query?query=up auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"metrics\" body=\"\""
@@ -9304,6 +9753,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"resources\":[]}\n",
     "usage": [
      "resources.list failed=false denied=false"
@@ -9334,6 +9787,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"resources\":[]}\n",
     "usage": [
      "resources.list failed=false denied=false"
@@ -9467,6 +9924,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"POST /devnet/spamoor/devnet-a/api/spammer\"}}",
     "upstream": [
      "POST hosted.proxy/devnet/spamoor/devnet-a/api/spammer? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"spamoor\" body=\"{}\""
@@ -9537,6 +9998,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"POST /devnet/spamoor/devnet-a/api/spammer-group\"}}",
     "upstream": [
      "POST hosted.proxy/devnet/spamoor/devnet-a/api/spammer-group? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"spamoor\" body=\"{}\""
@@ -9607,6 +10072,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"DELETE /devnet/spamoor/devnet-a/api/plugins/SLOTS_PER_EPOCH\"}}",
     "upstream": [
      "DELETE hosted.proxy/devnet/spamoor/devnet-a/api/plugins/SLOTS_PER_EPOCH? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"spamoor\" body=\"\""
@@ -9677,6 +10146,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"DELETE /devnet/spamoor/devnet-a/api/spammer/1\"}}",
     "upstream": [
      "DELETE hosted.proxy/devnet/spamoor/devnet-a/api/spammer/1? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"spamoor\" body=\"\""
@@ -9747,6 +10220,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"POST /devnet/spamoor/devnet-a/api/spammers/export\"}}",
     "upstream": [
      "POST hosted.proxy/devnet/spamoor/devnet-a/api/spammers/export? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"spamoor\" body=\"\""
@@ -9823,6 +10300,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /devnet/spamoor/devnet-a/api/audit-logs/1\"}}",
     "upstream": [
      "GET hosted.proxy/devnet/spamoor/devnet-a/api/audit-logs/1? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"spamoor\" body=\"\""
@@ -9899,6 +10380,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /devnet/spamoor/devnet-a/api/audit-logs/stats\"}}",
     "upstream": [
      "GET hosted.proxy/devnet/spamoor/devnet-a/api/audit-logs/stats? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"spamoor\" body=\"\""
@@ -9975,6 +10460,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /devnet/spamoor/devnet-a/api/audit-logs\"}}",
     "upstream": [
      "GET hosted.proxy/devnet/spamoor/devnet-a/api/audit-logs? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"spamoor\" body=\"\""
@@ -10051,6 +10540,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /devnet/spamoor/devnet-a/api/clients\"}}",
     "upstream": [
      "GET hosted.proxy/devnet/spamoor/devnet-a/api/clients? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"spamoor\" body=\"\""
@@ -10127,6 +10620,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /devnet/spamoor/devnet-a/api/spammer/1/effective-config\"}}",
     "upstream": [
      "GET hosted.proxy/devnet/spamoor/devnet-a/api/spammer/1/effective-config? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"spamoor\" body=\"\""
@@ -10203,6 +10700,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /devnet/spamoor/devnet-a/api/graphs/dashboard\"}}",
     "upstream": [
      "GET hosted.proxy/devnet/spamoor/devnet-a/api/graphs/dashboard? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"spamoor\" body=\"\""
@@ -10279,6 +10780,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /devnet/spamoor/devnet-a/api/pending-transactions\"}}",
     "upstream": [
      "GET hosted.proxy/devnet/spamoor/devnet-a/api/pending-transactions? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"spamoor\" body=\"\""
@@ -10355,6 +10860,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /devnet/spamoor/devnet-a/api/plugins/SLOTS_PER_EPOCH\"}}",
     "upstream": [
      "GET hosted.proxy/devnet/spamoor/devnet-a/api/plugins/SLOTS_PER_EPOCH? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"spamoor\" body=\"\""
@@ -10431,6 +10940,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /devnet/spamoor/devnet-a/api/plugins\"}}",
     "upstream": [
      "GET hosted.proxy/devnet/spamoor/devnet-a/api/plugins? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"spamoor\" body=\"\""
@@ -10507,6 +11020,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /devnet/spamoor/devnet-a/api/scenarios/SLOTS_PER_EPOCH/config\"}}",
     "upstream": [
      "GET hosted.proxy/devnet/spamoor/devnet-a/api/scenarios/SLOTS_PER_EPOCH/config? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"spamoor\" body=\"\""
@@ -10583,6 +11100,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /devnet/spamoor/devnet-a/api/scenarios\"}}",
     "upstream": [
      "GET hosted.proxy/devnet/spamoor/devnet-a/api/scenarios? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"spamoor\" body=\"\""
@@ -10659,6 +11180,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /devnet/spamoor/devnet-a/api/spammer/1\"}}",
     "upstream": [
      "GET hosted.proxy/devnet/spamoor/devnet-a/api/spammer/1? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"spamoor\" body=\"\""
@@ -10735,6 +11260,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /devnet/spamoor/devnet-a/api/spammer-library/index\"}}",
     "upstream": [
      "GET hosted.proxy/devnet/spamoor/devnet-a/api/spammer-library/index? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"spamoor\" body=\"\""
@@ -10781,19 +11310,19 @@
    "http": {
     "status": 200,
     "content_type": "application/json",
-    "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /devnet/spamoor/devnet-a/api/spammers\"}}",
+    "body": "[{\"created_at\":\"2026-01-01T00:00:00Z\",\"group_id\":0,\"id\":1,\"is_group\":false,\"name\":\"parity\",\"scenario\":\"eoatx\",\"status\":1}]",
     "upstream": [
      "GET hosted.proxy/devnet/spamoor/devnet-a/api/spammers? auth=\"Bearer server-token\" delegation=\"\" datasource=\"spamoor\" body=\"\""
     ]
    },
    "mcp": {
-    "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /devnet/spamoor/devnet-a/api/spammers\"}}",
+    "body": "[{\"created_at\":\"2026-01-01T00:00:00Z\",\"group_id\":0,\"id\":1,\"is_group\":false,\"name\":\"parity\",\"scenario\":\"eoatx\",\"status\":1}]",
     "upstream": [
      "GET hosted.proxy/devnet/spamoor/devnet-a/api/spammers? auth=\"Bearer server-token\" delegation=\"\" datasource=\"spamoor\" body=\"\""
     ]
    },
    "agent_all": {
-    "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /devnet/spamoor/devnet-a/api/spammers\"}}",
+    "body": "[{\"created_at\":\"2026-01-01T00:00:00Z\",\"group_id\":0,\"id\":1,\"is_group\":false,\"name\":\"parity\",\"scenario\":\"eoatx\",\"status\":1}]",
     "upstream": [
      "GET hosted.proxy/devnet/spamoor/devnet-a/api/spammers? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"spamoor\" body=\"\""
     ],
@@ -10811,7 +11340,11 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
-    "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /devnet/spamoor/devnet-a/api/spammers\"}}",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
+    "body": "[{\"created_at\":\"2026-01-01T00:00:00Z\",\"group_id\":0,\"id\":1,\"is_group\":false,\"name\":\"parity\",\"scenario\":\"eoatx\",\"status\":1}]",
     "upstream": [
      "GET hosted.proxy/devnet/spamoor/devnet-a/api/spammers? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"spamoor\" body=\"\""
     ],
@@ -10887,6 +11420,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /devnet/spamoor/devnet-a/api/spammer/1/logs\"}}",
     "upstream": [
      "GET hosted.proxy/devnet/spamoor/devnet-a/api/spammer/1/logs? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"spamoor\" body=\"\""
@@ -10963,6 +11500,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /devnet/spamoor/devnet-a/api/graphs/spammer/1/timeseries\"}}",
     "upstream": [
      "GET hosted.proxy/devnet/spamoor/devnet-a/api/graphs/spammer/1/timeseries? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"spamoor\" body=\"\""
@@ -11039,6 +11580,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /devnet/spamoor/devnet-a/api/version\"}}",
     "upstream": [
      "GET hosted.proxy/devnet/spamoor/devnet-a/api/version? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"spamoor\" body=\"\""
@@ -11109,6 +11654,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"POST /devnet/spamoor/devnet-a/api/spammers/import\"}}",
     "upstream": [
      "POST hosted.proxy/devnet/spamoor/devnet-a/api/spammers/import? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"spamoor\" body=\"{}\""
@@ -11179,6 +11728,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"POST /devnet/spamoor/devnet-a/api/spammer/1/pause\"}}",
     "upstream": [
      "POST hosted.proxy/devnet/spamoor/devnet-a/api/spammer/1/pause? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"spamoor\" body=\"\""
@@ -11249,6 +11802,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"POST /devnet/spamoor/devnet-a/api/spammer/1/reclaim\"}}",
     "upstream": [
      "POST hosted.proxy/devnet/spamoor/devnet-a/api/spammer/1/reclaim? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"spamoor\" body=\"\""
@@ -11319,6 +11876,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"POST /devnet/spamoor/devnet-a/api/plugins/SLOTS_PER_EPOCH/reload\"}}",
     "upstream": [
      "POST hosted.proxy/devnet/spamoor/devnet-a/api/plugins/SLOTS_PER_EPOCH/reload? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"spamoor\" body=\"\""
@@ -11389,6 +11950,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"DELETE /devnet/spamoor/devnet-a/api/spammer/1/group\"}}",
     "upstream": [
      "DELETE hosted.proxy/devnet/spamoor/devnet-a/api/spammer/1/group? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"spamoor\" body=\"\""
@@ -11459,6 +12024,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"PUT /devnet/spamoor/devnet-a/api/spammer-group/1/members/order\"}}",
     "upstream": [
      "PUT hosted.proxy/devnet/spamoor/devnet-a/api/spammer-group/1/members/order? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"spamoor\" body=\"{}\""
@@ -11529,6 +12098,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"POST /devnet/spamoor/devnet-a/api/root-wallet/send-transaction\"}}",
     "upstream": [
      "POST hosted.proxy/devnet/spamoor/devnet-a/api/root-wallet/send-transaction? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"spamoor\" body=\"{}\""
@@ -11599,6 +12172,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"PUT /devnet/spamoor/devnet-a/api/spammer/1/group\"}}",
     "upstream": [
      "PUT hosted.proxy/devnet/spamoor/devnet-a/api/spammer/1/group? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"spamoor\" body=\"{}\""
@@ -11669,6 +12246,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"POST /devnet/spamoor/devnet-a/api/spammer/1/start\"}}",
     "upstream": [
      "POST hosted.proxy/devnet/spamoor/devnet-a/api/spammer/1/start? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"spamoor\" body=\"\""
@@ -11739,6 +12320,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"PUT /devnet/spamoor/devnet-a/api/client/1/enabled\"}}",
     "upstream": [
      "PUT hosted.proxy/devnet/spamoor/devnet-a/api/client/1/enabled? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"spamoor\" body=\"{}\""
@@ -11809,6 +12394,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"PUT /devnet/spamoor/devnet-a/api/client/1/group\"}}",
     "upstream": [
      "PUT hosted.proxy/devnet/spamoor/devnet-a/api/client/1/group? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"spamoor\" body=\"{}\""
@@ -11879,6 +12468,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"PUT /devnet/spamoor/devnet-a/api/client/1/name\"}}",
     "upstream": [
      "PUT hosted.proxy/devnet/spamoor/devnet-a/api/client/1/name? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"spamoor\" body=\"{}\""
@@ -11949,6 +12542,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"PUT /devnet/spamoor/devnet-a/api/client/1/type\"}}",
     "upstream": [
      "PUT hosted.proxy/devnet/spamoor/devnet-a/api/client/1/type? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"spamoor\" body=\"{}\""
@@ -12019,6 +12616,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"PUT /devnet/spamoor/devnet-a/api/spammer/1\"}}",
     "upstream": [
      "PUT hosted.proxy/devnet/spamoor/devnet-a/api/spammer/1? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"spamoor\" body=\"{}\""
@@ -12089,6 +12690,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"PUT /devnet/spamoor/devnet-a/api/spammer-group/1\"}}",
     "upstream": [
      "PUT hosted.proxy/devnet/spamoor/devnet-a/api/spammer-group/1? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"spamoor\" body=\"{}\""
@@ -12365,6 +12970,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"kind\":\"object\",\"data\":{\"artifact\":\"beacon_state\",\"count\":0},\"meta\":{\"network\":\"testnet\"}}\n",
     "upstream": [
      "POST tracoor.testnet.example/v1/api/count-beacon-state? auth=\"\" delegation=\"\" datasource=\"\" body=\"{}\""
@@ -12431,6 +13040,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"kind\":\"object\",\"data\":{\"url\":\"https://tracoor.testnet.example/download/beacon_state/x\"},\"meta\":{\"network\":\"testnet\"}}\n",
     "usage": [
      "tracoor.download_url failed=false denied=false"
@@ -12572,6 +13185,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"POST /v1/api/get-config\"}}",
     "upstream": [
      "POST tracoor.testnet.example/v1/api/get-config? auth=\"\" delegation=\"\" datasource=\"\" body=\"{}\""
@@ -12638,6 +13255,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"kind\":\"object\",\"data\":{\"url\":\"https://tracoor.testnet.example/beacon_state\"},\"meta\":{\"network\":\"testnet\"}}\n",
     "usage": [
      "tracoor.link_artifact failed=false denied=false"
@@ -12713,6 +13334,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"POST /v1/api/list-beacon-state\"}}",
     "upstream": [
      "POST tracoor.testnet.example/v1/api/list-beacon-state? auth=\"\" delegation=\"\" datasource=\"\" body=\"{\\\"pagination\\\":{\\\"limit\\\":100,\\\"offset\\\":0}}\""
@@ -12746,6 +13371,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"kind\":\"object\",\"data\":{\"networks\":[{\"name\":\"testnet\",\"description\":\"\",\"url\":\"https://tracoor.testnet.example\",\"type\":\"tracoor\"}]}}\n",
     "usage": [
      "tracoor.list_networks failed=false denied=false"
@@ -12776,6 +13405,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"kind\":\"object\",\"data\":{\"networks\":[{\"name\":\"testnet\",\"description\":\"\",\"url\":\"https://tracoor.testnet.example\",\"type\":\"tracoor\"}]}}\n",
     "usage": [
      "tracoor.list_networks failed=false denied=false"
@@ -12975,6 +13608,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"POST /devnet/upgradoor/devnet-a/api/v1/actions/abort\"}}",
     "upstream": [
      "POST hosted.proxy/devnet/upgradoor/devnet-a/api/v1/actions/abort? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"upgradoor\" body=\"{}\""
@@ -13045,6 +13682,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"POST /devnet/upgradoor/devnet-a/api/v1/actions/approve-lease\"}}",
     "upstream": [
      "POST hosted.proxy/devnet/upgradoor/devnet-a/api/v1/actions/approve-lease? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"upgradoor\" body=\"{\\\"host\\\":\\\"x\\\",\\\"rollout\\\":\\\"x\\\"}\""
@@ -13115,6 +13756,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"POST /devnet/upgradoor/devnet-a/api/v1/actions/arm-deploy-window\"}}",
     "upstream": [
      "POST hosted.proxy/devnet/upgradoor/devnet-a/api/v1/actions/arm-deploy-window? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"upgradoor\" body=\"{}\""
@@ -13185,6 +13830,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"POST /devnet/upgradoor/devnet-a/api/v1/actions/client-override\"}}",
     "upstream": [
      "POST hosted.proxy/devnet/upgradoor/devnet-a/api/v1/actions/client-override? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"upgradoor\" body=\"{\\\"client\\\":\\\"x\\\",\\\"hosts\\\":[\\\"x\\\"],\\\"kind\\\":\\\"x\\\",\\\"part\\\":\\\"image\\\"}\""
@@ -13255,6 +13904,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"POST /devnet/upgradoor/devnet-a/api/v1/actions/client-policy\"}}",
     "upstream": [
      "POST hosted.proxy/devnet/upgradoor/devnet-a/api/v1/actions/client-policy? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"upgradoor\" body=\"{\\\"client\\\":\\\"x\\\",\\\"kind\\\":\\\"x\\\"}\""
@@ -13325,6 +13978,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"POST /devnet/upgradoor/devnet-a/api/v1/actions/end-lease\"}}",
     "upstream": [
      "POST hosted.proxy/devnet/upgradoor/devnet-a/api/v1/actions/end-lease? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"upgradoor\" body=\"{\\\"lease\\\":\\\"x\\\"}\""
@@ -13395,6 +14052,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"POST /devnet/upgradoor/devnet-a/api/v1/actions/flag-override\"}}",
     "upstream": [
      "POST hosted.proxy/devnet/upgradoor/devnet-a/api/v1/actions/flag-override? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"upgradoor\" body=\"{\\\"container\\\":\\\"x\\\",\\\"host\\\":\\\"x\\\"}\""
@@ -13465,6 +14126,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"POST /devnet/upgradoor/devnet-a/api/v1/actions/forget\"}}",
     "upstream": [
      "POST hosted.proxy/devnet/upgradoor/devnet-a/api/v1/actions/forget? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"upgradoor\" body=\"{\\\"hosts\\\":[\\\"x\\\"]}\""
@@ -13541,6 +14206,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /devnet/upgradoor/devnet-a/api/v1/config\"}}",
     "upstream": [
      "GET hosted.proxy/devnet/upgradoor/devnet-a/api/v1/config? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"upgradoor\" body=\"\""
@@ -13617,6 +14286,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /devnet/upgradoor/devnet-a/api/v1/hosts/SLOTS_PER_EPOCH\"}}",
     "upstream": [
      "GET hosted.proxy/devnet/upgradoor/devnet-a/api/v1/hosts/SLOTS_PER_EPOCH? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"upgradoor\" body=\"\""
@@ -13693,6 +14366,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /devnet/upgradoor/devnet-a/api/v1/plan\"}}",
     "upstream": [
      "GET hosted.proxy/devnet/upgradoor/devnet-a/api/v1/plan? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"upgradoor\" body=\"\""
@@ -13769,6 +14446,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /devnet/upgradoor/devnet-a/api/v1/public/hosts\"}}",
     "upstream": [
      "GET hosted.proxy/devnet/upgradoor/devnet-a/api/v1/public/hosts? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"upgradoor\" body=\"\""
@@ -13845,6 +14526,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /devnet/upgradoor/devnet-a/api/v1/public/images\"}}",
     "upstream": [
      "GET hosted.proxy/devnet/upgradoor/devnet-a/api/v1/public/images? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"upgradoor\" body=\"\""
@@ -13921,6 +14606,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /devnet/upgradoor/devnet-a/api/v1/public/leases/x\"}}",
     "upstream": [
      "GET hosted.proxy/devnet/upgradoor/devnet-a/api/v1/public/leases/x? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"upgradoor\" body=\"\""
@@ -13997,6 +14686,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /devnet/upgradoor/devnet-a/api/v1/public/maintenance\"}}",
     "upstream": [
      "GET hosted.proxy/devnet/upgradoor/devnet-a/api/v1/public/maintenance? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"upgradoor\" body=\"\""
@@ -14073,6 +14766,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /devnet/upgradoor/devnet-a/api/v1/public/network\"}}",
     "upstream": [
      "GET hosted.proxy/devnet/upgradoor/devnet-a/api/v1/public/network? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"upgradoor\" body=\"\""
@@ -14149,6 +14846,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /devnet/upgradoor/devnet-a/api/v1/public/slots\"}}",
     "upstream": [
      "GET hosted.proxy/devnet/upgradoor/devnet-a/api/v1/public/slots? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"upgradoor\" body=\"\""
@@ -14225,6 +14926,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /devnet/upgradoor/devnet-a/api/v1/settings\"}}",
     "upstream": [
      "GET hosted.proxy/devnet/upgradoor/devnet-a/api/v1/settings? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"upgradoor\" body=\"\""
@@ -14295,6 +15000,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"POST /devnet/upgradoor/devnet-a/api/v1/actions/hold\"}}",
     "upstream": [
      "POST hosted.proxy/devnet/upgradoor/devnet-a/api/v1/actions/hold? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"upgradoor\" body=\"{\\\"hosts\\\":[\\\"x\\\"]}\""
@@ -14365,6 +15074,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"POST /devnet/upgradoor/devnet-a/api/v1/actions/host-action\"}}",
     "upstream": [
      "POST hosted.proxy/devnet/upgradoor/devnet-a/api/v1/actions/host-action? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"upgradoor\" body=\"{\\\"action\\\":\\\"x\\\"}\""
@@ -14435,6 +15148,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"POST /devnet/upgradoor/devnet-a/api/v1/actions/ignore-budget\"}}",
     "upstream": [
      "POST hosted.proxy/devnet/upgradoor/devnet-a/api/v1/actions/ignore-budget? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"upgradoor\" body=\"{}\""
@@ -14505,6 +15222,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"POST /devnet/upgradoor/devnet-a/api/v1/actions/ignore-gate\"}}",
     "upstream": [
      "POST hosted.proxy/devnet/upgradoor/devnet-a/api/v1/actions/ignore-gate? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"upgradoor\" body=\"{}\""
@@ -14575,6 +15296,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"POST /devnet/upgradoor/devnet-a/api/v1/actions/ignore-window\"}}",
     "upstream": [
      "POST hosted.proxy/devnet/upgradoor/devnet-a/api/v1/actions/ignore-window? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"upgradoor\" body=\"{}\""
@@ -14645,6 +15370,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"POST /devnet/upgradoor/devnet-a/api/v1/actions/image-override\"}}",
     "upstream": [
      "POST hosted.proxy/devnet/upgradoor/devnet-a/api/v1/actions/image-override? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"upgradoor\" body=\"{\\\"container\\\":\\\"x\\\",\\\"host\\\":\\\"x\\\"}\""
@@ -14721,6 +15450,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /devnet/upgradoor/devnet-a/api/v1/audit\"}}",
     "upstream": [
      "GET hosted.proxy/devnet/upgradoor/devnet-a/api/v1/audit? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"upgradoor\" body=\"\""
@@ -14797,6 +15530,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /devnet/upgradoor/devnet-a/api/v1/clients/x/hosts\"}}",
     "upstream": [
      "GET hosted.proxy/devnet/upgradoor/devnet-a/api/v1/clients/x/hosts? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"upgradoor\" body=\"\""
@@ -14873,6 +15610,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /devnet/upgradoor/devnet-a/api/v1/clients\"}}",
     "upstream": [
      "GET hosted.proxy/devnet/upgradoor/devnet-a/api/v1/clients? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"upgradoor\" body=\"\""
@@ -14949,6 +15690,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /devnet/upgradoor/devnet-a/api/v1/host-groups\"}}",
     "upstream": [
      "GET hosted.proxy/devnet/upgradoor/devnet-a/api/v1/host-groups? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"upgradoor\" body=\"\""
@@ -15025,6 +15770,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /devnet/upgradoor/devnet-a/api/v1/hosts\"}}",
     "upstream": [
      "GET hosted.proxy/devnet/upgradoor/devnet-a/api/v1/hosts? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"upgradoor\" body=\"\""
@@ -15101,6 +15850,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /devnet/upgradoor/devnet-a/api/v1/images\"}}",
     "upstream": [
      "GET hosted.proxy/devnet/upgradoor/devnet-a/api/v1/images? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"upgradoor\" body=\"\""
@@ -15177,6 +15930,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /devnet/upgradoor/devnet-a/api/v1/packages\"}}",
     "upstream": [
      "GET hosted.proxy/devnet/upgradoor/devnet-a/api/v1/packages? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"upgradoor\" body=\"\""
@@ -15253,6 +16010,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /devnet/upgradoor/devnet-a/api/v1/rollouts\"}}",
     "upstream": [
      "GET hosted.proxy/devnet/upgradoor/devnet-a/api/v1/rollouts? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"upgradoor\" body=\"\""
@@ -15329,6 +16090,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /devnet/upgradoor/devnet-a/api/v1/settings/sources\"}}",
     "upstream": [
      "GET hosted.proxy/devnet/upgradoor/devnet-a/api/v1/settings/sources? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"upgradoor\" body=\"\""
@@ -15405,6 +16170,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /devnet/upgradoor/devnet-a/api/v1/slots\"}}",
     "upstream": [
      "GET hosted.proxy/devnet/upgradoor/devnet-a/api/v1/slots? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"upgradoor\" body=\"\""
@@ -15481,6 +16250,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /devnet/upgradoor/devnet-a/api/v1/ssh-logins\"}}",
     "upstream": [
      "GET hosted.proxy/devnet/upgradoor/devnet-a/api/v1/ssh-logins? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"upgradoor\" body=\"\""
@@ -15551,6 +16324,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"POST /devnet/upgradoor/devnet-a/api/v1/actions/mark-offline\"}}",
     "upstream": [
      "POST hosted.proxy/devnet/upgradoor/devnet-a/api/v1/actions/mark-offline? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"upgradoor\" body=\"{\\\"hosts\\\":[\\\"x\\\"]}\""
@@ -15621,6 +16398,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"POST /devnet/upgradoor/devnet-a/api/v1/actions/pause\"}}",
     "upstream": [
      "POST hosted.proxy/devnet/upgradoor/devnet-a/api/v1/actions/pause? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"upgradoor\" body=\"{}\""
@@ -15691,6 +16472,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"POST /devnet/upgradoor/devnet-a/api/v1/actions/reboot\"}}",
     "upstream": [
      "POST hosted.proxy/devnet/upgradoor/devnet-a/api/v1/actions/reboot? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"upgradoor\" body=\"{}\""
@@ -15761,6 +16546,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"POST /devnet/upgradoor/devnet-a/api/v1/images/refresh\"}}",
     "upstream": [
      "POST hosted.proxy/devnet/upgradoor/devnet-a/api/v1/images/refresh? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"upgradoor\" body=\"{\\\"k\\\":\\\"v\\\"}\""
@@ -15831,6 +16620,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"POST /devnet/upgradoor/devnet-a/api/v1/settings/sources/validator-ranges/refresh\"}}",
     "upstream": [
      "POST hosted.proxy/devnet/upgradoor/devnet-a/api/v1/settings/sources/validator-ranges/refresh? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"upgradoor\" body=\"{\\\"k\\\":\\\"v\\\"}\""
@@ -15901,6 +16694,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"POST /devnet/upgradoor/devnet-a/api/v1/actions/resume\"}}",
     "upstream": [
      "POST hosted.proxy/devnet/upgradoor/devnet-a/api/v1/actions/resume? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"upgradoor\" body=\"{}\""
@@ -15971,6 +16768,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"POST /devnet/upgradoor/devnet-a/api/v1/actions/retry\"}}",
     "upstream": [
      "POST hosted.proxy/devnet/upgradoor/devnet-a/api/v1/actions/retry? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"upgradoor\" body=\"{\\\"rollout\\\":\\\"x\\\"}\""
@@ -16041,6 +16842,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"POST /devnet/upgradoor/devnet-a/api/v1/actions/roll\"}}",
     "upstream": [
      "POST hosted.proxy/devnet/upgradoor/devnet-a/api/v1/actions/roll? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"upgradoor\" body=\"{}\""
@@ -16111,6 +16916,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"POST /devnet/upgradoor/devnet-a/api/v1/actions/skip\"}}",
     "upstream": [
      "POST hosted.proxy/devnet/upgradoor/devnet-a/api/v1/actions/skip? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"upgradoor\" body=\"{\\\"rollout\\\":\\\"x\\\"}\""
@@ -16181,6 +16990,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"POST /devnet/upgradoor/devnet-a/api/v1/actions/unhold\"}}",
     "upstream": [
      "POST hosted.proxy/devnet/upgradoor/devnet-a/api/v1/actions/unhold? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"upgradoor\" body=\"{\\\"hosts\\\":[\\\"x\\\"]}\""
@@ -16251,6 +17064,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"POST /devnet/upgradoor/devnet-a/api/v1/actions/unmark-offline\"}}",
     "upstream": [
      "POST hosted.proxy/devnet/upgradoor/devnet-a/api/v1/actions/unmark-offline? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"upgradoor\" body=\"{\\\"hosts\\\":[\\\"x\\\"]}\""
@@ -16321,6 +17138,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"PUT /devnet/upgradoor/devnet-a/api/v1/host-groups/x/settings\"}}",
     "upstream": [
      "PUT hosted.proxy/devnet/upgradoor/devnet-a/api/v1/host-groups/x/settings? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"upgradoor\" body=\"{}\""
@@ -16391,6 +17212,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"PUT /devnet/upgradoor/devnet-a/api/v1/settings\"}}",
     "upstream": [
      "PUT hosted.proxy/devnet/upgradoor/devnet-a/api/v1/settings? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"upgradoor\" body=\"{}\""
@@ -16452,6 +17277,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"upload_url\":\"https://panda.test\u003cvolatile\u003e\",\"method\":\"PUT\",\"max_bytes\":100000000,\u003cvolatile\u003e,\"next\":\"Send the file as the body of one HTTP PUT to upload_url before expires_at, e.g. curl -sS -T SLOTS_PER_EPOCH UPLOAD_URL. The link works once. Its response has preview_url: send that to your person, who makes the file public from it.\"}\n",
     "usage": [
      "uploads.create failed=false denied=false"
@@ -16486,6 +17315,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"POST /workflows/dispatch\"}}",
     "upstream": [
      "POST hosted.proxy/workflows/dispatch? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"\" body=\"{\\\"workflow\\\":\\\"\\\"}\""
@@ -16523,6 +17356,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"POST /workflows/dispatch\"}}",
     "upstream": [
      "POST hosted.proxy/workflows/dispatch? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"\" body=\"{\\\"workflow\\\":\\\"deploy\\\"}\""
@@ -16563,6 +17400,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /workflows\"}}",
     "upstream": [
      "GET hosted.proxy/workflows? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"\" body=\"\""
@@ -16603,6 +17444,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /workflows\"}}",
     "upstream": [
      "GET hosted.proxy/workflows? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"\" body=\"\""
@@ -16643,6 +17488,10 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
     "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"POST /workflows/run-status\"}}",
     "upstream": [
      "POST hosted.proxy/workflows/run-status? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"\" body=\"{\\\"workflow\\\":\\\"\\\",\\\"run_id\\\":0}\""

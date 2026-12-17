@@ -34,13 +34,13 @@ var (
 func (s *service) evmBindings() []operations.Binding {
 	return []operations.Binding{
 		bindHandler(operations.EVMFaucet, s.handleEVMFaucet),
-		bindHandler(operations.EVMFaucetStart, s.handleEVMFaucetStart),
-		bindHandler(operations.EVMFaucetStatus, s.handleEVMFaucetStatus),
+		operations.Bind(operations.EVMFaucetStart, s.faucetStart),
+		operations.Bind(operations.EVMFaucetStatus, s.faucetStatus),
 	}
 }
 
 func (s *service) handleEVMFaucet(w http.ResponseWriter, r *http.Request) {
-	network, address, amountWei, _, ok := s.decodeFaucetRequest(w, r)
+	network, address, amountWei, ok := s.decodeFaucetRequest(w, r)
 	if !ok {
 		return
 	}
@@ -53,12 +53,12 @@ func (s *service) handleEVMFaucet(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 600*time.Second)
 	defer cancel()
 	for {
-		if job.State == "failed" {
+		if job.State == operations.FaucetJobFailed {
 			writeAPIError(w, http.StatusBadGateway, "faucet job "+job.ID+" failed: "+job.Error)
 			return
 		}
 		if job.ClaimHash != "" {
-			result := &faucet.Result{Session: job.Session, Target: job.Address, ClaimHash: job.ClaimHash, AmountWei: job.AmountWei, Confirmed: job.State == "confirmed", BlockNumber: job.BlockNumber}
+			result := &faucet.Result{Session: job.Session, Target: job.Address, ClaimHash: job.ClaimHash, AmountWei: job.AmountWei, Confirmed: job.State == operations.FaucetJobConfirmed, BlockNumber: job.BlockNumber}
 			writeOperationResponse(s.log, w, http.StatusOK, operations.Response{Kind: operations.ResultKindObject, Data: result, Meta: map[string]any{"job_id": job.ID}})
 			return
 		}
@@ -72,71 +72,81 @@ func (s *service) handleEVMFaucet(w http.ResponseWriter, r *http.Request) {
 			return
 		case <-time.After(faucetReceiptPollInterval):
 		}
-		job, _ = s.faucetJobStore().get(job.ID)
+		job, _ = s.faucetJobStore().get(job.ID, requestOwner(r.Context()))
 	}
 }
 
-func (s *service) decodeFaucetRequest(w http.ResponseWriter, r *http.Request) (string, string, *big.Int, map[string]any, bool) {
+func (s *service) decodeFaucetRequest(w http.ResponseWriter, r *http.Request) (string, string, *big.Int, bool) {
 	if !s.faucetAuthenticated(r.Context()) {
 		writeAPIError(w, http.StatusUnauthorized,
 			"panda auth required to use the faucet: run 'panda auth login' first")
 
-		return "", "", nil, nil, false
+		return "", "", nil, false
 	}
 
 	req, err := decodeOperationRequest(r)
 	if err != nil {
 		writeAPIError(w, http.StatusBadRequest, err.Error())
 
-		return "", "", nil, nil, false
+		return "", "", nil, false
 	}
 
 	network, err := requiredStringArg(req.Args, "network")
 	if err != nil {
 		writeAPIError(w, http.StatusBadRequest, err.Error())
 
-		return "", "", nil, nil, false
+		return "", "", nil, false
 	}
 
 	if !faucetNetworkPattern.MatchString(network) {
 		writeAPIError(w, http.StatusBadRequest, "invalid network name")
 
-		return "", "", nil, nil, false
+		return "", "", nil, false
 	}
 
 	address, err := requiredStringArg(req.Args, "address")
 	if err != nil {
 		writeAPIError(w, http.StatusBadRequest, err.Error())
 
-		return "", "", nil, nil, false
+		return "", "", nil, false
 	}
 	if !faucetAddressPattern.MatchString(address) {
 		writeAPIError(w, http.StatusBadRequest, "invalid Ethereum address")
-		return "", "", nil, nil, false
+		return "", "", nil, false
 	}
 	var amountWei *big.Int
 	if raw, ok := req.Args["amount_wei"]; ok && raw != nil {
 		value, valid := raw.(string)
 		if !valid || !faucetAmountPattern.MatchString(value) {
 			writeAPIError(w, http.StatusBadRequest, "amount_wei must be a decimal wei string")
-			return "", "", nil, nil, false
+			return "", "", nil, false
 		}
 		amountWei, valid = new(big.Int).SetString(value, 10)
 		if !valid || amountWei.Sign() <= 0 {
 			writeAPIError(w, http.StatusBadRequest, "amount_wei must be a positive decimal wei string")
-			return "", "", nil, nil, false
+			return "", "", nil, false
 		}
 	}
 
-	if s.cartographoorClient != nil {
-		if _, ok := s.cartographoorClient.GetNetwork(network); !ok {
-			writeAPIError(w, http.StatusNotFound, "network not found: "+network+". Use network.list for current ids.")
+	if err := s.faucetNetworkKnown(network); err != nil {
+		writeOperationResult(w, operations.Media{}, err)
 
-			return "", "", nil, nil, false
-		}
+		return "", "", nil, false
 	}
 
-	return network, address, amountWei, req.Args, true
+	return network, address, amountWei, true
+}
+
+func (s *service) faucetNetworkKnown(network string) error {
+	if s.cartographoorClient == nil {
+		return nil
+	}
+
+	if _, ok := s.cartographoorClient.GetNetwork(network); !ok {
+		return operations.NewError(http.StatusNotFound, "network not found: "+network+". Use network.list for current ids.")
+	}
+
+	return nil
 }
 
 func (s *service) faucetAuthenticated(ctx context.Context) bool {

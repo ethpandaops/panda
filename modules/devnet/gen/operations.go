@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"maps"
 	"net/http"
@@ -17,6 +18,13 @@ import (
 const maxColumns = 6
 
 var (
+	errUnnamed     = errors.New("unnamed operation")
+	errStale       = errors.New("stale services.yaml key")
+	errTable       = errors.New("table does not fit the response")
+	errSameCommand = errors.New("duplicate operation id")
+)
+
+var (
 	methods        = []string{http.MethodGet, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete}
 	pathParam      = regexp.MustCompile(`\{([^}]+)\}`)
 	columnPriority = []string{"id", "name", "title", "status"}
@@ -26,6 +34,8 @@ type service struct {
 	serviceapi.Service
 	spec    string
 	skipped []string
+	typed   []typedOperation
+	types   *goTypes
 }
 
 func loadService(specPath string, cfg serviceConfig) (service, error) {
@@ -34,7 +44,11 @@ func loadService(specPath string, cfg serviceConfig) (service, error) {
 		return service{}, err
 	}
 
-	svc := service{Service: serviceapi.Service{Name: cfg.Name, Title: cfg.Title}, spec: cfg.Spec}
+	svc := service{
+		Service: serviceapi.Service{Name: cfg.Name, Title: cfg.Title},
+		spec:    cfg.Spec,
+		types:   newGoTypes(cfg.Name),
+	}
 	seen := map[string]string{}
 	used := map[string]bool{}
 
@@ -68,7 +82,16 @@ func loadService(specPath string, cfg serviceConfig) (service, error) {
 			}
 
 			if other, dup := seen[operation.ID]; dup {
-				return service{}, fmt.Errorf("%s and %s both become %s; name one under commands in services.yaml", other, key, operation.ID)
+				return service{}, fmt.Errorf("%w: %s and %s both become %s; name one under commands in services.yaml", errSameCommand, other, key, operation.ID)
+			}
+
+			if typedCfg, ok := cfg.Typed[key]; ok {
+				typed, err := buildTyped(&svc, typedCfg, operation, op)
+				if err != nil {
+					return service{}, fmt.Errorf("%s: %w", key, err)
+				}
+
+				svc.typed = append(svc.typed, typed)
 			}
 
 			used[key] = true
@@ -77,10 +100,11 @@ func loadService(specPath string, cfg serviceConfig) (service, error) {
 		}
 	}
 
-	keys := slices.Concat(slices.Collect(maps.Keys(cfg.Exclude)), slices.Collect(maps.Keys(cfg.Commands)), slices.Collect(maps.Keys(cfg.Tables)))
+	keys := slices.Concat(slices.Collect(maps.Keys(cfg.Exclude)), slices.Collect(maps.Keys(cfg.Commands)),
+		slices.Collect(maps.Keys(cfg.Tables)), slices.Collect(maps.Keys(cfg.Typed)))
 	for _, key := range slices.Sorted(slices.Values(keys)) {
 		if !used[key] {
-			return service{}, fmt.Errorf("services.yaml names %s, which the spec does not have or skips", key)
+			return service{}, fmt.Errorf("%w: services.yaml names %s, which the spec does not have or skips", errStale, key)
 		}
 	}
 
@@ -121,7 +145,7 @@ func operationKey(method, path string, op *openapi3.Operation) string {
 func buildOperation(cfg serviceConfig, key, method, path string, item *openapi3.PathItem, op *openapi3.Operation) (serviceapi.Operation, error) {
 	command := cfg.Commands[key]
 	if command == "" && op.OperationID == "" {
-		return serviceapi.Operation{}, fmt.Errorf("no operationId; name it under commands in services.yaml")
+		return serviceapi.Operation{}, fmt.Errorf("%w: no operationId; name it under commands in services.yaml", errUnnamed)
 	}
 
 	if command == "" {
@@ -339,7 +363,7 @@ func responseTable(op *openapi3.Operation, cfg tableConfig) (*serviceapi.Table, 
 	media := successContent(op, "application/json")
 	if media == nil {
 		if configured {
-			return nil, fmt.Errorf("services.yaml sets a table, but the response is not JSON")
+			return nil, fmt.Errorf("%w: services.yaml sets a table, but the response is not JSON", errTable)
 		}
 
 		return nil, nil
@@ -352,7 +376,7 @@ func responseTable(op *openapi3.Operation, cfg tableConfig) (*serviceapi.Table, 
 
 	if item == nil {
 		if configured {
-			return nil, fmt.Errorf("services.yaml sets a table, but the response has no list of objects at %v", cfg.Rows)
+			return nil, fmt.Errorf("%w: services.yaml sets a table, but the response has no list of objects at %v", errTable, cfg.Rows)
 		}
 
 		return nil, nil
@@ -363,7 +387,7 @@ func responseTable(op *openapi3.Operation, cfg tableConfig) (*serviceapi.Table, 
 
 	for _, column := range columns {
 		if !slices.Contains(scalars, column) {
-			return nil, fmt.Errorf("services.yaml column %q is not a scalar field of the rows (%s)", column, strings.Join(scalars, ", "))
+			return nil, fmt.Errorf("%w: services.yaml column %q is not a scalar field of the rows (%s)", errTable, column, strings.Join(scalars, ", "))
 		}
 	}
 

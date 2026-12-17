@@ -12,17 +12,23 @@ import (
 
 	"github.com/ethpandaops/panda/modules/devnet"
 	"github.com/ethpandaops/panda/modules/devnet/serviceapi"
+	"github.com/ethpandaops/panda/pkg/operations"
 )
 
 const devnetNetworkLevel = "devnet-network"
 
 func init() {
+	generated := map[string]operations.Definition{}
+	for _, op := range devnet.Operations() {
+		generated[op.ID] = op.Definition
+	}
+
 	for _, svc := range devnet.Services {
-		rootCmd.AddCommand(newDevnetServiceCmd(svc))
+		rootCmd.AddCommand(newDevnetServiceCmd(svc, generated))
 	}
 }
 
-func newDevnetServiceCmd(svc serviceapi.Service) *cobra.Command {
+func newDevnetServiceCmd(svc serviceapi.Service, generated map[string]operations.Definition) *cobra.Command {
 	network := &cobra.Command{
 		Use:         "<network>",
 		Short:       fmt.Sprintf("Run %s commands on this devnet", svc.Name),
@@ -40,7 +46,9 @@ func newDevnetServiceCmd(svc serviceapi.Service) *cobra.Command {
 	var commands strings.Builder
 
 	for _, op := range svc.Operations {
-		network.AddCommand(newDevnetOperationCmd(svc, op))
+		cmd := newDevnetOperationCmd(svc, op)
+		covers(cmd, generated[op.ID])
+		network.AddCommand(cmd)
 		fmt.Fprintf(&commands, "  %-30s %s\n", op.Command, op.Summary)
 	}
 
@@ -146,7 +154,12 @@ func devnetOperationArgs(cmd *cobra.Command, op serviceapi.Operation, args []str
 
 	for _, p := range op.Params {
 		if p.In == serviceapi.InPath {
-			opArgs[p.Name] = args[positional]
+			value, err := devnetPathValue(p, args[positional])
+			if err != nil {
+				return nil, err
+			}
+
+			opArgs[p.Name] = value
 			positional++
 
 			continue
@@ -382,4 +395,28 @@ func firstPositionalArg(cmd *cobra.Command, args []string) string {
 	}
 
 	return ""
+}
+
+func devnetPathValue(p serviceapi.Param, arg string) (any, error) {
+	var (
+		value any
+		err   error
+	)
+
+	switch p.Type {
+	case "integer":
+		value, err = strconv.ParseInt(arg, 10, 64)
+	case "number":
+		value, err = strconv.ParseFloat(arg, 64)
+	case "boolean":
+		value, err = strconv.ParseBool(arg)
+	default:
+		return arg, nil
+	}
+
+	if err != nil {
+		return nil, fmt.Errorf("<%s> must be %s, got %q", p.Flag(), map[string]string{"integer": "an integer", "number": "a number", "boolean": "true or false"}[p.Type], arg)
+	}
+
+	return value, nil
 }

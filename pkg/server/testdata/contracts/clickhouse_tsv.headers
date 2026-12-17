@@ -1,0 +1,5 @@
+HTTP/1.1 200 OK
+Content-Type: text/tab-separated-values; charset=UTF-8
+X-ClickHouse-Format: TabSeparatedWithNames
+X-ClickHouse-Exception-Tag: opbpckowsyndccct
+

@@ -5,3 +5,7 @@ package devnet
 import "github.com/ethpandaops/panda/modules/devnet/serviceapi"
 
 var Services = []serviceapi.Service{assertoorAPI, spamoorAPI, upgradoorAPI}
+
+var typedOperations = map[string]typedOperation{
+	"spamoor.get_spammer_list": typed(SpamoorGetSpammerList),
+}

@@ -9,6 +9,8 @@ import (
 	"io"
 	"maps"
 	"net/http"
+	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -138,28 +140,43 @@ var (
 type Binding struct {
 	Definition
 
-	run func(ctx context.Context, body Body) (Media, error)
+	args      []Arg
+	argsErr   error
+	freeForm  []string
+	typed     bool
+	resultFor reflect.Type
+	run       func(ctx context.Context, body Body) (Media, error)
 }
 
-// Bind attaches exec to op. The binding decodes A from the request body and
-// encodes R as JSON unless R is Media.
+// Bind attaches exec to op. The binding validates the request against the
+// arguments of A, decodes A from it, and encodes R as JSON unless R is Media.
 func Bind[A, R any](op *Operation[A, R], exec func(context.Context, A) (R, error)) Binding {
-	return Binding{Definition: op.Definition, run: func(ctx context.Context, body Body) (Media, error) {
-		args, err := decodeArgs[A](body)
-		if err != nil {
-			return Media{}, err
-		}
+	args, patterns, argsErr := argsOf(reflect.TypeFor[A]())
 
-		result, err := exec(ctx, args)
-		if err != nil {
-			return Media{}, err
-		}
+	return Binding{
+		Definition: op.Definition,
+		args:       args,
+		argsErr:    argsErr,
+		freeForm:   freeFormFields(reflect.TypeFor[A](), "", map[reflect.Type]bool{}),
+		typed:      reflect.TypeFor[A]() != reflect.TypeFor[Body](),
+		resultFor:  reflect.TypeFor[R](),
+		run: func(ctx context.Context, body Body) (Media, error) {
+			decoded, err := decodeArgs[A](args, patterns, body)
+			if err != nil {
+				return Media{}, err
+			}
 
-		return encodeResult(result)
-	}}
+			result, err := exec(ctx, decoded)
+			if err != nil {
+				return Media{}, err
+			}
+
+			return encodeResult(result)
+		},
+	}
 }
 
-func decodeArgs[A any](body Body) (A, error) {
+func decodeArgs[A any](schema []Arg, patterns map[string]*regexp.Regexp, body Body) (A, error) {
 	var args A
 
 	if raw, ok := any(&args).(*Body); ok {
@@ -168,19 +185,40 @@ func decodeArgs[A any](body Body) (A, error) {
 		return args, nil
 	}
 
-	request := struct {
-		Args *A `json:"args"`
-	}{Args: &args}
+	var request struct {
+		Args json.RawMessage `json:"args"`
+	}
 
-	decoder := json.NewDecoder(bytes.NewReader(body))
-	decoder.DisallowUnknownFields()
-	decoder.UseNumber()
-
-	if err := decoder.Decode(&request); err != nil {
+	if err := strictDecode(body, &request); err != nil {
 		return args, NewError(http.StatusBadRequest, "invalid request body: "+err.Error())
 	}
 
+	if len(request.Args) == 0 || string(request.Args) == "null" {
+		request.Args = json.RawMessage("{}")
+	}
+
+	var sent map[string]json.RawMessage
+	if err := json.Unmarshal(request.Args, &sent); err != nil {
+		return args, NewError(http.StatusBadRequest, "args must be an object")
+	}
+
+	if err := validate(schema, patterns, sent); err != nil {
+		return args, err
+	}
+
+	if err := strictDecode(request.Args, &args); err != nil {
+		return args, argumentError(schema, err)
+	}
+
 	return args, nil
+}
+
+func strictDecode(data []byte, v any) error {
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	decoder.UseNumber()
+
+	return decoder.Decode(v)
 }
 
 func encodeResult[R any](result R) (Media, error) {
@@ -241,8 +279,11 @@ func NewRegistry(declared []Definition, bindings []Binding) (*Registry, error) {
 			errs = append(errs, fmt.Errorf("%w: %s is bound with a different definition than the declared one", ErrOrphanBinding, b.ID))
 		case b.run == nil:
 			errs = append(errs, fmt.Errorf("%w: %s has no executor", ErrMissingBinding, b.ID))
+		case b.argsErr != nil:
+			errs = append(errs, fmt.Errorf("%w: %s: %w", ErrInvalidDefinition, b.ID, b.argsErr))
 		}
 
+		errs = append(errs, b.passthroughErrors()...)
 		bound[b.ID] = b
 	}
 
@@ -257,6 +298,21 @@ func NewRegistry(declared []Definition, bindings []Binding) (*Registry, error) {
 	}
 
 	return &Registry{bindings: bound}, nil
+}
+
+func (b Binding) passthroughErrors() []error {
+	if !b.typed || b.resultFor == reflect.TypeFor[Media]() {
+		return nil
+	}
+
+	errs := make([]error, 0, len(b.freeForm))
+
+	for _, field := range b.freeForm {
+		errs = append(errs, fmt.Errorf("%w: %s passes %s through to the upstream but returns %s; return Media or constrain it with an enum",
+			ErrInvalidDefinition, b.ID, field, b.resultFor))
+	}
+
+	return errs
 }
 
 // Definitions returns every registered operation, sorted by id.

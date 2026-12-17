@@ -1,0 +1,586 @@
+package cli
+
+import (
+	"bytes"
+	"encoding/json"
+	"maps"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/spf13/cobra"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/ethpandaops/panda/pkg/operations"
+)
+
+const pendingCLICoverageCeiling = 103
+
+var pendingCLICoverage = strings.Fields(`
+	benchmarkoor.get_file
+	benchmarkoor.get_index
+	benchmarkoor.get_run
+	benchmarkoor.get_suite_stats
+	benchmarkoor.link_run
+	benchmarkoor.link_suite
+	benchmarkoor.list_datasources
+	benchmarkoor.list_live_runs
+	benchmarkoor.list_runs
+	benchmarkoor.list_suites
+	benchmarkoor.query_block_logs
+	benchmarkoor.query_test_stats
+	block_archive.get_base_url
+	block_archive.get_block_json
+	block_archive.link
+	block_archive.list_networks
+	cbt.debug_coverage
+	cbt.get_external_bounds
+	cbt.get_external_model
+	cbt.get_interval_types
+	cbt.get_scheduled_runs
+	cbt.get_transformation
+	cbt.get_transformation_coverage
+	cbt.link_model
+	cbt.list_external_models
+	cbt.list_models
+	cbt.list_networks
+	cbt.list_transformations
+	clickhouse.list_datasources
+	datasources.list
+	devnet.list_networks
+	devnet.request
+	devnet.token
+	dora.get_base_url
+	dora.get_epoch
+	dora.get_network_overview
+	dora.get_slot
+	dora.get_validators
+	dora.link_address
+	dora.link_block
+	dora.link_epoch
+	dora.link_slot
+	dora.link_validator
+	dora.list_networks
+	ethnode.beacon_get
+	ethnode.beacon_post
+	ethnode.eth_block_number
+	ethnode.eth_chain_id
+	ethnode.eth_get_block_by_number
+	ethnode.eth_syncing
+	ethnode.execution_rpc
+	ethnode.get_beacon_headers
+	ethnode.get_config_spec
+	ethnode.get_deposit_contract
+	ethnode.get_finality_checkpoints
+	ethnode.get_fork_schedule
+	ethnode.get_node_health
+	ethnode.get_node_syncing
+	ethnode.get_node_version
+	ethnode.get_peer_count
+	ethnode.get_peers
+	ethnode.list_datasources
+	ethnode.list_networks
+	ethnode.net_peer_count
+	ethnode.web3_client_version
+	evm.faucet
+	forky.get_base_url
+	forky.get_frame
+	forky.get_now
+	forky.get_spec
+	forky.link_frame
+	forky.link_node
+	forky.list_epochs
+	forky.list_frames
+	forky.list_labels
+	forky.list_networks
+	forky.list_nodes
+	forky.list_slots
+	network.get
+	network.group
+	network.list
+	prometheus.get_label_values
+	prometheus.get_labels
+	prometheus.list_datasources
+	prometheus.query
+	prometheus.query_range
+	resources.list
+	resources.read
+	specs.get_constant
+	specs.get_spec
+	specs.list_constants
+	tracoor.count_artifacts
+	tracoor.download_url
+	tracoor.get_base_url
+	tracoor.get_config
+	tracoor.link_artifact
+	tracoor.list_artifacts
+	tracoor.list_networks
+	tracoor.list_unique_values
+	uploads.create
+	workflows.dispatch
+	workflows.list
+	workflows.run_status
+`)
+
+var sliceOperations = []string{
+	operations.DoraGetValidator.ID,
+	operations.ClickHouseQuery.ID,
+	operations.ClickHouseQueryRaw.ID,
+	"spamoor.get_spammer_list",
+	operations.BlockArchiveDownloadSSZ.ID,
+	operations.EVMFaucetStart.ID,
+	operations.EVMFaucetStatus.ID,
+}
+
+func runsFromRoot(cmd *cobra.Command) bool {
+	if !cmd.Runnable() {
+		return false
+	}
+
+	for ; cmd != nil; cmd = cmd.Parent() {
+		if cmd == rootCmd {
+			return true
+		}
+	}
+
+	return false
+}
+
+func TestEveryOperationHasACommandOrASkip(t *testing.T) {
+	known := map[string]bool{}
+
+	var uncovered []string
+
+	for _, def := range knownOperations() {
+		known[def.ID] = true
+
+		reason, skipped := skippedOperations[def.ID]
+		covered := slices.ContainsFunc(operationCommands[def.ID], runsFromRoot)
+
+		if skipped && strings.TrimSpace(reason) == "" {
+			t.Errorf("%s is skipped without a reason", def.ID)
+		}
+
+		switch {
+		case skipped && covered:
+			t.Errorf("%s has a command and is skipped; remove the Skip", def.ID)
+		case !skipped && !covered:
+			uncovered = append(uncovered, def.ID)
+		}
+	}
+
+	for _, id := range slices.Concat(slices.Collect(maps.Keys(operationCommands)), slices.Collect(maps.Keys(skippedOperations))) {
+		if !known[id] {
+			t.Errorf("a command or Skip names %s, which is not an operation", id)
+		}
+	}
+
+	for _, id := range uncovered {
+		if !slices.Contains(pendingCLICoverage, id) {
+			t.Errorf("%s has no command, adapter or Skip", id)
+		}
+	}
+
+	for _, id := range pendingCLICoverage {
+		if !slices.Contains(uncovered, id) {
+			t.Errorf("%s is covered now; remove it from pendingCLICoverage", id)
+		}
+	}
+
+	if len(pendingCLICoverage) != pendingCLICoverageCeiling {
+		t.Errorf("pendingCLICoverage has %d operations and its ceiling is %d; lower the ceiling when an operation gets a command, and give a new operation a command, adapter or Skip instead of raising it",
+			len(pendingCLICoverage), pendingCLICoverageCeiling)
+	}
+
+	for _, id := range sliceOperations {
+		if slices.Contains(pendingCLICoverage, id) {
+			t.Errorf("%s is a vertical slice, so it must have a command; it cannot be pending", id)
+		}
+	}
+
+	t.Logf("%d of %d operations still reach the CLI only through panda query or trigger:\n%s",
+		len(uncovered), len(known), strings.Join(uncovered, "\n"))
+}
+
+var coverageSamples = map[string][]string{
+	"panda block-archive download": {"hoodi", "1", "0x" + strings.Repeat("ab", 32)},
+	"panda clickhouse query":       {"xatu", "SELECT 1"},
+	"panda clickhouse query-raw":   {"xatu", "SELECT 1"},
+	"panda dora validator":         {"hoodi", "1"},
+	"panda evm faucet":             {"hoodi", "0x" + strings.Repeat("ab", 20)},
+	"panda evm faucet-status":      {"job-1"},
+}
+
+func sampleInvocation(cmd *cobra.Command) ([]string, bool) {
+	var path []string
+
+	for c := cmd; c != rootCmd; c = c.Parent() {
+		name := c.Name()
+		if c.Annotations[devnetNetworkLevel] != "" {
+			name = "devnet-a"
+		}
+
+		path = append([]string{name}, path...)
+	}
+
+	if args, ok := coverageSamples[cmd.CommandPath()]; ok {
+		return append(path, args...), true
+	}
+
+	if cmd.Parent().Annotations[devnetNetworkLevel] == "" {
+		return nil, false
+	}
+
+	for range strings.Fields(cmd.Use)[1:] {
+		path = append(path, "1")
+	}
+
+	return path, true
+}
+
+func TestEveryCommandRunsTheOperationsItCovers(t *testing.T) {
+	answers := map[string]operationAnswer{
+		operations.EVMFaucetStart.ID:  {contentType: "application/json", body: `{"job_id":"job-1","state":"mining","terminal":false}`},
+		operations.EVMFaucetStatus.ID: {contentType: "application/json", body: `{"job_id":"job-1","state":"confirmed","terminal":true}`},
+	}
+
+	for _, def := range knownOperations() {
+		if _, ok := answers[def.ID]; !ok {
+			answers[def.ID] = operationAnswer{contentType: "application/json", body: `{}`}
+		}
+	}
+
+	calls := operationServer(t, answers)
+
+	for _, id := range slices.Sorted(maps.Keys(operationCommands)) {
+		for _, cmd := range operationCommands[id] {
+			if !runsFromRoot(cmd) {
+				continue
+			}
+
+			args, ok := sampleInvocation(cmd)
+			if !ok {
+				t.Errorf("%s covers %s but has no sample in coverageSamples, so nothing checks that it runs it", cmd.CommandPath(), id)
+
+				continue
+			}
+
+			*calls = nil
+
+			bindDevnetNetwork(args)
+			_, _ = runCommand(t, "json", args...)
+
+			ran := make([]string, 0, len(*calls))
+			for _, call := range *calls {
+				ran = append(ran, call.id)
+			}
+
+			if !slices.Contains(ran, id) {
+				t.Errorf("%s covers %s, but running it called %v", strings.Join(args, " "), id, ran)
+			}
+		}
+	}
+}
+
+type operationAnswer struct {
+	contentType string
+	header      http.Header
+	body        string
+}
+
+func operationServer(t *testing.T, answers map[string]operationAnswer) *[]recordedOperation {
+	t.Helper()
+
+	var calls []recordedOperation
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		id := strings.TrimPrefix(r.URL.Path, "/api/v1/operations/")
+
+		var req operations.Request
+		require.NoError(t, json.NewDecoder(r.Body).Decode(&req))
+
+		calls = append(calls, recordedOperation{id: id, args: req.Args})
+
+		answer, ok := answers[id]
+		if !ok {
+			http.Error(w, `{"error":"unexpected operation `+id+`"}`, http.StatusNotFound)
+
+			return
+		}
+
+		for key, values := range answer.header {
+			w.Header()[key] = values
+		}
+
+		w.Header().Set("Content-Type", answer.contentType)
+		_, _ = w.Write([]byte(answer.body))
+	}))
+	t.Cleanup(server.Close)
+
+	setClientConfig(t, server.URL)
+
+	return &calls
+}
+
+func runCommand(t *testing.T, format string, args ...string) (string, error) {
+	t.Helper()
+
+	outputFormat = format
+	t.Cleanup(func() { outputFormat = "text" })
+
+	cmd, rest, err := rootCmd.Find(args)
+	require.NoError(t, err)
+	require.NoError(t, cmd.ParseFlags(rest))
+
+	var runErr error
+
+	out := captureStdout(t, func() { runErr = cmd.RunE(cmd, cmd.Flags().Args()) })
+
+	return out, runErr
+}
+
+const doraValidatorJSON = `{"validatorindex":1,"pubkey":"0x93","name":"ethpandaops","status":"active_ongoing","isonline":true,"slashed":false,` +
+	`"balance":2039800834525,"effectivebalance":2039000000000,"activationeligibilityepoch":0,"activationepoch":0,` +
+	`"exitepoch":18446744073709551615,"withdrawableepoch":18446744073709551615,"withdrawalcredentials":"0x02"}`
+
+func TestDoraValidatorCallsDoraGetValidator(t *testing.T) {
+	calls := operationServer(t, map[string]operationAnswer{
+		operations.DoraGetValidator.ID: {contentType: "application/json", body: doraValidatorJSON},
+	})
+
+	out, err := runCommand(t, "text", "dora", "validator", "hoodi", "1")
+	require.NoError(t, err)
+	assert.Equal(t, []recordedOperation{{id: "dora.get_validator", args: map[string]any{"network": "hoodi", "index_or_pubkey": "1"}}}, *calls)
+
+	for _, want := range []string{"Index:", "ethpandaops", "2039.800834525 ETH", "2039 ETH", "Exit epoch:                    not set"} {
+		assert.Contains(t, out, want)
+	}
+
+	out, err = runCommand(t, "json", "dora", "validator", "hoodi", "1")
+	require.NoError(t, err)
+	assert.JSONEq(t, doraValidatorJSON, out, "--json prints the operation's result")
+	assert.Contains(t, out, "18446744073709551615", "64-bit epochs survive")
+}
+
+func TestClickHouseCommandsCallClickHouseQuery(t *testing.T) {
+	tsv, err := os.ReadFile("testdata/clickhouse_tsv.body")
+	require.NoError(t, err)
+
+	tabular := operationAnswer{
+		contentType: "text/tab-separated-values; charset=UTF-8",
+		header:      http.Header{"X-Clickhouse-Format": {"TabSeparatedWithNames"}},
+		body:        string(tsv),
+	}
+	calls := operationServer(t, map[string]operationAnswer{operations.ClickHouseQuery.ID: tabular})
+
+	want := []recordedOperation{{id: "clickhouse.query", args: map[string]any{"datasource": "xatu", "sql": "SELECT 1"}}}
+
+	for _, args := range [][]string{
+		{"clickhouse", "query", "xatu", "SELECT 1"},
+		{"clickhouse", "xatu", "SELECT 1"},
+		{"clickhouse", "query-raw", "xatu", "SELECT 1"},
+	} {
+		*calls = nil
+		_, err := runCommand(t, "text", args...)
+		require.NoError(t, err)
+		assert.Equal(t, want, *calls, strings.Join(args, " "))
+	}
+
+	out, err := runCommand(t, "text", "clickhouse", "query", "xatu", "SELECT 1")
+	require.NoError(t, err)
+	assert.Equal(t, string(tsv), out, "query prints the rows as ClickHouse answered")
+
+	table := `{
+		"columns": ["slot", "proposer", "graffiti"],
+		"rows": [["0", "0", "tab\tand\nnewline"], ["1", "3", null], ["2", "6", "tab\tand\nnewline"]]
+	}`
+
+	for _, run := range []struct{ format, command string }{
+		{"text", "query-raw"},
+		{"json", "query-raw"},
+		{"json", "query"},
+	} {
+		out, err := runCommand(t, run.format, "clickhouse", run.command, "xatu", "SELECT 1")
+		require.NoError(t, err, run)
+		assert.JSONEq(t, table, out, "%v renders tabular Media as columns and rows, unescaping fields and reading \\N as null", run)
+	}
+}
+
+func TestClickHouseOutputForOtherFormats(t *testing.T) {
+	answer := func(format, contentType, body string) {
+		header := http.Header{}
+		if format != "" {
+			header.Set("X-Clickhouse-Format", format)
+		}
+
+		operationServer(t, map[string]operationAnswer{operations.ClickHouseQuery.ID: {contentType: contentType, header: header, body: body}})
+	}
+
+	ndjson := "{\"slot\":0}\n{\"slot\":1}\n"
+	answer("JSONEachRow", "application/x-ndjson; charset=UTF-8", ndjson)
+
+	for _, run := range [][]string{{"text", "query-raw"}, {"json", "query-raw"}, {"json", "query"}, {"text", "query"}} {
+		out, err := runCommand(t, run[0], "clickhouse", run[1], "xatu", "SELECT 1 FORMAT JSONEachRow")
+		require.NoError(t, err, run)
+		assert.Equal(t, ndjson, out, run)
+	}
+
+	answer("Parquet", "application/octet-stream", "PAR1")
+
+	for _, run := range [][]string{{"json", "query-raw"}, {"json", "query"}} {
+		_, err := runCommand(t, run[0], "clickhouse", run[1], "xatu", "SELECT 1 FORMAT Parquet")
+		assert.Error(t, err, run)
+	}
+
+	out, err := runCommand(t, "text", "clickhouse", "query-raw", "xatu", "SELECT 1 FORMAT Parquet")
+	require.NoError(t, err)
+	assert.Equal(t, "PAR1", out)
+
+	answer("", "text/tab-separated-values", "x\n1\n")
+
+	for _, run := range [][]string{{"text", "query-raw"}, {"json", "query-raw"}, {"json", "query"}} {
+		out, err := runCommand(t, run[0], "clickhouse", run[1], "xatu", "SELECT 1")
+		assert.Error(t, err, run)
+		assert.Empty(t, out, run)
+	}
+}
+
+func TestSpamoorSpammerListCallsTheGeneratedOperation(t *testing.T) {
+	calls := operationServer(t, map[string]operationAnswer{
+		"spamoor.get_spammer_list": {contentType: "application/json", body: `[{"id":30,"name":"Fuzzing","scenario":"group","status":0}]`},
+	})
+
+	out := runDevnetCommand(t, "spamoor", "hegota-devnet-0", "get-spammer-list")
+	assert.Equal(t, []recordedOperation{{id: "spamoor.get_spammer_list", args: map[string]any{"network": "hegota-devnet-0"}}}, *calls)
+	assert.Contains(t, out, "Fuzzing")
+}
+
+func TestBlockArchiveDownloadWritesTheBytes(t *testing.T) {
+	block := "\x64\x00\x00\x00\x80\x84\x1e\x00ssz\x00bytes"
+	root := "0x" + strings.Repeat("ab", 32)
+	calls := operationServer(t, map[string]operationAnswer{
+		operations.BlockArchiveDownloadSSZ.ID: {contentType: "application/octet-stream", body: block},
+	})
+
+	out, err := runCommand(t, "text", "block-archive", "download", "hoodi", "2000000", root)
+	require.NoError(t, err)
+	assert.Equal(t, block, out)
+	assert.Equal(t, []recordedOperation{{id: "block_archive.download_ssz", args: map[string]any{
+		"network": "hoodi", "slot": float64(2000000), "block_root": root,
+	}}}, *calls)
+
+	_, err = runCommand(t, "text", "block-archive", "download", "hoodi", "slot-1", root)
+	assert.Error(t, err)
+	assert.Len(t, *calls, 1, "an invalid slot never reaches the server")
+}
+
+func TestEVMFaucetStartsAClaimAndFollowsIt(t *testing.T) {
+	address := "0x2fe0a1e67f077401afe701abda74bc2df0b2cdd2"
+	calls := operationServer(t, map[string]operationAnswer{
+		operations.EVMFaucetStart.ID:  {contentType: "application/json", body: `{"job_id":"job-1","network":"hoodi","address":"` + address + `","state":"mining","terminal":false}`},
+		operations.EVMFaucetStatus.ID: {contentType: "application/json", body: `{"job_id":"job-1","network":"hoodi","address":"` + address + `","state":"confirmed","block_number":4231936,"terminal":true}`},
+	})
+
+	out, err := runCommand(t, "json", "evm", "faucet", "hoodi", address, "--amount-wei", "1000", "--request-id", "retry-1")
+	require.NoError(t, err)
+	assert.Equal(t, []recordedOperation{
+		{id: "evm.faucet_start", args: map[string]any{"network": "hoodi", "address": address, "amount_wei": "1000", "request_id": "retry-1"}},
+		{id: "evm.faucet_status", args: map[string]any{"job_id": "job-1"}},
+	}, *calls, "the recipe starts the claim, then reads its status")
+	assert.JSONEq(t, `{"job_id":"job-1","network":"hoodi","address":"`+address+`","state":"confirmed","block_number":4231936,"terminal":true}`, out)
+
+	*calls = nil
+	_, err = runCommand(t, "json", "evm", "faucet-status", "job-1")
+	require.NoError(t, err)
+	assert.Equal(t, []recordedOperation{{id: "evm.faucet_status", args: map[string]any{"job_id": "job-1"}}}, *calls)
+}
+
+func TestQueryAndTriggerRunOperationsByID(t *testing.T) {
+	calls := operationServer(t, map[string]operationAnswer{
+		operations.DoraGetValidator.ID:        {contentType: "application/json", body: doraValidatorJSON},
+		operations.BlockArchiveDownloadSSZ.ID: {contentType: "application/octet-stream", body: "\x00ssz"},
+		operations.EVMFaucetStart.ID:          {contentType: "application/json", body: `{"job_id":"job-2","state":"mining"}`},
+	})
+
+	out, err := runCommand(t, "text", "query", "dora.get_validator", `{"network":"hoodi","index_or_pubkey":"1"}`)
+	require.NoError(t, err)
+	assert.JSONEq(t, doraValidatorJSON, out)
+
+	out, err = runCommand(t, "text", "query", "block_archive.download_ssz", `{"network":"hoodi","slot":18446744073709551615,"block_root":"0x00"}`)
+	require.NoError(t, err)
+	assert.Equal(t, "\x00ssz", out)
+
+	_, err = runCommand(t, "text", "trigger", "evm.faucet_start", `{"network":"hoodi","address":"0x00"}`)
+	require.NoError(t, err)
+
+	assert.Equal(t, []recordedOperation{
+		{id: "dora.get_validator", args: map[string]any{"network": "hoodi", "index_or_pubkey": "1"}},
+		{id: "block_archive.download_ssz", args: map[string]any{"network": "hoodi", "slot": 1.8446744073709552e+19, "block_root": "0x00"}},
+		{id: "evm.faucet_start", args: map[string]any{"network": "hoodi", "address": "0x00"}},
+	}, *calls)
+
+	for _, args := range [][]string{
+		{"query", "evm.faucet_start"},
+		{"trigger", "dora.get_validator", "{}"},
+		{"query", "dora.nope"},
+		{"query", "dora.get_validator", "[1]"},
+	} {
+		_, err := runCommand(t, "text", args...)
+		assert.Error(t, err, args)
+	}
+
+	assert.Len(t, *calls, 3, "refused calls never reach the server")
+}
+
+func TestOperationsSendLargeIntegersUnchanged(t *testing.T) {
+	var body []byte
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var buf bytes.Buffer
+		_, _ = buf.ReadFrom(r.Body)
+		body = buf.Bytes()
+
+		w.Header().Set("Content-Type", "application/octet-stream")
+	}))
+	t.Cleanup(server.Close)
+	setClientConfig(t, server.URL)
+
+	_, err := runCommand(t, "text", "query", "block_archive.download_ssz", `{"network":"hoodi","slot":18446744073709551615,"block_root":"0x00"}`)
+	require.NoError(t, err)
+	assert.Contains(t, string(body), `"slot":18446744073709551615`)
+
+	_, err = runCommand(t, "text", "block-archive", "download", "hoodi", "18446744073709551615", "0x00")
+	require.NoError(t, err)
+	assert.Contains(t, string(body), `"slot":18446744073709551615`)
+}
+
+func TestSearchOperationsShowsTheCommandAndTheMCPCall(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		require.Equal(t, "/api/v1/search/operations", r.URL.Path)
+		assert.Equal(t, "validator", r.URL.Query().Get("query"))
+
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"query":"validator","operations":[
+			{"id":"dora.get_validator","summary":"Get one validator","tool":"query"},
+			{"id":"dora.get_validators","summary":"List validators","tool":"query"},
+			{"id":"network.get","summary":"Get a network","tool":"query","args":[{"name":"network","type":"string","required":true,"description":"Network name"}]}
+		]}`))
+	}))
+	t.Cleanup(server.Close)
+	setClientConfig(t, server.URL)
+
+	out, err := runCommand(t, "text", "search", "operations", "validator")
+	require.NoError(t, err)
+
+	for _, want := range []string{
+		"  CLI: panda dora validator <network> <index-or-pubkey>\n  MCP: query {\"operation\": \"dora.get_validator\"",
+		"  CLI: panda query dora.get_validators '<args as JSON>'\n",
+		"    network (string, required): Network name\n  CLI: panda query network.get '{\"network\":\"<network>\"}'\n",
+	} {
+		assert.Contains(t, out, want)
+	}
+}

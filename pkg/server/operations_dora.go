@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -24,9 +25,7 @@ func (s *service) doraBindings() []operations.Binding {
 		}),
 		bindHandler(operations.DoraGetBaseURL, s.handleDoraBaseURL),
 		bindHandler(operations.DoraGetNetworkOverview, s.handleDoraNetworkOverview),
-		bindHandler(operations.DoraGetValidator, func(w http.ResponseWriter, r *http.Request) {
-			s.handleDoraDataGetPassthrough(w, r, "index_or_pubkey", "/api/v1/validator/%s")
-		}),
+		operations.Bind(operations.DoraGetValidator, s.doraGetValidator),
 		bindHandler(operations.DoraGetValidators, s.handleDoraValidators),
 		bindHandler(operations.DoraGetSlot, func(w http.ResponseWriter, r *http.Request) {
 			s.handleDoraDataGetPassthrough(w, r, "slot_or_hash", "/api/v1/slot/%s")
@@ -167,6 +166,52 @@ func (s *service) handleDoraValidators(w http.ResponseWriter, r *http.Request) {
 	writePassthroughResponse(w, http.StatusOK, contentType, body)
 }
 
+func (s *service) doraGetValidator(ctx context.Context, args operations.DoraGetValidatorArgs) (operations.DoraValidator, error) {
+	var validator operations.DoraValidator
+
+	baseURL, status, err := s.doraNetworkURL(args.Network)
+	if err != nil {
+		return validator, operations.NewError(status, err.Error())
+	}
+
+	// Dora answers an unknown index with 200, status OK and an empty list, and
+	// an unknown pubkey with 400 and an "ERROR: ... not found" status.
+	body, _, status, err := s.doraAPIGetRaw(ctx, baseURL, "/api/v1/validator/"+url.PathEscape(args.IndexOrPubkey), nil)
+	switch {
+	case err == nil:
+	case status == http.StatusBadRequest:
+		body = []byte(err.Error())
+	default:
+		return validator, operations.NewError(status, err.Error())
+	}
+
+	var answer struct {
+		Status string          `json:"status"`
+		Data   json.RawMessage `json:"data"`
+	}
+
+	if err := json.Unmarshal(body, &answer); err != nil {
+		return validator, operations.NewError(http.StatusBadGateway, fmt.Sprintf("invalid Dora JSON response: %v", err))
+	}
+
+	data := bytes.TrimSpace(answer.Data)
+	notFound := bytes.Equal(data, []byte("[]")) || strings.HasSuffix(answer.Status, " not found")
+
+	switch {
+	case notFound:
+		return validator, operations.NewError(http.StatusNotFound, fmt.Sprintf("Dora has no validator %s on %s", args.IndexOrPubkey, args.Network))
+	case !strings.EqualFold(answer.Status, "OK"):
+		return validator, operations.NewError(http.StatusBadGateway, "dora API error: "+answer.Status)
+	}
+
+	validator, err = operations.DecodeResult[operations.DoraValidator](data)
+	if err != nil {
+		return validator, operations.NewError(http.StatusBadGateway, fmt.Sprintf("Dora answered with something other than one validator: %v", err))
+	}
+
+	return validator, nil
+}
+
 func (s *service) handleDoraDataGetPassthrough(
 	w http.ResponseWriter,
 	r *http.Request,
@@ -252,6 +297,10 @@ func (s *service) doraBaseURL(args map[string]any) (string, int, error) {
 		return "", http.StatusBadRequest, err
 	}
 
+	return s.doraNetworkURL(network)
+}
+
+func (s *service) doraNetworkURL(network string) (string, int, error) {
 	networks, err := s.doraNetworks()
 	if err != nil {
 		return "", http.StatusServiceUnavailable, err

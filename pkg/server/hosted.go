@@ -1,14 +1,17 @@
 package server
 
 import (
+	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
 	mcpserver "github.com/mark3labs/mcp-go/server"
+
+	"github.com/ethpandaops/panda/pkg/operations"
 )
 
 const (
@@ -92,8 +95,15 @@ func (s *service) handleHostedOperation(w http.ResponseWriter, r *http.Request) 
 	}
 
 	op, found := catalogOperationByID(id)
+	media, err := s.callOperation(r.Context(), id, req.Args, found && op.trigger())
 
-	status, body, err := s.callOperation(r.Context(), caller, id, req.Args, found && op.trigger())
+	if err == nil {
+		media, err = boundedResult(media, hostedProxyResponseLimit)
+	}
+
+	status := resultStatus(media, err)
+	caller.recordCall(r.Context(), recordedOperation(id), status)
+
 	if err != nil {
 		if status == http.StatusForbidden {
 			w.Header().Set("WWW-Authenticate", `Bearer error="insufficient_scope"`)
@@ -104,14 +114,27 @@ func (s *service) handleHostedOperation(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	contentType := "application/json"
-	if !json.Valid([]byte(body)) {
-		contentType = "text/plain; charset=utf-8"
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Content-Security-Policy", "sandbox")
+	writeOperationResult(w, media, nil)
+}
+
+func boundedResult(media operations.Media, limit int64) (operations.Media, error) {
+	if media.Body == nil {
+		return media, nil
 	}
 
-	w.Header().Set("Content-Type", contentType)
-	w.WriteHeader(status)
-	_, _ = w.Write([]byte(body))
+	data, err := io.ReadAll(io.LimitReader(media.Body, limit+1))
+	switch {
+	case err != nil:
+		return operations.Media{}, operations.NewError(http.StatusBadGateway, "reading the result: "+err.Error())
+	case int64(len(data)) > limit:
+		return operations.Media{}, operations.NewError(http.StatusRequestEntityTooLarge, fmt.Sprintf("result too large: more than %d bytes; narrow the request", limit))
+	}
+
+	media.Body = bytes.NewReader(data)
+
+	return media, nil
 }
 
 func limitRequestBody(limit int64) func(http.Handler) http.Handler {
