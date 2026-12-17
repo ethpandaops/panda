@@ -91,6 +91,10 @@ func (u *parityUpstream) RoundTrip(req *http.Request) (*http.Response, error) {
 		payload = `{"status":"OK","data":{"validatorindex":1,"pubkey":"0x` + strings.Repeat("ab", 48) + `","name":"","status":"active_ongoing","isonline":true,"slashed":false,` +
 			`"balance":32000000000,"effectivebalance":32000000000,"activationeligibilityepoch":0,"activationepoch":0,` +
 			`"exitepoch":18446744073709551615,"withdrawableepoch":18446744073709551615,"withdrawalcredentials":"0x01"}}`
+	case req.URL.Path == "/prometheus/api/v1/query":
+		payload = `{"status":"success","data":{"resultType":"vector","result":[{"metric":{"__name__":"up"},"value":[1797540240,"1"]}]}}`
+	case strings.HasPrefix(req.URL.Path, "/prometheus/api/v1/label"):
+		payload = `{"status":"success","data":["up"]}`
 	case strings.HasSuffix(req.URL.Path, "/api/spammers"):
 		payload = `[{"id":1,"name":"parity","scenario":"eoatx","status":1,"created_at":"2026-01-01T00:00:00Z","is_group":false,"group_id":0}]`
 	}
@@ -225,7 +229,6 @@ var parityUncataloguedArgs = map[string]map[string]any{
 	"block_archive.download_ssz":    {"network": "testnet", "slot": 1, "block_root": "0x" + strings.Repeat("ab", 32)},
 	"block_archive.get_base_url":    {},
 	"clickhouse.list_datasources":   {},
-	"clickhouse.query_raw":          {"datasource": "xatu", "sql": "SELECT 1"},
 	"devnet.list_networks":          {},
 	"devnet.token":                  {"network": "devnet-a"},
 	"devnet.request":                {"network": "devnet-a", "service": "spamoor", "method": "POST", "path": "/api/spammer/1/start", "body": map[string]any{"x": 1}},

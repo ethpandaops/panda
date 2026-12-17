@@ -307,7 +307,7 @@ func (b Binding) passthroughErrors() []error {
 	errs := make([]error, 0, len(b.freeForm))
 
 	for _, field := range b.freeForm {
-		errs = append(errs, fmt.Errorf("%w: %s passes %s through to the upstream but returns %s; return Media or constrain it with an enum",
+		errs = append(errs, fmt.Errorf("%w: %s passes %s through to the upstream but returns %s; return Media, constrain it with an enum, or tag the expression language whose answers it cannot reshape",
 			ErrInvalidDefinition, b.ID, field, b.resultFor))
 	}
 

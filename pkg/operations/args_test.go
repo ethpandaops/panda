@@ -177,6 +177,18 @@ type queryArgs struct {
 	Query string `json:"query"`
 }
 
+type promQLArgs struct {
+	Query string `json:"query" expression:"promql"`
+}
+
+type unlistedExpressionArgs struct {
+	Query string `json:"query" expression:"sql"`
+}
+
+type passthroughExpressionArgs struct {
+	Statement string `json:"statement" expression:"promql" passthrough:"sql"`
+}
+
 type apiPathArgs struct {
 	APIPath string `json:"api_path"`
 }
@@ -215,20 +227,22 @@ func TestTypedOperationsCannotPassFreeFormArgumentsThrough(t *testing.T) {
 	t.Parallel()
 
 	refused := map[string]func(string) (operations.Definition, operations.Binding){
-		"test.sql":       bindingReturning[sqlArgs, greeting],
-		"test.statement": bindingReturning[renamedSQLArgs, greeting],
-		"test.path":      bindingReturning[pathArgs, map[string]any],
-		"test.rpc":       bindingReturning[rpcArgs, []string],
-		"test.accept":    bindingReturning[acceptArgs, greeting],
-		"test.upper":     bindingReturning[upperSQLArgs, greeting],
-		"test.endpoint":  bindingReturning[endpointArgs, greeting],
-		"test.url":       bindingReturning[urlArgs, greeting],
-		"test.query":     bindingReturning[queryArgs, greeting],
-		"test.api_path":  bindingReturning[apiPathArgs, greeting],
-		"test.callback":  bindingReturning[camelURLArgs, greeting],
-		"test.format":    bindingReturning[formatArgs, greeting],
-		"test.nested":    bindingReturning[nestedSQLArgs, greeting],
-		"test.steps":     bindingReturning[sliceOfPathsArgs, greeting],
+		"test.sql":                    bindingReturning[sqlArgs, greeting],
+		"test.statement":              bindingReturning[renamedSQLArgs, greeting],
+		"test.path":                   bindingReturning[pathArgs, map[string]any],
+		"test.rpc":                    bindingReturning[rpcArgs, []string],
+		"test.accept":                 bindingReturning[acceptArgs, greeting],
+		"test.upper":                  bindingReturning[upperSQLArgs, greeting],
+		"test.endpoint":               bindingReturning[endpointArgs, greeting],
+		"test.url":                    bindingReturning[urlArgs, greeting],
+		"test.query":                  bindingReturning[queryArgs, greeting],
+		"test.api_path":               bindingReturning[apiPathArgs, greeting],
+		"test.callback":               bindingReturning[camelURLArgs, greeting],
+		"test.format":                 bindingReturning[formatArgs, greeting],
+		"test.nested":                 bindingReturning[nestedSQLArgs, greeting],
+		"test.steps":                  bindingReturning[sliceOfPathsArgs, greeting],
+		"test.sql_expression":         bindingReturning[unlistedExpressionArgs, greeting],
+		"test.passthrough_expression": bindingReturning[passthroughExpressionArgs, greeting],
 	}
 
 	for name, build := range refused {
@@ -246,6 +260,9 @@ func TestTypedOperationsCannotPassFreeFormArgumentsThrough(t *testing.T) {
 		},
 		"enum": func() (operations.Definition, operations.Binding) {
 			return bindingReturning[narrowedPathArgs, greeting]("test.path")
+		},
+		"promql": func() (operations.Definition, operations.Binding) {
+			return bindingReturning[promQLArgs, greeting]("test.promql")
 		},
 		"untyped":  func() (operations.Definition, operations.Binding) { return raw.Definition, rawBinding() },
 		"no paths": func() (operations.Definition, operations.Binding) { return greet.Definition, greetBinding() },
