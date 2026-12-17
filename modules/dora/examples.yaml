@@ -24,7 +24,7 @@ dora_validator_queries:
     - name: Get validator details
       description: Look up a validator by index or pubkey
       query: |
-        panda dora validator sepolia 12345 | jq '.data | {validatorindex, status, balance, activationepoch}'
+        panda dora validator sepolia 12345 --json | jq '{validatorindex, status, balance, activationepoch}'
 
 dora_slot_epoch_queries:
   name: Slot and Epoch Queries

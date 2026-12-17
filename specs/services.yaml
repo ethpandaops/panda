@@ -35,6 +35,10 @@ services:
     tables:
       getSpammerList:
         columns: [id, name, scenario, status]
+    typed:
+      getSpammerList:
+        effect: read
+        grant: spamoor
 
   - name: upgradoor
     title: client image rollout controller

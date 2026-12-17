@@ -3,8 +3,11 @@ package cli
 import (
 	"fmt"
 	"os"
+	"strconv"
 
 	"github.com/spf13/cobra"
+
+	"github.com/ethpandaops/panda/pkg/operations"
 )
 
 var blockArchiveCmd = &cobra.Command{
@@ -54,25 +57,27 @@ var blockArchiveDownloadCmd = &cobra.Command{
 Use --out to write the bytes to a local file; otherwise bytes are written to stdout.`,
 	Args: cobra.ExactArgs(3),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		response, err := runServerOperationRaw(cmd, "block_archive.download_ssz", map[string]any{
-			"network":    args[0],
-			"slot":       args[1],
-			"block_root": args[2],
+		slot, err := strconv.ParseUint(args[1], 10, 64)
+		if err != nil {
+			return fmt.Errorf("slot must be a non-negative integer, got %q", args[1])
+		}
+
+		res, err := call(commandContext(cmd), operations.BlockArchiveDownloadSSZ, operations.BlockArchiveDownloadSSZArgs{
+			Network: args[0], Slot: slot, BlockRoot: args[2],
 		})
 		if err != nil {
 			return err
 		}
 
 		if blockArchiveDownloadOut == "" || blockArchiveDownloadOut == "-" {
-			_, err := os.Stdout.Write(response.Body)
-			return err
+			return writeMedia(res.value)
 		}
 
-		if err := os.WriteFile(blockArchiveDownloadOut, response.Body, 0o644); err != nil {
+		if err := os.WriteFile(blockArchiveDownloadOut, res.raw, 0o644); err != nil {
 			return fmt.Errorf("writing %s: %w", blockArchiveDownloadOut, err)
 		}
 
-		fmt.Fprintf(os.Stderr, "wrote %d bytes to %s\n", len(response.Body), blockArchiveDownloadOut)
+		fmt.Fprintf(os.Stderr, "wrote %d bytes to %s\n", len(res.raw), blockArchiveDownloadOut)
 
 		return nil
 	},
@@ -129,6 +134,8 @@ func init() {
 		"Output file (default: stdout)")
 	blockArchiveNetworksCmd.Flags().BoolVar(&blockArchiveNetworksAll, "all", false,
 		"Include inactive networks the archive has historical blocks for")
+
+	covers(blockArchiveDownloadCmd, operations.BlockArchiveDownloadSSZ.Definition)
 
 	blockArchiveCmd.AddCommand(
 		blockArchiveNetworksCmd,

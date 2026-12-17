@@ -1,6 +1,8 @@
 package server
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -17,8 +19,8 @@ import (
 func (s *service) clickHouseBindings() []operations.Binding {
 	return []operations.Binding{
 		bindHandler(operations.ClickHouseListDatasources, s.handleClickHouseListDatasources),
-		bindHandler(operations.ClickHouseQuery, s.handleClickHouseQuery),
-		bindHandler(operations.ClickHouseQueryRaw, s.handleClickHouseQuery),
+		operations.Bind(operations.ClickHouseQuery, s.clickHouseQuery),
+		operations.Bind(operations.ClickHouseQueryRaw, s.clickHouseQuery),
 	}
 }
 
@@ -75,53 +77,43 @@ func (s *service) handleClickHouseListDatasources(w http.ResponseWriter, r *http
 	})
 }
 
-func (s *service) handleClickHouseQuery(w http.ResponseWriter, r *http.Request) {
-	req, err := decodeOperationRequest(r)
-	if err != nil {
-		writeAPIError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-
-	datasource, err := requiredStringArg(req.Args, "datasource")
-	if err != nil {
-		writeAPIError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-
-	sql, err := requiredStringArg(req.Args, "sql")
-	if err != nil {
-		writeAPIError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-
-	params := url.Values{"default_format": {"TabSeparatedWithNames"}}
-	for key, value := range optionalMapArg(req.Args, "parameters") {
+func (s *service) clickHouseQuery(ctx context.Context, args operations.ClickHouseQueryArgs) (operations.Media, error) {
+	params := url.Values{"default_format": {operations.ClickHouseDefaultFormat}}
+	for key, value := range args.Parameters {
 		params.Set("param_"+key, formatClickHouseParamValue(value))
 	}
 
 	body, status, headers, err := s.proxyDatasourceRequest(
-		r.Context(),
+		ctx,
 		"clickhouse",
-		datasource,
+		args.Datasource,
 		http.MethodPost,
 		"/clickhouse/?"+params.Encode(),
-		strings.NewReader(sql),
+		strings.NewReader(args.SQL),
 		http.Header{
-			handlers.DatasourceHeader: []string{datasource},
+			handlers.DatasourceHeader: []string{args.Datasource},
 			"Content-Type":            []string{"text/plain"},
 		},
 	)
 	if err != nil {
-		writeAPIError(w, status, err.Error())
-		return
+		return operations.Media{}, operations.NewError(status, err.Error())
 	}
 
 	if status < 200 || status >= 300 {
-		writeAPIError(w, status, strings.TrimSpace(string(body)))
-		return
+		return operations.Media{}, operations.NewError(status, strings.TrimSpace(string(body)))
 	}
 
-	writePassthroughResponse(w, http.StatusOK, headers.Get("Content-Type"), body)
+	media := operations.Media{ContentType: headers.Get("Content-Type"), Body: bytes.NewReader(body)}
+	if media.ContentType == "" {
+		media.ContentType = "application/octet-stream"
+	}
+
+	if format := headers.Get(operations.ClickHouseFormatHeader); format != "" {
+		media.Header = http.Header{}
+		media.Header.Set(operations.ClickHouseFormatHeader, format)
+	}
+
+	return media, nil
 }
 
 func formatClickHouseParamValue(value any) string {

@@ -11,6 +11,11 @@ import (
 
 const NetworkArg = "network"
 
+// NetworkDescription describes the network argument of service's operations.
+func NetworkDescription(service string) string {
+	return fmt.Sprintf("Devnet that runs %s; network.list with devnets_only lists devnets", service)
+}
+
 const (
 	InPath  = "path"
 	InQuery = "query"
@@ -50,6 +55,11 @@ type Param struct {
 type Table struct {
 	Rows    []string
 	Columns []string
+}
+
+// Summary is the summary agents see for op, naming the service it runs on.
+func Summary(svc Service, op Operation) string {
+	return fmt.Sprintf("%s (%s, the devnet %s)", op.Summary, svc.Name, svc.Title)
 }
 
 func (op Operation) Trigger() bool {

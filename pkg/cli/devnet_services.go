@@ -12,17 +12,23 @@ import (
 
 	"github.com/ethpandaops/panda/modules/devnet"
 	"github.com/ethpandaops/panda/modules/devnet/serviceapi"
+	"github.com/ethpandaops/panda/pkg/operations"
 )
 
 const devnetNetworkLevel = "devnet-network"
 
 func init() {
+	generated := map[string]operations.Definition{}
+	for _, op := range devnet.Operations() {
+		generated[op.ID] = op.Definition
+	}
+
 	for _, svc := range devnet.Services {
-		rootCmd.AddCommand(newDevnetServiceCmd(svc))
+		rootCmd.AddCommand(newDevnetServiceCmd(svc, generated))
 	}
 }
 
-func newDevnetServiceCmd(svc serviceapi.Service) *cobra.Command {
+func newDevnetServiceCmd(svc serviceapi.Service, generated map[string]operations.Definition) *cobra.Command {
 	network := &cobra.Command{
 		Use:         "<network>",
 		Short:       fmt.Sprintf("Run %s commands on this devnet", svc.Name),
@@ -40,7 +46,9 @@ func newDevnetServiceCmd(svc serviceapi.Service) *cobra.Command {
 	var commands strings.Builder
 
 	for _, op := range svc.Operations {
-		network.AddCommand(newDevnetOperationCmd(svc, op))
+		cmd := newDevnetOperationCmd(svc, op)
+		covers(cmd, generated[op.ID])
+		network.AddCommand(cmd)
 		fmt.Fprintf(&commands, "  %-30s %s\n", op.Command, op.Summary)
 	}
 

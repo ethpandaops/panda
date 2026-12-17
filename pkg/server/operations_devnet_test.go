@@ -433,10 +433,9 @@ func TestDevnetTokenIsNotAnAgentOperation(t *testing.T) {
 
 	for name, caller := range map[string]*authority{"local": operatorAuthority(), "hosted": svc.connectionAuthority(everything)} {
 		for _, trigger := range []bool{false, true} {
-			status, body, err := svc.callOperation(context.Background(), caller, "devnet.token", args, trigger)
-			assert.Equal(t, http.StatusNotFound, status, name)
+			media, err := svc.callOperation(withAuthority(context.Background(), caller), "devnet.token", args, trigger)
 			require.Error(t, err, name)
-			assert.Empty(t, body, name)
+			assert.Equal(t, http.StatusNotFound, resultStatus(media, err), name)
 		}
 	}
 

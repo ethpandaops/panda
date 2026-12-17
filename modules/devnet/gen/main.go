@@ -21,6 +21,7 @@ type serviceConfig struct {
 	Exclude  map[string]string      `yaml:"exclude"`
 	Commands map[string]string      `yaml:"commands"`
 	Tables   map[string]tableConfig `yaml:"tables"`
+	Typed    map[string]typedConfig `yaml:"typed"`
 }
 
 type tableConfig struct {

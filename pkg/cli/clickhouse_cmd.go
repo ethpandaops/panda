@@ -1,13 +1,14 @@
 package cli
 
 import (
-	"bytes"
-	"encoding/csv"
 	"errors"
 	"fmt"
+	"io"
 	"strings"
 
 	"github.com/spf13/cobra"
+
+	"github.com/ethpandaops/panda/pkg/operations"
 )
 
 var clickhouseCmd = &cobra.Command{
@@ -34,7 +35,7 @@ Examples:
 			return fmt.Errorf("expected <datasource> and <sql>: panda clickhouse <datasource> \"<SQL>\"")
 		}
 
-		return runClickHouseOperation(cmd, "clickhouse.query", args[0], args[1], false)
+		return clickhouseQueryCmd.RunE(cmd, args)
 	},
 }
 
@@ -44,6 +45,8 @@ func init() {
 	clickhouseCmd.AddCommand(clickhouseListDatasourcesCmd)
 	clickhouseCmd.AddCommand(clickhouseQueryCmd)
 	clickhouseCmd.AddCommand(clickhouseQueryRawCmd)
+
+	Skip(operations.ClickHouseQueryRaw, "panda clickhouse query-raw renders clickhouse.query as columns and rows, so no command runs this duplicate of it")
 
 	clickhouseQueryCmd.ValidArgsFunction = completeDatasourceNames("clickhouse")
 	clickhouseQueryRawCmd.ValidArgsFunction = completeDatasourceNames("clickhouse")
@@ -62,10 +65,12 @@ var clickhouseListDatasourcesCmd = &cobra.Command{
 	},
 }
 
-var clickhouseQueryCmd = &cobra.Command{
+var clickhouseQueryCmd = clickHouseCommand(&cobra.Command{
 	Use:   "query <datasource> <sql>",
 	Short: "Execute a SQL query",
-	Long: `Execute a SQL query against a ClickHouse datasource.
+	Long: `Execute a SQL query against a ClickHouse datasource and print the rows
+in the format ClickHouse answers in: tab-separated with a header line, unless
+the SQL names another FORMAT.
 
 Datasource names come from 'panda datasources' or 'panda clickhouse list-datasources'.
 Read 'panda datasets <name>' for a dataset's query syntax rules, use
@@ -74,46 +79,35 @@ Read 'panda datasets <name>' for a dataset's query syntax rules, use
 
 Examples:
   panda clickhouse query <datasource> "SHOW DATABASES"
+  panda clickhouse query <datasource> "SELECT 1 FORMAT JSONEachRow"
   panda clickhouse query-raw <datasource> "SELECT 1"`,
 	Args: cobra.ExactArgs(2),
-	RunE: func(cmd *cobra.Command, args []string) error {
-		return runClickHouseOperation(cmd, "clickhouse.query", args[0], args[1], false)
-	},
-}
+}, writeMedia)
 
-var clickhouseQueryRawCmd = &cobra.Command{
+var clickhouseQueryRawCmd = clickHouseCommand(&cobra.Command{
 	Use:   "query-raw <datasource> <sql>",
-	Short: "Execute a SQL query and return raw rows (always JSON)",
-	Long: `Execute a SQL query and return raw rows as JSON.
+	Short: "Execute a SQL query and print its rows as JSON columns and rows",
+	Long: `Execute a SQL query and print the rows as JSON: {"columns": [...], "rows": [[...]]}.
+When the SQL names a FORMAT other than the default, the rows are printed as
+ClickHouse answered. With --json the rows are printed as ClickHouse answered.
 
 Keep result sets bounded: aggregate in SQL or add a LIMIT when inspecting rows.
 For cross-source analysis, run separate bounded queries and combine them in a
 client-side step instead of dumping unbounded rows through shell JSON.`,
 	Args: cobra.ExactArgs(2),
-	RunE: func(cmd *cobra.Command, args []string) error {
-		return runClickHouseOperation(cmd, "clickhouse.query_raw", args[0], args[1], true)
-	},
-}
+}, printClickHouseTable)
 
-func runClickHouseOperation(cmd *cobra.Command, operationID, datasource, sql string, raw bool) error {
-	response, err := serverOperationRaw(commandContext(cmd), operationID, map[string]any{
-		"datasource": datasource,
-		"sql":        sql,
-	})
-	if err != nil {
-		return wrapClickHouseError(err)
+func clickHouseCommand(cmd *cobra.Command, render func(operations.Media) error) *cobra.Command {
+	adapt(cmd, operations.ClickHouseQuery, func(args []string) (operations.ClickHouseQueryArgs, error) {
+		return operations.ClickHouseQueryArgs{Datasource: args[0], SQL: args[1]}, nil
+	}, render)
+
+	run := cmd.RunE
+	cmd.RunE = func(cmd *cobra.Command, args []string) error {
+		return wrapClickHouseError(run(cmd, args))
 	}
 
-	if raw {
-		return printClickHouseJSON(response.Body, true)
-	}
-
-	if isJSON() {
-		return printClickHouseJSON(response.Body, false)
-	}
-
-	fmt.Print(string(response.Body))
-	return nil
+	return cmd
 }
 
 const clickHouseUnknownTableHint = "ClickHouse could not find that table. List real tables with 'panda schema <cluster>'."
@@ -136,58 +130,48 @@ func isUnknownClickHouseTableError(message string) bool {
 		strings.Contains(lower, "unknown_database")
 }
 
-func printClickHouseJSON(data []byte, raw bool) error {
-	columns, rows, err := parseClickHouseTSV(data)
+func printClickHouseTable(media operations.Media) error {
+	if media.Header.Get(operations.ClickHouseFormatHeader) != operations.ClickHouseDefaultFormat {
+		return writeMedia(media)
+	}
+
+	data, err := io.ReadAll(media.Body)
 	if err != nil {
-		return fmt.Errorf("parsing ClickHouse TSV response: %w", err)
+		return err
 	}
 
-	if raw {
-		matrix := make([][]string, 0, len(rows))
-		matrix = append(matrix, rows...)
+	columns, rows := parseTabSeparated(data)
 
-		return printJSON(map[string]any{
-			"columns": columns,
-			"rows":    matrix,
-		})
-	}
-
-	items := make([]map[string]string, 0, len(rows))
-	for _, row := range rows {
-		item := make(map[string]string, len(columns))
-		for idx, column := range columns {
-			if idx < len(row) {
-				item[column] = row[idx]
-			}
-		}
-
-		items = append(items, item)
-	}
-
-	return printJSON(map[string]any{
-		"columns": columns,
-		"rows":    items,
-	})
+	return printJSON(map[string]any{"columns": columns, "rows": rows})
 }
 
-func parseClickHouseTSV(data []byte) ([]string, [][]string, error) {
-	trimmed := bytes.TrimSpace(data)
-	if len(trimmed) == 0 {
-		return nil, nil, nil
+func parseTabSeparated(data []byte) ([]any, [][]any) {
+	lines := strings.Split(strings.TrimSuffix(string(data), "\n"), "\n")
+	if lines[0] == "" {
+		return []any{}, [][]any{}
 	}
 
-	reader := csv.NewReader(bytes.NewReader(trimmed))
-	reader.Comma = '\t'
-	reader.FieldsPerRecord = -1
-	reader.LazyQuotes = true
-
-	records, err := reader.ReadAll()
-	if err != nil {
-		return nil, nil, err
-	}
-	if len(records) == 0 {
-		return nil, nil, nil
+	rows := make([][]any, 0, len(lines)-1)
+	for _, line := range lines[1:] {
+		rows = append(rows, unescapeFields(line))
 	}
 
-	return records[0], records[1:], nil
+	return unescapeFields(lines[0]), rows
+}
+
+var tabSeparatedEscapes = strings.NewReplacer(
+	`\\`, `\`, `\t`, "\t", `\n`, "\n", `\r`, "\r", `\0`, "\x00", `\b`, "\b", `\f`, "\f", `\'`, "'",
+)
+
+func unescapeFields(line string) []any {
+	fields := strings.Split(line, "\t")
+	values := make([]any, len(fields))
+
+	for i, field := range fields {
+		if field != `\N` {
+			values[i] = tabSeparatedEscapes.Replace(field)
+		}
+	}
+
+	return values
 }

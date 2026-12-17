@@ -26,6 +26,8 @@ type service struct {
 	serviceapi.Service
 	spec    string
 	skipped []string
+	typed   []typedOperation
+	types   *goTypes
 }
 
 func loadService(specPath string, cfg serviceConfig) (service, error) {
@@ -34,7 +36,11 @@ func loadService(specPath string, cfg serviceConfig) (service, error) {
 		return service{}, err
 	}
 
-	svc := service{Service: serviceapi.Service{Name: cfg.Name, Title: cfg.Title}, spec: cfg.Spec}
+	svc := service{
+		Service: serviceapi.Service{Name: cfg.Name, Title: cfg.Title},
+		spec:    cfg.Spec,
+		types:   &goTypes{prefix: goName(cfg.Name), decls: map[string]string{}},
+	}
 	seen := map[string]string{}
 	used := map[string]bool{}
 
@@ -71,13 +77,23 @@ func loadService(specPath string, cfg serviceConfig) (service, error) {
 				return service{}, fmt.Errorf("%s and %s both become %s; name one under commands in services.yaml", other, key, operation.ID)
 			}
 
+			if typedCfg, ok := cfg.Typed[key]; ok {
+				typed, err := buildTyped(&svc, typedCfg, operation, op)
+				if err != nil {
+					return service{}, fmt.Errorf("%s: %w", key, err)
+				}
+
+				svc.typed = append(svc.typed, typed)
+			}
+
 			used[key] = true
 			seen[operation.ID] = key
 			svc.Operations = append(svc.Operations, operation)
 		}
 	}
 
-	keys := slices.Concat(slices.Collect(maps.Keys(cfg.Exclude)), slices.Collect(maps.Keys(cfg.Commands)), slices.Collect(maps.Keys(cfg.Tables)))
+	keys := slices.Concat(slices.Collect(maps.Keys(cfg.Exclude)), slices.Collect(maps.Keys(cfg.Commands)),
+		slices.Collect(maps.Keys(cfg.Tables)), slices.Collect(maps.Keys(cfg.Typed)))
 	for _, key := range slices.Sorted(slices.Values(keys)) {
 		if !used[key] {
 			return service{}, fmt.Errorf("services.yaml names %s, which the spec does not have or skips", key)

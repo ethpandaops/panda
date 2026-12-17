@@ -67,10 +67,27 @@ services:
         columns: [id, title, state, policy]
     exclude:                         # leave an operation out, and say why
       <operationId>: why panda leaves it out
+    typed:                           # generate Go argument and result types
+      getSpammerList:
+        effect: read                 # read or trigger; a POST, PUT or DELETE is a trigger
+        grant: spamoor               # the feature a connection's grant must hold
 ```
 
-Keys under `commands`, `tables` and `exclude` are operationIds, or
+Keys under `commands`, `tables`, `exclude` and `typed` are operationIds, or
 `METHOD /path` for an operation without one.
+
+## Typed operations
+
+An operation listed under `typed` becomes an `operations.Operation[A, R]` in
+`<service>_gen.go`. `A` holds the network and the spec's parameters, with the
+same names, types, descriptions and enums an untyped operation takes. `R` comes
+from the JSON schema of the success response, with a Go type per named schema,
+such as `SpamoorSpammerListEntry`. The executor relays the request and decodes
+the answer into `R`, so an answer that is not JSON or does not fit fails with
+502 instead of passing through. Its effect and grant come from `services.yaml`,
+not from the HTTP method. A typed operation needs a JSON success response;
+every other operation keeps its untyped binding, which returns what the service
+answered.
 
 ## Updating a spec
 

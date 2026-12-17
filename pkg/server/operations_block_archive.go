@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -43,7 +44,7 @@ func (s *service) blockArchiveBindings() []operations.Binding {
 		bindHandler(operations.BlockArchiveGetBaseURL, func(w http.ResponseWriter, _ *http.Request) {
 			s.handleBlockArchiveBaseURL(w)
 		}),
-		bindHandler(operations.BlockArchiveDownloadSSZ, s.handleBlockArchiveDownloadSSZ),
+		operations.Bind(operations.BlockArchiveDownloadSSZ, s.blockArchiveDownloadSSZ),
 		bindHandler(operations.BlockArchiveGetBlockJSON, s.handleBlockArchiveBlockJSON),
 		bindHandler(operations.BlockArchiveLink, s.handleBlockArchiveLink),
 	}
@@ -126,27 +127,20 @@ func (s *service) handleBlockArchiveBaseURL(w http.ResponseWriter) {
 	})
 }
 
-func (s *service) handleBlockArchiveDownloadSSZ(w http.ResponseWriter, r *http.Request) {
-	req, err := decodeOperationRequest(r)
+func (s *service) blockArchiveDownloadSSZ(ctx context.Context, args operations.BlockArchiveDownloadSSZArgs) (operations.Media, error) {
+	baseURL, status, err := s.blockArchiveBaseURL()
 	if err != nil {
-		writeAPIError(w, http.StatusBadRequest, err.Error())
-		return
+		return operations.Media{}, operations.NewError(status, err.Error())
 	}
 
-	baseURL, network, slot, blockRoot, status, err := s.blockArchiveParams(req.Args)
+	path := fmt.Sprintf("/%s/%d/%s.ssz", args.Network, args.Slot, strings.ToLower(args.BlockRoot))
+
+	body, _, status, err := s.blockArchiveGetRaw(ctx, baseURL, path, blockArchiveMaxBlockSize)
 	if err != nil {
-		writeAPIError(w, status, err.Error())
-		return
+		return operations.Media{}, operations.NewError(status, err.Error())
 	}
 
-	path := fmt.Sprintf("/%s/%d/%s.ssz", network, slot, blockRoot)
-	body, _, status, err := s.blockArchiveGetRaw(r.Context(), baseURL, path, blockArchiveMaxBlockSize)
-	if err != nil {
-		writeAPIError(w, status, err.Error())
-		return
-	}
-
-	writePassthroughResponse(w, http.StatusOK, "application/octet-stream", body)
+	return operations.Media{ContentType: "application/octet-stream", Body: bytes.NewReader(body)}, nil
 }
 
 func (s *service) handleBlockArchiveBlockJSON(w http.ResponseWriter, r *http.Request) {

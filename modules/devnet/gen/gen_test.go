@@ -1,6 +1,7 @@
 package main
 
 import (
+	"go/format"
 	"os"
 	"path/filepath"
 	"testing"
@@ -219,6 +220,56 @@ func TestServicesYAMLMustMatchTheSpec(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := loadTestService(t, tc.cfg)
+			assert.ErrorContains(t, err, tc.want)
+		})
+	}
+}
+
+func TestTypedOperationsGetGoTypesFromTheSpecAndTheirEffectFromServicesYAML(t *testing.T) {
+	svc, err := loadTestService(t, serviceConfig{
+		Commands: map[string]string{"GET /api/v1/logs/{since}": "get-logs"},
+		Typed:    map[string]typedConfig{"getTestRuns": {Effect: "read", Grant: "assertoor"}},
+	})
+	require.NoError(t, err)
+	require.Len(t, svc.typed, 1)
+
+	typed := svc.typed[0]
+	assert.Equal(t, "svc.get_test_runs", typed.spec.ID)
+	assert.Equal(t, "SvcGetTestRuns", typed.value)
+	assert.Equal(t, "SvcGetTestRunsResult", typed.result)
+
+	source, err := format.Source([]byte("package devnet\n" + typedSource(svc)))
+	require.NoError(t, err, "the typed source must be valid Go:\n%s", typedSource(svc))
+
+	for _, want := range []string{
+		"type SvcGetTestRunsResult struct {\n\tData   []SvcTestRun `json:\"data\"`\n\tStatus string       `json:\"status\"`\n}",
+		"type SvcTestRun struct {\n\tName      string           `json:\"name\"`\n\tRunID     int64            `json:\"run_id\"`",
+		"\tTasks     []map[string]any `json:\"tasks\"`",
+		"type SvcGetTestRunsArgs struct {\n\tNetwork string  `json:\"network\" required:\"true\"",
+		"\tTestID  *string `json:\"test_id,omitempty\" description:\"Only this test\"`",
+		"var SvcGetTestRuns = &operations.Operation[SvcGetTestRunsArgs, SvcGetTestRunsResult]{Definition: operations.Definition{",
+		"\tEffect:  operations.Read,\n\tNeeds:   operations.NeedsFeature(\"assertoor\"),\n\tAgent:   true,",
+	} {
+		assert.Contains(t, string(source), want)
+	}
+}
+
+func TestTypedOverlayMustDeclareASafeEffectAndAGrant(t *testing.T) {
+	logs := map[string]string{"GET /api/v1/logs/{since}": "get-logs"}
+
+	for name, tc := range map[string]struct {
+		typed typedConfig
+		key   string
+		want  string
+	}{
+		"no effect":         {typedConfig{Grant: "svc"}, "getTestRuns", "must set its effect to read or trigger"},
+		"no grant":          {typedConfig{Effect: "read"}, "getTestRuns", "must name the feature its grant needs"},
+		"a write as a read": {typedConfig{Effect: "read", Grant: "svc"}, "postTestRunCancel", "declares it a read, but POST changes something"},
+		"no JSON result":    {typedConfig{Effect: "trigger", Grant: "svc"}, "postTestRunCancel", "needs a JSON success response"},
+		"not in the spec":   {typedConfig{Effect: "read", Grant: "svc"}, "getGone", "names getGone"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := loadTestService(t, serviceConfig{Commands: logs, Typed: map[string]typedConfig{tc.key: tc.typed}})
 			assert.ErrorContains(t, err, tc.want)
 		})
 	}
