@@ -63,6 +63,10 @@ func call[A, R any](ctx context.Context, op *operations.Operation[A, R], args A)
 
 	res.raw = data
 
+	if note := header.Get(operations.NoteHeader); note != "" {
+		fmt.Fprintln(os.Stderr, "note: "+note)
+	}
+
 	if media, ok := any(&res.value).(*operations.Media); ok {
 		*media = operations.Media{Status: status, ContentType: header.Get("Content-Type"), Header: header, Body: bytes.NewReader(data)}
 

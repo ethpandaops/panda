@@ -369,6 +369,24 @@ func TestCommandsRefuseAResultInAnOlderShape(t *testing.T) {
 	}
 }
 
+func TestCommandsShowTheNoteOfATriggerWhoseAnswerDidNotFit(t *testing.T) {
+	note := "workflows.dispatch ran, but its answer does not fit its result (the answer has no workflow_url); values the answer lacks are shown empty"
+	operationServer(t, map[string]operationAnswer{operations.WorkflowsDispatch.ID: {
+		contentType: "application/json",
+		header:      http.Header{operations.NoteHeader: {note}},
+		body:        `{"workflow_url":"","run_id":7}`,
+	}})
+
+	var out string
+
+	var err error
+
+	stderr := capture(t, &os.Stderr, func() { out, err = runCommand(t, "text", "workflow", "run", "deploy") })
+	require.NoError(t, err)
+	assert.Contains(t, stderr, note)
+	assert.Contains(t, out, "7")
+}
+
 func TestDoraValidatorCallsDoraGetValidator(t *testing.T) {
 	calls := operationServer(t, map[string]operationAnswer{
 		operations.DoraGetValidator.ID: {contentType: "application/json", body: doraValidatorJSON},

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"mime"
@@ -122,11 +123,18 @@ func execute[A, R any](ctx context.Context, relay Relay, svc serviceapi.Service,
 		return result, unreadable(fmt.Sprintf("%s answered %s with %q, not JSON", svc.Name, spec.ID, media.ContentType))
 	}
 
-	if result, err = operations.DecodeResult[R](data); err != nil {
+	if effect == operations.Trigger {
+		result, err = operations.DecodeTriggerResult[R](spec.ID, data)
+	} else {
+		result, err = operations.DecodeResult[R](data)
+	}
+
+	var unread *operations.Unread
+	if err != nil && !errors.As(err, &unread) {
 		return result, unreadable(fmt.Sprintf("%s answered %s with JSON panda cannot read: %v", svc.Name, spec.ID, err))
 	}
 
-	return result, nil
+	return result, err
 }
 
 // Operations returns every generated service operation in spec order.

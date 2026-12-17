@@ -287,10 +287,15 @@ func TestWorkflowOperationsDecodeTheRecordedProxyAnswers(t *testing.T) {
 func TestWorkflowsDispatchSaysTheWorkflowRanWhenTheProxyAnswerCannotBeRead(t *testing.T) {
 	t.Parallel()
 
-	unreadable := strings.Replace(string(recorded(t, "proxy_workflows_dispatch.json")), `"workflow_url"`, `"workflowUrl"`, 1)
-	svc := proxyAnswerService(t, proxyAnswers{"/workflows/dispatch": unreadable})
+	renamed := strings.Replace(string(recorded(t, "proxy_workflows_dispatch.json")), `"workflow_url"`, `"workflowUrl"`, 1)
+	svc := proxyAnswerService(t, proxyAnswers{"/workflows/dispatch": renamed})
 
-	_, _, err := executeAsOperator(t, svc, operations.WorkflowsDispatch.ID, map[string]any{"workflow": "ci"})
+	media, _, err := executeAsOperator(t, svc, operations.WorkflowsDispatch.ID, map[string]any{"workflow": "ci"})
+	require.NoError(t, err, "the workflow ran, so an answer missing a field is still a result")
+	assert.Contains(t, media.Header.Get(operations.NoteHeader), "workflows.dispatch ran, but its answer does not fit its result")
+
+	svc = proxyAnswerService(t, proxyAnswers{"/workflows/dispatch": `"dispatched"`})
+	_, _, err = executeAsOperator(t, svc, operations.WorkflowsDispatch.ID, map[string]any{"workflow": "ci"})
 
 	var failed *operations.Error
 	require.True(t, errors.As(err, &failed), "%v", err)

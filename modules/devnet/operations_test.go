@@ -153,7 +153,7 @@ type cancelResult struct {
 	Status *string `json:"status,omitempty"`
 }
 
-func TestATypedTriggerThatRanSaysSoWhenItsAnswerDoesNotFit(t *testing.T) {
+func TestATypedTriggerThatRanReturnsWhatItCanReadOfItsAnswer(t *testing.T) {
 	t.Parallel()
 
 	trigger := &operations.Operation[cancelArgs, cancelResult]{Definition: operations.Definition{
@@ -165,7 +165,7 @@ func TestATypedTriggerThatRanSaysSoWhenItsAnswerDoesNotFit(t *testing.T) {
 		{Name: "run_id", Wire: "run_id", In: serviceapi.InPath, Type: "string", Required: true},
 	}}
 
-	run := func(op *operations.Operation[cancelArgs, cancelResult], answer string) (*operations.Error, int) {
+	run := func(op *operations.Operation[cancelArgs, cancelResult], answer string) (operations.Media, string, *operations.Error, int) {
 		sent := 0
 		binding := typed(op).bind(serviceapi.Service{Name: "svc"}, spec, func(context.Context, string, string, serviceapi.Request) (operations.Media, error) {
 			sent++
@@ -176,28 +176,40 @@ func TestATypedTriggerThatRanSaysSoWhenItsAnswerDoesNotFit(t *testing.T) {
 		registry, err := operations.NewRegistry([]operations.Definition{op.Definition}, []operations.Binding{binding})
 		require.NoError(t, err)
 
-		_, err = registry.Execute(context.Background(), op.ID, operations.Body(`{"args":{"network":"devnet-a","run_id":"7"}}`))
+		media, err := registry.Execute(context.Background(), op.ID, operations.Body(`{"args":{"network":"devnet-a","run_id":"7"}}`))
 
 		var failed *operations.Error
 		if err != nil {
 			require.ErrorAs(t, err, &failed)
+
+			return media, "", failed, sent
 		}
 
-		return failed, sent
+		body, err := io.ReadAll(media.Body)
+		require.NoError(t, err)
+
+		return media, string(body), nil, sent
 	}
 
-	failed, sent := run(trigger, `{"status":"cancelled"}`)
-	require.NotNil(t, failed, "an answer without the required run_id does not fit")
-	assert.Equal(t, http.StatusBadGateway, failed.Status)
+	media, body, failed, sent := run(trigger, `{"status":"cancelled"}`)
+	require.Nil(t, failed, "the trigger ran, so an answer without the required run_id is still its result")
 	assert.Equal(t, 1, sent)
+	assert.JSONEq(t, `{"run_id":"","status":"cancelled"}`, body)
+	assert.Contains(t, media.Header.Get(operations.NoteHeader), "svc.cancel_run ran, but its answer does not fit its result")
 
-	asRead, _ := run(read, `{"status":"cancelled"}`)
-	require.NotNil(t, asRead)
-	assert.Contains(t, failed.Error(), asRead.Error(), "the trigger's error carries the reason a read gives")
-	assert.NotEqual(t, asRead.Error(), failed.Error(), "and adds that the request was sent and accepted")
+	_, _, asRead, _ := run(read, `{"status":"cancelled"}`)
+	require.NotNil(t, asRead, "a read refuses the same answer")
+	assert.Equal(t, http.StatusBadGateway, asRead.Status)
 
-	failed, _ = run(trigger, `{"run_id":"7","status":"cancelled"}`)
-	assert.Nil(t, failed)
+	_, _, failed, _ = run(trigger, `["not", "an", "object"]`)
+	require.NotNil(t, failed, "an answer that is not even an object is a failure")
+	assert.Equal(t, http.StatusBadGateway, failed.Status)
+	assert.Contains(t, failed.Error(), "svc.cancel_run ran: svc accepted the request")
+
+	media, body, failed, _ = run(trigger, `{"run_id":"7","status":"cancelled"}`)
+	require.Nil(t, failed)
+	assert.JSONEq(t, `{"run_id":"7","status":"cancelled"}`, body)
+	assert.Empty(t, media.Header.Get(operations.NoteHeader))
 }
 
 func TestATypedOperationWithoutAJSONResultPassesTheAnswerThrough(t *testing.T) {

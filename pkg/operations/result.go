@@ -37,6 +37,38 @@ func DecodeResult[R any](data []byte) (R, error) {
 	return result, nil
 }
 
+// NoteHeader carries a note about a result, such as a trigger answer that did
+// not fit the operation's result type, next to the result.
+const NoteHeader = "X-Panda-Note"
+
+// Unread is returned with the result of a trigger that ran but whose answer
+// does not fit R. Bind returns that result with Note in NoteHeader, because
+// reporting a failure would invite running the trigger again.
+type Unread struct{ Note string }
+
+func (u *Unread) Error() string { return u.Note }
+
+// DecodeTriggerResult decodes the answer to trigger id, which has already run.
+// An answer DecodeResult refuses that still decodes into R as plain JSON is the
+// result, returned with an *Unread that says why it does not fit.
+func DecodeTriggerResult[R any](id string, data []byte) (R, error) {
+	result, err := DecodeResult[R](data)
+	if err == nil {
+		return result, nil
+	}
+
+	var plain R
+
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.UseNumber()
+
+	if decoder.Decode(&plain) != nil {
+		return result, err
+	}
+
+	return plain, &Unread{Note: fmt.Sprintf("%s ran, but its answer does not fit its result (%v); values the answer lacks are shown empty", id, err)}
+}
+
 func fits(data json.RawMessage, t reflect.Type, where string, requiredField bool) error {
 	for t.Kind() == reflect.Pointer {
 		t = t.Elem()
