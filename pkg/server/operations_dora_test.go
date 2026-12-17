@@ -1,143 +1,102 @@
 package server
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"io"
 	"net/http"
-	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/ethpandaops/cartographoor/pkg/discovery"
 	"github.com/sirupsen/logrus"
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 
 	"github.com/ethpandaops/panda/pkg/operations"
 )
 
-func TestDoraNetworkOverviewUsesNativeOverviewEndpoint(t *testing.T) {
+func TestDoraLinksAreExplorerURLs(t *testing.T) {
 	t.Parallel()
 
-	doraServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/api/v1/network/overview":
-			_, _ = w.Write([]byte(`{"status":"OK","data":{
-				"is_synced":true,
-				"current_slot":3210,
-				"current_epoch":200,
-				"finalized_epoch":198,
-				"epochs_since_finality":2,
-				"finalizing":true,
-				"active_validator_count":10,
-				"total_validator_count":12,
-				"pending_validator_count":1,
-				"exited_validator_count":1,
-				"data_quality_warnings":["vote aggregate likely incomplete"],
-				"participation":{"rate":null,"source":"attestation_index","complete":false},
-				"current_state":{"current_slot":3211,"current_epoch":200,"slots_per_epoch":16},
-				"metadata":{"slots_per_epoch":16}
-			}}`))
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	t.Cleanup(doraServer.Close)
+	svc := newDoraOperationService(http.DefaultClient, "https://dora.testnet.example/")
+	pubkey := "0x" + strings.Repeat("ab", 48)
+	root := "0x" + strings.Repeat("cd", 32)
 
-	svc := newDoraOperationService(doraServer.Client(), doraServer.URL)
-	rec := httptest.NewRecorder()
-
-	handled := serveAsOperator(svc, "dora.get_network_overview", rec, newDoraOpRequest(t, "testnet"))
-	require.True(t, handled)
-	require.Equal(t, http.StatusOK, rec.Code)
-
-	var response operations.Response
-	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &response))
-
-	data, ok := response.Data.(map[string]any)
-	require.True(t, ok)
-	assert.Equal(t, float64(200), data["current_epoch"])
-	assert.Equal(t, float64(3210), data["current_slot"])
-	assert.Equal(t, float64(198), data["finalized_epoch"])
-	assert.Equal(t, float64(3200), data["current_epoch_start_slot"])
-	assert.Equal(t, float64(3168), data["finalized_epoch_start_slot"])
-	assert.Equal(t, float64(2), data["epochs_since_finality"])
-	assert.Equal(t, true, data["finalizing"])
-	assert.NotContains(t, data, "finalized")
-	assert.Equal(t, true, data["is_synced"])
-	assert.Equal(t, float64(10), data["active_validator_count"])
-	assert.NotEmpty(t, data["data_quality_warnings"])
-
-	participation, ok := data["participation"].(map[string]any)
-	require.True(t, ok)
-	assert.Nil(t, participation["rate"])
-	assert.Equal(t, false, participation["complete"])
+	for _, tc := range []struct {
+		id   string
+		args map[string]any
+		url  string
+	}{
+		{operations.DoraLinkValidator.ID, map[string]any{"index_or_pubkey": "12345"}, "https://dora.testnet.example/validator/12345"},
+		{operations.DoraLinkValidator.ID, map[string]any{"index_or_pubkey": pubkey}, "https://dora.testnet.example/validator/" + pubkey},
+		{operations.DoraLinkSlot.ID, map[string]any{"slot_or_hash": "1000000"}, "https://dora.testnet.example/slot/1000000"},
+		{operations.DoraLinkSlot.ID, map[string]any{"slot_or_hash": root}, "https://dora.testnet.example/slot/" + root},
+		{operations.DoraLinkEpoch.ID, map[string]any{"epoch": "100"}, "https://dora.testnet.example/epoch/100"},
+		{operations.DoraLinkAddress.ID, map[string]any{"address": "0x" + strings.Repeat("ef", 20)}, "https://dora.testnet.example/address/0x" + strings.Repeat("ef", 20)},
+		{operations.DoraLinkBlock.ID, map[string]any{"number_or_hash": "23000000"}, "https://dora.testnet.example/block/23000000"},
+	} {
+		tc.args["network"] = "testnet"
+		link := executeTyped[operations.Link](t, svc, tc.id, tc.args)
+		assert.Equal(t, tc.url, link.URL, tc.id)
+	}
 }
 
-func TestDoraNetworkOverviewRejectsLegacyOverviewShape(t *testing.T) {
+func TestDoraOperationsRefuseMalformedIdentifiersBeforeCallingDora(t *testing.T) {
 	t.Parallel()
 
-	doraServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/api/v1/network/overview":
-			_, _ = w.Write([]byte(`{"status":"OK","data":{"network_info":{"network_name":"testnet"},"current_state":{"current_slot":3210,"current_epoch":100,"slots_per_epoch":32},"checkpoints":{"finalized_epoch":98},"is_synced":true}}`))
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	t.Cleanup(doraServer.Close)
+	transport := &recordingTransport{body: `{}`, contentType: "application/json"}
+	svc := newDoraOperationService(&http.Client{Transport: transport}, "https://dora.testnet.example")
 
-	svc := newDoraOperationService(doraServer.Client(), doraServer.URL)
-	rec := httptest.NewRecorder()
+	for _, tc := range []struct {
+		id   string
+		args map[string]any
+	}{
+		{operations.DoraGetSlot.ID, map[string]any{"slot_or_hash": "abc/def?x=1"}},
+		{operations.DoraGetSlot.ID, map[string]any{"slot_or_hash": "0x1234"}},
+		{operations.DoraGetEpoch.ID, map[string]any{"epoch": "-1"}},
+		{operations.DoraGetValidators.ID, map[string]any{"status": "active_ongoing&limit=5000"}},
+		{operations.DoraLinkEpoch.ID, map[string]any{"epoch": "latest"}},
+		{operations.DoraLinkAddress.ID, map[string]any{"address": "0x12"}},
+		{operations.DoraLinkBlock.ID, map[string]any{"number_or_hash": "../validators"}},
+		{operations.DoraLinkValidator.ID, map[string]any{"index_or_pubkey": "0x12"}},
+	} {
+		tc.args["network"] = "testnet"
+		_, _, err := executeAsOperator(t, svc, tc.id, tc.args)
+		assert.Equal(t, http.StatusBadRequest, resultStatus(operations.Media{}, err), "%s %v", tc.id, tc.args)
+	}
 
-	handled := serveAsOperator(svc, "dora.get_network_overview", rec, newDoraOpRequest(t, "testnet"))
-	require.True(t, handled)
-	assert.Equal(t, http.StatusBadGateway, rec.Code)
+	assert.Zero(t, transport.calls)
 }
 
-func TestDoraNetworkOverviewRejectsDoraErrorEnvelope(t *testing.T) {
+func TestDoraOperationsRefuseADoraErrorStatus(t *testing.T) {
 	t.Parallel()
 
-	doraServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/api/v1/network/overview":
-			_, _ = w.Write([]byte(`{"status":"ERROR: upstream index unavailable","data":null}`))
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	t.Cleanup(doraServer.Close)
+	transport := &recordingTransport{body: `{"status":"ERROR: upstream index unavailable","data":null}`, contentType: "application/json"}
+	svc := newDoraOperationService(&http.Client{Transport: transport}, "https://dora.testnet.example")
 
-	svc := newDoraOperationService(doraServer.Client(), doraServer.URL)
-	rec := httptest.NewRecorder()
-
-	handled := serveAsOperator(svc, "dora.get_network_overview", rec, newDoraOpRequest(t, "testnet"))
-	require.True(t, handled)
-	assert.Equal(t, http.StatusBadGateway, rec.Code)
-	assert.Contains(t, rec.Body.String(), "dora API error")
+	_, _, err := executeAsOperator(t, svc, operations.DoraGetNetworkOverview.ID, map[string]any{"network": "testnet"})
+	assert.Equal(t, http.StatusBadGateway, resultStatus(operations.Media{}, err))
+	assert.Contains(t, err.Error(), "dora API error: ERROR: upstream index unavailable")
 }
 
-func TestDoraDataPassthroughEscapesIdentifier(t *testing.T) {
+func TestDoraListNetworksListsNetworksWithDoraByName(t *testing.T) {
 	t.Parallel()
 
-	doraServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		assert.Equal(t, "/api/v1/slot/abc%2Fdef%3Fx=1", r.URL.EscapedPath())
-		assert.Empty(t, r.URL.RawQuery)
-		_, _ = w.Write([]byte(`{"status":"OK","data":{"slot":"escaped"}}`))
-	}))
-	t.Cleanup(doraServer.Close)
+	svc := newDoraOperationService(http.DefaultClient, "https://dora.testnet.example")
+	svc.cartographoorClient = doraOperationCartographoor{networks: map[string]discovery.Network{
+		"zeta":  {ServiceURLs: &discovery.ServiceURLs{Dora: "https://dora.zeta.example"}},
+		"alpha": {ServiceURLs: &discovery.ServiceURLs{Dora: "https://dora.alpha.example"}},
+		"bare":  {ServiceURLs: &discovery.ServiceURLs{Forky: "https://forky.bare.example"}},
+		"none":  {},
+	}}
 
-	svc := newDoraOperationService(doraServer.Client(), doraServer.URL)
-	rec := httptest.NewRecorder()
+	assert.Equal(t, operations.ServiceNetworks{Networks: []operations.ServiceNetwork{
+		{Name: "alpha", URL: "https://dora.alpha.example"},
+		{Name: "zeta", URL: "https://dora.zeta.example"},
+	}}, executeTyped[operations.ServiceNetworks](t, svc, operations.DoraListNetworks.ID, map[string]any{}))
 
-	handled := serveAsOperator(svc, "dora.get_slot", rec, newDoraOpRequestWithArgs(t, map[string]any{
-		"network":      "testnet",
-		"slot_or_hash": "abc/def?x=1",
-	}))
-	require.True(t, handled)
-	assert.Equal(t, http.StatusOK, rec.Code)
-	assert.Contains(t, rec.Body.String(), `"slot":"escaped"`)
+	_, _, err := executeAsOperator(t, svc, operations.DoraGetSlot.ID, map[string]any{"network": "bare", "slot_or_hash": "1"})
+	assert.Equal(t, http.StatusNotFound, resultStatus(operations.Media{}, err))
+	assert.Contains(t, err.Error(), `unknown network "bare". Available: [alpha zeta]`)
 }
 
 func newDoraOperationService(httpClient *http.Client, doraURL string) *service {
@@ -159,28 +118,6 @@ func newDoraOperationService(httpClient *http.Client, doraURL string) *service {
 			},
 		},
 	}
-}
-
-func newDoraOpRequest(t *testing.T, network string) *http.Request {
-	t.Helper()
-
-	return newDoraOpRequestWithArgs(t, map[string]any{"network": network})
-}
-
-func newDoraOpRequestWithArgs(t *testing.T, args map[string]any) *http.Request {
-	t.Helper()
-
-	body, err := json.Marshal(operations.Request{Args: args})
-	require.NoError(t, err)
-
-	req := httptest.NewRequest(
-		http.MethodPost,
-		"/api/v1/runtime/operations/dora",
-		io.NopCloser(bytes.NewReader(body)),
-	)
-	req.Header.Set("Content-Type", "application/json")
-
-	return req
 }
 
 type doraOperationCartographoor struct {

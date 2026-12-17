@@ -97,6 +97,8 @@ func (u *parityUpstream) RoundTrip(req *http.Request) (*http.Response, error) {
 		payload = `{"status":"success","data":["up"]}`
 	case strings.HasSuffix(req.URL.Path, "/api/spammers"):
 		payload = `[{"id":1,"name":"parity","scenario":"eoatx","status":1,"created_at":"2026-01-01T00:00:00Z","is_group":false,"group_id":0}]`
+	case parityServiceAnswers[req.URL.Host] != nil:
+		payload = parityServiceAnswer(req.URL.Host, req.URL.Path, payload)
 	}
 
 	return &http.Response{StatusCode: http.StatusOK, Header: header, Body: io.NopCloser(strings.NewReader(payload)), Request: req}, nil
@@ -213,7 +215,7 @@ var parityFixedArgs = map[string]any{
 	"sql":             "SELECT 1",
 	"query":           "up",
 	"address":         "not-an-address",
-	"frame_id":        "frame-1",
+	"frame_id":        "0d2855c9-cf83-4b0a-9d83-041f25d39bd5",
 	"block_root":      "0x" + strings.Repeat("ab", 32),
 	"path":            "/eth/v1/node/version",
 	"method":          "eth_blockNumber",
@@ -232,14 +234,11 @@ var parityUncataloguedArgs = map[string]map[string]any{
 	"devnet.list_networks":          {},
 	"devnet.token":                  {"network": "devnet-a"},
 	"devnet.request":                {"network": "devnet-a", "service": "spamoor", "method": "POST", "path": "/api/spammer/1/start", "body": map[string]any{"x": 1}},
-	"dora.get_base_url":             {"network": "testnet"},
 	"ethnode.beacon_post":           {"network": "testnet", "instance": "node-1", "path": "/eth/v1/beacon/pool/attestations", "body": []any{}},
 	"ethnode.list_datasources":      {},
 	"ethnode.web3_client_version":   {"network": "testnet", "instance": "node-1"},
 	"evm.faucet":                    {"network": "testnet", "address": "not-an-address"},
-	"forky.get_base_url":            {"network": "testnet"},
 	"prometheus.list_datasources":   {},
-	"tracoor.get_base_url":          {"network": "testnet"},
 }
 
 func paritySampleArgs(id string) map[string]any {
