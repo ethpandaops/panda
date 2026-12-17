@@ -1,0 +1,17 @@
+{
+  "source": "assertoor 9c7cca5 run locally against geth --dev 1.17.11 (no beacon node), 2026-12-17",
+  "args": {
+    "network": "local",
+    "run_id": "4"
+  },
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/test_run/4/status"
+  },
+  "status": 200,
+  "content_type": "application/json",
+  "body": {
+    "status": "OK",
+    "data": "success"
+  }
+}

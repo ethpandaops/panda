@@ -1,0 +1,14 @@
+{
+  "source": "spamoor e6bc9fb run locally against geth --dev, 2026-12-17",
+  "upstream_bug": "spamoor registers /api/audit-logs/{id} before /api/audit-logs/stats, so the stats path is read as an audit log id",
+  "args": {
+    "network": "hegota-devnet-0"
+  },
+  "request": {
+    "method": "GET",
+    "path": "/api/audit-logs/stats"
+  },
+  "status": 400,
+  "content_type": "text/plain; charset=utf-8",
+  "text": "Invalid audit log ID\n"
+}

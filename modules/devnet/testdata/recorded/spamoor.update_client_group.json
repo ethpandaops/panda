@@ -1,0 +1,24 @@
+{
+  "source": "spamoor e6bc9fb run locally against geth --dev 1.17.11, 2026-12-17",
+  "args": {
+    "network": "local",
+    "index": 0,
+    "groups": [
+      "default",
+      "geth"
+    ]
+  },
+  "request": {
+    "method": "PUT",
+    "path": "/api/client/0/group",
+    "body": {
+      "groups": [
+        "default",
+        "geth"
+      ]
+    }
+  },
+  "status": 200,
+  "content_type": "",
+  "text": ""
+}

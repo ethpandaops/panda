@@ -1,0 +1,36 @@
+{
+  "source": "upgradoor 359bae0 userapi handlers over its in-memory store and scheduler (test harness), 2026-12-17",
+  "args": {
+    "network": "hegota-devnet-0",
+    "client": "prysm",
+    "kind": "cl",
+    "hosts": [
+      "prysm-besu-1"
+    ],
+    "part": "image",
+    "image": "prysm/beacon-chain:v6.1.0-rc.1",
+    "reason": "release candidate"
+  },
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/actions/client-override",
+    "body": {
+      "client": "prysm",
+      "hosts": [
+        "prysm-besu-1"
+      ],
+      "image": "prysm/beacon-chain:v6.1.0-rc.1",
+      "kind": "cl",
+      "part": "image",
+      "reason": "release candidate"
+    }
+  },
+  "status": 200,
+  "content_type": "application/json; charset=utf-8",
+  "body": {
+    "message": "sent to 1 of 1 hosts: each agent decides, and its container follows under the host's next lease",
+    "hosts": [
+      "prysm-besu-1"
+    ]
+  }
+}

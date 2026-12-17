@@ -221,6 +221,10 @@ func strictDecode(data []byte, v any) error {
 	return decoder.Decode(v)
 }
 
+// Credential is a result that carries a credential, such as a bearer token.
+// Transports tell caches not to store it.
+type Credential interface{ Credential() }
+
 func encodeResult[R any](result R) (Media, error) {
 	if media, ok := any(result).(Media); ok {
 		return media, nil
@@ -231,7 +235,12 @@ func encodeResult[R any](result R) (Media, error) {
 		return Media{}, fmt.Errorf("encoding result: %w", err)
 	}
 
-	return Media{ContentType: "application/json", Body: bytes.NewReader(data)}, nil
+	media := Media{ContentType: "application/json", Body: bytes.NewReader(data)}
+	if _, ok := any(result).(Credential); ok {
+		media.Header = http.Header{"Cache-Control": []string{"no-store"}}
+	}
+
+	return media, nil
 }
 
 func errorBody(message string) []byte {

@@ -1,0 +1,83 @@
+{
+  "source": "upgradoor 359bae0 userapi handlers over its in-memory store and scheduler (test harness), 2026-12-17",
+  "args": {
+    "network": "hegota-devnet-0",
+    "window": 600
+  },
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/slots",
+    "query": {
+      "window": [
+        "600"
+      ]
+    }
+  },
+  "status": 200,
+  "content_type": "application/json; charset=utf-8",
+  "body": {
+    "firstSlot": 7151,
+    "firstTime": "2026-11-14T11:50:12Z",
+    "slotMs": 12000,
+    "slotsPerEpoch": 32,
+    "bucketSlots": 1,
+    "minParticipationPercent": 90,
+    "epochSeconds": 384,
+    "recorded": [
+      1,
+      1,
+      1
+    ],
+    "missed": [
+      0,
+      0,
+      0
+    ],
+    "assigned": [
+      9,
+      9,
+      9
+    ],
+    "included": [
+      9,
+      9,
+      9
+    ],
+    "outages": [
+      {
+        "hosts": 1,
+        "names": [
+          "lighthouse-geth-1"
+        ],
+        "from": "2026-11-14T11:40:00Z",
+        "to": "2026-11-14T12:00:17Z",
+        "fromStart": true,
+        "open": true,
+        "lease": "lease-lighthouse",
+        "work": "image",
+        "rollout": "r-lighthouse",
+        "missed": 0,
+        "assigned": 0,
+        "validators": 100
+      },
+      {
+        "hosts": 1,
+        "names": [
+          "teku-nethermind-1"
+        ],
+        "from": "2026-11-14T11:40:00Z",
+        "to": "2026-11-14T12:00:17Z",
+        "fromStart": true,
+        "open": true,
+        "lease": "lease-nethermind",
+        "work": "image",
+        "rollout": "r-nethermind",
+        "missed": 36,
+        "assigned": 36,
+        "validators": 100
+      }
+    ],
+    "outageHosts": 2,
+    "offSlots": 3
+  }
+}

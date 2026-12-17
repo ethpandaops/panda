@@ -47,6 +47,7 @@ func TestAgentResultReturnsTextWholeAndRefusesBinary(t *testing.T) {
 		{"text/tab-separated-values; charset=UTF-8", "slot\troot\n1\t0xab\n"},
 		{"application/x-ndjson; charset=UTF-8", "{\"a\":1}\n"},
 		{"text/csv; charset=UTF-8; header=present", "a,b\n1,2\n"},
+		{"application/x-yaml", "spammers:\n- id: 100\n"},
 	} {
 		res, status := agentResult("x.read", false, mediaOf(tc.contentType, tc.body), nil)
 		assert.False(t, res.IsError, tc.contentType)

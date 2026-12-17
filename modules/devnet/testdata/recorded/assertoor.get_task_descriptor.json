@@ -1,0 +1,14 @@
+{
+  "source": "assertoor 9c7cca5 on hegota-devnet-0, 2026-12-17",
+  "args": {
+    "network": "hegota-devnet-0",
+    "name": "sleep"
+  },
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/task_descriptor/sleep"
+  },
+  "status": 200,
+  "content_type": "text/plain; charset=utf-8",
+  "text": "{\"status\":\"OK\",\"data\":{\"name\":\"sleep\",\"description\":\"Sleeps for a specified duration.\",\"category\":\"utility\",\"configSchema\":{\"type\":\"object\",\"properties\":{\"duration\":{\"type\":\"object\",\"description\":\"Duration to sleep (e.g., '10s', '5m', '1h').\",\"properties\":{\"Duration\":{\"type\":\"integer\"}},\"propertyOrder\":[\"Duration\"],\"requireGroup\":\"A\"}},\"propertyOrder\":[\"duration\"]}}}\n"
+}

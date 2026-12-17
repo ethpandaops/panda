@@ -1,0 +1,33 @@
+{
+  "source": "spamoor e6bc9fb run locally against geth --dev 1.17.11, 2026-12-17",
+  "args": {
+    "network": "local",
+    "name": "contract fixture group",
+    "description": "group for the panda contract fixtures",
+    "throughput_mode": "shared",
+    "total_throughput": 4,
+    "total_count": 0,
+    "total_max_pending": 8,
+    "auto_restart_failed": true,
+    "auto_restart_cooldown": 120,
+    "config": "amount: 2\n"
+  },
+  "request": {
+    "method": "POST",
+    "path": "/api/spammer-group",
+    "body": {
+      "auto_restart_cooldown": 120,
+      "auto_restart_failed": true,
+      "config": "amount: 2\n",
+      "description": "group for the panda contract fixtures",
+      "name": "contract fixture group",
+      "throughput_mode": "shared",
+      "total_count": 0,
+      "total_max_pending": 8,
+      "total_throughput": 4
+    }
+  },
+  "status": 200,
+  "content_type": "application/json",
+  "body": 101
+}

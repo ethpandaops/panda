@@ -1,0 +1,28 @@
+{
+  "source": "upgradoor 359bae0 userapi handlers over its in-memory store and scheduler (test harness), 2026-12-17",
+  "args": {
+    "network": "hegota-devnet-0",
+    "hosts": [
+      "retired-1"
+    ],
+    "reason": "decommissioned"
+  },
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/actions/forget",
+    "body": {
+      "hosts": [
+        "retired-1"
+      ],
+      "reason": "decommissioned"
+    }
+  },
+  "status": 200,
+  "content_type": "application/json; charset=utf-8",
+  "body": {
+    "message": "1 host(s) forgotten",
+    "hosts": [
+      "retired-1"
+    ]
+  }
+}

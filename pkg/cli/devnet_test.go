@@ -5,11 +5,14 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/ethpandaops/panda/pkg/operations"
 )
 
 func TestDevnetRelayCommandsLiveUnderDevnets(t *testing.T) {
@@ -27,8 +30,8 @@ func TestDevnetRelayCommandsLiveUnderDevnets(t *testing.T) {
 
 func TestDevnetTokenPrintsOnlyTheToken(t *testing.T) {
 	var recorded recordedOperation
-	devnetOperationServer(t, `{"kind":"object","data":{"network":"devnet-a","token":"eyJ.minted.jwt",`+
-		`"user":"alice@example.com","expires_at":"2026-12-17T13:00:00Z"}}`, &recorded)
+	devnetOperationServer(t, `{"network":"devnet-a","token":"eyJ.minted.jwt",`+
+		`"user":"alice@example.com","expires_at":"2026-12-17T13:00:00Z"}`, &recorded)
 
 	assert.Equal(t, "eyJ.minted.jwt\n", runDevnetCommand(t, "devnets", "token", "devnet-a"))
 	assert.Equal(t, "/api/v1/operations/devnet.token", recorded.id)
@@ -47,8 +50,9 @@ func TestDevnetTokenFailsWithoutPrintingAToken(t *testing.T) {
 	}{
 		"refused":        {http.StatusForbidden, `{"error":"no proxy mints devnet tokens for you"}`},
 		"no such devnet": {http.StatusNotFound, `{"error":"no active devnet \"../evil\""}`},
-		"empty answer":   {http.StatusOK, `{"kind":"object","data":{"network":"devnet-a"}}`},
-		"blank token":    {http.StatusOK, `{"kind":"object","data":{"network":"devnet-a","token":"\n"}}`},
+		"empty answer":   {http.StatusOK, `{"network":"devnet-a"}`},
+		"blank token":    {http.StatusOK, `{"network":"devnet-a","token":"\n"}`},
+		"old envelope":   {http.StatusOK, `{"kind":"object","data":{"network":"devnet-a","token":"eyJ.minted.jwt"}}`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -61,7 +65,7 @@ func TestDevnetTokenFailsWithoutPrintingAToken(t *testing.T) {
 
 			var err error
 
-			out := captureStdout(t, func() { err = runDevnetToken(devnetTokenCmd, []string{"../evil"}) })
+			out := captureStdout(t, func() { err = devnetTokenCmd.RunE(devnetTokenCmd, []string{"../evil"}) })
 			require.Error(t, err)
 			assert.Empty(t, out)
 		})
@@ -70,7 +74,7 @@ func TestDevnetTokenFailsWithoutPrintingAToken(t *testing.T) {
 
 func TestDevnetTokenFailsWhenItCannotWriteTheToken(t *testing.T) {
 	var recorded recordedOperation
-	devnetOperationServer(t, `{"kind":"object","data":{"network":"devnet-a","token":"eyJ.minted.jwt"}}`, &recorded)
+	devnetOperationServer(t, `{"network":"devnet-a","token":"eyJ.minted.jwt"}`, &recorded)
 
 	closed, err := os.CreateTemp(t.TempDir(), "stdout")
 	require.NoError(t, err)
@@ -82,7 +86,7 @@ func TestDevnetTokenFailsWhenItCannotWriteTheToken(t *testing.T) {
 
 	for _, format := range []string{"text", "json"} {
 		outputFormat = format
-		assert.Error(t, runDevnetToken(devnetTokenCmd, []string{"devnet-a"}), format)
+		assert.Error(t, devnetTokenCmd.RunE(devnetTokenCmd, []string{"devnet-a"}), format)
 	}
 }
 
@@ -93,13 +97,55 @@ func TestDevnetRequestPayload(t *testing.T) {
 		assert.Equal(t, "/api/v1/operations/devnet.request", r.URL.Path)
 		body, err := io.ReadAll(r.Body)
 		assert.NoError(t, err)
-		assert.JSONEq(t, `{"args":{"network":"net","service":"spamoor","method":"POST","path":"/api/items","query":{"filter":"a=b"},"body":{"active":false}}}`, string(body))
+		assert.JSONEq(t, `{"args":{"network":"net","service":"spamoor","method":"POST","path":"/api/items","query":{"filter":"a=b"},"body":{"active":false,"count":18446744073709551615}}}`, string(body))
+		assert.Contains(t, string(body), `"count":18446744073709551615`, "a 64-bit integer in --data survives")
 		w.WriteHeader(http.StatusOK)
 	}))
 	defer srv.Close()
 	setClientConfig(t, srv.URL)
 	t.Cleanup(func() { devnetRequestData = ""; devnetRequestQuery = nil })
-	_, _, err := runPandaCommand(t, "devnets", "request", "net", "spamoor", "post", "/api/items", "--data", `{"active":false}`, "--query", "filter=a=b")
+	_, _, err := runPandaCommand(t, "devnets", "request", "net", "spamoor", "post", "/api/items", "--data", `{"active":false,"count":18446744073709551615}`, "--query", "filter=a=b")
 	require.NoError(t, err)
 	require.Equal(t, int32(1), requests.Load())
+}
+
+func TestDevnetServicesCallsDevnetListNetworks(t *testing.T) {
+	networks := `{"networks":[{"name":"hegota-devnet-0","services":{` +
+		`"upgradoor":{"url":"https://upgradoor.hegota-devnet-0.ethpandaops.io","relayed":false},` +
+		`"spamoor":{"url":"https://spamoor.hegota-devnet-0.ethpandaops.io","relayed":true}}}]}`
+	calls := operationServer(t, map[string]operationAnswer{
+		operations.DevnetListNetworks.ID: {contentType: "application/json", body: networks},
+	})
+
+	out, err := runCommand(t, "text", "devnets", "services")
+	require.NoError(t, err)
+	assert.Equal(t, []recordedOperation{{id: "devnet.list_networks", args: map[string]any{}}}, *calls)
+
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	require.Len(t, lines, 2)
+	assert.Regexp(t, `^hegota-devnet-0\s+spamoor\s+https://spamoor.hegota-devnet-0.ethpandaops.io\s+relayed$`, lines[0])
+	assert.Regexp(t, `^hegota-devnet-0\s+upgradoor\s+\S+\s+read-only \(not relayed for you\)$`, lines[1])
+
+	out, err = runCommand(t, "json", "devnets", "services")
+	require.NoError(t, err)
+	assert.JSONEq(t, networks, out)
+}
+
+func TestDevnetRequestPrintsTheServicesAnswer(t *testing.T) {
+	t.Cleanup(func() { devnetRequestData = ""; devnetRequestQuery = nil })
+
+	for _, tc := range []struct{ contentType, body, want string }{
+		{"application/json; charset=utf-8", `{"id":3}`, "{\n  \"id\": 3\n}\n"},
+		{"text/plain", "OK", "OK\n"},
+		{"application/yaml", "spammers:\n- id: 3\n", "spammers:\n- id: 3\n\n"},
+	} {
+		calls := operationServer(t, map[string]operationAnswer{operations.DevnetRequest.ID: {contentType: tc.contentType, body: tc.body}})
+
+		out, err := runCommand(t, "json", "devnets", "request", "devnet-a", "spamoor", "put", "/api/spammer/3", "--data", `{"count":3}`)
+		require.NoError(t, err)
+		assert.Equal(t, tc.want, out, tc.contentType)
+		assert.Equal(t, []recordedOperation{{id: "devnet.request", args: map[string]any{
+			"network": "devnet-a", "service": "spamoor", "method": "PUT", "path": "/api/spammer/3", "body": map[string]any{"count": float64(3)},
+		}}}, *calls)
+	}
 }

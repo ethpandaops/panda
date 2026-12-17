@@ -1,0 +1,91 @@
+{
+  "networks": {
+    "hegota-devnet-0": {
+      "name": "devnet-0",
+      "status": "active",
+      "serviceUrls": {
+        "faucet": "https://faucet.hegota-devnet-0.ethpandaops.io",
+        "jsonRpc": "https://rpc.hegota-devnet-0.ethpandaops.io",
+        "beaconRpc": "https://beacon.hegota-devnet-0.ethpandaops.io",
+        "forkmon": "https://forkmon.hegota-devnet-0.ethpandaops.io",
+        "assertoor": "https://assertoor.hegota-devnet-0.ethpandaops.io",
+        "dora": "https://dora.hegota-devnet-0.ethpandaops.io",
+        "checkpointSync": "https://checkpoint-sync.hegota-devnet-0.ethpandaops.io",
+        "devnetSpec": "https://github.com/ethpandaops/hegota-devnets/tree/master/network-configs/devnet-0/metadata",
+        "forky": "https://forky.hegota-devnet-0.ethpandaops.io",
+        "tracoor": "https://tracoor.hegota-devnet-0.ethpandaops.io",
+        "syncoor": "https://syncoor.hegota-devnet-0.ethpandaops.io",
+        "spamoor": "https://spamoor.hegota-devnet-0.ethpandaops.io",
+        "buildoor": "https://buildoor.hegota-devnet-0.ethpandaops.io",
+        "upgradoor": "https://upgradoor.hegota-devnet-0.ethpandaops.io"
+      }
+    },
+    "glamsterdam-devnet-8": {
+      "name": "devnet-8",
+      "status": "active",
+      "serviceUrls": {
+        "faucet": "https://faucet.glamsterdam-devnet-8.ethpandaops.io",
+        "jsonRpc": "https://rpc.glamsterdam-devnet-8.ethpandaops.io",
+        "beaconRpc": "https://beacon.glamsterdam-devnet-8.ethpandaops.io",
+        "assertoor": "https://assertoor.glamsterdam-devnet-8.ethpandaops.io",
+        "dora": "https://dora.glamsterdam-devnet-8.ethpandaops.io",
+        "checkpointSync": "https://checkpoint-sync.glamsterdam-devnet-8.ethpandaops.io",
+        "devnetSpec": "https://github.com/ethpandaops/glamsterdam-devnets/tree/master/network-configs/devnet-8/metadata",
+        "forky": "https://forky.glamsterdam-devnet-8.ethpandaops.io",
+        "syncoor": "https://syncoor.glamsterdam-devnet-8.ethpandaops.io",
+        "spamoor": "https://spamoor.glamsterdam-devnet-8.ethpandaops.io",
+        "buildoor": "https://buildoor.glamsterdam-devnet-8.ethpandaops.io"
+      }
+    },
+    "pilot-devnet-3": {
+      "name": "pilot-devnet-3",
+      "status": "active",
+      "serviceUrls": {
+        "faucet": "https://faucet.pilot-devnet-3.ethpandaops.io",
+        "jsonRpc": "https://rpc.pilot-devnet-3.ethpandaops.io",
+        "beaconRpc": "https://beacon.pilot-devnet-3.ethpandaops.io",
+        "forkmon": "https://forkmon.pilot-devnet-3.ethpandaops.io",
+        "assertoor": "https://assertoor.pilot-devnet-3.ethpandaops.io",
+        "dora": "https://dora.pilot-devnet-3.ethpandaops.io",
+        "checkpointSync": "https://checkpoint-sync.pilot-devnet-3.ethpandaops.io",
+        "forky": "https://forky.pilot-devnet-3.ethpandaops.io",
+        "tracoor": "https://tracoor.pilot-devnet-3.ethpandaops.io",
+        "syncoor": "https://syncoor.pilot-devnet-3.ethpandaops.io",
+        "spamoor": "https://spamoor.pilot-devnet-3.ethpandaops.io",
+        "buildoor": "https://buildoor.pilot-devnet-3.ethpandaops.io",
+        "upgradoor": "https://upgradoor.pilot-devnet-3.ethpandaops.io"
+      }
+    },
+    "mainnet": {
+      "name": "mainnet",
+      "status": "active",
+      "serviceUrls": {
+        "explorer": "https://etherscan.io",
+        "beaconExplorer": "https://beaconcha.in",
+        "forkmon": "https://forkmon.mainnet.ethpandaops.io",
+        "dora": "https://light-mainnet.beaconcha.in",
+        "ethstats": "https://ethstats.mainnet.ethpandaops.io",
+        "blobArchive": "https://blob-archive.mainnet.ethpandaops.io",
+        "forky": "https://forky.mainnet.ethpandaops.io",
+        "tracoor": "https://tracoor.mainnet.ethpandaops.io",
+        "cbt": "https://cbt.mainnet.ethpandaops.io",
+        "cbtApi": "https://cbt-api-mainnet.analytics.production.platform.ethpandaops.io"
+      }
+    },
+    "hoodi": {
+      "name": "hoodi",
+      "status": "active",
+      "serviceUrls": {
+        "explorer": "https://hoodi.etherscan.io",
+        "beaconExplorer": "https://hoodi.beaconcha.in",
+        "forkmon": "https://forkmon.hoodi.ethpandaops.io",
+        "dora": "https://dora.hoodi.ethpandaops.io",
+        "checkpointSync": "https://checkpoint-sync.hoodi.ethpandaops.io",
+        "forky": "https://forky.hoodi.ethpandaops.io",
+        "tracoor": "https://tracoor.hoodi.ethpandaops.io",
+        "cbt": "https://cbt.hoodi.ethpandaops.io",
+        "cbtApi": "https://cbt-api-hoodi.analytics.production.platform.ethpandaops.io"
+      }
+    }
+  }
+}

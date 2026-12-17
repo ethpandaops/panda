@@ -1,0 +1,142 @@
+{
+  "source": "upgradoor 359bae0 userapi handlers over its in-memory store and scheduler (test harness), 2026-12-17",
+  "args": {
+    "network": "hegota-devnet-0"
+  },
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/plan"
+  },
+  "status": 200,
+  "content_type": "application/json; charset=utf-8",
+  "body": {
+    "computedAt": "2026-11-14T12:00:00Z",
+    "paused": false,
+    "deployWindow": {
+      "open": true,
+      "until": "2026-11-15T10:00:00Z"
+    },
+    "gate": {
+      "ok": true,
+      "reasons": [],
+      "network": {
+        "updatedAt": "2026-11-14T12:00:00Z",
+        "genesisTime": "2026-11-13T12:00:00Z",
+        "secondsPerSlot": 12,
+        "slotsPerEpoch": 32,
+        "phases": [
+          {
+            "epoch": 0,
+            "start": "2026-11-13T12:00:00Z",
+            "slotMs": 12000
+          }
+        ],
+        "headSlot": 7199,
+        "currentEpoch": 224,
+        "finalizedEpoch": 222,
+        "finalityLagEpochs": 2,
+        "livenessKnown": true,
+        "livenessEpoch": 223,
+        "tracked": 300,
+        "live": 280
+      }
+    },
+    "budget": {
+      "totalWeight": 300,
+      "allowedWeight": 30,
+      "unavailableWeight": 200,
+      "leasedHosts": 2,
+      "maxLeasedHosts": 1,
+      "independentHosts": 0,
+      "maxIndependent": 1
+    },
+    "queue": [
+      {
+        "host": "prysm-besu-1",
+        "position": 1,
+        "reason": "initial deployment window until 2026-11-15T10:00:00Z",
+        "wait": "deploy-window",
+        "rollouts": [
+          "45083d3d6a6fc890",
+          "6b9fc4916752763d"
+        ]
+      }
+    ],
+    "hosts": {
+      "bootnode-1": {
+        "slot": "idle",
+        "weight": 0,
+        "live": 0,
+        "liveKnown": false
+      },
+      "lighthouse-geth-1": {
+        "slot": "verifying",
+        "weight": 100,
+        "live": 100,
+        "liveKnown": true,
+        "leaseId": "lease-lighthouse"
+      },
+      "prysm-besu-1": {
+        "slot": "queued",
+        "weight": 100,
+        "live": 100,
+        "liveKnown": true,
+        "reason": "initial deployment window until 2026-11-15T10:00:00Z"
+      },
+      "retired-1": {
+        "slot": "idle",
+        "weight": 0,
+        "live": 0,
+        "liveKnown": false
+      },
+      "snapshotter-1": {
+        "slot": "idle",
+        "weight": 0,
+        "live": 0,
+        "liveKnown": false,
+        "notReady": "check disk",
+        "busy": "snapshot: snapshot of /data runs"
+      },
+      "teku-nethermind-1": {
+        "slot": "leased",
+        "weight": 100,
+        "live": 80,
+        "liveKnown": true,
+        "leaseId": "lease-nethermind"
+      }
+    },
+    "hostGroups": {
+      "": {
+        "hosts": 5,
+        "budget": {
+          "totalWeight": 300,
+          "allowedWeight": 30,
+          "unavailableWeight": 200,
+          "leasedHosts": 2,
+          "maxLeasedHosts": 1,
+          "independentHosts": 0,
+          "maxIndependent": 1
+        },
+        "paused": false,
+        "network": true,
+        "windowOpen": true
+      },
+      "snapshotter": {
+        "hosts": 1,
+        "budget": {
+          "totalWeight": 0,
+          "allowedWeight": 0,
+          "unavailableWeight": 0,
+          "leasedHosts": 0,
+          "maxLeasedHosts": 1,
+          "independentHosts": 0,
+          "maxIndependent": 1
+        },
+        "paused": false,
+        "network": false,
+        "windowOpen": true,
+        "busy": "snapshot: snapshot of /data runs (on snapshotter-1)"
+      }
+    }
+  }
+}

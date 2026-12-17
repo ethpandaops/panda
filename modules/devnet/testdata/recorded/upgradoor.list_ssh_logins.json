@@ -1,0 +1,78 @@
+{
+  "source": "upgradoor 359bae0 userapi handlers over its in-memory store and scheduler (test harness), 2026-12-17",
+  "args": {
+    "network": "hegota-devnet-0",
+    "view": "groups",
+    "limit": 3
+  },
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/ssh-logins",
+    "query": {
+      "limit": [
+        "3"
+      ],
+      "view": [
+        "groups"
+      ]
+    }
+  },
+  "status": 200,
+  "content_type": "application/json; charset=utf-8",
+  "body": {
+    "groups": [
+      {
+        "id": 1,
+        "host": "lighthouse-geth-1",
+        "identity": "github:samcm",
+        "source": "github",
+        "fingerprint": "SHA256:q2Y0nG3c0y0Xh1eQ4d5n6o7p8r9s0t1u2v3w4x5y6z7",
+        "keyType": "ssh-ed25519",
+        "user": "devops",
+        "from": "198.51.100.7",
+        "firstLogin": "2026-11-14T11:40:00Z",
+        "lastLogout": "2026-11-14T11:40:00Z",
+        "sessions": 1,
+        "open": 1,
+        "closed": false,
+        "longestMs": 0,
+        "totalMs": 0
+      },
+      {
+        "id": 2,
+        "host": "lighthouse-geth-1",
+        "identity": "github:barnabasbusa",
+        "source": "github",
+        "fingerprint": "SHA256:a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8s9T0u1V",
+        "keyType": "ssh-ed25519",
+        "user": "devops",
+        "from": "198.51.100.9",
+        "firstLogin": "2026-11-14T09:00:00Z",
+        "lastLogout": "2026-11-14T09:30:00Z",
+        "sessions": 2,
+        "open": 0,
+        "closed": true,
+        "longestMs": 1500000,
+        "totalMs": 1800000
+      },
+      {
+        "id": 3,
+        "host": "lighthouse-geth-1",
+        "source": "unknown",
+        "fingerprint": "SHA256:zz9Yx8Wv7Ut6Sr5Qp4On3Ml2Kj1Ih0Gf9Ed8Cb7Aa6",
+        "keyType": "ssh-rsa",
+        "user": "root",
+        "from": "203.0.113.50",
+        "firstLogin": "2026-11-14T07:00:00Z",
+        "lastLogout": "2026-11-14T07:01:00Z",
+        "sessions": 1,
+        "open": 0,
+        "closed": true,
+        "longestMs": 60000,
+        "totalMs": 60000
+      }
+    ],
+    "clusters": [],
+    "next": ""
+  }
+}

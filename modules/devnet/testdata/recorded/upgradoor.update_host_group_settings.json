@@ -1,0 +1,138 @@
+{
+  "source": "upgradoor 359bae0 userapi handlers over its in-memory store and scheduler (test harness), 2026-12-17",
+  "args": {
+    "network": "hegota-devnet-0",
+    "group": "snapshotter",
+    "paused": true,
+    "max_leased_percent": 50,
+    "policy_image": "manual"
+  },
+  "request": {
+    "method": "PUT",
+    "path": "/api/v1/host-groups/snapshotter/settings",
+    "body": {
+      "maxLeasedPercent": 50,
+      "paused": true,
+      "policyImage": "manual"
+    }
+  },
+  "status": 200,
+  "content_type": "application/json; charset=utf-8",
+  "body": {
+    "groups": [
+      {
+        "name": "",
+        "settings": {},
+        "effective": {
+          "maxUnavailablePercent": 10,
+          "maxLeasedPercent": 10,
+          "maxIndependentPercent": 10,
+          "minParticipationPercent": 90,
+          "maxFinalityLagEpochs": 3,
+          "readyAttestations": 2,
+          "readyStableFor": "1m0s",
+          "minPeers": 5,
+          "leaseTtl": "30m0s",
+          "hostStaleAfter": "2m0s",
+          "readinessTimeout": "30m0s",
+          "baselineGrace": "15m0s",
+          "maxConcurrentPulls": 10,
+          "policyImage": "auto",
+          "policyPackages": "auto",
+          "policyReboot": "manual",
+          "policyClients": {
+            "cl": {
+              "lighthouse": "manual"
+            }
+          },
+          "policyKinds": {},
+          "actionPolicies": {},
+          "pauseAfterCanaryImage": false,
+          "pauseAfterCanaryPackages": false,
+          "pauseAfterCanaryReboot": false,
+          "canary": true,
+          "readyPeerShare": 0,
+          "lookupInterval": "5m0s",
+          "paused": false,
+          "grantWindow": {
+            "spans": [
+              {
+                "days": [
+                  "mon",
+                  "tue",
+                  "wed",
+                  "thu"
+                ],
+                "start": "08:00",
+                "duration": "8h0m0s"
+              }
+            ]
+          }
+        },
+        "kinds": [
+          "el",
+          "cl",
+          "vc"
+        ]
+      },
+      {
+        "name": "snapshotter",
+        "settings": {
+          "maxLeasedPercent": 50,
+          "policyImage": "manual",
+          "actionPolicies": {
+            "snapshot-now": "auto"
+          },
+          "paused": true
+        },
+        "effective": {
+          "maxUnavailablePercent": 10,
+          "maxLeasedPercent": 50,
+          "maxIndependentPercent": 10,
+          "minParticipationPercent": 90,
+          "maxFinalityLagEpochs": 3,
+          "readyAttestations": 2,
+          "readyStableFor": "1m0s",
+          "minPeers": 5,
+          "leaseTtl": "30m0s",
+          "hostStaleAfter": "2m0s",
+          "readinessTimeout": "30m0s",
+          "baselineGrace": "15m0s",
+          "maxConcurrentPulls": 10,
+          "policyImage": "manual",
+          "policyPackages": "auto",
+          "policyReboot": "manual",
+          "policyClients": {},
+          "policyKinds": {},
+          "actionPolicies": {
+            "snapshot-now": "auto"
+          },
+          "pauseAfterCanaryImage": false,
+          "pauseAfterCanaryPackages": false,
+          "pauseAfterCanaryReboot": false,
+          "canary": true,
+          "readyPeerShare": 0,
+          "lookupInterval": "5m0s",
+          "paused": true,
+          "grantWindow": {
+            "spans": [
+              {
+                "days": [
+                  "mon",
+                  "tue",
+                  "wed",
+                  "thu"
+                ],
+                "start": "08:00",
+                "duration": "8h0m0s"
+              }
+            ]
+          }
+        },
+        "kinds": [
+          "snapshotter"
+        ]
+      }
+    ]
+  }
+}
