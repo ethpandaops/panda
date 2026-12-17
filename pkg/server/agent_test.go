@@ -16,7 +16,6 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/mark3labs/mcp-go/client"
 	"github.com/mark3labs/mcp-go/mcp"
-	mcpserver "github.com/mark3labs/mcp-go/server"
 	"github.com/sirupsen/logrus"
 
 	"github.com/ethpandaops/panda/pkg/hosted"
@@ -46,14 +45,63 @@ func localAgentService(t *testing.T, transport http.RoundTripper) *service {
 func localMCPHandler(svc *service) http.Handler {
 	svc.buildLocalMCP()
 
-	return svc.buildLocalHandler()
+	handler, err := svc.trustedHandler(svc.refuseWebPages)
+	if err != nil {
+		panic(err)
+	}
+
+	return handler
+}
+
+func trustedRouter(svc *service) http.Handler {
+	svc.buildLocalMCP()
+
+	handler, err := svc.trustedHandler()
+	if err != nil {
+		panic(err)
+	}
+
+	return handler
+}
+
+func publicTestHandler(svc *service, agent func(http.Handler) http.Handler) http.Handler {
+	handler, err := svc.publicHandler(publicAuth{agent: agent, person: passThrough, ownRoutes: func(chi.Router) {}})
+	if err != nil {
+		panic(err)
+	}
+
+	return handler
 }
 
 func hostedMCPHandler(svc *service) http.Handler {
-	r := chi.NewRouter()
-	svc.mountHostedAgentRoutes(r, func(next http.Handler) http.Handler { return next })
+	return publicTestHandler(svc, passThrough)
+}
 
-	return r
+func testConnection(svc *service, perms hosted.Permissions, record func(context.Context, string, bool, bool)) *authority {
+	auth := svc.connectionAuthority(&hosted.Caller{Principal: "alice", GrantID: "grt_test", Permissions: perms})
+	auth.record = record
+
+	return auth
+}
+
+func asTestConnection(auth *authority) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			next.ServeHTTP(w, r.WithContext(withAuthority(r.Context(), auth)))
+		})
+	}
+}
+
+func operatorContext() context.Context {
+	return withAuthority(context.Background(), operatorAuthority())
+}
+
+func asOperatorRequest(r *http.Request) *http.Request {
+	return r.WithContext(withAuthority(r.Context(), operatorAuthority()))
+}
+
+func serveAsOperator(svc *service, operationID string, w http.ResponseWriter, r *http.Request) bool {
+	return svc.serveOperation(operationID, w, asOperatorRequest(r))
 }
 
 func connectMCP(t *testing.T, handler http.Handler) (*client.Client, *mcp.InitializeResult) {
@@ -269,15 +317,7 @@ func TestSearchReturnsOperationsAndKnowledge(t *testing.T) {
 }
 
 func connectionMCPHandler(svc *service, perms hosted.Permissions) http.Handler {
-	caller := agentCaller{conn: &hosted.Caller{Principal: "alice", GrantID: "grt_test", Permissions: perms}}
-
-	r := chi.NewRouter()
-	r.Handle("/mcp", mcpserver.NewStreamableHTTPServer(
-		svc.newAgentMCPServer(func(context.Context) (agentCaller, bool) { return caller, true }),
-		mcpserver.WithStateLess(true),
-	))
-
-	return r
+	return publicTestHandler(svc, asTestConnection(testConnection(svc, perms, nil)))
 }
 
 func searchOps(t *testing.T, c *client.Client, query string) map[string]agentSearchOperation {
@@ -540,7 +580,7 @@ func TestSearchRanksOperationsByMeaningWhenEmbeddingsAreAvailable(t *testing.T) 
 	t.Parallel()
 
 	svc := localAgentService(t, &recordingTransport{})
-	caller := agentCaller{}
+	caller := operatorAuthority()
 
 	if ops := svc.searchOperations(caller, "skipped duties"); len(ops) != 0 {
 		t.Fatalf("keyword search for words no operation contains = %v, want none", ops)

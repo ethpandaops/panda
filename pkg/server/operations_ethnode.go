@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/ethpandaops/panda/pkg/operations"
+	"github.com/ethpandaops/panda/pkg/proxy"
 )
 
 var ethnodeSegmentPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*[a-z0-9]$|^[a-z0-9]$`)
@@ -211,6 +212,11 @@ func (s *service) handleEthNodeExecutionRPC(w http.ResponseWriter, r *http.Reque
 	method, err := requiredStringArg(req.Args, "method")
 	if err != nil {
 		writeAPIError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	if !proxy.ReadOnlyExecutionMethod(method) {
+		writeAPIError(w, http.StatusForbidden, fmt.Sprintf("%s is not a read-only JSON-RPC method; ethnode.execution_rpc only reads", method))
 		return
 	}
 

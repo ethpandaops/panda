@@ -116,7 +116,7 @@ func TestNetworkListActiveOnly(t *testing.T) {
 	svc := newNetworkOperationService()
 	rec := httptest.NewRecorder()
 
-	handled := svc.serveOperation("network.list", rec, newNetworkOpRequest(t, map[string]any{}))
+	handled := serveAsOperator(svc, "network.list", rec, newNetworkOpRequest(t, map[string]any{}))
 
 	require.True(t, handled)
 	require.Equal(t, http.StatusOK, rec.Code)
@@ -143,7 +143,7 @@ func TestNetworkListDevnetsOnly(t *testing.T) {
 	svc := newNetworkOperationService()
 	rec := httptest.NewRecorder()
 
-	handled := svc.serveOperation(
+	handled := serveAsOperator(svc,
 		"network.list", rec,
 		newNetworkOpRequest(t, map[string]any{"devnets_only": true}),
 	)
@@ -167,7 +167,7 @@ func TestNetworkListIncludesInactiveWhenActiveFalse(t *testing.T) {
 	svc := newNetworkOperationService()
 	rec := httptest.NewRecorder()
 
-	handled := svc.serveOperation(
+	handled := serveAsOperator(svc,
 		"network.list", rec,
 		newNetworkOpRequest(t, map[string]any{"active": false, "devnets_only": true}),
 	)
@@ -187,7 +187,7 @@ func TestNetworkGetCuratesDetail(t *testing.T) {
 	svc := newNetworkOperationService()
 	rec := httptest.NewRecorder()
 
-	handled := svc.serveOperation(
+	handled := serveAsOperator(svc,
 		"network.get", rec,
 		newNetworkOpRequest(t, map[string]any{"network": "fusaka-devnet-3"}),
 	)
@@ -232,7 +232,7 @@ func TestNetworkGetNotFound(t *testing.T) {
 	svc := newNetworkOperationService()
 	rec := httptest.NewRecorder()
 
-	handled := svc.serveOperation(
+	handled := serveAsOperator(svc,
 		"network.get", rec,
 		newNetworkOpRequest(t, map[string]any{"network": "nope"}),
 	)
@@ -247,7 +247,7 @@ func TestNetworkGetRequiresNetworkArg(t *testing.T) {
 	svc := newNetworkOperationService()
 	rec := httptest.NewRecorder()
 
-	handled := svc.serveOperation("network.get", rec, newNetworkOpRequest(t, map[string]any{}))
+	handled := serveAsOperator(svc, "network.get", rec, newNetworkOpRequest(t, map[string]any{}))
 
 	require.True(t, handled)
 	assert.Equal(t, http.StatusBadRequest, rec.Code)
@@ -259,7 +259,7 @@ func TestNetworkGroupListsMembers(t *testing.T) {
 	svc := newNetworkOperationService()
 	rec := httptest.NewRecorder()
 
-	handled := svc.serveOperation(
+	handled := serveAsOperator(svc,
 		"network.group", rec,
 		newNetworkOpRequest(t, map[string]any{"group": "fusaka"}),
 	)
@@ -280,7 +280,7 @@ func TestNetworkGroupNotFound(t *testing.T) {
 	svc := newNetworkOperationService()
 	rec := httptest.NewRecorder()
 
-	handled := svc.serveOperation(
+	handled := serveAsOperator(svc,
 		"network.group", rec,
 		newNetworkOpRequest(t, map[string]any{"group": "nope"}),
 	)
