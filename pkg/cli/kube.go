@@ -160,8 +160,9 @@ func (s *session) SubjectToken(ctx context.Context) (token, tokenType string, er
 	return token, client.TokenTypeAccessToken, err
 }
 
-func openSignInURL(target string) {
+func openSignInURL(w io.Writer, target string) {
 	if u, err := url.Parse(target); err == nil && u.Scheme == "https" && u.Host != "" {
+		_, _ = fmt.Fprintf(w, "Opening %s in your browser.\n", printable(target))
 		_ = openBrowser(target)
 	}
 }
@@ -182,11 +183,13 @@ func (s *session) SignIn(ctx context.Context) (string, error) {
 	}
 
 	_, _ = fmt.Fprintf(s.prompt, "panda needs a sign-in at %s.\n"+
-		"Open %s and confirm the code %s.\nWaiting for approval...\n", printable(s.issuer), printable(verify), printable(auth.UserCode))
+		"Open %s and confirm the code %s.\n", printable(s.issuer), printable(verify), printable(auth.UserCode))
 
 	if s.openBrowser {
-		openSignInURL(verify)
+		openSignInURL(s.prompt, verify)
 	}
+
+	_, _ = fmt.Fprintln(s.prompt, "Waiting for approval...")
 
 	tokens, err := device.PollDeviceLogin(ctx, auth)
 	if err != nil {

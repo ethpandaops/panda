@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -52,9 +51,10 @@ server holds and refreshes the proxy tokens.
 
 panda then reads the access list the proxy serves to signed-in users, with the
 access section of your config applied. When it lists clusters or SSH hosts,
-panda signs you in at their issuer, in the same browser, unless it holds a
-sign-in there already or a subject token command is set, so kubectl and ssh
-never wait on a browser. It changes neither your kubeconfig nor your ssh
+panda prints their destinations, pins them, and signs you in at their issuer,
+in the same browser, unless it holds a sign-in there already or a subject
+token command is set, so kubectl and ssh never wait on a browser. It names
+every page before it opens it. It changes neither your kubeconfig nor your ssh
 config: 'panda kube setup' and 'panda ssh setup' do that when you run them.`,
 	Args: noArgs,
 	RunE: runAuthLogin,
@@ -97,7 +97,11 @@ func signInForInfrastructure(ctx context.Context, openBrowser bool, stdout, stde
 		return err
 	}
 
-	var clusters, domains []string
+	var (
+		clusters, domains []string
+		signIns           []access.Entry
+		envCommand        = os.Getenv(subjectTokenCommandEnv)
+	)
 
 	for _, entry := range entries {
 		for _, cluster := range entry.Kubernetes {
@@ -107,6 +111,11 @@ func signInForInfrastructure(ctx context.Context, openBrowser bool, stdout, stde
 		if entry.SSH != nil {
 			domains = append(domains, entry.SSH.Domains...)
 		}
+
+		hasTargets := len(entry.Kubernetes) > 0 || (entry.SSH != nil && len(entry.SSH.Domains) > 0)
+		if hasTargets && entrySession(entry, envCommand, stderr, openBrowser).subjectCommand == "" {
+			signIns = append(signIns, entry)
+		}
 	}
 
 	if len(clusters) == 0 && len(domains) == 0 {
@@ -115,12 +124,9 @@ func signInForInfrastructure(ctx context.Context, openBrowser bool, stdout, stde
 
 	_, _ = fmt.Fprintln(stdout)
 
-	if len(clusters) > 0 {
-		_, _ = fmt.Fprintf(stdout, "The proxy lists %d Kubernetes clusters for you: %s\n", len(clusters), strings.Join(clusters, ", "))
-	}
-
-	if len(domains) > 0 {
-		_, _ = fmt.Fprintf(stdout, "The proxy lists SSH hosts for you in %s\n", strings.Join(domains, ", "))
+	if len(signIns) > 0 {
+		_, _ = fmt.Fprintln(stdout, "panda pins these destinations and signs you in at their issuers:")
+		printDestinations(stdout, signIns)
 	}
 
 	var errs []error
@@ -128,15 +134,8 @@ func signInForInfrastructure(ctx context.Context, openBrowser bool, stdout, stde
 	signedIn := make(map[string]bool)
 	localDestinations := localDestinationsOf(local)
 
-	for _, entry := range entries {
-		if len(entry.Kubernetes) == 0 && (entry.SSH == nil || len(entry.SSH.Domains) == 0) {
-			continue
-		}
-
-		s := entrySession(entry, os.Getenv(subjectTokenCommandEnv), stderr, openBrowser)
-		if s.subjectCommand != "" {
-			continue
-		}
+	for _, entry := range signIns {
+		s := entrySession(entry, envCommand, stderr, openBrowser)
 
 		if err := pinClusters([]access.Entry{entry}, localDestinations, false, "panda kube setup --"+acceptChangesFlag); err != nil {
 			errs = append(errs, err)
@@ -202,7 +201,7 @@ func authLogin(ctx context.Context, openInBrowser bool) error {
 			verify = resp.VerificationURI
 		}
 
-		openSignInURL(verify)
+		openSignInURL(os.Stdout, verify)
 	}
 
 	fmt.Println("Waiting for authorization...")
@@ -239,7 +238,7 @@ func authLogin(ctx context.Context, openInBrowser bool) error {
 
 			return nil
 		case serverapi.AuthLoginError:
-			return fmt.Errorf("login failed: %s", state.Error)
+			return fmt.Errorf("login failed: %s", printable(state.Error))
 		case serverapi.AuthLoginNone:
 			return fmt.Errorf("login is no longer in progress")
 		case serverapi.AuthLoginPending:
@@ -271,10 +270,10 @@ func runAuthStatus(cmd *cobra.Command, _ []string) error {
 		return nil
 	}
 
-	fmt.Printf("Issuer: %s\n", st.IssuerURL)
-	fmt.Printf("Client ID: %s\n", st.ClientID)
-	fmt.Printf("Resource: %s\n", st.Resource)
-	fmt.Printf("Credentials: %s\n", st.CredentialsPath)
+	fmt.Printf("Issuer: %s\n", printable(st.IssuerURL))
+	fmt.Printf("Client ID: %s\n", printable(st.ClientID))
+	fmt.Printf("Resource: %s\n", printable(st.Resource))
+	fmt.Printf("Credentials: %s\n", printable(st.CredentialsPath))
 
 	switch {
 	case !st.Authenticated:

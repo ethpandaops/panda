@@ -33,7 +33,7 @@ func TestRunAuthStatusReportsAuthenticated(t *testing.T) {
 			Enabled:             true,
 			Authenticated:       true,
 			IssuerURL:           "https://issuer.example",
-			ClientID:            "panda",
+			ClientID:            "panda\x1b]0;title\x07",
 			ExpiresAt:           &expires,
 			RefreshTokenPresent: true,
 			CredentialsPath:     "/home/panda/.config/panda/credentials/abc.json",
@@ -50,6 +50,7 @@ func TestRunAuthStatusReportsAuthenticated(t *testing.T) {
 	assert.Contains(t, output, "Status: Authenticated")
 	assert.Contains(t, output, "Refresh token: present")
 	assert.Contains(t, output, "https://issuer.example")
+	assert.NotContains(t, output, "\x1b", "the server's values are printed without control characters")
 }
 
 func TestRunAuthStatusNotEnabled(t *testing.T) {
@@ -202,7 +203,8 @@ func TestAuthLoginSignsInForClustersAndSSHWithoutWritingConfig(t *testing.T) {
 
 	stdout, err := runLogin(t, "auth", "login", "--no-browser")
 	require.NoError(t, err)
-	assert.Contains(t, stdout, "The proxy lists 1 Kubernetes clusters for you: eu")
+	assert.Contains(t, stdout, clusterIssuer.URL+" (client people)\n  cluster eu: https://eu.kube.example.com\n")
+	assert.Contains(t, stdout, sshIssuer.URL+" (client people)\n  ssh lab2: CA "+ca.URL+", jump host jump@jump.example.com:2222 (SHA256:")
 	assert.Contains(t, stdout, "Run 'panda kube setup'")
 	assert.Contains(t, stdout, "'panda ssh setup'")
 	assert.Equal(t, 1, clusterIssuer.deviceLogins())
@@ -223,6 +225,72 @@ func TestAuthLoginSignsInForClustersAndSSHWithoutWritingConfig(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, 1, clusterIssuer.deviceLogins(), "logging in again reuses the stored sign-ins")
 	assert.Equal(t, 1, sshIssuer.deviceLogins())
+}
+
+func TestAuthLoginShowsWhatItPinsAndSaysWhereItOpensTheBrowser(t *testing.T) {
+	isolateKubeState(t)
+	t.Setenv("KUBECONFIG", "")
+	t.Setenv(subjectTokenCommandEnv, "")
+
+	original := authLoginNoBrowser
+	authLoginNoBrowser = false
+
+	t.Cleanup(func() { authLoginNoBrowser = original })
+
+	bin := t.TempDir()
+	opened := filepath.Join(t.TempDir(), "opened")
+
+	for _, name := range []string{"xdg-open", "open"} {
+		require.NoError(t, os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\necho \"$1\" >> "+opened+"\n"), 0o700))
+	}
+
+	t.Setenv("PATH", bin)
+
+	issuer := newFakeKubeIssuer(t, 3600)
+	issuer.mu.Lock()
+	issuer.verify = "https://sign-in.example.test/device?code=123456"
+	issuer.mu.Unlock()
+
+	ca := newFakeSSHCA(t)
+	entry := sshOnlyEntry(t, issuer.URL, ca.URL)
+	entry.Kubernetes = []access.Cluster{{Name: "eu", Server: "https://eu.kube.example.com", Audience: "kubernetes-eu"}}
+
+	writePandaConfig(t, loginServer(t, []access.Entry{entry}).URL, "")
+
+	var output bytes.Buffer
+
+	rootCmd.SetOut(&output)
+	rootCmd.SetErr(&output)
+	rootCmd.SetArgs([]string{"auth", "login"})
+
+	t.Cleanup(func() {
+		rootCmd.SetOut(nil)
+		rootCmd.SetErr(nil)
+		rootCmd.SetArgs(nil)
+	})
+
+	var err error
+
+	proxyLogin := captureStdout(t, func() { err = rootCmd.Execute() })
+	require.NoError(t, err, output.String())
+
+	assert.Contains(t, proxyLogin, "Opening https://issuer.example/activate in your browser.\n", "the proxy's sign-in page is named before it opens")
+
+	printed := output.String()
+	destinations := strings.Index(printed, "panda pins these destinations and signs you in at their issuers:\n"+
+		issuer.URL+" (client people)\n  cluster eu: https://eu.kube.example.com\n  ssh lab: CA "+ca.URL+", jump host jump@jump.example.com:2222 (SHA256:")
+	signIn := strings.Index(printed, "panda needs a sign-in at "+issuer.URL+".\nOpen https://sign-in.example.test/device?code=123456 and confirm the code 123456.\n"+
+		"Opening https://sign-in.example.test/device?code=123456 in your browser.\n")
+
+	require.GreaterOrEqual(t, destinations, 0, printed)
+	require.GreaterOrEqual(t, signIn, 0, printed)
+	assert.Less(t, destinations, signIn, "every destination it pins is printed before it signs in or opens anything")
+
+	assert.Eventually(t, func() bool {
+		data, err := os.ReadFile(opened)
+
+		return err == nil && string(data) == "https://issuer.example/activate\nhttps://sign-in.example.test/device?code=123456\n"
+	}, 5*time.Second, 20*time.Millisecond, "the browser opens only the URLs panda named")
 }
 
 func TestAuthLoginSignsInNowhereAServedListMovedAPinnedDestination(t *testing.T) {
@@ -283,7 +351,7 @@ func TestRunAuthLoginReportsServerError(t *testing.T) {
 			})
 		case http.MethodGet:
 			_ = json.NewEncoder(w).Encode(serverapi.AuthLoginStateResponse{
-				State: serverapi.AuthLoginError, Error: "authorization was denied",
+				State: serverapi.AuthLoginError, Error: "authorization was denied\x1b[2J",
 			})
 		}
 	}))
@@ -296,6 +364,7 @@ func TestRunAuthLoginReportsServerError(t *testing.T) {
 		err := runAuthLogin(testCommand(), nil)
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "denied")
+		assert.NotContains(t, err.Error(), "\x1b", "the server's error is printed without control characters")
 	})
 }
 

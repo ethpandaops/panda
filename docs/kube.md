@@ -98,7 +98,7 @@ The panda server ignores the section.
 
 ### panda pins each destination the first time it sees it
 
-The access list decides where panda sends tokens, so panda shows what it says and remembers it. `panda kube setup` and `panda ssh setup` print every destination of the entries they use: the issuer, the subject token issuer when your config sets one, each cluster's API server, and the SSH CA and jump host with its key's fingerprint.
+The access list decides where panda sends tokens, so panda shows what it says and remembers it. `panda kube setup`, `panda ssh setup` and `panda auth login` print every destination of the entries they use, before they pin or sign in: the issuer, the subject token issuer when your config sets one, each cluster's API server, and the SSH CA and jump host with its key's fingerprint.
 
 ```text
 https://id.example.com/o/people/ (client people)
@@ -123,7 +123,7 @@ check them, then run 'panda kube setup --accept-changes' to accept them
 
 ## People and agents get tokens differently
 
-People sign in with the device flow at `client_id`. panda prints the URL and code, opens it in the browser when it is an `https` URL and `--no-browser` isn't set, and keeps the login for this machine in `logins/` in panda's config directory, refreshing it until the identity provider refuses it. That directory is apart from `credentials/`, which the server container that `panda init` sets up can read. One sign-in covers every cluster of that entry and its SSH hosts. `panda auth login` makes it right after the proxy login when panda holds none, but writes no kubeconfig. When the proxy and this entry use the same identity provider, the browser already has a session there, so this sign-in only asks you to approve its code.
+People sign in with the device flow at `client_id`. panda prints the URL and code and, when it is an `https` URL and `--no-browser` isn't set, prints `Opening URL in your browser.` and opens it, and keeps the login for this machine in `logins/` in panda's config directory, refreshing it until the identity provider refuses it. That directory is apart from `credentials/`, which the server container that `panda init` sets up can read. One sign-in covers every cluster of that entry and its SSH hosts. `panda auth login` makes it right after the proxy login when panda holds none, but writes no kubeconfig. When the proxy and this entry use the same identity provider, the browser already has a session there, so this sign-in only asks you to approve its code.
 
 panda checks that an issuer's discovery document names that issuer, and follows no redirects from the issuer, so a token request goes only to the issuer's own token endpoint.
 
