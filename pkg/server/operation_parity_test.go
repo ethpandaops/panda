@@ -93,9 +93,41 @@ func (u *parityUpstream) RoundTrip(req *http.Request) (*http.Response, error) {
 			`"exitepoch":18446744073709551615,"withdrawableepoch":18446744073709551615,"withdrawalcredentials":"0x01"}}`
 	case strings.HasSuffix(req.URL.Path, "/api/spammers"):
 		payload = `[{"id":1,"name":"parity","scenario":"eoatx","status":1,"created_at":"2026-01-01T00:00:00Z","is_group":false,"group_id":0}]`
+	case parityBeaconAnswers[strings.TrimPrefix(req.URL.Path, "/beacon/testnet/node-1")] != "":
+		payload = parityBeaconAnswers[strings.TrimPrefix(req.URL.Path, "/beacon/testnet/node-1")]
+	case strings.HasPrefix(req.URL.Path, "/execution/"):
+		var call struct {
+			Method string `json:"method"`
+		}
+
+		_ = json.Unmarshal(body, &call)
+		if result, ok := parityExecutionResults[call.Method]; ok {
+			payload = `{"jsonrpc":"2.0","id":1,"result":` + result + `}`
+		}
 	}
 
 	return &http.Response{StatusCode: http.StatusOK, Header: header, Body: io.NopCloser(strings.NewReader(payload)), Request: req}, nil
+}
+
+var parityBeaconAnswers = map[string]string{
+	"/eth/v1/node/version":            `{"data":{"version":"Parity/v1"}}`,
+	"/eth/v1/node/syncing":            `{"data":{"head_slot":"1","sync_distance":"0","is_syncing":false,"is_optimistic":false,"el_offline":false}}`,
+	"/eth/v1/node/peer_count":         `{"data":{"disconnected":"0","connecting":"0","connected":"1","disconnecting":"0"}}`,
+	"/eth/v1/node/peers":              `{"data":[{"peer_id":"p1","enr":null,"last_seen_p2p_address":"/ip4/127.0.0.1/tcp/9000","state":"connected","direction":"inbound"}],"meta":{"count":1}}`,
+	"/eth/v1/config/spec":             `{"data":{"SLOTS_PER_EPOCH":"32"}}`,
+	"/eth/v1/config/fork_schedule":    `{"data":[{"previous_version":"0x00000000","current_version":"0x00000000","epoch":"0"}]}`,
+	"/eth/v1/config/deposit_contract": `{"data":{"chain_id":"1","address":"0x00000000219ab540356cbb839cbe05303d7705fa"}}`,
+	"/eth/v1/beacon/headers/head": `{"execution_optimistic":false,"finalized":false,"data":{"root":"0x01","canonical":true,` +
+		`"header":{"message":{"slot":"1","proposer_index":"2","parent_root":"0x02","state_root":"0x03","body_root":"0x04"},"signature":"0x05"}}}`,
+	"/eth/v1/beacon/states/head/finality_checkpoints": `{"execution_optimistic":false,"finalized":false,"data":{"previous_justified":{"epoch":"1","root":"0x01"},` +
+		`"current_justified":{"epoch":"2","root":"0x02"},"finalized":{"epoch":"1","root":"0x01"}}}`,
+}
+
+var parityExecutionResults = map[string]string{
+	"eth_syncing": `false`,
+	"eth_getBlockByNumber": `{"number":"0x10","hash":"0x01","parentHash":"0x02","nonce":"0x0000000000000000","sha3Uncles":"0x03","logsBloom":"0x00",` +
+		`"transactionsRoot":"0x04","stateRoot":"0x05","receiptsRoot":"0x06","miner":"0x07","difficulty":"0x0","extraData":"0x","size":"0x1",` +
+		`"gasLimit":"0x1c9c380","gasUsed":"0x0","timestamp":"0x1","mixHash":"0x08","transactions":["0x09"],"uncles":[],"withdrawals":[]}`,
 }
 
 func (u *parityUpstream) take() []string {
