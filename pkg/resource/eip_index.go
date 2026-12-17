@@ -15,28 +15,22 @@ import (
 
 const exactNumberScore = 1.0
 
-// EIPSearchResult includes the EIP and its similarity score.
 type EIPSearchResult struct {
 	EIP   types.EIP `json:"eip"`
 	Score float64   `json:"similarity_score"`
 }
 
-// indexedEIPChunk holds a reference to an EIP and its embedding vector.
 type indexedEIPChunk struct {
 	EIPIdx int
 	Vector []float32
 }
 
-// EIPIndex provides semantic search over EIPs with hybrid scoring.
 type EIPIndex struct {
 	embedder embedding.Embedder
 	chunks   []indexedEIPChunk
 	eips     []types.EIP
 }
 
-// NewEIPIndex creates a semantic search index from EIPs.
-// All chunks are batch-embedded via the remote embedder (which handles
-// its own model-aware caching on the proxy side).
 func NewEIPIndex(
 	log logrus.FieldLogger,
 	embedder embedding.Embedder,
@@ -44,7 +38,6 @@ func NewEIPIndex(
 ) (*EIPIndex, error) {
 	log = log.WithField("component", "eip_index")
 
-	// Chunk all EIPs and collect texts for batch embedding.
 	eipIndices := make([]int, 0, len(eips)*2)
 	texts := make([]string, 0, len(eips)*2)
 
@@ -85,15 +78,12 @@ func NewEIPIndex(
 	}, nil
 }
 
-// Search returns the top-k semantically similar EIPs for a query.
-// Uses hybrid scoring: vector similarity + exact text match boost.
 func (idx *EIPIndex) Search(query string, limit int) ([]EIPSearchResult, error) {
 	queryVec, err := idx.embedder.Embed(query)
 	if err != nil {
 		return nil, fmt.Errorf("embedding query: %w", err)
 	}
 
-	// Score all chunks via dot product.
 	type scored struct {
 		eipIdx int
 		score  float64
@@ -107,7 +97,6 @@ func (idx *EIPIndex) Search(query string, limit int) ([]EIPSearchResult, error) 
 		})
 	}
 
-	// Deduplicate: keep best score per EIP.
 	bestByEIP := make(map[int]float64, len(idx.eips))
 	for _, s := range chunkScores {
 		if s.score > bestByEIP[s.eipIdx] {
@@ -115,8 +104,6 @@ func (idx *EIPIndex) Search(query string, limit int) ([]EIPSearchResult, error) 
 		}
 	}
 
-	// Exact EIP number match: if the query references a specific EIP number,
-	// pin it to the top regardless of vector similarity.
 	if num := extractEIPNumber(query); num > 0 {
 		for eipIdx, eip := range idx.eips {
 			if eip.Number == num {
@@ -125,7 +112,6 @@ func (idx *EIPIndex) Search(query string, limit int) ([]EIPSearchResult, error) 
 		}
 	}
 
-	// Hybrid boost: add text match score for queries > 4 chars.
 	if len(query) > 4 {
 		lowerQuery := strings.ToLower(query)
 
@@ -140,7 +126,6 @@ func (idx *EIPIndex) Search(query string, limit int) ([]EIPSearchResult, error) 
 		}
 	}
 
-	// Sort by score descending.
 	results := make([]scored, 0, len(bestByEIP))
 	for eipIdx, score := range bestByEIP {
 		results = append(results, scored{eipIdx: eipIdx, score: score})
@@ -165,7 +150,6 @@ func (idx *EIPIndex) Search(query string, limit int) ([]EIPSearchResult, error) 
 	return out, nil
 }
 
-// chunkEIP splits an EIP into chunks suitable for embedding.
 func chunkEIP(eip types.EIP) []string {
 	body := stripForEmbedding(eip.Content)
 	fullText := eip.Title + ". " + eip.Description + "\n" + body
@@ -217,9 +201,6 @@ func containsText(eip types.EIP, lowerQuery string) bool {
 
 var eipNumberRe = regexp.MustCompile(`(?i)eip[- ]?(\d+)`)
 
-// extractEIPNumber parses an EIP number from a query string.
-// Matches patterns like "eip-4844", "EIP 4844", "EIP4844",
-// and bare numbers like "4844".
 func extractEIPNumber(query string) int {
 	if m := eipNumberRe.FindStringSubmatch(query); len(m) == 2 {
 		n, err := strconv.Atoi(m[1])
@@ -228,7 +209,6 @@ func extractEIPNumber(query string) int {
 		}
 	}
 
-	// Bare number: if the entire query is digits, treat it as an EIP number.
 	if n, err := strconv.Atoi(strings.TrimSpace(query)); err == nil && n > 0 {
 		return n
 	}

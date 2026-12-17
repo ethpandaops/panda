@@ -34,8 +34,6 @@ Examples:
   panda tracoor link mainnet beacon_bad_block`,
 }
 
-// tracoorListFlags holds the per-command flag values for an artifact
-// listing command.
 type tracoorListFlags struct {
 	node           string
 	slot           int64
@@ -56,13 +54,10 @@ type tracoorListFlags struct {
 	count          bool
 }
 
-// tracoorListSpec describes one artifact listing subcommand.
 type tracoorListSpec struct {
-	use      string
-	short    string
-	artifact string
-	// rootFlag is the filter key behind --root (state_root or block_root);
-	// empty for execution artifacts, which filter by hash/number instead.
+	use            string
+	short          string
+	artifact       string
 	rootFlag       string
 	execution      bool
 	indexFlag      bool
@@ -224,7 +219,6 @@ var tracoorLinkCmd = &cobra.Command{
 	},
 }
 
-// newTracoorListCommand builds one artifact listing subcommand from its spec.
 func newTracoorListCommand(spec tracoorListSpec) *cobra.Command {
 	flags := &tracoorListFlags{}
 
@@ -300,7 +294,6 @@ func newTracoorListCommand(spec tracoorListSpec) *cobra.Command {
 	return cmd
 }
 
-// tracoorListArgs builds the shared filter args for list/count operations.
 func tracoorListArgs(spec tracoorListSpec, flags *tracoorListFlags, network string) map[string]any {
 	opArgs := map[string]any{"network": network, "artifact": spec.artifact}
 
@@ -336,8 +329,6 @@ func tracoorListArgs(spec tracoorListSpec, flags *tracoorListFlags, network stri
 	return opArgs
 }
 
-// printTracoorListing renders the single-key listing body ({"beacon_states":
-// [...]}-style) as one row per capture.
 func printTracoorListing(spec tracoorListSpec, body map[string]any) {
 	var items []any
 
@@ -382,8 +373,6 @@ func printTracoorListing(spec tracoorListSpec, body map[string]any) {
 	}
 }
 
-// runTracoorURLOperation runs an operation whose payload is {"url": ...} and
-// prints the URL.
 func runTracoorURLOperation(cmd *cobra.Command, operationID string, args map[string]any) error {
 	response, err := runServerOperation(cmd, operationID, args)
 	if err != nil {
@@ -400,9 +389,6 @@ func runTracoorURLOperation(cmd *cobra.Command, operationID string, args map[str
 	return nil
 }
 
-// runTracoorPassthrough runs a Tracoor passthrough operation and decodes the
-// JSON body for human-readable rendering. In JSON output mode it prints the
-// raw body and returns (nil, nil) so callers skip rendering.
 func runTracoorPassthrough(cmd *cobra.Command, operationID string, args map[string]any) (map[string]any, error) {
 	response, err := runServerOperationRaw(cmd, operationID, args)
 	if err != nil {

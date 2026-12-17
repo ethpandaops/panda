@@ -42,8 +42,8 @@ from scripts.release_report import (
 SCHEMA = 3
 MARKER_START = "<!-- eval-scorecard:start -->"
 MARKER_END = "<!-- eval-scorecard:end -->"
-TABLE_HISTORY = 8  # releases shown in the comparison table
-CHART_HISTORY = 20  # releases plotted in the trend chart
+TABLE_HISTORY = 8
+CHART_HISTORY = 20
 
 
 def _parse_args() -> argparse.Namespace:
@@ -95,8 +95,6 @@ def _pool_questions(runs: list[dict]) -> dict[str, dict]:
             "mean_tokens_correct": round(statistics.mean(c["tokens_correct"]), 1)
             if c["tokens_correct"]
             else 0.0,
-            # The harden-style per-question token reference: future releases score
-            # their runs against THIS release's cost (see efficiency_vs).
             "median_tokens_correct": round(statistics.median(c["tokens_correct"]), 1)
             if c["tokens_correct"]
             else 0.0,
@@ -195,12 +193,9 @@ def _build_record(
         "mean_score": round(summary["mean_score"], 4),
         "mean_tokens_correct": round(statistics.mean(correct_tokens), 1) if correct_tokens else 0.0,
         "token_percentiles": token_percentiles(summary["runs"]),
-        # Total spend (all runs, failures included) per correct answer — the blunt
-        # "what does a right answer cost" number.
         "tokens_per_solve": round(total_tokens / n_correct, 1) if n_correct else 0.0,
         "efficiency_vs": efficiency_vs(summary["runs"], prev),
         "categories": category_breakdown(summary["runs"], _question_tags(summary.get("cases", ""))),
-        # fail_reasons are scorecard detail, not part of the durable comparison record
         "questions": {
             qid: {k: v for k, v in cell.items() if k != "fail_reasons"}
             for qid, cell in questions.items()
@@ -405,8 +400,6 @@ def main() -> None:
     _render_trend(history[-CHART_HISTORY:] + [record], out_dir / "eval-trend.png")
     (out_dir / "scorecard.md").write_text(_build_markdown(args, record, questions, history))
     payload = build_payload(record=record, runs=summary["runs"], history=history)
-    # data.json feeds the gh-pages CI viewer (releases appear there as a
-    # walkable pseudo-branch); eval-report.html is the same payload baked in.
     (out_dir / "data.json").write_text(json.dumps(payload, separators=(",", ":")) + "\n")
     (out_dir / "eval-report.html").write_text(render_template(payload))
 

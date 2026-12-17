@@ -274,8 +274,6 @@ def main() -> None:
     if args.in_place:
         repo_dir = invoking_repo
     else:
-        # The run gets its OWN worktree from HEAD: the loop's reverts/commits never
-        # touch the user's checkout, and edits to the checkout can't corrupt the run.
         repo_dir, branch = _auto_worktree(invoking_repo, ts, log)
 
     tags = [t for v in args.tags for t in v.split(",") if t.strip()]
@@ -297,8 +295,6 @@ def main() -> None:
     if not questions:
         raise SystemExit(f"no cases matched ({selection})")
 
-    # Local scratch server built from the candidate source; CLI subjects hit it via
-    # PANDA_CONFIG + the freshly-built `panda` on PATH (set before any subject spawns).
     config_path = write_scratch_config(args.port)
     point_cli_at_scratch(repo_dir, config_path)
     server = ScratchServer(repo_dir, config_path, args.port)
@@ -306,11 +302,6 @@ def main() -> None:
         prepare_opencode_sandbox(repo_dir, args.port)
     apply = make_apply(server, sandbox=args.sandbox)
 
-    # promptfoo runs the subjects in a python worker; point it at THIS venv so it can import
-    # the agent stack. Langfuse falls out for free: the worker inherits this process's env,
-    # so if LANGFUSE_ENABLED + keys are set (as in the smoke CI), each run is pushed to
-    # Langfuse production by the agent itself — humans inspect there, the proposer reads the
-    # full traces on disk.
     os.environ.setdefault("PROMPTFOO_PYTHON", sys.executable)
     eval_dir = str(Path(__file__).resolve().parents[1])
 

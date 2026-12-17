@@ -16,12 +16,8 @@ import (
 	"github.com/ethpandaops/panda/pkg/operations"
 )
 
-// defaultTracoorListLimit caps listings unless the caller asks for more,
-// matching the Tracoor API's own default page size.
 const defaultTracoorListLimit = 100
 
-// tracoorArtifact describes one Tracoor artifact type: its API routes and
-// the filter/unique-value fields the Tracoor spec declares for it.
 type tracoorArtifact struct {
 	listPath      string
 	countPath     string
@@ -31,8 +27,6 @@ type tracoorArtifact struct {
 	uniqueFields  []string
 }
 
-// tracoorArtifacts maps artifact type names (also the Tracoor UI route and
-// /download/ path segments) to their API surface.
 var tracoorArtifacts = map[string]tracoorArtifact{
 	"beacon_state": {
 		listPath:      "/v1/api/list-beacon-state",
@@ -176,9 +170,6 @@ func (s *service) handleTracoorGetConfig(w http.ResponseWriter, r *http.Request)
 	writePassthroughResponse(w, http.StatusOK, contentType, body)
 }
 
-// handleTracoorListArtifacts serves tracoor.list_artifacts: a filtered,
-// paginated listing of one artifact type. The Tracoor response is passed
-// through as-is ({"beacon_states": [...]}-style, uint64s as strings).
 func (s *service) handleTracoorListArtifacts(w http.ResponseWriter, r *http.Request) {
 	req, err := decodeOperationRequest(r)
 	if err != nil {
@@ -227,9 +218,6 @@ func (s *service) handleTracoorListArtifacts(w http.ResponseWriter, r *http.Requ
 	writePassthroughResponse(w, http.StatusOK, contentType, body)
 }
 
-// handleTracoorCountArtifacts serves tracoor.count_artifacts. The Tracoor
-// count arrives as a quoted uint64 ({"count": "42"}); it is returned as a
-// plain integer.
 func (s *service) handleTracoorCountArtifacts(w http.ResponseWriter, r *http.Request) {
 	req, err := decodeOperationRequest(r)
 	if err != nil {
@@ -308,9 +296,6 @@ func (s *service) handleTracoorListUniqueValues(w http.ResponseWriter, r *http.R
 	writePassthroughResponse(w, http.StatusOK, contentType, body)
 }
 
-// handleTracoorDownloadURL returns the URL serving an artifact's raw stored
-// bytes (SSZ or JSON, possibly gzip-compressed). The URL streams the bytes
-// directly or redirects to a presigned store URL.
 func (s *service) handleTracoorDownloadURL(w http.ResponseWriter, r *http.Request) {
 	req, err := decodeOperationRequest(r)
 	if err != nil {
@@ -345,8 +330,6 @@ func (s *service) handleTracoorDownloadURL(w http.ResponseWriter, r *http.Reques
 	})
 }
 
-// handleTracoorLinkArtifact builds a deep link into the Tracoor UI: the
-// artifact listing view, or a single capture when an ID is given.
 func (s *service) handleTracoorLinkArtifact(w http.ResponseWriter, r *http.Request) {
 	req, err := decodeOperationRequest(r)
 	if err != nil {
@@ -419,8 +402,6 @@ func (s *service) tracoorBaseURL(args map[string]any) (string, int, error) {
 	return baseURL, http.StatusOK, nil
 }
 
-// tracoorAPIPost issues a JSON POST to the Tracoor grpc-gateway API. Every
-// Tracoor API route is a POST with a JSON body.
 func (s *service) tracoorAPIPost(
 	ctx context.Context,
 	baseURL, path string,
@@ -466,7 +447,6 @@ func (s *service) tracoorAPIPost(
 	return body, contentType, http.StatusOK, nil
 }
 
-// tracoorArtifactSpec resolves the required "artifact" arg to its spec.
 func tracoorArtifactSpec(args map[string]any) (string, tracoorArtifact, error) {
 	artifact, err := requiredStringArg(args, "artifact")
 	if err != nil {
@@ -488,9 +468,6 @@ func tracoorArtifactSpec(args map[string]any) (string, tracoorArtifact, error) {
 	return artifact, spec, nil
 }
 
-// tracoorFilterPayload builds the filter portion of a Tracoor list/count
-// request body from operation args, rejecting filters the artifact type
-// does not declare.
 func tracoorFilterPayload(args map[string]any, spec tracoorArtifact) (map[string]any, error) {
 	payload := make(map[string]any, len(spec.stringFilters)+len(spec.numberFilters))
 
@@ -517,8 +494,6 @@ func tracoorFilterPayload(args map[string]any, spec tracoorArtifact) (map[string
 	return payload, nil
 }
 
-// tracoorUniqueFields validates the "fields" arg against the artifact's
-// declared unique-value fields.
 func tracoorUniqueFields(args map[string]any, spec tracoorArtifact) ([]string, error) {
 	raw := optionalSliceArg(args, "fields")
 	if len(raw) == 0 {
@@ -548,8 +523,6 @@ func tracoorUniqueFields(args map[string]any, spec tracoorArtifact) ([]string, e
 	return fields, nil
 }
 
-// tracoorParseCount extracts the count from a Tracoor count response, which
-// encodes uint64 as a quoted string per proto3 JSON.
 func tracoorParseCount(body []byte) (int64, error) {
 	var payload struct {
 		Count json.Number `json:"count"`

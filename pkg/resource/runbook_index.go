@@ -14,61 +14,30 @@ import (
 )
 
 const (
-	// sectionTextMaxLen caps how much of a section body is embedded per child
-	// vector — enough prose for section-level retrieval without noise.
-	sectionTextMaxLen = 600
-	// lexicalBoostWeight scales the lexical score added on top of the dense
-	// similarity. Additive so pure-semantic matches keep their scale (and the
-	// downstream minimum-score filter its meaning) while exact identifiers
-	// (table names, error strings) get lifted.
-	lexicalBoostWeight = 0.3
-	// sectionVectorWeight discounts section child vectors relative to the
-	// metadata vector. Sections exist to make mid-document facts findable, but
-	// the authored routing surface (name/description/triggers) must win a
-	// near-tie against an incidental body match — authors control routing
-	// through frontmatter, not through which section happens to embed closest.
+	sectionTextMaxLen   = 600
+	lexicalBoostWeight  = 0.3
 	sectionVectorWeight = 0.95
 )
 
-// RunbookSearchResult includes the runbook and its similarity score.
 type RunbookSearchResult struct {
 	Runbook types.Runbook `json:"runbook"`
 	Score   float64       `json:"similarity_score"`
 }
 
-// indexedRunbook holds the searchable representation of one runbook: a
-// metadata vector and one full-weight vector per trigger (the authored routing
-// surface), plus discounted per-section child vectors (all resolving to the
-// whole runbook), and the fields used for lexical scoring.
 type indexedRunbook struct {
-	Runbook types.Runbook
-	// routingVectors carry the authored retrieval surface: the metadata blob
-	// (document space) plus each trigger embedded individually in QUERY space —
-	// a trigger is a hypothetical caller query, and embedding it alone, on the
-	// query side of the asymmetric model, puts it in the same space as incoming
-	// queries so a near-verbatim match scores near-perfectly.
+	Runbook        types.Runbook
 	routingVectors [][]float32
-	// sectionVectors make mid-document facts findable; they score at
-	// sectionVectorWeight so they never out-rank the authored surface.
 	sectionVectors [][]float32
 	lexFields      []string
 }
 
-// RunbookIndex provides hybrid (dense + lexical) semantic search over runbooks.
 type RunbookIndex struct {
-	log      logrus.FieldLogger
-	embedder embedding.Embedder
-	runbooks []indexedRunbook
-	// mismatchWarn dedupes the dimensionality-mismatch warning: the condition
-	// holds for every query until the runtime re-indexes, and one line per
-	// index instance says everything a repeat would.
+	log          logrus.FieldLogger
+	embedder     embedding.Embedder
+	runbooks     []indexedRunbook
 	mismatchWarn sync.Once
 }
 
-// NewRunbookIndex creates and populates a search index from runbooks using
-// batch embedding. Each runbook gets a metadata vector, one vector per trigger,
-// and per-section child vectors, so facts buried mid-document are retrievable
-// while search still returns the whole runbook.
 func NewRunbookIndex(
 	log logrus.FieldLogger,
 	embedder embedding.Embedder,
@@ -76,9 +45,6 @@ func NewRunbookIndex(
 ) (*RunbookIndex, error) {
 	log = log.WithField("component", "runbook_index")
 
-	// Document-space texts: the metadata blob plus sections, per runbook.
-	// Query-space texts: every trigger, embedded on the query side so incoming
-	// queries match them within one space.
 	docTexts := make([]string, 0, len(runbooks)*6)
 	queryTexts := make([]string, 0, len(runbooks)*4)
 	sectionCounts := make([]int, len(runbooks))
@@ -134,9 +100,6 @@ func NewRunbookIndex(
 	}, nil
 }
 
-// Search returns the top-k runbooks for a query, scored by the best dense
-// similarity across the runbook's vectors plus a lexical boost for exact
-// token/identifier matches.
 func (idx *RunbookIndex) Search(query string, limit int) ([]RunbookSearchResult, error) {
 	queryVec, err := idx.embedder.Embed(query)
 	if err != nil {
@@ -145,10 +108,6 @@ func (idx *RunbookIndex) Search(query string, limit int) ([]RunbookSearchResult,
 
 	lexQuery := textmatch.NewQuery(query)
 
-	// A query vector whose length differs from the index's vectors means the
-	// embedding space changed under us (model/dims cutover mid-window). Dense
-	// scores all become 0 and ranking degrades to lexical-only until the
-	// runtime's identity check re-indexes — surviving, but worth shouting about.
 	if len(idx.runbooks) > 0 && len(idx.runbooks[0].routingVectors) > 0 &&
 		len(idx.runbooks[0].routingVectors[0]) != len(queryVec) {
 		idx.mismatchWarn.Do(func() {
@@ -181,16 +140,11 @@ func (idx *RunbookIndex) Search(query string, limit int) ([]RunbookSearchResult,
 			}
 		}
 
-		// Unclamped: capping at 1.0 would collapse strong candidates into a
-		// tie and hand the ordering to the tie-break. The floor filter
-		// downstream only needs scores to be comparable, not bounded.
 		score := dense + lexicalBoostWeight*lexQuery.Score(rb.lexFields...)
 
 		scores = append(scores, scored{index: i, score: score})
 	}
 
-	// Deterministic order: score, then file path — equal scores (including
-	// ones clamped at 1.0) must not flap between runs or golden-query checks.
 	sort.SliceStable(scores, func(i, j int) bool {
 		if scores[i].score != scores[j].score {
 			return scores[i].score > scores[j].score
@@ -215,9 +169,6 @@ func (idx *RunbookIndex) Search(query string, limit int) ([]RunbookSearchResult,
 	return results, nil
 }
 
-// buildRunbookSearchText creates the metadata text to embed for semantic
-// search: name, description, tags, triggers (example caller queries), overview
-// (first paragraph before code), and section headers.
 func buildRunbookSearchText(rb types.Runbook) string {
 	parts := make([]string, 0, 6)
 	parts = append(parts, rb.Name, rb.Description, strings.Join(rb.Tags, " "))
@@ -235,10 +186,6 @@ func buildRunbookSearchText(rb types.Runbook) string {
 	return strings.Join(parts, ". ")
 }
 
-// buildSectionTexts returns one embeddable text per `##` section: the runbook
-// name for context (chunks embedded in isolation lose it), the header, and the
-// section's prose up to sectionTextMaxLen. Code fences are skipped. Sections
-// with no prose are dropped.
 func buildSectionTexts(rb types.Runbook) []string {
 	texts := make([]string, 0, 8)
 
@@ -251,8 +198,6 @@ func buildSectionTexts(rb types.Runbook) []string {
 	flush := func() {
 		prose := strings.TrimSpace(body.String())
 		if len(prose) > sectionTextMaxLen {
-			// The line loop can overshoot the cap by one line; trim to the cap
-			// without splitting a multi-byte rune.
 			prose = strings.ToValidUTF8(prose[:sectionTextMaxLen], "")
 		}
 
@@ -292,8 +237,6 @@ func buildSectionTexts(rb types.Runbook) []string {
 	return texts
 }
 
-// buildLexicalFields returns the fields lexical scoring runs against: the ref
-// stem, name, description, tags, and triggers.
 func buildLexicalFields(rb types.Runbook) []string {
 	fields := make([]string, 0, 5)
 	fields = append(fields,
@@ -310,8 +253,6 @@ func buildLexicalFields(rb types.Runbook) []string {
 	return fields
 }
 
-// extractHeaders returns the text of all markdown section headers, so section
-// topics (e.g. "Finality-stall triage") match queries without embedding body prose.
 func extractHeaders(content string) string {
 	headers := make([]string, 0, 16)
 	inFence := false
@@ -330,13 +271,10 @@ func extractHeaders(content string) string {
 	return strings.Join(headers, ". ")
 }
 
-// extractOverview extracts the content before the first code block or ## header.
-// This captures the intent/context without including embedded code snippets.
 func extractOverview(content string, maxLen int) string {
 	var overview strings.Builder
 
 	for line := range strings.SplitSeq(content, "\n") {
-		// Stop at code blocks or section headers
 		if strings.HasPrefix(line, "```") || strings.HasPrefix(line, "## ") {
 			break
 		}

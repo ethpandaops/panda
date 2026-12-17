@@ -45,12 +45,10 @@ def _stub_measure(state, *, subjects=("s",), correct_when_improved=True, improve
 
     async def _measure(questions, subject_specs, *, k, run_dir, refs=None, steepness=2.0, **_):
         specs = subject_specs or list(subjects)
-        # Per-question plan (the stub is uniform within a measure: lean-or-wasteful).
         plan = {}
         for q in questions:
             good = state.get("improved") and (improves is None or q.id in improves)
             plan[q.id] = (4000 if good else 40000, correct_when_improved if good else True)
-        # Self-normalize from this measure's correct runs unless the loop froze refs (baseline).
         used = refs or {qid: float(t) for qid, (t, c) in plan.items() if c} or {
             qid: float(t) for qid, (t, _c) in plan.items()
         }
@@ -141,9 +139,6 @@ async def test_accepts_and_commits_improvement(repo, monkeypatch):
 async def test_rejects_and_reverts_regression(repo, monkeypatch):
     state = {"improved": False}
     monkeypatch.setattr(loop_mod, "measure_candidate", _stub_measure(state, correct_when_improved=False))
-    # k=3 is the regression gate's power floor: a 1-phrasing cell collapsing k/k -> 0/k
-    # only reaches significance (Fisher one-sided p=0.05) from 3 runs up — at k=2 even a
-    # total collapse is indistinguishable from judge noise (p=0.167).
     result = await optimize(
         _QS, ["s"], _StubProposer(repo, state),
         repo_dir=str(repo), apply=_apply_factory(repo, state),
@@ -180,8 +175,6 @@ async def test_held_out_rejects_train_only_improvement(repo, monkeypatch):
         repo_dir=str(repo), apply=_apply_factory(repo, state),
         k=2, rounds=1, min_cells=1, held_out_ids={"q2"}, log=lambda *_: None,
     )
-    # Not committed (no held-out gain), but Pareto-retained as a mutation parent: it IS
-    # strictly best on the train cells, and a future round may build on it.
     assert result.accepted == 0
     assert result.rounds[0].reason == "pool-added"
     assert not (repo / "proposal.txt").exists()
@@ -218,8 +211,6 @@ async def test_auditor_blocks_a_would_be_accept(repo, monkeypatch):
 
 @pytest.mark.asyncio
 async def test_audit_block_is_amended_then_accepted(repo, monkeypatch):
-    # First audit blocks; the findings go back to the proposer, whose amendment (a
-    # changed diff) passes the re-audit -> the round proceeds to measure and wins.
     state = {"improved": False}
     monkeypatch.setattr(loop_mod, "measure_candidate", _stub_measure(state))
 
@@ -245,8 +236,8 @@ async def test_audit_block_is_amended_then_accepted(repo, monkeypatch):
         repo_dir=str(repo), apply=_apply_factory(repo, state),
         auditor=OnceBlockingAuditor(), k=2, rounds=1, log=lambda *_: None,
     )
-    assert AmendingProposer.calls == 2  # initial proposal + one amendment
-    assert OnceBlockingAuditor.calls == 2  # block, then pass
+    assert AmendingProposer.calls == 2
+    assert OnceBlockingAuditor.calls == 2
     assert result.accepted == 1
     assert "harden round 1" in _git(repo, "log", "--oneline")
 
@@ -265,9 +256,6 @@ async def test_clean_audit_does_not_block_accept(repo, monkeypatch):
 
 @pytest.mark.asyncio
 async def test_prescreen_rejects_cheaply_before_full_measure(repo, monkeypatch):
-    # A candidate that is functionally broken (zero correct runs where the parent
-    # worked) is killed by the k=1 prescreen smoke: only baseline + prescreen run,
-    # never the full suite.
     state = {"improved": False}
     calls: list[str] = []
     inner = _stub_measure(state, correct_when_improved=False)
@@ -277,7 +265,7 @@ async def test_prescreen_rejects_cheaply_before_full_measure(repo, monkeypatch):
         return await inner(questions, subject_specs, run_dir=run_dir, **kw)
 
     monkeypatch.setattr(loop_mod, "measure_candidate", counting)
-    qs = [Question(id=f"q{i}", text=f"question {i}") for i in range(4)]  # prescreen(3) < 4
+    qs = [Question(id=f"q{i}", text=f"question {i}") for i in range(4)]
     result = await optimize(
         qs, ["s"], _StubProposer(repo, state),
         repo_dir=str(repo), apply=_apply_factory(repo, state),
@@ -295,12 +283,9 @@ def test_question_prompts_single_and_multi_turn():
 
 @pytest.mark.asyncio
 async def test_prescreen_passes_worse_but_functional_candidate(repo, monkeypatch):
-    # A candidate that scores worse but still answers correctly must NOT be killed by
-    # the prescreen smoke — a few k=1 cells can't separate regression from noise, so
-    # the decision belongs to the full measure's gates (here: reject not-confident).
     state = {"improved": False}
     calls: list[str] = []
-    inner = _stub_measure(state, improves=set())  # proposal changes nothing: correct, same cost
+    inner = _stub_measure(state, improves=set())
 
     async def counting(questions, subject_specs, *, run_dir, **kw):
         calls.append(Path(run_dir).name)
@@ -319,16 +304,8 @@ async def test_prescreen_passes_worse_but_functional_candidate(repo, monkeypatch
 
 @pytest.mark.asyncio
 async def test_journal_dedups_resubmission_of_rejected_patch(repo, monkeypatch, tmp_path):
-    # Round 1's regression is journaled with the patch fingerprint; round 2 (the stub
-    # proposer writes the identical edit) must be refused as duplicate-rejected without
-    # being measured again — and a FRESH journal over the same file must carry the
-    # fingerprint into a hypothetical next run.
     from harden.journal import Journal
 
-    # The journal must live OUTSIDE the repo (the repo fixture IS tmp_path): inside,
-    # it would be swept by the loop's revert (git clean) and captured into the
-    # proposal patch itself, changing the fingerprint every round. Production puts it
-    # in HARDEN_HOME for the same reason.
     journal_path = tmp_path.parent / f"{tmp_path.name}-journal.jsonl"
     journal = Journal(journal_path, context="t.yaml")
     state = {"improved": False}
@@ -348,7 +325,7 @@ async def test_journal_dedups_resubmission_of_rejected_patch(repo, monkeypatch, 
     assert result.accepted == 0
     assert result.rounds[0].reason == "regressed-correctness"
     assert result.rounds[1].reason == "duplicate-rejected"
-    assert measures["n"] == 2  # baseline + round 1 only: round 2 never measured
+    assert measures["n"] == 2
     assert _git(repo, "status", "--porcelain").strip() == ""
     fresh = Journal(journal_path)
     assert len(fresh.rejected_fingerprints()) == 1

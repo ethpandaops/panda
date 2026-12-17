@@ -6,10 +6,6 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// configureAccessCommandVisibility hides the Kubernetes and SSH commands from
-// help and shell completions unless access is configured locally or pinned from
-// a proxy sign-in. Direct invocations ('panda kube setup', 'panda kube token',
-// 'panda kubectl', 'panda ssh') keep working either way.
 func configureAccessCommandVisibility(args []string) {
 	configPath := configFlagFromArgs(args)
 	if configPath == "" {
@@ -36,8 +32,6 @@ func configuredAccessTargets(configPath string) (showKube, showSSH bool) {
 				showSSH = true
 			}
 
-			// A bare local access entry (for example an issuer + subject token
-			// command whose targets come from the proxy) enables both surfaces.
 			if !hasKube && !hasSSH {
 				showKube = true
 				showSSH = true

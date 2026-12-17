@@ -14,7 +14,6 @@ import (
 	"github.com/ethpandaops/panda/pkg/types"
 )
 
-// stubEmbedder returns deterministic vectors based on text hash.
 type stubEmbedder struct {
 	dim int
 }
@@ -30,7 +29,6 @@ func (s *stubEmbedder) Embed(text string) ([]float32, error) {
 		vec[i] = float32(bits) / float32(math.MaxUint32)
 	}
 
-	// L2-normalize.
 	var norm float64
 	for _, v := range vec {
 		norm += float64(v) * float64(v)
@@ -111,7 +109,6 @@ func TestEIPSearchIndex(t *testing.T) {
 	assert.Len(t, idx.chunks, 3)
 	assert.Len(t, idx.eips, 3)
 
-	// Search should return results ordered by similarity.
 	results, err := idx.Search("test proposal", 3)
 	require.NoError(t, err)
 	assert.Len(t, results, 3)

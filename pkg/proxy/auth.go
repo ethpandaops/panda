@@ -11,46 +11,33 @@ import (
 	"github.com/ethpandaops/panda/pkg/proxy/handlers"
 )
 
-// AuthMode determines how the proxy authenticates requests.
 type AuthMode string
 
 const (
-	// AuthModeNone disables authentication (for local development only).
 	AuthModeNone AuthMode = "none"
 
-	// AuthModeOAuth enables the embedded GitHub-backed OAuth server on the proxy control plane
-	// and validates proxy-issued bearer tokens on data-plane routes.
 	AuthModeOAuth AuthMode = "oauth"
 
-	// AuthModeOIDC validates bearer tokens from an external OpenID Connect issuer.
 	AuthModeOIDC AuthMode = "oidc"
 )
 
-// Authenticator validates incoming requests to the proxy.
 type Authenticator interface {
-	// Middleware returns an HTTP middleware that authenticates requests.
 	Middleware() func(http.Handler) http.Handler
 
-	// Start starts any background processes.
 	Start(ctx context.Context) error
 
-	// Stop stops any background processes.
 	Stop() error
 }
 
-// noneAuthenticator allows all requests without authentication.
-// This is for local development only.
 type noneAuthenticator struct {
 	log logrus.FieldLogger
 }
 
-// Compile-time interface checks.
 var (
 	_ Authenticator = (*noneAuthenticator)(nil)
 	_ Authenticator = (*authServerAuthenticator)(nil)
 )
 
-// NewNoneAuthenticator creates an authenticator that allows all requests.
 func NewNoneAuthenticator(log logrus.FieldLogger) Authenticator {
 	return &noneAuthenticator{
 		log: log.WithField("auth_mode", AuthModeNone),
@@ -99,8 +86,6 @@ func stripCallerCredentials(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
 
-		// The devnet relay acts as the caller: it exchanges the caller's own
-		// verified token at the IdP. It never forwards it upstream.
 		if strings.HasPrefix(r.URL.Path, "/devnet/") {
 			if token := handlers.CallerTokenFromHeader(r.Header.Get("Authorization")); token != "" {
 				ctx = handlers.WithCallerToken(ctx, token)
@@ -115,7 +100,6 @@ func stripCallerCredentials(next http.Handler) http.Handler {
 	})
 }
 
-// GetUserID extracts the authenticated user ID from the request context.
 func GetUserID(ctx context.Context) string {
 	user := GetAuthUser(ctx)
 	if user != nil && user.Subject != "" {

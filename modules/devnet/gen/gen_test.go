@@ -11,9 +11,6 @@ import (
 	"github.com/ethpandaops/panda/modules/devnet/serviceapi"
 )
 
-// swaggerSpec has the shapes swag writes for spamoor and assertoor: no
-// consumes (a */* body), a {status, data} envelope, a described $ref wrapped
-// in allOf, and operations the relay cannot carry.
 const swaggerSpec = `
 swagger: "2.0"
 info: {title: test, version: ""}

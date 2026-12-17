@@ -7,12 +7,6 @@ import (
 	"time"
 )
 
-// TestClaimLive runs a real claim against a live faucet. It is guarded by env
-// vars so it never runs in CI by default:
-//
-//	FAUCET_LIVE_URL=https://faucet-agents.<network>.ethpandaops.io \
-//	FAUCET_LIVE_ADDR=0x... \
-//	go test -run TestClaimLive -v -timeout 6m ./pkg/faucet
 func TestClaimLive(t *testing.T) {
 	url := os.Getenv("FAUCET_LIVE_URL")
 	addr := os.Getenv("FAUCET_LIVE_ADDR")

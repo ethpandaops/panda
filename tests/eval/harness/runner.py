@@ -28,9 +28,6 @@ class Question:
     text: str
     followups: list[str] = field(default_factory=list)
     asserts: list[dict] = field(default_factory=list)
-    # Alternate phrasings of ``text`` (same intent + answer + asserts). Each is measured as
-    # its own run under this id, so the question's score spans wordings — a built-in
-    # generalization test the proposer can't beat by memorizing one phrasing.
     variations: list[str] = field(default_factory=list)
 
     @property
@@ -59,8 +56,8 @@ class CandidateResult:
     """The measured quality of one harness state — what gates compare."""
 
     runs: list[RunScore] = field(default_factory=list)
-    records: list[RunRecord] = field(default_factory=list)  # raw traces, for the proposer
-    score: float = 0.0  # mean per-run score (the objective)
-    pass_rate: float = 0.0  # correctness rate (the no-regression floor)
-    by_subject: dict[str, float] = field(default_factory=dict)  # per-subject mean score
-    refs: dict[str, float] = field(default_factory=dict)  # per-question token reference used
+    records: list[RunRecord] = field(default_factory=list)
+    score: float = 0.0
+    pass_rate: float = 0.0
+    by_subject: dict[str, float] = field(default_factory=dict)
+    refs: dict[str, float] = field(default_factory=dict)

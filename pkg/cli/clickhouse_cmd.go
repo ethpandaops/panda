@@ -116,15 +116,8 @@ func runClickHouseOperation(cmd *cobra.Command, operationID, datasource, sql str
 	return nil
 }
 
-// clickHouseUnknownTableHint sits next to the datasource (rather than in the
-// generic error helper) and replaces the misleading generic 404 hint that a
-// ClickHouse unknown-table/database error would otherwise surface.
 const clickHouseUnknownTableHint = "ClickHouse could not find that table. List real tables with 'panda schema <cluster>'."
 
-// wrapClickHouseError swaps the generic status hint for a table-specific hint
-// when ClickHouse reports an unknown table/database. ClickHouse returns these
-// as HTTP 404, whose generic hint would wrongly suggest the datasource itself
-// is missing.
 func wrapClickHouseError(err error) error {
 	var apiErr *apiError
 	if !errors.As(err, &apiErr) || !isUnknownClickHouseTableError(apiErr.Message) {

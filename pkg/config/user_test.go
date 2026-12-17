@@ -124,7 +124,6 @@ func TestDeepMerge(t *testing.T) {
 			result := DeepMerge(tt.base, tt.overlay)
 			assert.Equal(t, tt.expected, result)
 
-			// Verify base was not mutated for the mutation test.
 			if tt.name == "does not mutate base" {
 				assert.Equal(t, 1, tt.base["a"], "base map should not be mutated")
 			}
@@ -134,10 +133,10 @@ func TestDeepMerge(t *testing.T) {
 
 func TestBuildOverrideMap(t *testing.T) {
 	fields := []OverrideField{
-		{Path: "sandbox.timeout", Value: 120, Default: 60},                   // changed
-		{Path: "sandbox.memory_limit", Value: "2g", Default: "2g"},           // unchanged
-		{Path: "sandbox.sessions.max_sessions", Value: 20, Default: 10},      // changed
-		{Path: "proxies.0.url", Value: "https://proxy.example", Default: ""}, // changed
+		{Path: "sandbox.timeout", Value: 120, Default: 60},
+		{Path: "sandbox.memory_limit", Value: "2g", Default: "2g"},
+		{Path: "sandbox.sessions.max_sessions", Value: 20, Default: 10},
+		{Path: "proxies.0.url", Value: "https://proxy.example", Default: ""},
 	}
 
 	result := BuildOverrideMap(fields)
@@ -177,12 +176,10 @@ func TestSaveAndLoadUserConfig(t *testing.T) {
 	err := SaveUserConfig(path, values)
 	require.NoError(t, err)
 
-	// Verify file has the header comment.
 	data, err := os.ReadFile(path)
 	require.NoError(t, err)
 	assert.Contains(t, string(data), "# User configuration overrides")
 
-	// Load it back.
 	loaded, err := LoadUserConfigMap(path)
 	require.NoError(t, err)
 
@@ -205,7 +202,6 @@ func TestLoadUserConfigMapMissing(t *testing.T) {
 func TestLoadWithUserOverrides(t *testing.T) {
 	dir := t.TempDir()
 
-	// Write a base config.
 	baseConfig := `
 server:
   host: "0.0.0.0"
@@ -242,11 +238,10 @@ consensus_specs:
 		cfg, err := LoadWithUserOverrides(basePath)
 		require.NoError(t, err)
 		assert.Equal(t, 3000, cfg.Server.Port)
-		assert.Equal(t, "http://localhost:2480", cfg.Server.BaseURL) // not overridden
+		assert.Equal(t, "http://localhost:2480", cfg.Server.BaseURL)
 		assert.Equal(t, "v1.6.0", cfg.ConsensusSpecs.Ref)
-		assert.Equal(t, "ethereum/consensus-specs", cfg.ConsensusSpecs.Repository) // not overridden
+		assert.Equal(t, "ethereum/consensus-specs", cfg.ConsensusSpecs.Repository)
 
-		// Clean up for other subtests.
 		require.NoError(t, os.Remove(userPath))
 	})
 

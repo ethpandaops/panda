@@ -40,7 +40,6 @@ def test_pins_host_config_through_panda_config(agent, tmp_path, monkeypatch):
     env = _serve_env(agent, tmp_path / "work")
 
     assert env["PANDA_CONFIG"] == str(cfg)
-    # The opencode isolation itself must stay intact.
     assert env["XDG_CONFIG_HOME"] == str(tmp_path / "work" / "config")
 
 

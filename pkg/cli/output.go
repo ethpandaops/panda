@@ -15,7 +15,6 @@ import (
 
 var outputFormat string
 
-// isJSON returns true if the output format is JSON.
 func isJSON() bool {
 	return outputFormat == "json"
 }
@@ -30,7 +29,6 @@ func printable(s string) string {
 	}, s)
 }
 
-// printJSON marshals v as indented JSON and prints it to stdout.
 func printJSON(v any) error {
 	data, err := json.MarshalIndent(v, "", "  ")
 	if err != nil {
@@ -42,8 +40,6 @@ func printJSON(v any) error {
 	return nil
 }
 
-// printJSONBytes pretty-prints raw JSON bytes, preserving original number
-// precision (avoids float64 round-trip that loses large integers).
 func printJSONBytes(data []byte) error {
 	var buf bytes.Buffer
 	if err := json.Indent(&buf, data, "", "  "); err != nil {
@@ -58,8 +54,6 @@ func printJSONBytes(data []byte) error {
 	return err
 }
 
-// printTable renders rows as an aligned table with optional headers.
-// Pass nil headers to print rows without a header line.
 func printTable(headers []string, rows [][]string) {
 	w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
 
@@ -74,7 +68,6 @@ func printTable(headers []string, rows [][]string) {
 	_ = w.Flush()
 }
 
-// printKeyValue renders key-value pairs with aligned keys.
 func printKeyValue(pairs [][2]string) {
 	w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
 
@@ -85,8 +78,6 @@ func printKeyValue(pairs [][2]string) {
 	_ = w.Flush()
 }
 
-// printDatasourceList renders a compact datasource listing response under the
-// "datasources" key. Shared across clickhouse and prometheus.
 func printDatasourceList(response *operations.Response) error {
 	if isJSON() {
 		return printJSON(response)
@@ -122,9 +113,6 @@ func printDatasourceList(response *operations.Response) error {
 	return nil
 }
 
-// printListing renders a unified listing response (items with name,
-// description, url, and type) as a table, sorted by name. The top-level
-// key selects the "datasources" or "networks" array in the response data.
 func printListing(response *operations.Response, key, emptyMessage string) error {
 	if isJSON() {
 		return printJSON(response)
@@ -177,8 +165,6 @@ func printListing(response *operations.Response, key, emptyMessage string) error
 	return nil
 }
 
-// printAPIStringValues parses a JSON response with a "data" array of strings
-// and prints each value on its own line.
 func printAPIStringValues(data []byte) error {
 	values, err := apiStringValues(data)
 	if err != nil {
@@ -209,7 +195,6 @@ func apiStringValues(data []byte) ([]string, error) {
 	return values, nil
 }
 
-// formatLabelSet sorts label keys and formats them as {key="value", ...}.
 func formatLabelSet(labels map[string]string) string {
 	keys := make([]string, 0, len(labels))
 	for k := range labels {
@@ -227,8 +212,6 @@ func formatLabelSet(labels map[string]string) string {
 	return "{" + strings.Join(parts, ", ") + "}"
 }
 
-// nestedMap extracts a nested map from an any value. If key is empty, it
-// type-asserts value directly; otherwise it traverses one level into the map.
 func nestedMap(value any, key string) map[string]any {
 	if key == "" {
 		data, _ := value.(map[string]any)
@@ -241,7 +224,6 @@ func nestedMap(value any, key string) map[string]any {
 	return nested
 }
 
-// intFromAny coerces a numeric any value to int64.
 func intFromAny(value any) int64 {
 	switch typed := value.(type) {
 	case float64:

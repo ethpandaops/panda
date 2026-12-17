@@ -18,17 +18,13 @@ import (
 	"golang.org/x/crypto/argon2"
 )
 
-// mockFaucet is a faithful in-memory PoWFaucet agent-REST server: it advertises
-// Argon2id/v19 params and validates each submitted share by recomputing the
-// hash exactly as the real faucet does, so a share that does not meet the
-// difficulty target is rejected. This proves the client mines correctly.
 type mockFaucet struct {
 	challenge   map[string]any
 	difficulty  int
 	timeCost    uint32
 	memoryCost  uint32
 	keyLength   uint32
-	preimage    []byte // raw preimage bytes
+	preimage    []byte
 	shareReward int64
 	minClaim    int64
 	maxClaim    int64
@@ -144,16 +140,14 @@ func writeJSONResp(w http.ResponseWriter, v any) {
 }
 
 func TestClaim(t *testing.T) {
-	// Low difficulty + tiny argon2 params keep the test fast while still
-	// exercising real mining, submission, and difficulty validation.
 	mock := &mockFaucet{
 		difficulty:  6,
 		timeCost:    1,
 		memoryCost:  512,
 		keyLength:   16,
 		preimage:    []byte("12345678"),
-		shareReward: 500_000_000_000_000_000,   // 0.5 ETH
-		minClaim:    1_000_000_000_000_000_000, // 1 ETH -> needs 2 shares
+		shareReward: 500_000_000_000_000_000,
+		minClaim:    1_000_000_000_000_000_000,
 		maxClaim:    5_000_000_000_000_000_000,
 		claimHash:   "0xabc123",
 	}

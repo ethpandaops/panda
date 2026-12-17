@@ -1,4 +1,3 @@
-// Package resource provides MCP resource handlers for domain knowledge.
 package resource
 
 import (
@@ -12,35 +11,24 @@ import (
 	"github.com/ethpandaops/panda/pkg/types"
 )
 
-// ReadHandler is a function that reads a resource and returns its content.
 type ReadHandler = types.ReadHandler
 
-// StaticResource represents a static resource with a fixed URI.
 type StaticResource = types.StaticResource
 
-// TemplateResource represents a resource template with URI parameters.
 type TemplateResource = types.TemplateResource
 
-// Registry manages MCP resources and their handlers.
 type Registry interface {
-	// RegisterStatic registers a static resource with a fixed URI.
 	RegisterStatic(res StaticResource)
 
-	// RegisterTemplate registers a template resource with URI parameters.
 	RegisterTemplate(res TemplateResource)
 
-	// ListStatic returns all registered static resources.
 	ListStatic() []mcp.Resource
 
-	// ListTemplates returns all registered resource templates.
 	ListTemplates() []mcp.ResourceTemplate
 
-	// Read reads a resource by URI and
-	// returns its content, mime type, and any error.
 	Read(ctx context.Context, uri string) (content string, mimeType string, err error)
 }
 
-// registry is the default implementation of Registry.
 type registry struct {
 	log       logrus.FieldLogger
 	mu        sync.RWMutex
@@ -48,7 +36,6 @@ type registry struct {
 	templates []TemplateResource
 }
 
-// NewRegistry creates a new resource registry.
 func NewRegistry(log logrus.FieldLogger) Registry {
 	return &registry{
 		log:       log.WithField("component", "resource_registry"),
@@ -57,7 +44,6 @@ func NewRegistry(log logrus.FieldLogger) Registry {
 	}
 }
 
-// RegisterStatic registers a static resource with a fixed URI.
 func (r *registry) RegisterStatic(res StaticResource) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -66,7 +52,6 @@ func (r *registry) RegisterStatic(res StaticResource) {
 	r.log.WithField("uri", res.Resource.URI).Debug("Registered static resource")
 }
 
-// RegisterTemplate registers a template resource with URI parameters.
 func (r *registry) RegisterTemplate(res TemplateResource) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -81,7 +66,6 @@ func (r *registry) RegisterTemplate(res TemplateResource) {
 	r.log.WithField("template", templateURI).Debug("Registered template resource")
 }
 
-// ListStatic returns all registered static resources.
 func (r *registry) ListStatic() []mcp.Resource {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
@@ -94,7 +78,6 @@ func (r *registry) ListStatic() []mcp.Resource {
 	return resources
 }
 
-// ListTemplates returns all registered resource templates.
 func (r *registry) ListTemplates() []mcp.ResourceTemplate {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
@@ -107,15 +90,12 @@ func (r *registry) ListTemplates() []mcp.ResourceTemplate {
 	return templates
 }
 
-// Read reads a resource by URI and returns
-// its content and mime type.
 func (r *registry) Read(ctx context.Context, uri string) (string, string, error) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 
 	r.log.WithField("uri", uri).Debug("Reading resource")
 
-	// Check static resources first
 	for _, s := range r.static {
 		if s.Resource.URI == uri {
 			content, err := s.Handler(ctx, uri)
@@ -127,7 +107,6 @@ func (r *registry) Read(ctx context.Context, uri string) (string, string, error)
 		}
 	}
 
-	// Check template resources
 	for _, t := range r.templates {
 		if t.Pattern.MatchString(uri) {
 			content, err := t.Handler(ctx, uri)
@@ -142,5 +121,4 @@ func (r *registry) Read(ctx context.Context, uri string) (string, string, error)
 	return "", "", fmt.Errorf("unknown resource URI: %s", uri)
 }
 
-// Compile-time check that registry implements Registry.
 var _ Registry = (*registry)(nil)

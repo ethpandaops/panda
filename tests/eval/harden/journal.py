@@ -51,7 +51,7 @@ class Journal:
 
     def __init__(self, path: str | Path, context: str = ""):
         self.path = Path(path)
-        self.context = context  # e.g. the cases file — stamped onto every entry
+        self.context = context
 
     def append(
         self,
@@ -146,7 +146,7 @@ def backfill(run_dir: str | Path, journal: Journal) -> int:
             continue
         h = json.loads(line)
         if h.get("round", 0) == 0:
-            continue  # the baseline is not a proposal
+            continue
         patch_path = run_dir / f"round{h['round']}.patch"
         fp = patch_fingerprint(patch_path.read_text()) if patch_path.exists() else ""
         journal.append(
@@ -164,8 +164,6 @@ def backfill(run_dir: str | Path, journal: Journal) -> int:
 
 
 def main() -> None:
-    # Late import: harden/ must not depend on scripts/ at module level (scripts imports
-    # harden); the CLI entry point is the one place the dependency is acceptable.
     from scripts._panda_env import HARDEN_HOME
 
     ap = argparse.ArgumentParser(description="Harden cross-run proposer journal")

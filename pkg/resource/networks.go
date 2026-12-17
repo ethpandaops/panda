@@ -19,10 +19,8 @@ import (
 	"github.com/ethpandaops/panda/pkg/networkspec"
 )
 
-// networkURIPattern matches networks://{name} URIs.
 var networkURIPattern = regexp.MustCompile(`^networks://(.+)$`)
 
-// NetworkSummary is a compact representation for the active networks list.
 type NetworkSummary struct {
 	ID          string `json:"id"`
 	Name        string `json:"name"`
@@ -33,7 +31,6 @@ type NetworkSummary struct {
 	ResourceURI string `json:"resource_uri"`
 }
 
-// NetworksActiveResponse is the response for networks://active.
 type NetworksActiveResponse struct {
 	Networks           []NetworkSummary    `json:"networks"`
 	Groups             []string            `json:"groups"`
@@ -41,13 +38,11 @@ type NetworksActiveResponse struct {
 	Usage              string              `json:"usage"`
 }
 
-// NetworksAllResponse is the response for networks://all.
 type NetworksAllResponse struct {
 	Networks map[string]discovery.Network `json:"networks"`
 	Groups   []string                     `json:"groups"`
 }
 
-// NetworkDetailResponse is the response for networks://{name} (single network).
 type NetworkDetailResponse struct {
 	ID               string                `json:"id"`
 	ResourceURI      string                `json:"resource_uri"`
@@ -57,17 +52,14 @@ type NetworkDetailResponse struct {
 	Spec             *networkspec.Response `json:"spec,omitempty"`
 }
 
-// GroupDetailResponse is the response for networks://{group} (devnet group).
 type GroupDetailResponse struct {
 	Group    string                       `json:"group"`
 	Networks map[string]discovery.Network `json:"networks"`
 }
 
-// RegisterNetworksResources registers all network-related resources with the registry.
 func RegisterNetworksResources(log logrus.FieldLogger, reg Registry, client cartographoor.CartographoorClient) {
 	log = log.WithField("resource", "networks")
 
-	// Register networks://active - compact list of active networks
 	reg.RegisterStatic(StaticResource{
 		Resource: mcp.NewResource(
 			"networks://active",
@@ -79,7 +71,6 @@ func RegisterNetworksResources(log logrus.FieldLogger, reg Registry, client cart
 		Handler: createActiveNetworksHandler(client),
 	})
 
-	// Register networks://all - all networks including inactive
 	reg.RegisterStatic(StaticResource{
 		Resource: mcp.NewResource(
 			"networks://all",
@@ -91,7 +82,6 @@ func RegisterNetworksResources(log logrus.FieldLogger, reg Registry, client cart
 		Handler: createAllNetworksHandler(client),
 	})
 
-	// Register networks://{name} - single network or devnet group
 	reg.RegisterTemplate(TemplateResource{
 		Template: mcp.NewResourceTemplate(
 			"networks://{name}",
@@ -107,7 +97,6 @@ func RegisterNetworksResources(log logrus.FieldLogger, reg Registry, client cart
 	log.Debug("Registered networks resources")
 }
 
-// createActiveNetworksHandler returns a handler for networks://active.
 func createActiveNetworksHandler(client cartographoor.CartographoorClient) ReadHandler {
 	return func(_ context.Context, _ string) (string, error) {
 		networks := client.GetActiveNetworks()
@@ -151,7 +140,6 @@ func createActiveNetworksHandler(client cartographoor.CartographoorClient) ReadH
 	}
 }
 
-// createAllNetworksHandler returns a handler for networks://all.
 func createAllNetworksHandler(client cartographoor.CartographoorClient) ReadHandler {
 	return func(_ context.Context, _ string) (string, error) {
 		response := NetworksAllResponse{
@@ -168,7 +156,6 @@ func createAllNetworksHandler(client cartographoor.CartographoorClient) ReadHand
 	}
 }
 
-// createNetworkDetailHandler returns a handler for networks://{name}.
 func createNetworkDetailHandler(log logrus.FieldLogger, client cartographoor.CartographoorClient) ReadHandler {
 	return func(ctx context.Context, uri string) (string, error) {
 		matches := networkURIPattern.FindStringSubmatch(uri)
@@ -178,7 +165,6 @@ func createNetworkDetailHandler(log logrus.FieldLogger, client cartographoor.Car
 
 		name := matches[1]
 
-		// Try exact network match first
 		if network, ok := client.GetNetwork(name); ok {
 			inventoryURL := networkNodeInventoryURL(network)
 			group := networkGroupName(client, name)
@@ -202,7 +188,6 @@ func createNetworkDetailHandler(log logrus.FieldLogger, client cartographoor.Car
 			return string(data), nil
 		}
 
-		// Try group match
 		if networks, ok := client.GetGroup(name); ok {
 			response := GroupDetailResponse{
 				Group:    name,
@@ -217,7 +202,6 @@ func createNetworkDetailHandler(log logrus.FieldLogger, client cartographoor.Car
 			return string(data), nil
 		}
 
-		// Not found - provide helpful error
 		groups := client.GetGroups()
 		allNetworks := client.GetAllNetworks()
 		networkNames := make([]string, 0, len(allNetworks))

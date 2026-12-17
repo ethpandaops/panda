@@ -14,33 +14,25 @@ import (
 )
 
 const (
-	// UserConfigFilename is the name of the user override config file.
 	UserConfigFilename = "config.user.yaml"
 
-	// userConfigHeader is written at the top of user config files.
 	userConfigHeader = "# User configuration overrides for panda.\n# Managed by 'panda config'. Survives 'panda init' and 'panda upgrade'.\n"
 )
 
-// UserConfigPath returns the path to the user config override file,
-// derived as a sibling of the given main config path.
 func UserConfigPath(mainConfigPath string) string {
 	return filepath.Join(filepath.Dir(mainConfigPath), UserConfigFilename)
 }
 
-// DefaultUserConfigPath returns the user config path in the default config directory.
 func DefaultUserConfigPath() string {
 	return filepath.Join(configpath.DefaultConfigDir(), UserConfigFilename)
 }
 
-// LoadWithUserOverrides loads the base config and merges any user overrides
-// from config.user.yaml found alongside the main config file.
 func LoadWithUserOverrides(path string) (*Config, error) {
 	resolvedPath, err := configpath.ResolveAppConfigPath(path)
 	if err != nil {
 		return nil, err
 	}
 
-	// Read and substitute base config.
 	baseData, err := os.ReadFile(resolvedPath)
 	if err != nil {
 		return nil, fmt.Errorf("reading config file %s: %w", resolvedPath, err)
@@ -51,7 +43,6 @@ func LoadWithUserOverrides(path string) (*Config, error) {
 		return nil, fmt.Errorf("substituting env vars in base config: %w", err)
 	}
 
-	// Parse base config as a map for merging.
 	var baseMap map[string]any
 	if err := yaml.Unmarshal([]byte(baseSubstituted), &baseMap); err != nil {
 		return nil, fmt.Errorf("parsing base config as map: %w", err)
@@ -61,7 +52,6 @@ func LoadWithUserOverrides(path string) (*Config, error) {
 		baseMap = make(map[string]any, 8)
 	}
 
-	// Merge user override file if it exists.
 	userPath := UserConfigPath(resolvedPath)
 
 	userData, err := os.ReadFile(userPath)
@@ -85,7 +75,6 @@ func LoadWithUserOverrides(path string) (*Config, error) {
 		}
 	}
 
-	// Marshal merged map back to YAML and decode into Config struct with strict parsing.
 	mergedYAML, err := yaml.Marshal(baseMap)
 	if err != nil {
 		return nil, fmt.Errorf("marshaling merged config: %w", err)
@@ -114,9 +103,6 @@ func LoadWithUserOverrides(path string) (*Config, error) {
 	return &cfg, nil
 }
 
-// ValidateMergedConfig validates that applying overrides to the base config
-// at the given path produces a valid configuration. This is a pure in-memory
-// check — no files are modified.
 func ValidateMergedConfig(basePath string, overrides map[string]any) error {
 	resolvedPath, err := configpath.ResolveAppConfigPath(basePath)
 	if err != nil {
@@ -166,9 +152,6 @@ func ValidateMergedConfig(basePath string, overrides map[string]any) error {
 	return cfg.Validate()
 }
 
-// SaveUserConfig writes user override values to the given path.
-// Values should be a nested map matching the config YAML structure,
-// containing only the fields the user has overridden.
 func SaveUserConfig(path string, values map[string]any) error {
 	data, err := yaml.Marshal(values)
 	if err != nil {
@@ -188,8 +171,6 @@ func SaveUserConfig(path string, values map[string]any) error {
 	return nil
 }
 
-// LoadUserConfigMap loads the user config file as a raw map.
-// Returns an empty map if the file does not exist.
 func LoadUserConfigMap(path string) (map[string]any, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -219,13 +200,10 @@ func LoadUserConfigMap(path string) (map[string]any, error) {
 	return m, nil
 }
 
-// UserConfigPlaceholder returns the content for an empty user config placeholder file.
 func UserConfigPlaceholder() string {
 	return userConfigHeader
 }
 
-// DeepMerge recursively merges overlay into base. Overlay values win for leaf
-// values; nested maps are merged recursively. Neither input map is modified.
 func DeepMerge(base, overlay map[string]any) map[string]any {
 	result := make(map[string]any, len(base))
 
@@ -241,7 +219,6 @@ func DeepMerge(base, overlay map[string]any) map[string]any {
 			continue
 		}
 
-		// If both values are maps, merge recursively.
 		bm, bIsMap := toStringMap(bv)
 		om, oIsMap := toStringMap(ov)
 
@@ -263,8 +240,6 @@ func DeepMerge(base, overlay map[string]any) map[string]any {
 	return result
 }
 
-// toStringMap attempts to convert a value to map[string]any.
-// YAML unmarshaling produces map[string]any by default.
 func toStringMap(v any) (map[string]any, bool) {
 	m, ok := v.(map[string]any)
 	return m, ok
@@ -302,8 +277,6 @@ func mergeSlices(base, overlay []any) []any {
 	return result
 }
 
-// setNestedValue sets a value in a nested map structure, creating intermediate
-// maps as needed. Keys represent the path (e.g., ["sandbox", "timeout"]).
 func setNestedValue(m map[string]any, keys []string, value any) {
 	for i, key := range keys {
 		if i == len(keys)-1 {
@@ -359,8 +332,6 @@ func pathListIndex(key string) (int, bool) {
 	return index, true
 }
 
-// BuildOverrideMap constructs a minimal override map from field descriptors.
-// Only fields where the current value differs from the base default are included.
 func BuildOverrideMap(fields []OverrideField) map[string]any {
 	result := make(map[string]any, 8)
 
@@ -373,14 +344,10 @@ func BuildOverrideMap(fields []OverrideField) map[string]any {
 	return result
 }
 
-// OverrideField describes a single configurable field for building override maps.
 type OverrideField struct {
-	// Path is the dot-separated config key (e.g., "server.port").
 	Path string
 
-	// Value is the current value (as it should appear in YAML).
 	Value any
 
-	// Default is the base config value; if Value == Default, the field is omitted.
 	Default any
 }

@@ -15,10 +15,6 @@ import (
 	"github.com/ethpandaops/panda/pkg/types"
 )
 
-// TestDiscoverFiresOnDiscoverHook verifies the OnDiscover callback fires after
-// each successful Discover and observes the freshly committed datasources.
-// This is the hook the app uses to propagate the proxy client's periodic
-// refresh into module state without a server restart.
 func TestDiscoverFiresOnDiscoverHook(t *testing.T) {
 	t.Parallel()
 
@@ -50,8 +46,6 @@ func TestDiscoverFiresOnDiscoverHook(t *testing.T) {
 		},
 	}).(*proxyClient)
 
-	// We do not call Start() — the background goroutine isn't needed for this
-	// test, and dodging it keeps the assertion deterministic.
 	if err := client.Discover(context.Background()); err != nil {
 		t.Fatalf("initial Discover error = %v", err)
 	}
@@ -69,8 +63,6 @@ func TestDiscoverFiresOnDiscoverHook(t *testing.T) {
 	}
 }
 
-// TestDiscoverNilOnDiscoverIsSafe verifies a nil OnDiscover hook does not
-// panic the discovery goroutine.
 func TestDiscoverNilOnDiscoverIsSafe(t *testing.T) {
 	t.Parallel()
 

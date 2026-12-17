@@ -17,10 +17,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-# Separates the agent's answer from the harness-captured tool calls in the text the
-# grader judges. The provider strips any occurrence of it from the agent's own answer
-# before appending the real section, so an answer can't forge tool-call "evidence" —
-# everything after the (single) marker is ground truth captured by the harness.
 TOOLS_MARKER = "--- tool calls the agent made to reach this answer (harness-captured) ---"
 
 
@@ -34,8 +30,8 @@ class ToolCall:
     """
 
     name: str
-    arguments: str  # the command / code / args, stringified — RAW, full
-    output: str  # the tool's result/output — RAW
+    arguments: str
+    output: str
     is_error: bool = False
     duration_ms: int = 0
 
@@ -49,19 +45,16 @@ class RunTrace:
     """
 
     question: str
-    subject: str  # stable id, e.g. "opencode:gpt-5.4-mini:cli"
-    output: str  # the agent's final answer
+    subject: str
+    output: str
     tool_calls: list[ToolCall] = field(default_factory=list)
     input_tokens: int = 0
     output_tokens: int = 0
     duration_ms: int = 0
-    crashed: bool = False  # harness/agent errored before producing an answer
+    crashed: bool = False
     error: str | None = None
-    # Telemetry identity of THIS run, captured immutably at run time (None if no trace
-    # was pushed). Carried here — not read off a mutable subject property — so it attaches
-    # to the right trace even under concurrent runs.
     trace_id: str | None = None
-    trace_url: str | None = None  # deep-link to the Langfuse trace (None if not pushed)
+    trace_url: str | None = None
 
     @property
     def n_tools(self) -> int:

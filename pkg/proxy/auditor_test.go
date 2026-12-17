@@ -62,7 +62,6 @@ func TestAuditorLogsRequestBodyWhileForwardingFullPayload(t *testing.T) {
 			log.SetLevel(logrus.InfoLevel)
 			auditor := NewAuditor(log, tt.cfg)
 
-			// Downstream handler must observe the complete, untruncated body.
 			var upstream string
 			handler := auditor.Middleware()(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				b, err := io.ReadAll(r.Body)
@@ -143,7 +142,6 @@ func TestAuditorLogsOnBehalfOf(t *testing.T) {
 	entry := lastAuditEntry(t, hook)
 	assert.Equal(t, "discord:sam", entry.Data["on_behalf_of"])
 
-	// Absent header must not produce the field.
 	hook.Reset()
 	handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/clickhouse/", strings.NewReader("SELECT 1")))
 

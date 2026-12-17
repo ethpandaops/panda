@@ -15,7 +15,7 @@ import json
 import os
 import sys
 
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))  # tests/eval on path
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from config.settings import DEFAULT_AGENT_ROUTE
 from harness.subject import OpencodeSubject
@@ -85,20 +85,15 @@ def _graded_output(trace) -> str:
 
 def call_api(prompt, options, context):
     cfg = (options or {}).get("config", {}) or {}
-    # The first turn is the rendered prompt; extra turns come from the `followups` var
-    # (run in one session). Single-turn questions have no followups.
     followups = _followups((context or {}).get("vars") or {})
     prompts = [prompt, *[str(f) for f in followups]]
     subject = _subject(cfg)
     trace = asyncio.run(subject.run(prompts))
     retried = False
     if trace.crashed:
-        # One retry on a crash: crashes are dominated by transient infra (model
-        # timeouts under load, provider 5xx) that contaminates the measurement — a
-        # crash the HARNESS causes reproduces on the retry and still scores 0.
         retried = True
         trace = asyncio.run(subject.run(prompts))
-    subject.flush()  # push the run's Langfuse trace before promptfoo moves to the next
+    subject.flush()
     return {
         "output": _graded_output(trace),
         "tokenUsage": {
@@ -106,9 +101,6 @@ def call_api(prompt, options, context):
             "prompt": trace.input_tokens,
             "completion": trace.output_tokens,
         },
-        # Full raw trace — every step's complete arguments + output, nothing truncated.
-        # `answer` is the clean answer (no tool appendix) so downstream reporting/disk stay
-        # tidy while the grader still judges the answer-plus-tools `output` above.
         "metadata": {
             "answer": trace.output or "",
             "subject": trace.subject,

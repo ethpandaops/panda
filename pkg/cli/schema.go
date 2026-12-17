@@ -366,9 +366,6 @@ func showTable(ctx context.Context, cluster, database, table string) error {
 	return nil
 }
 
-// renderSchemaClusterIndex lists the ClickHouse clusters and how to drill into
-// them. The full all-clusters table dump no longer exists: it was unbounded on
-// deployments with per-network databases.
 func renderSchemaClusterIndex(ctx context.Context) error {
 	response, err := listDatasources(ctx, "clickhouse")
 	if err != nil {
@@ -399,9 +396,6 @@ func renderSchemaClusterIndex(ctx context.Context) error {
 	return nil
 }
 
-// readClickHouseClusterTables reads the cluster-level schema resource. The
-// default response is compact; includeTables opts into the full table list for
-// table-name searches and shell completion.
 func readClickHouseClusterTables(ctx context.Context, cluster string, includeTables bool) (*clickhousemodule.TablesListResponse, error) {
 	uri := "clickhouse://tables/" + cluster
 	if includeTables {
@@ -411,12 +405,10 @@ func readClickHouseClusterTables(ctx context.Context, cluster string, includeTab
 	return readClickHouseTablesURI(ctx, uri)
 }
 
-// readClickHouseDatabaseTables lists the tables in a single database of a cluster.
 func readClickHouseDatabaseTables(ctx context.Context, cluster, database string) (*clickhousemodule.TablesListResponse, error) {
 	return readClickHouseTablesURI(ctx, "clickhouse://tables/"+cluster+"/"+database)
 }
 
-// readClickHouseTable resolves a (cluster, database, table) reference to its schema.
 func readClickHouseTable(ctx context.Context, cluster, database, table string) (*clickhousemodule.TableDetailResponse, error) {
 	response, err := readResource(ctx, "clickhouse://tables/"+cluster+"/"+database+"/"+table)
 	if err != nil {

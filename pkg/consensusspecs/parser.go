@@ -11,7 +11,6 @@ import (
 	"github.com/ethpandaops/panda/pkg/types"
 )
 
-// ParseSpec parses a consensus-specs markdown document into a ConsensusSpec.
 func ParseSpec(
 	fork, topic string,
 	data []byte,
@@ -31,7 +30,6 @@ func ParseSpec(
 	}
 }
 
-// ParsePreset parses a YAML preset file into a slice of SpecConstants.
 func ParsePreset(fork string, data []byte) ([]types.SpecConstant, error) {
 	var raw map[string]any
 	if err := yaml.Unmarshal(data, &raw); err != nil {
@@ -41,7 +39,6 @@ func ParsePreset(fork string, data []byte) ([]types.SpecConstant, error) {
 	constants := make([]types.SpecConstant, 0, len(raw))
 
 	for name, val := range raw {
-		// Skip YAML comments-only keys or non-constant entries.
 		if strings.HasPrefix(name, "#") || name == "" {
 			continue
 		}
@@ -56,7 +53,6 @@ func ParsePreset(fork string, data []byte) ([]types.SpecConstant, error) {
 	return constants, nil
 }
 
-// extractTitle finds the first markdown heading (# Title) in the data.
 func extractTitle(data []byte) string {
 	scanner := bufio.NewScanner(bytes.NewReader(data))
 	for scanner.Scan() {

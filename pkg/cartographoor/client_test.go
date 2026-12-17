@@ -23,7 +23,6 @@ func TestClientAccessors(t *testing.T) {
 		all := c.GetAllNetworks()
 		assert.Len(t, all, 3)
 
-		// Mutating the returned map must not affect internal state.
 		delete(all, "mainnet")
 		assert.Len(t, c.GetAllNetworks(), 3)
 	})

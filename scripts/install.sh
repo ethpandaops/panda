@@ -1,18 +1,7 @@
 #!/bin/sh
-# install.sh — curl|sh installer for the panda CLI binary.
-#
-# Usage:
-#   curl -sSfL https://raw.githubusercontent.com/ethpandaops/panda/master/scripts/install.sh | sh
-#   curl -sSfL ... | sh -s -- --install-dir /usr/local/bin
-#
-# Downloads the latest panda release from GitHub and installs it to
-# ~/.local/bin (or a custom directory via --install-dir).
 
 set -e
 
-# --------------------------------------------------------------------------- #
-# Colors (disabled when not writing to a terminal)
-# --------------------------------------------------------------------------- #
 
 setup_colors() {
     if [ -t 1 ]; then
@@ -30,18 +19,12 @@ setup_colors() {
     fi
 }
 
-# --------------------------------------------------------------------------- #
-# Logging helpers
-# --------------------------------------------------------------------------- #
 
 info()    { printf "${GREEN}[INFO]${RESET}  %b\n" "$*"; }
 warn()    { printf "${YELLOW}[WARN]${RESET}  %b\n" "$*"; }
 error()   { printf "${RED}[ERROR]${RESET} %b\n" "$*" >&2; }
 fatal()   { error "$@"; exit 1; }
 
-# --------------------------------------------------------------------------- #
-# Detect OS and architecture
-# --------------------------------------------------------------------------- #
 
 detect_os() {
     os="$(uname -s | tr '[:upper:]' '[:lower:]')"
@@ -62,9 +45,6 @@ detect_arch() {
     esac
 }
 
-# --------------------------------------------------------------------------- #
-# Parse CLI arguments
-# --------------------------------------------------------------------------- #
 
 parse_args() {
     INSTALL_DIR="${HOME}/.local/bin"
@@ -105,9 +85,6 @@ Options:
 EOF
 }
 
-# --------------------------------------------------------------------------- #
-# Fetch latest release tag from GitHub API
-# --------------------------------------------------------------------------- #
 
 get_latest_version() {
     RELEASES_URL="https://api.github.com/repos/ethpandaops/panda/releases"
@@ -116,8 +93,6 @@ get_latest_version() {
     response="$(curl -sSfL "$RELEASES_URL" 2>&1)" || \
         fatal "Failed to fetch releases from GitHub. Check your network connection."
 
-    # Find the latest stable release that has an asset for our platform.
-    # This handles the window where a release tag exists but assets are still building.
     ASSET_SUFFIX="_${OS}_${ARCH}.tar.gz"
 
     if command -v jq >/dev/null 2>&1; then
@@ -126,7 +101,6 @@ get_latest_version() {
         VERSION="$(printf '%s' "$response" | jq -r --arg suffix "$ASSET_SUFFIX" \
             '[.[] | select(.draft == false and .prerelease == false) | select(any(.assets[]; .name | endswith($suffix)))] | .[0].tag_name // empty')"
     else
-        # Fall back to grep+sed for tag extraction, then HEAD-check each asset URL.
         tags="$(printf '%s' "$response" | grep '"tag_name"' | sed -E 's/.*"tag_name":[[:space:]]*"([^"]+)".*/\1/')"
         LATEST_TAG="$(printf '%s\n' "$tags" | head -n1)"
         VERSION=""
@@ -153,19 +127,14 @@ get_latest_version() {
     fi
 }
 
-# --------------------------------------------------------------------------- #
-# Download and install the binary
-# --------------------------------------------------------------------------- #
 
 download_binary() {
-    # goreleaser strips the leading 'v' from the tag for archive names.
     CLEAN_VERSION="${VERSION#v}"
     ASSET_NAME="panda_${CLEAN_VERSION}_${OS}_${ARCH}.tar.gz"
     DOWNLOAD_URL="https://github.com/ethpandaops/panda/releases/download/${VERSION}/${ASSET_NAME}"
 
     info "Downloading ${BOLD}${ASSET_NAME}${RESET}..."
 
-    # Create a temporary directory for extraction.
     tmpdir="$(mktemp -d)" || fatal "Failed to create temporary directory"
     # shellcheck disable=SC2064
     trap "rm -rf '$tmpdir'" EXIT INT TERM
@@ -179,7 +148,6 @@ download_binary() {
 
     verify_checksum
 
-    # Extract the panda binary from the archive.
     tar -xzf "$tmpfile" -C "$tmpdir" panda 2>/dev/null || \
         fatal "Failed to extract panda binary from archive"
 
@@ -192,10 +160,6 @@ download_binary() {
     info "Download complete"
 }
 
-# --------------------------------------------------------------------------- #
-# Verify the downloaded archive against the release's checksums.txt, and the
-# checksums.txt itself against its Sigstore signature when cosign is available.
-# --------------------------------------------------------------------------- #
 
 verify_checksum() {
     CHECKSUMS_FILE="${tmpdir}/checksums.txt"
@@ -226,9 +190,6 @@ verify_checksum() {
 }
 
 verify_signature() {
-    # Keyless cosign signature over checksums.txt (see .goreleaser.yaml).
-    # Best-effort: requires cosign locally, and releases older than the signing
-    # pipeline have no .sig/.pem assets.
     command -v cosign >/dev/null 2>&1 || return 0
 
     sig="${tmpdir}/checksums.txt.sig"
@@ -254,7 +215,6 @@ verify_signature() {
 }
 
 install_binary() {
-    # Ensure install directory exists.
     if ! mkdir -p "$INSTALL_DIR" 2>/dev/null; then
         fatal "Cannot create install directory: ${INSTALL_DIR}. Check permissions."
     fi
@@ -262,7 +222,6 @@ install_binary() {
     DEST="${INSTALL_DIR}/panda"
 
     if ! mv "$tmpfile" "$DEST" 2>/dev/null; then
-        # mv may fail across filesystems; fall back to cp + rm.
         if ! cp "$tmpfile" "$DEST" 2>/dev/null; then
             fatal "Cannot write to ${DEST}. Check permissions or use --install-dir."
         fi
@@ -274,11 +233,7 @@ install_binary() {
     info "Installed ${BOLD}panda${RESET} to ${BOLD}${DEST}${RESET}"
 }
 
-# --------------------------------------------------------------------------- #
-# PATH check and shell profile update
-# --------------------------------------------------------------------------- #
 
-# detect_profile returns the path to the user's shell profile file.
 detect_profile() {
     shell_name="$(basename "${SHELL:-/bin/sh}")"
 
@@ -287,7 +242,6 @@ detect_profile() {
             printf '%s' "${HOME}/.zshrc"
             ;;
         bash)
-            # Prefer .bashrc for interactive shells; fall back to .bash_profile.
             if [ -f "${HOME}/.bashrc" ]; then
                 printf '%s' "${HOME}/.bashrc"
             else
@@ -306,14 +260,12 @@ detect_profile() {
 check_path() {
     case ":${PATH}:" in
         *":${INSTALL_DIR}:"*)
-            # Already in PATH, nothing to do.
             return
             ;;
     esac
 
     profile="$(detect_profile)"
 
-    # For fish shell, use a different syntax.
     shell_name="$(basename "${SHELL:-/bin/sh}")"
     if [ "$shell_name" = "fish" ]; then
         path_line="fish_add_path ${INSTALL_DIR}"
@@ -321,12 +273,10 @@ check_path() {
         path_line="export PATH=\"\$PATH:${INSTALL_DIR}\""
     fi
 
-    # Check if the line is already in the profile (e.g. from a previous install).
     if [ -f "$profile" ] && grep -qF "$INSTALL_DIR" "$profile" 2>/dev/null; then
         return
     fi
 
-    # Ensure parent directory exists (e.g. ~/.config/fish/).
     profile_dir="$(dirname "$profile")"
     mkdir -p "$profile_dir" 2>/dev/null || true
 
@@ -335,9 +285,6 @@ check_path() {
     PATH_UPDATED=1
 }
 
-# --------------------------------------------------------------------------- #
-# Main
-# --------------------------------------------------------------------------- #
 
 main() {
     setup_colors

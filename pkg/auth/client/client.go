@@ -1,5 +1,3 @@
-// Package client provides an OAuth client (device-authorization, refresh, and
-// client-credentials grants) for authenticating against an OIDC issuer.
 package client
 
 import (
@@ -17,8 +15,6 @@ import (
 	"github.com/ethpandaops/panda/internal/version"
 )
 
-// Client handles OAuth device-authorization, refresh, and client-credentials
-// flows against an OIDC issuer.
 type Client interface {
 	// BeginDeviceLogin starts the RFC 8628 device authorization flow and
 	// returns the details a user needs to approve it. The opaque device code in
@@ -26,17 +22,10 @@ type Client interface {
 	// verification URL and user code are meant to be shown to the user.
 	BeginDeviceLogin(ctx context.Context) (*DeviceAuth, error)
 
-	// PollDeviceLogin polls the token endpoint until the device authorization
-	// is approved (returning tokens), denied, or expired (returning an error).
 	PollDeviceLogin(ctx context.Context, device *DeviceAuth) (*Tokens, error)
 
-	// Refresh refreshes an access token using a refresh token.
 	Refresh(ctx context.Context, refreshToken string) (*Tokens, error)
 
-	// ClientCredentials mints an access token using the OAuth2
-	// client_credentials grant with Authentik's service-account form
-	// (client_id + username + password). No refresh token is issued;
-	// callers re-mint before expiry.
 	ClientCredentials(ctx context.Context) (*Tokens, error)
 
 	// ExchangeToken trades a token the caller holds for an access token using
@@ -45,26 +34,19 @@ type Client interface {
 	ExchangeToken(ctx context.Context, exchange TokenExchange) (*Tokens, error)
 }
 
-// RFC 8693 token type identifiers.
 const (
 	TokenTypeAccessToken = "urn:ietf:params:oauth:token-type:access_token"
 	TokenTypeJWT         = "urn:ietf:params:oauth:token-type:jwt"
 )
 
-// TokenExchange is an RFC 8693 token exchange request.
 type TokenExchange struct {
-	// SubjectToken is the token being exchanged.
 	SubjectToken string
 
-	// SubjectTokenType identifies SubjectToken, such as TokenTypeJWT.
 	SubjectTokenType string
 
-	// Audience names the client the issued token is for. Empty asks for a
-	// token for this client.
 	Audience string
 }
 
-// Tokens contains the authentication tokens.
 type Tokens struct {
 	AccessToken          string    `json:"access_token"`
 	RefreshToken         string    `json:"refresh_token,omitempty"`
@@ -111,44 +93,26 @@ func ShouldRefresh(now, expiresAt time.Time, expiresIn int, buffer time.Duration
 	return false
 }
 
-// Config configures the OAuth client.
 type Config struct {
-	// IssuerURL is the OIDC issuer URL (e.g., https://dex.example.com).
 	IssuerURL string
 
-	// ClientID is the OAuth client ID.
 	ClientID string
 
-	// Resource is the optional OAuth protected resource to request tokens for.
-	// Leave empty for standard OIDC providers that do not use RFC 8707 resource parameters.
 	Resource string
 
-	// BrandingURL is the URL to fetch branding config from (optional).
-	// When set, the client fetches SuccessPageConfig from this endpoint
-	// before login so it can resolve branding rules client-side in OIDC mode.
 	BrandingURL string
 
-	// RedirectPort is the local port for the callback server.
-	// When zero, a free loopback port is selected automatically.
 	RedirectPort int
 
-	// Scopes are the OAuth scopes to request.
 	Scopes []string
 
-	// Username is the service-account username for the client_credentials
-	// grant (Authentik service-account form). Unused by interactive flows.
 	Username string
 
-	// Password is the service-account app password for the
-	// client_credentials grant. Unused by interactive flows.
 	Password string
 
-	// Headless uses the device authorization flow (RFC 8628) instead of
-	// the local callback server. Use for SSH or headless environments.
 	Headless bool
 }
 
-// client implements the Client interface.
 type client struct {
 	log    logrus.FieldLogger
 	cfg    Config
@@ -157,7 +121,6 @@ type client struct {
 	loaded bool
 }
 
-// OIDCConfig contains OIDC discovery configuration.
 type OIDCConfig struct {
 	Issuer                      string   `json:"issuer"`
 	AuthorizationEndpoint       string   `json:"authorization_endpoint"`
@@ -167,7 +130,6 @@ type OIDCConfig struct {
 	ScopesSupported             []string `json:"scopes_supported"`
 }
 
-// deviceAuthResponse is the RFC 8628 device authorization response.
 type deviceAuthResponse struct {
 	DeviceCode              string `json:"device_code"`
 	UserCode                string `json:"user_code"`
@@ -189,7 +151,6 @@ type DeviceAuth struct {
 	Interval                int
 }
 
-// New creates a new OAuth client.
 func New(log logrus.FieldLogger, cfg Config) Client {
 	if len(cfg.Scopes) == 0 {
 		cfg.Scopes = []string{"openid", "email", "groups", "offline_access"}
@@ -232,8 +193,6 @@ func (c *client) BeginDeviceLogin(ctx context.Context) (*DeviceAuth, error) {
 	}, nil
 }
 
-// PollDeviceLogin polls the token endpoint until the device authorization in
-// device is approved, denied, or expired.
 func (c *client) PollDeviceLogin(ctx context.Context, device *DeviceAuth) (*Tokens, error) {
 	if device == nil || device.DeviceCode == "" {
 		return nil, fmt.Errorf("no device code to poll")
@@ -248,9 +207,7 @@ func (c *client) PollDeviceLogin(ctx context.Context, device *DeviceAuth) (*Toke
 	return c.pollDeviceToken(ctx, device.DeviceCode, interval)
 }
 
-// Refresh refreshes an access token using a refresh token.
 func (c *client) Refresh(ctx context.Context, refreshToken string) (*Tokens, error) {
-	// Discover OIDC configuration if not loaded.
 	if err := c.discover(ctx); err != nil {
 		return nil, fmt.Errorf("discovering OIDC config: %w", err)
 	}
@@ -295,8 +252,6 @@ func (c *client) Refresh(ctx context.Context, refreshToken string) (*Tokens, err
 	refreshTokenIssuedAt := time.Now()
 
 	if resolvedRefreshToken == "" {
-		// Provider did not rotate the refresh token; keep the old one. A zero
-		// issued-at signals the refresh token was reused rather than reissued.
 		resolvedRefreshToken = refreshToken
 		refreshTokenIssuedAt = time.Time{}
 	}
@@ -311,10 +266,6 @@ func (c *client) Refresh(ctx context.Context, refreshToken string) (*Tokens, err
 	}, nil
 }
 
-// ClientCredentials mints an access token using the client_credentials grant.
-// It POSTs Authentik's service-account form (grant_type=client_credentials +
-// client_id + username + password) to the issuer's token endpoint. The
-// returned Tokens carry no refresh token; callers re-mint before expiry.
 func (c *client) ClientCredentials(ctx context.Context) (*Tokens, error) {
 	if c.cfg.Username == "" || c.cfg.Password == "" {
 		return nil, fmt.Errorf("client_credentials grant requires username and password")
@@ -331,7 +282,6 @@ func (c *client) ClientCredentials(ctx context.Context) (*Tokens, error) {
 		"password":   {c.cfg.Password},
 	}
 
-	// offline_access is meaningless for client_credentials (no refresh token).
 	if scopes := scopesWithoutOfflineAccess(c.cfg.Scopes); len(scopes) > 0 {
 		data.Set("scope", strings.Join(scopes, " "))
 	}
@@ -436,7 +386,6 @@ func (c *client) ExchangeToken(ctx context.Context, exchange TokenExchange) (*To
 	}, nil
 }
 
-// scopesWithoutOfflineAccess filters offline_access from a scope list.
 func scopesWithoutOfflineAccess(scopes []string) []string {
 	filtered := make([]string, 0, len(scopes))
 
@@ -449,7 +398,6 @@ func scopesWithoutOfflineAccess(scopes []string) []string {
 	return filtered
 }
 
-// discover fetches OIDC configuration from the issuer.
 func (c *client) discover(ctx context.Context) error {
 	if c.loaded {
 		return nil
@@ -510,7 +458,6 @@ func (c *client) fetchDiscovery(ctx context.Context, discoveryURL string) (*OIDC
 	return &oidc, nil
 }
 
-// requestDeviceCode requests a device authorization from the server.
 func (c *client) requestDeviceCode(ctx context.Context) (*deviceAuthResponse, error) {
 	data := url.Values{
 		"client_id": {c.cfg.ClientID},
@@ -549,7 +496,6 @@ func (c *client) requestDeviceCode(ctx context.Context) (*deviceAuthResponse, er
 	return &deviceResp, nil
 }
 
-// pollDeviceToken polls the token endpoint until the device is authorized.
 func (c *client) pollDeviceToken(ctx context.Context, deviceCode string, interval time.Duration) (*Tokens, error) {
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
@@ -573,8 +519,6 @@ func (c *client) pollDeviceToken(ctx context.Context, deviceCode string, interva
 	}
 }
 
-// exchangeDeviceCode attempts to exchange a device code for tokens.
-// Returns pending=true if the user hasn't authorized yet.
 func (c *client) exchangeDeviceCode(ctx context.Context, deviceCode string) (tokens *Tokens, pending bool, err error) {
 	data := url.Values{
 		"grant_type":  {"urn:ietf:params:oauth:grant-type:device_code"},
@@ -624,7 +568,6 @@ func (c *client) exchangeDeviceCode(ctx context.Context, deviceCode string) (tok
 		}, false, nil
 	}
 
-	// Parse error response.
 	var errResp struct {
 		Error            string `json:"error"`
 		ErrorDescription string `json:"error_description"`
@@ -647,11 +590,6 @@ func (c *client) exchangeDeviceCode(ctx context.Context, deviceCode string) (tok
 	}
 }
 
-// tokenResponse is the OAuth token endpoint response. The access token is
-// the bearer credential: it is what the proxy and its upstreams verify, and
-// what an IdP can exchange for tokens to other applications (Authentik JWT
-// federation looks tokens up by their access-token value). Authentik and dex
-// issue it as a JWT carrying the ID token's claims and audience.
 type tokenResponse struct {
 	AccessToken  string `json:"access_token"`
 	RefreshToken string `json:"refresh_token,omitempty"`

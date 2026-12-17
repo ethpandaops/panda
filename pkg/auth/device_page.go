@@ -5,8 +5,7 @@ import (
 	"html"
 )
 
-// buildDevicePage generates the HTML page for entering a device authorization code.
-func buildDevicePage(userCode, errorMsg string) string { //nolint:funlen // single HTML template
+func buildDevicePage(userCode, errorMsg string) string {
 	errorHTML := ""
 	if errorMsg != "" {
 		errorHTML = fmt.Sprintf(`<div class="error-banner">%s</div>`, html.EscapeString(errorMsg))
@@ -186,8 +185,7 @@ func buildDevicePage(userCode, errorMsg string) string { //nolint:funlen // sing
 </html>`, errorHTML, prefill)
 }
 
-// buildDeviceSuccessPage generates the HTML page shown after successful device authorization.
-func buildDeviceSuccessPage(login string) string { //nolint:funlen // single HTML template
+func buildDeviceSuccessPage(login string) string {
 	displayLogin := html.EscapeString(login)
 	if displayLogin == "" {
 		displayLogin = "user"

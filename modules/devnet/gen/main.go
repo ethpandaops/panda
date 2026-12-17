@@ -1,7 +1,3 @@
-// Command gen generates the devnet service operations in modules/devnet from
-// the OpenAPI specs listed in specs/services.yaml. With -sync it first
-// downloads each service's upstream spec at its pinned ref, converting
-// Swagger 2.0 to OpenAPI 3.0. See specs/README.md.
 package main
 
 import (

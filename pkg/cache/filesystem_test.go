@@ -17,12 +17,10 @@ func TestFilesystemCache(t *testing.T) {
 
 	ctx := context.Background()
 
-	// Miss on empty cache.
 	_, found, err := c.Get(ctx, "missing")
 	require.NoError(t, err)
 	assert.False(t, found)
 
-	// Set and get.
 	require.NoError(t, c.Set(ctx, "key1", []byte("value1")))
 
 	data, found, err := c.Get(ctx, "key1")
@@ -30,7 +28,6 @@ func TestFilesystemCache(t *testing.T) {
 	assert.True(t, found)
 	assert.Equal(t, []byte("value1"), data)
 
-	// Overwrite.
 	require.NoError(t, c.Set(ctx, "key1", []byte("updated")))
 
 	data, found, err = c.Get(ctx, "key1")

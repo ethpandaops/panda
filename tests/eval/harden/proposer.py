@@ -19,7 +19,7 @@ from harden.codex import assistant_prose, run_codex
 @dataclass
 class ProposalResult:
     ok: bool
-    summary: str  # the proposer's final message (or the error)
+    summary: str
 
 
 @runtime_checkable
@@ -64,16 +64,12 @@ class CodexProposer:
             "-C",
             self.repo_dir,
             "--dangerously-bypass-approvals-and-sandbox",
-            "-",  # read the prompt from stdin
+            "-",
         ]
-        # Stream a FILTERED view (one line per command + codex's messages, not the tool-output
-        # firehose) so the multi-minute proposal is visible without exploding the terminal.
         code, out = run_codex(cmd, prompt, timeout=self.timeout, log=self.log)
         out = out.strip()
         if code == -1:
             return ProposalResult(ok=False, summary=f"codex timed out after {self.timeout:.0f}s")
         if code != 0:
             return ProposalResult(ok=False, summary=f"codex exited {code}: {out[-1000:]}")
-        # The raw tail is usually the end of a printed diff; the summary the
-        # history/journal keeps must be the assistant's prose.
         return ProposalResult(ok=True, summary=(assistant_prose(out) or out)[-2000:])

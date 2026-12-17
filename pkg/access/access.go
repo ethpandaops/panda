@@ -1,7 +1,3 @@
-// Package access describes how panda signs in to infrastructure outside the
-// proxy, such as Kubernetes clusters and SSH. The same entries appear in
-// panda's config, in panda-proxy's config, and in the list panda-proxy serves
-// to signed-in clients.
 package access
 
 import (
@@ -20,13 +16,8 @@ import (
 	cryptossh "golang.org/x/crypto/ssh"
 )
 
-// DefaultScope is requested on exchanges when an entry sets no scopes.
 const DefaultScope = "openid"
 
-// Entry is one sign-in at an OIDC issuer and the targets it reaches. People
-// sign in at IssuerURL with ClientID using the device flow. A subject-token
-// command's tokens are exchanged at SubjectTokenIssuerURL with
-// SubjectTokenClientID instead, which default to IssuerURL and ClientID.
 type Entry struct {
 	IssuerURL             string   `yaml:"issuer_url" json:"issuer_url"`
 	ClientID              string   `yaml:"client_id" json:"client_id"`
@@ -42,15 +33,9 @@ type Entry struct {
 	Kubernetes []Cluster `yaml:"kubernetes,omitempty" json:"kubernetes,omitempty"`
 	SSH        *SSH      `yaml:"ssh,omitempty" json:"ssh,omitempty"`
 
-	// Local is set by Merge on entries that local config names. A subject
-	// token command runs only for these entries, since their issuer and
-	// client, and their subject token issuer and client, come from local
-	// config.
 	Local bool `yaml:"-" json:"-"`
 }
 
-// Cluster is a Kubernetes API server that accepts tokens exchanged for
-// Audience. Name names its kubeconfig context, cluster and user.
 type Cluster struct {
 	Name                     string `yaml:"name" json:"name"`
 	Server                   string `yaml:"server" json:"server"`
@@ -58,8 +43,6 @@ type Cluster struct {
 	CertificateAuthorityData string `yaml:"certificate_authority_data,omitempty" json:"certificate_authority_data,omitempty"`
 }
 
-// SSH is an SSH certificate authority that signs certificates for tokens
-// exchanged for Audience, and the jump host in front of the hosts in Domains.
 type SSH struct {
 	CAURL       string   `yaml:"ca_url" json:"ca_url"`
 	Audience    string   `yaml:"audience" json:"audience"`
@@ -70,9 +53,6 @@ type SSH struct {
 	Lifetime    string   `yaml:"lifetime,omitempty" json:"lifetime,omitempty"`
 }
 
-// ExchangeClient returns the issuer and client that exchange this entry's
-// subject tokens: the subject-token client when withCommand is set, and the
-// sign-in client otherwise.
 func (e Entry) ExchangeClient(withCommand bool) (issuerURL, clientID string) {
 	issuerURL, clientID = e.IssuerURL, e.ClientID
 	if !withCommand {
@@ -90,7 +70,6 @@ func (e Entry) ExchangeClient(withCommand bool) (issuerURL, clientID string) {
 	return issuerURL, clientID
 }
 
-// EffectiveScopes returns the scopes requested on exchanges.
 func (e Entry) EffectiveScopes() []string {
 	if len(e.Scopes) == 0 {
 		return []string{DefaultScope}
@@ -448,14 +427,10 @@ var (
 	dnsName     = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*$`)
 )
 
-// ValidAccount reports whether name is an account name: letters, digits,
-// '.', '_' and '-', starting with a letter, digit or '_'.
 func ValidAccount(name string) bool {
 	return accountName.MatchString(name)
 }
 
-// ValidHostname reports whether name is a DNS name: labels of letters, digits
-// and inner '-', joined by dots.
 func ValidHostname(name string) bool {
 	return len(name) <= 253 && dnsName.MatchString(name)
 }

@@ -1,21 +1,4 @@
-# ethpandaops Panda Server - Docker Compose Configuration
-#
-# Architecture:
-#   1. Proxy service - holds credentials, proxies datasource requests
-#   2. Panda server - product API for the panda CLI and MCP clients, connects to the proxy
-#
-# Usage:
-#   docker compose up -d                        # Start all services
-#   docker compose logs -f ethpandaops-panda-server # View server logs
-#
-# Optional environment variables (with defaults):
-#   MCP_PROXY_HOST      - Host interface for published proxy port (default: 127.0.0.1)
-#   MCP_SERVER_HOST     - Host interface for published server + metrics ports (default: 127.0.0.1)
-#   MCP_SERVER_PORT     - MCP server port (default: 2480)
-#   MCP_METRICS_PORT    - Metrics port (default: 31490)
-
 services:
-  # Credential proxy - holds datasource credentials
   ethpandaops-panda-proxy:
     build:
       context: .
@@ -27,30 +10,25 @@ services:
     entrypoint: ["/app/panda-proxy"]
     command: ["--config", "/config/proxy-config.yaml"]
     ports:
-      - "${MCP_PROXY_HOST:-127.0.0.1}:18081:18081"  # Proxy for local clients
-      - "${MCP_PROXY_HOST:-127.0.0.1}:${MCP_PROXY_METRICS_PORT:-9090}:9090"  # Proxy metrics
+      - "${MCP_PROXY_HOST:-127.0.0.1}:18081:18081"
+      - "${MCP_PROXY_HOST:-127.0.0.1}:${MCP_PROXY_METRICS_PORT:-9090}:9090"
     env_file:
       - path: .env
     environment:
-      # ClickHouse - Xatu cluster
       - CLICKHOUSE_XATU_HOST=${CLICKHOUSE_XATU_HOST}
       - CLICKHOUSE_XATU_DATABASE=${CLICKHOUSE_XATU_DATABASE}
       - CLICKHOUSE_XATU_USERNAME=${CLICKHOUSE_XATU_USERNAME}
       - CLICKHOUSE_XATU_PASSWORD=${CLICKHOUSE_XATU_PASSWORD}
-      # ClickHouse - Refined cluster
       - CLICKHOUSE_REFINED_HOST=${CLICKHOUSE_REFINED_HOST}
       - CLICKHOUSE_REFINED_DATABASE=${CLICKHOUSE_REFINED_DATABASE}
       - CLICKHOUSE_REFINED_USERNAME=${CLICKHOUSE_REFINED_USERNAME}
       - CLICKHOUSE_REFINED_PASSWORD=${CLICKHOUSE_REFINED_PASSWORD}
-      # Prometheus - Platform
       - PROMETHEUS_PLATFORM_URL=${PROMETHEUS_PLATFORM_URL}
       - PROMETHEUS_PLATFORM_USERNAME=${PROMETHEUS_PLATFORM_USERNAME}
       - PROMETHEUS_PLATFORM_PASSWORD=${PROMETHEUS_PLATFORM_PASSWORD}
-      # Prometheus - Devnets
       - PROMETHEUS_DEVNETS_URL=${PROMETHEUS_DEVNETS_URL}
       - PROMETHEUS_DEVNETS_USERNAME=${PROMETHEUS_DEVNETS_USERNAME}
       - PROMETHEUS_DEVNETS_PASSWORD=${PROMETHEUS_DEVNETS_PASSWORD}
-      # Ethereum node API (beacon/execution)
       - ETHPANDAOPS_ETHNODE_USERNAME=${ETHPANDAOPS_ETHNODE_USERNAME}
       - ETHPANDAOPS_ETHNODE_PASSWORD=${ETHPANDAOPS_ETHNODE_PASSWORD}
     volumes:
@@ -65,7 +43,6 @@ services:
       retries: 5
     restart: unless-stopped
 
-  # Panda server - connects to proxy
   ethpandaops-panda-server:
     build:
       context: .
@@ -75,13 +52,13 @@ services:
         - GIT_COMMIT=${GIT_COMMIT:-unknown}
         - BUILD_TIME=${BUILD_TIME:-unknown}
     ports:
-      - "${MCP_SERVER_HOST:-127.0.0.1}:${MCP_SERVER_PORT:-2480}:2480"   # MCP server
-      - "${MCP_SERVER_HOST:-127.0.0.1}:${MCP_METRICS_PORT:-31490}:2490"  # Metrics
+      - "${MCP_SERVER_HOST:-127.0.0.1}:${MCP_SERVER_PORT:-2480}:2480"
+      - "${MCP_SERVER_HOST:-127.0.0.1}:${MCP_METRICS_PORT:-31490}:2490"
     environment:
       - CONFIG_PATH=/config/config.yaml
     volumes:
       - ./config.yaml:/config/config.yaml:ro
-      - panda-cache:/data/cache      # Local embedding vector cache
+      - panda-cache:/data/cache
     networks:
       - ethpandaops-panda-external
       - ethpandaops-panda-internal
@@ -91,15 +68,12 @@ services:
     restart: unless-stopped
 
 networks:
-  # External network - accessible from outside
   ethpandaops-panda-external:
-    name: ethpandaops-panda-external    # Prevent project-name prefix
+    name: ethpandaops-panda-external
     driver: bridge
 
-  # Not marked internal so containers can resolve external DNS for
-  # ClickHouse and Prometheus connections.
   ethpandaops-panda-internal:
-    name: ethpandaops-panda-internal    # Prevent project-name prefix
+    name: ethpandaops-panda-internal
     driver: bridge
 
 volumes:

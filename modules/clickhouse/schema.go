@@ -14,32 +14,19 @@ import (
 	"github.com/sirupsen/logrus"
 )
 
-// Pre-compiled regexes for schema parsing.
 var (
-	// validIdentifier matches valid ClickHouse table/column identifiers.
 	validIdentifier = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
-	// validDatabaseIdentifier matches ClickHouse database names. Unlike table and
-	// column identifiers, database names can contain hyphens (per-devnet databases
-	// like `glamsterdam-devnet-6`). The name is always backtick-quoted at the query
-	// site, so injection safety rests on this allow-list excluding the backtick and
-	// every other quoting/statement character — hence a strict character class
-	// rather than escaping.
 	validDatabaseIdentifier = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 
-	// enginePattern extracts the engine name from a CREATE TABLE statement.
 	enginePattern = regexp.MustCompile(`ENGINE\s*=\s*(\w+)`)
 
-	// tableCommentPattern extracts the table comment from a CREATE TABLE statement.
 	tableCommentPattern = regexp.MustCompile(`COMMENT\s+'([^']*)'`)
 
-	// columnPattern extracts column name and type from a column definition line.
 	columnPattern = regexp.MustCompile("(?m)^\\s*`([^`]+)`\\s+([^,\\n]+)")
 
-	// columnCommentPattern extracts the comment from a column definition.
 	columnCommentPattern = regexp.MustCompile(`COMMENT\s+'([^']*)'`)
 
-	// defaultPattern extracts the default expression from a column definition.
 	defaultPattern = regexp.MustCompile(`(DEFAULT|MATERIALIZED|ALIAS)\s+([^,\n]+?)(?:\s+(?:CODEC|COMMENT|$))`)
 )
 
@@ -50,7 +37,6 @@ type discoveredTable struct {
 	Database string
 }
 
-// TableColumn represents a column in a ClickHouse table.
 type TableColumn struct {
 	Name         string `json:"name"`
 	Type         string `json:"type"`
@@ -59,7 +45,6 @@ type TableColumn struct {
 	DefaultValue string `json:"default_value,omitempty"`
 }
 
-// TableSchema is the full schema of a ClickHouse table identified by (Database, Name).
 type TableSchema struct {
 	Database        string        `json:"database"`
 	Name            string        `json:"name"`
@@ -72,7 +57,6 @@ type TableSchema struct {
 	Comment         string        `json:"comment,omitempty"`
 }
 
-// ClusterTables holds tables for a ClickHouse cluster, keyed by "<database>.<name>".
 type ClusterTables struct {
 	ClusterName string                  `json:"cluster_name"`
 	Tables      map[string]*TableSchema `json:"tables"`
@@ -83,9 +67,6 @@ func tableKey(database, name string) string {
 	return database + "." + name
 }
 
-// requireCallerDatasource fails unless the caller can see a ClickHouse
-// datasource with this name. The error names only the caller's own ClickHouse
-// datasources.
 func (m *Module) requireCallerDatasource(ctx context.Context, name string) error {
 	if m.caller.Datasources == nil || m.caller.ClickHouseQuery == nil {
 		return errors.New("ClickHouse schema reads are not available: no caller is set")
@@ -119,9 +100,6 @@ func (m *Module) requireCallerDatasource(ctx context.Context, name string) error
 	return fmt.Errorf("cluster %q not found: available clusters are %s", name, strings.Join(available, ", "))
 }
 
-// fetchTablesInCluster lists tables live, optionally limited to one database.
-// The returned schemas contain only table identity; fetchTableInCluster reads
-// full details.
 func (m *Module) fetchTablesInCluster(ctx context.Context, datasourceName, database string) (*ClusterTables, error) {
 	var (
 		discovered []discoveredTable
@@ -161,7 +139,6 @@ func (m *Module) fetchTablesInCluster(ctx context.Context, datasourceName, datab
 	return cluster, nil
 }
 
-// fetchTableInCluster reads one table's schema live.
 func (m *Module) fetchTableInCluster(ctx context.Context, datasourceName, database, tableName string) (*TableSchema, error) {
 	schema, err := m.fetchTableSchema(ctx, datasourceName, tableName, database)
 	if err != nil {
@@ -304,12 +281,6 @@ func (m *Module) queryJSON(ctx context.Context, datasourceName, sql string) (*cl
 	return &result, nil
 }
 
-// fetchTableList discovers tables for a datasource by merging the default
-// database (SHOW TABLES) with every other non-system database. A cluster can
-// hold data in both at once — e.g. a populated default database plus
-// per-dataset databases — so short-circuiting on a non-empty default database
-// would hide the others. Each source failing alone is tolerated; both
-// failing is an error.
 func (m *Module) fetchTableList(ctx context.Context, datasourceName string) ([]discoveredTable, error) {
 	defaultTables, defaultErr := m.fetchTableListDefault(ctx, datasourceName)
 	if defaultErr != nil {
@@ -344,9 +315,6 @@ func (m *Module) fetchTableList(ctx context.Context, datasourceName string) ([]d
 	return merged, nil
 }
 
-// fetchTableListDefault fetches tables from the cluster's default database via
-// SHOW TABLES, resolving the database name via currentDatabase() so each entry
-// carries an explicit Database.
 func (m *Module) fetchTableListDefault(ctx context.Context, datasourceName string) ([]discoveredTable, error) {
 	dbResult, err := m.queryJSON(ctx, datasourceName, "SELECT currentDatabase() AS db")
 	if err != nil {
@@ -386,7 +354,6 @@ func (m *Module) fetchTableListDefault(ctx context.Context, datasourceName strin
 	return tables, nil
 }
 
-// systemDatabaseBlacklist contains databases to skip during per-network discovery.
 var systemDatabaseBlacklist = map[string]bool{
 	"system":                         true,
 	"information_schema":             true,
@@ -395,8 +362,6 @@ var systemDatabaseBlacklist = map[string]bool{
 	"_temporary_and_external_tables": true,
 }
 
-// fetchTableListFromSystemTables emits one discoveredTable per (database, table)
-// for every non-system database. Used when the cluster has no default database.
 func (m *Module) fetchTableListFromSystemTables(ctx context.Context, datasourceName string) ([]discoveredTable, error) {
 	databases, err := m.fetchDatabases(ctx, datasourceName)
 	if err != nil {
@@ -425,7 +390,6 @@ func (m *Module) fetchTableListFromSystemTables(ctx context.Context, datasourceN
 	return tables, nil
 }
 
-// fetchDatabases returns non-system database names from a ClickHouse cluster.
 func (m *Module) fetchDatabases(ctx context.Context, datasourceName string) ([]string, error) {
 	result, err := m.queryJSON(ctx, datasourceName, "SHOW DATABASES")
 	if err != nil {
@@ -450,7 +414,6 @@ func (m *Module) fetchDatabases(ctx context.Context, datasourceName string) ([]s
 	return databases, nil
 }
 
-// fetchTablesFromDatabase lists tables in a specific database.
 func (m *Module) fetchTablesFromDatabase(ctx context.Context, datasourceName, database string) ([]string, error) {
 	if err := validateDatabaseIdentifier(database); err != nil {
 		return nil, fmt.Errorf("validating database name: %w", err)
@@ -485,7 +448,6 @@ func (m *Module) fetchTablesFromDatabase(ctx context.Context, datasourceName, da
 	return tables, nil
 }
 
-// validateIdentifier validates a ClickHouse table/column identifier to prevent SQL injection.
 func validateIdentifier(name string) error {
 	if !validIdentifier.MatchString(name) {
 		return fmt.Errorf("invalid identifier %q: must match [A-Za-z_][A-Za-z0-9_]*", name)
@@ -494,9 +456,6 @@ func validateIdentifier(name string) error {
 	return nil
 }
 
-// validateDatabaseIdentifier validates a ClickHouse database name. Database names
-// permit hyphens (per-devnet databases like `glamsterdam-devnet-6`); the value is
-// backtick-quoted at the query site, so the allow-list is what prevents injection.
 func validateDatabaseIdentifier(name string) error {
 	if !validDatabaseIdentifier.MatchString(name) {
 		return fmt.Errorf("invalid database name %q: must match [A-Za-z0-9_-]", name)
@@ -505,8 +464,6 @@ func validateDatabaseIdentifier(name string) error {
 	return nil
 }
 
-// fetchTableSchema fetches the schema for a specific table.
-// When database is non-empty, the query is qualified as `database`.`table`.
 func (m *Module) fetchTableSchema(
 	ctx context.Context,
 	datasourceName string,
@@ -549,7 +506,6 @@ func (m *Module) fetchTableSchema(
 	return parseCreateTable(tableName, createStmt)
 }
 
-// parseCreateTable parses SHOW CREATE TABLE output to extract schema info.
 func parseCreateTable(tableName, createStmt string) (*TableSchema, error) {
 	schema := &TableSchema{
 		Name:            tableName,
@@ -557,14 +513,11 @@ func parseCreateTable(tableName, createStmt string) (*TableSchema, error) {
 		Columns:         make([]TableColumn, 0, 32),
 	}
 
-	// Extract columns from the CREATE TABLE statement.
-	// Find the content between the first ( and the matching ).
 	startIdx := strings.Index(createStmt, "(")
 	if startIdx == -1 {
 		return schema, nil
 	}
 
-	// Find matching closing parenthesis.
 	depth := 0
 	endIdx := -1
 
@@ -590,8 +543,6 @@ outerLoop:
 
 	columnsSection := createStmt[startIdx+1 : endIdx]
 
-	// Extract engine and table comment from the suffix after the column definitions.
-	// This avoids matching column-level COMMENT clauses inside the parentheses.
 	suffix := createStmt[endIdx:]
 
 	if matches := enginePattern.FindStringSubmatch(suffix); len(matches) > 1 {
@@ -605,9 +556,6 @@ outerLoop:
 	schema.PartitionBy = extractCreateClause(suffix, "PARTITION BY")
 	schema.OrderBy = extractCreateClause(suffix, "ORDER BY")
 	schema.PrimaryKey = extractCreateClause(suffix, "PRIMARY KEY")
-
-	// Parse each column definition.
-	// Column format: `name` Type [DEFAULT expr] [CODEC(...)] [COMMENT 'comment'].
 
 	lines := strings.Split(columnsSection, "\n")
 
@@ -627,15 +575,12 @@ outerLoop:
 			Type: strings.TrimSpace(colMatches[2]),
 		}
 
-		// Clean up the type - remove trailing commas and other clauses.
 		col.Type = cleanColumnType(col.Type)
 
-		// Extract comment.
 		if commentMatches := columnCommentPattern.FindStringSubmatch(line); len(commentMatches) > 1 {
 			col.Comment = commentMatches[1]
 		}
 
-		// Extract default.
 		if defaultMatches := defaultPattern.FindStringSubmatch(line); len(defaultMatches) > 2 {
 			col.DefaultType = defaultMatches[1]
 			col.DefaultValue = strings.TrimSpace(defaultMatches[2])
@@ -776,16 +721,13 @@ func isIdentifierByte(ch byte) bool {
 		ch == '_'
 }
 
-// cleanColumnType removes trailing clauses from the column type.
 func cleanColumnType(colType string) string {
-	// Remove everything after DEFAULT, CODEC, COMMENT.
 	for _, keyword := range []string{" DEFAULT", " CODEC", " COMMENT", " MATERIALIZED", " ALIAS"} {
 		if idx := strings.Index(strings.ToUpper(colType), keyword); idx != -1 {
 			colType = colType[:idx]
 		}
 	}
 
-	// Remove trailing comma.
 	colType = strings.TrimSuffix(strings.TrimSpace(colType), ",")
 
 	return colType

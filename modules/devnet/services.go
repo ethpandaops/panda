@@ -8,7 +8,6 @@ import (
 	"github.com/ethpandaops/panda/pkg/types"
 )
 
-// OperationByID returns the generated operation with this id and its service.
 func OperationByID(id string) (serviceapi.Service, serviceapi.Operation, bool) {
 	for _, svc := range Services {
 		for _, op := range svc.Operations {

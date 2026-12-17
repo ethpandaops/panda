@@ -99,7 +99,7 @@ def main() -> None:
     log = setup_logging().info
 
     path = Path(__file__).resolve().parents[1] / "cases" / args.cases
-    yaml = YAML()  # round-trip: preserves comments + formatting on dump
+    yaml = YAML()
     yaml.preserve_quotes = True
     yaml.indent(mapping=2, sequence=4, offset=2)
     data = yaml.load(path.read_text())

@@ -21,7 +21,6 @@ type recordedQuery struct {
 	params     url.Values
 }
 
-// fakeCaller answers each query with respond(sql) and records every query.
 type fakeCaller struct {
 	datasources []types.DatasourceInfo
 	respond     func(sql string) string
@@ -60,8 +59,6 @@ func (r *templateRegistry) RegisterTemplate(res types.TemplateResource) {
 	r.templates = append(r.templates, res)
 }
 
-// schemaResources registers the module's resources with caller set and
-// returns a reader that dispatches a URI to the matching resource handler.
 func schemaResources(t *testing.T, caller *fakeCaller) func(uri string) (string, error) {
 	t.Helper()
 
