@@ -18,20 +18,6 @@ import (
 	"github.com/ethpandaops/panda/pkg/operations"
 )
 
-const pendingCLICoverageCeiling = 0
-
-var pendingCLICoverage = strings.Fields(`
-`)
-
-var sliceOperations = []string{
-	operations.DoraGetValidator.ID,
-	operations.ClickHouseQuery.ID,
-	"spamoor.get_spammer_list",
-	operations.BlockArchiveDownloadSSZ.ID,
-	operations.EVMFaucetStart.ID,
-	operations.EVMFaucetStatus.ID,
-}
-
 func runsFromRoot(cmd *cobra.Command) bool {
 	if !cmd.Runnable() {
 		return false
@@ -49,8 +35,6 @@ func runsFromRoot(cmd *cobra.Command) bool {
 func TestEveryOperationHasACommandOrASkip(t *testing.T) {
 	known := map[string]bool{}
 
-	var uncovered []string
-
 	for _, def := range knownOperations() {
 		known[def.ID] = true
 
@@ -65,7 +49,7 @@ func TestEveryOperationHasACommandOrASkip(t *testing.T) {
 		case skipped && covered:
 			t.Errorf("%s has a command and is skipped; remove the Skip", def.ID)
 		case !skipped && !covered:
-			uncovered = append(uncovered, def.ID)
+			t.Errorf("%s has no command, adapter or Skip", def.ID)
 		}
 	}
 
@@ -74,32 +58,6 @@ func TestEveryOperationHasACommandOrASkip(t *testing.T) {
 			t.Errorf("a command or Skip names %s, which is not an operation", id)
 		}
 	}
-
-	for _, id := range uncovered {
-		if !slices.Contains(pendingCLICoverage, id) {
-			t.Errorf("%s has no command, adapter or Skip", id)
-		}
-	}
-
-	for _, id := range pendingCLICoverage {
-		if !slices.Contains(uncovered, id) {
-			t.Errorf("%s is covered now; remove it from pendingCLICoverage", id)
-		}
-	}
-
-	if len(pendingCLICoverage) != pendingCLICoverageCeiling {
-		t.Errorf("pendingCLICoverage has %d operations and its ceiling is %d; lower the ceiling when an operation gets a command, and give a new operation a command, adapter or Skip instead of raising it",
-			len(pendingCLICoverage), pendingCLICoverageCeiling)
-	}
-
-	for _, id := range sliceOperations {
-		if slices.Contains(pendingCLICoverage, id) {
-			t.Errorf("%s is a vertical slice, so it must have a command; it cannot be pending", id)
-		}
-	}
-
-	t.Logf("%d of %d operations still reach the CLI only through panda query or trigger:\n%s",
-		len(uncovered), len(known), strings.Join(uncovered, "\n"))
 }
 
 var coverageSamples = map[string][]string{
@@ -592,7 +550,8 @@ func TestSearchOperationsShowsTheCommandAndTheMCPCall(t *testing.T) {
 			{"id":"dora.get_validator","summary":"Get one validator","tool":"query"},
 			{"id":"dora.get_validators","summary":"List validators","tool":"query"},
 			{"id":"network.get","summary":"Get a network","tool":"query","args":[{"name":"network","type":"string","required":true,"description":"Network name"}]},
-			{"id":"example.get_thing","summary":"Get a thing","tool":"query","args":[{"name":"network","type":"string","required":true,"description":"Network name"}]}
+			{"id":"example.get_thing","summary":"Get a thing","tool":"query","args":[{"name":"network","type":"string","required":true,"description":"Network name"}]},
+			{"id":"example.list_things","summary":"List things","tool":"query"}
 		]}`))
 	}))
 	t.Cleanup(server.Close)
@@ -605,8 +564,7 @@ func TestSearchOperationsShowsTheCommandAndTheMCPCall(t *testing.T) {
 		"  CLI: panda evm faucet-status <job-id>\n  MCP: query {\"operation\": \"evm.faucet_status\"",
 		"  CLI: panda dora validator <network> <index-or-pubkey>\n  MCP: query {\"operation\": \"dora.get_validator\"",
 		"  CLI: panda dora validators <network>\n",
-		"    network (string, required): Network name\n  CLI: panda query network.get '{\"network\":\"<network>\"}'\n",
-		"  CLI: panda query dora.get_validators '<args as JSON>'\n",
+		"  CLI: panda query example.list_things '<args as JSON>'\n",
 		"    network (string, required): Network name\n  CLI: panda networks info <network>\n",
 		"    network (string, required): Network name\n  CLI: panda query example.get_thing '{\"network\":\"<network>\"}'\n",
 	} {
