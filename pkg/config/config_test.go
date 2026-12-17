@@ -164,20 +164,21 @@ proxies:
 }
 
 func TestLoadBindsServerToLoopbackUnlessHostIsSet(t *testing.T) {
-	t.Parallel()
-
 	tests := []struct {
-		name   string
-		server string
-		want   string
+		name        string
+		server      string
+		defaultHost string
+		want        string
 	}{
 		{name: "no host", server: `base_url: "http://localhost:2480"`, want: "127.0.0.1"},
 		{name: "explicit host", server: `host: "0.0.0.0"`, want: "0.0.0.0"},
+		{name: "image default without host", server: `base_url: "http://localhost:2480"`, defaultHost: "0.0.0.0", want: "0.0.0.0"},
+		{name: "explicit host over image default", server: `host: "127.0.0.1"`, defaultHost: "0.0.0.0", want: "127.0.0.1"},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
+			t.Setenv(DefaultServerHostEnv, tt.defaultHost)
 
 			cfg, err := Load(writeConfig(t, "server:\n  "+tt.server+"\n"))
 			require.NoError(t, err)

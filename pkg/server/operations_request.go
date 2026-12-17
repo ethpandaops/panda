@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"strconv"
 	"strings"
@@ -129,12 +130,16 @@ func parseInt64Arg(raw any, key string) (int64, error) {
 	case int64:
 		return value, nil
 	case json.Number:
-		parsed, err := value.Int64()
-		if err != nil {
-			return 0, fmt.Errorf("%s must be an integer: %w", key, err)
+		if parsed, err := value.Int64(); err == nil {
+			return parsed, nil
 		}
 
-		return parsed, nil
+		f, err := value.Float64()
+		if err != nil || f != math.Trunc(f) || f < math.MinInt64 || f >= math.MaxInt64 {
+			return 0, fmt.Errorf("%s must be an integer", key)
+		}
+
+		return int64(f), nil
 	case string:
 		parsed, err := strconv.ParseInt(value, 10, 64)
 		if err != nil {

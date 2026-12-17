@@ -311,9 +311,22 @@ func substituteEnvVars(content string) (string, error) {
 	return strings.Join(lines, "\n"), nil
 }
 
+// DefaultServerHostEnv names the environment variable that sets the server's
+// listen address when the config sets no server.host. The Docker images set it
+// to 0.0.0.0; without it the server listens on 127.0.0.1.
+const DefaultServerHostEnv = "PANDA_SERVER_DEFAULT_HOST"
+
+func defaultServerHost() string {
+	if host := strings.TrimSpace(os.Getenv(DefaultServerHostEnv)); host != "" {
+		return host
+	}
+
+	return "127.0.0.1"
+}
+
 func applyDefaults(cfg *Config) {
 	if cfg.Server.Host == "" {
-		cfg.Server.Host = "127.0.0.1"
+		cfg.Server.Host = defaultServerHost()
 	}
 
 	if cfg.Server.Port == 0 {

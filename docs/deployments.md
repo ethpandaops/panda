@@ -56,6 +56,10 @@ This is the recommended external-user shape when you do not want to run servers 
 - `panda` config:
   - `server.url` or `server.base_url`
 - `server` config:
+  - `server.host`, the address the server listens on. Without it the server
+    listens on `127.0.0.1`. The Docker images set `PANDA_SERVER_DEFAULT_HOST=0.0.0.0`,
+    which applies only when the config sets no `server.host`, so containers
+    listen on all their interfaces unless the config says otherwise
   - `proxies:` entries (`name`, `url`)
   - optional `proxies[].auth` (`mode`, `issuer_url`, `client_id`; for
     `mode: client_credentials` also `username` + `password` — service
