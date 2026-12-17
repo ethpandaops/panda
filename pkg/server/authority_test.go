@@ -588,3 +588,35 @@ func TestConnectionsNeverReachTheDevnetTokenRoute(t *testing.T) {
 		t.Errorf("the operator could not mint: status %d, err %v", status, err)
 	}
 }
+
+func TestDevnetRelaysNeedTheirOwnFeature(t *testing.T) {
+	t.Parallel()
+
+	upstream := &parityUpstream{}
+	svc := parityService(t, upstream, true)
+
+	for _, tc := range []struct {
+		name    string
+		perms   hosted.Permissions
+		reaches bool
+	}{
+		{"the relay's feature", hosted.Permissions{Features: []string{"spamoor"}}, true},
+		{"another relay's feature", hosted.Permissions{Features: []string{"assertoor"}}, false},
+		{"all data", hosted.Permissions{AllData: true}, false},
+		{"the relay as a datasource", hosted.Permissions{Datasources: []string{"devnet/spamoor"}}, false},
+	} {
+		ctx := withAuthority(context.Background(), testConnection(svc, tc.perms, nil))
+		upstream.take()
+
+		_, status, _, err := svc.proxyDatasourceRequest(ctx, "devnet", "spamoor", http.MethodGet, "/devnet/spamoor/devnet-a/api/spammers", nil, nil)
+		reached := slices.ContainsFunc(upstream.take(), func(c string) bool { return strings.Contains(c, "/devnet/spamoor/") })
+
+		if tc.reaches && (err != nil || !reached) {
+			t.Errorf("%s: status %d, err %v, reached %v; want the relay", tc.name, status, err, reached)
+		}
+
+		if !tc.reaches && (status != http.StatusForbidden || reached) {
+			t.Errorf("%s: status %d, reached %v; want 403 before the relay", tc.name, status, reached)
+		}
+	}
+}
