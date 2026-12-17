@@ -11,10 +11,10 @@ dora_network_health:
     - name: Check network finality
       description: Check if the network is finalizing properly
       query: |
-        panda dora overview sepolia --json | jq '.data | {
+        panda dora overview sepolia --json | jq '{
           current_epoch,
           finalized_epoch,
-          epochs_behind: ((.current_epoch | tonumber) - (.finalized_epoch | tonumber))
+          epochs_behind: (.current_epoch - .finalized_epoch)
         }'
 
 dora_validator_queries:
@@ -26,6 +26,17 @@ dora_validator_queries:
       query: |
         panda dora validator sepolia 12345 --json | jq '{validatorindex, status, balance, activationepoch}'
 
+    - name: List exiting validators
+      description: List the first page of validators in a status, with balances
+      query: |
+        panda dora validators sepolia --status active_exiting --limit 20
+
+    - name: Link a validator in the explorer
+      description: Print the Dora explorer URL of a validator, slot, epoch, address or execution block
+      query: |
+        panda dora link validator sepolia 12345
+        panda dora link slot sepolia 9000000
+
 dora_slot_epoch_queries:
   name: Slot and Epoch Queries
   description: Query slot and epoch information from Dora
@@ -33,14 +44,14 @@ dora_slot_epoch_queries:
     - name: Get slot details
       description: Get information about a specific slot
       query: |
-        current_slot=$(panda dora overview sepolia --json | jq '.data.current_slot')
-        panda dora slot sepolia $((current_slot - 10)) | jq '.data | {slot, proposer, status}'
+        current_slot=$(panda dora overview sepolia --json | jq '.current_slot')
+        panda dora slot sepolia $((current_slot - 10)) | jq '{slot, proposer, status}'
 
     - name: Get epoch summary
       description: Get summary information for the last completed epoch
       query: |
-        current_epoch=$(panda dora overview sepolia --json | jq '.data.current_epoch')
-        panda dora epoch sepolia $((current_epoch - 1)) | jq '.data | {epoch, globalparticipationrate, finalized}'
+        current_epoch=$(panda dora overview sepolia --json | jq '.current_epoch')
+        panda dora epoch sepolia $((current_epoch - 1)) | jq '{epoch, globalparticipationrate, finalized}'
 
 dora_combined_workflows:
   name: Combined Workflows

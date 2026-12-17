@@ -4,6 +4,8 @@ import (
 	"context"
 
 	"github.com/spf13/cobra"
+
+	"github.com/ethpandaops/panda/pkg/operations"
 )
 
 func completeDatasourceNames(dsType string) func(*cobra.Command, []string, string) ([]string, cobra.ShellCompDirective) {
@@ -54,13 +56,13 @@ func completeOperationNetworkNames(
 	}
 }
 
-var completeNetworkNames = completeOperationNetworkNames("dora.list_networks")
+var completeNetworkNames = completeServiceNetworkNames(operations.DoraListNetworks)
 
-var completeForkyNetworkNames = completeOperationNetworkNames("forky.list_networks")
+var completeForkyNetworkNames = completeServiceNetworkNames(operations.ForkyListNetworks)
 
 var completeCBTNetworkNames = completeOperationNetworkNames("cbt.list_networks")
 
-var completeTracoorNetworkNames = completeOperationNetworkNames("tracoor.list_networks")
+var completeTracoorNetworkNames = completeServiceNetworkNames(operations.TracoorListNetworks)
 
 func completeEthNodeArgs(cmd *cobra.Command, args []string, _ string) ([]string, cobra.ShellCompDirective) {
 	if len(args) != 0 {

@@ -1,16 +1,11 @@
 package server
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
-	"fmt"
-	"io"
 	"net/http"
 	"net/url"
-	"sort"
 	"strings"
-	"time"
 
 	"github.com/ethpandaops/panda/pkg/operations"
 )
@@ -19,219 +14,137 @@ const defaultForkyListLimit = 100
 
 func (s *service) forkyBindings() []operations.Binding {
 	return []operations.Binding{
-		bindHandler(operations.ForkyListNetworks, func(w http.ResponseWriter, _ *http.Request) {
-			s.handleForkyListNetworks(w)
+		operations.Bind(operations.ForkyListNetworks, func(context.Context, struct{}) (operations.ServiceNetworks, error) {
+			return s.listServiceNetworks(forkyService)
 		}),
-		bindHandler(operations.ForkyGetBaseURL, s.handleForkyBaseURL),
-		bindHandler(operations.ForkyGetNow, func(w http.ResponseWriter, r *http.Request) {
-			s.handleForkyDataGet(w, r, "/api/v1/ethereum/now")
+		operations.Bind(operations.ForkyGetNow, func(ctx context.Context, args operations.ServiceNetworkArgs) (operations.ForkyNow, error) {
+			return forkyGet[operations.ForkyNow](ctx, s, args.Network, http.MethodGet, "/api/v1/ethereum/now", nil)
 		}),
-		bindHandler(operations.ForkyGetSpec, func(w http.ResponseWriter, r *http.Request) {
-			s.handleForkyDataGet(w, r, "/api/v1/ethereum/spec")
+		operations.Bind(operations.ForkyGetSpec, func(ctx context.Context, args operations.ServiceNetworkArgs) (operations.ForkySpec, error) {
+			return forkyGet[operations.ForkySpec](ctx, s, args.Network, http.MethodGet, "/api/v1/ethereum/spec", nil)
 		}),
-		bindHandler(operations.ForkyGetFrame, s.handleForkyGetFrame),
-		bindHandler(operations.ForkyListFrames, func(w http.ResponseWriter, r *http.Request) {
-			s.handleForkyMetadataList(w, r, "/api/v1/metadata", "frames")
+		operations.Bind(operations.ForkyGetFrame, func(ctx context.Context, args operations.ForkyFrameArgs) (operations.ForkyFrame, error) {
+			answer, err := forkyGet[struct {
+				Frame operations.ForkyFrame `json:"frame" required:"true"`
+			}](ctx, s, args.Network, http.MethodGet, "/api/v1/frames/"+url.PathEscape(args.FrameID), nil)
+
+			return answer.Frame, err
 		}),
-		bindHandler(operations.ForkyListNodes, func(w http.ResponseWriter, r *http.Request) {
-			s.handleForkyMetadataList(w, r, "/api/v1/metadata/nodes", "nodes")
+		operations.Bind(operations.ForkyListFrames, func(ctx context.Context, args operations.ForkyFilterArgs) (operations.ForkyFrames, error) {
+			return forkyListing(ctx, s, "/api/v1/metadata", args, func(r *operations.ForkyFrames) *uint64 { return &r.Total })
 		}),
-		bindHandler(operations.ForkyListSlots, func(w http.ResponseWriter, r *http.Request) {
-			s.handleForkyMetadataList(w, r, "/api/v1/metadata/slots", "slots")
+		operations.Bind(operations.ForkyListNodes, func(ctx context.Context, args operations.ForkyFilterArgs) (operations.ForkyNodes, error) {
+			return forkyListing(ctx, s, "/api/v1/metadata/nodes", args, func(r *operations.ForkyNodes) *uint64 { return &r.Total })
 		}),
-		bindHandler(operations.ForkyListEpochs, func(w http.ResponseWriter, r *http.Request) {
-			s.handleForkyMetadataList(w, r, "/api/v1/metadata/epochs", "epochs")
+		operations.Bind(operations.ForkyListSlots, func(ctx context.Context, args operations.ForkyFilterArgs) (operations.ForkySlots, error) {
+			return forkyListing(ctx, s, "/api/v1/metadata/slots", args, func(r *operations.ForkySlots) *uint64 { return &r.Total })
 		}),
-		bindHandler(operations.ForkyListLabels, func(w http.ResponseWriter, r *http.Request) {
-			s.handleForkyMetadataList(w, r, "/api/v1/metadata/labels", "labels")
+		operations.Bind(operations.ForkyListEpochs, func(ctx context.Context, args operations.ForkyFilterArgs) (operations.ForkyEpochs, error) {
+			return forkyListing(ctx, s, "/api/v1/metadata/epochs", args, func(r *operations.ForkyEpochs) *uint64 { return &r.Total })
 		}),
-		bindHandler(operations.ForkyLinkFrame, func(w http.ResponseWriter, r *http.Request) {
-			s.handleForkyLink(w, r, "frame_id", "/snapshot/%s")
+		operations.Bind(operations.ForkyListLabels, func(ctx context.Context, args operations.ForkyFilterArgs) (operations.ForkyLabels, error) {
+			return forkyListing(ctx, s, "/api/v1/metadata/labels", args, func(r *operations.ForkyLabels) *uint64 { return &r.Total })
 		}),
-		bindHandler(operations.ForkyLinkNode, func(w http.ResponseWriter, r *http.Request) {
-			s.handleForkyLink(w, r, "node", "/node/%s")
+		operations.Bind(operations.ForkyLinkFrame, func(_ context.Context, args operations.ForkyFrameArgs) (operations.Link, error) {
+			return s.serviceLink(forkyService, args.Network, "/snapshot/"+url.PathEscape(args.FrameID))
+		}),
+		operations.Bind(operations.ForkyLinkNode, func(_ context.Context, args operations.ForkyLinkNodeArgs) (operations.Link, error) {
+			return s.serviceLink(forkyService, args.Network, "/node/"+forkyEscapePath(args.Node))
 		}),
 	}
 }
 
-func (s *service) handleForkyListNetworks(w http.ResponseWriter) {
-	networks, err := s.forkyNetworks()
+func forkyGet[R any](ctx context.Context, s *service, network, method, path string, payload any) (R, error) {
+	answer, err := forkyData(ctx, s, network, method, path, payload)
 	if err != nil {
-		writeAPIError(w, http.StatusServiceUnavailable, err.Error())
-		return
+		var result R
+
+		return result, err
 	}
 
-	items := make([]listItem, 0, len(networks))
-	for name, baseURL := range networks {
-		items = append(items, listItem{
-			Name: name,
-			URL:  baseURL,
-			Type: "forky",
-		})
-	}
-
-	sort.Slice(items, func(i, j int) bool {
-		return items[i].Name < items[j].Name
-	})
-
-	writeOperationResponse(s.log, w, http.StatusOK, operations.Response{
-		Kind: operations.ResultKindObject,
-		Data: map[string]any{"networks": items},
-	})
+	return decodeServiceAnswer[R](forkyService, answer)
 }
 
-func (s *service) handleForkyBaseURL(w http.ResponseWriter, r *http.Request) {
-	req, err := decodeOperationRequest(r)
+func forkyData(ctx context.Context, s *service, network, method, path string, payload any) (json.RawMessage, error) {
+	body, err := s.serviceRequest(ctx, forkyService, network, method, path, nil, payload)
 	if err != nil {
-		writeAPIError(w, http.StatusBadRequest, err.Error())
-		return
+		return nil, err
 	}
 
-	baseURL, status, err := s.forkyBaseURL(req.Args)
-	if err != nil {
-		writeAPIError(w, status, err.Error())
-		return
-	}
+	answer, err := decodeServiceAnswer[struct {
+		Data json.RawMessage `json:"data" required:"true"`
+	}](forkyService, body)
 
-	writeOperationResponse(s.log, w, http.StatusOK, operations.Response{
-		Kind: operations.ResultKindObject,
-		Data: map[string]any{"base_url": baseURL},
-	})
+	return answer.Data, err
 }
 
-func (s *service) handleForkyDataGet(w http.ResponseWriter, r *http.Request, path string) {
-	req, err := decodeOperationRequest(r)
+func forkyListing[R any](ctx context.Context, s *service, path string, args operations.ForkyFilterArgs, total func(*R) *uint64) (R, error) {
+	var result R
+
+	data, err := forkyData(ctx, s, args.Network, http.MethodPost, path, forkyMetadataQuery(args))
 	if err != nil {
-		writeAPIError(w, http.StatusBadRequest, err.Error())
-		return
+		return result, err
 	}
 
-	baseURL, status, err := s.forkyBaseURL(req.Args)
+	page, err := decodeServiceAnswer[struct {
+		Pagination struct {
+			Total uint64 `json:"total" required:"true"`
+		} `json:"pagination" required:"true"`
+	}](forkyService, data)
 	if err != nil {
-		writeAPIError(w, status, err.Error())
-		return
+		return result, err
 	}
 
-	body, _, status, err := s.forkyAPIRequest(r.Context(), http.MethodGet, baseURL, path, nil)
+	result, err = decodeServiceAnswer[R](forkyService, data)
 	if err != nil {
-		writeAPIError(w, status, err.Error())
-		return
+		return result, err
 	}
 
-	data, err := forkyDataObject(body)
-	if err != nil {
-		writeAPIError(w, http.StatusBadGateway, err.Error())
-		return
-	}
+	*total(&result) = page.Pagination.Total
 
-	writeOperationResponse(s.log, w, http.StatusOK, operations.Response{
-		Kind: operations.ResultKindObject,
-		Data: data,
-		Meta: map[string]any{"network": optionalStringArg(req.Args, "network")},
-	})
+	return result, nil
 }
 
-func (s *service) handleForkyGetFrame(w http.ResponseWriter, r *http.Request) {
-	req, err := decodeOperationRequest(r)
-	if err != nil {
-		writeAPIError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-
-	baseURL, status, err := s.forkyBaseURL(req.Args)
-	if err != nil {
-		writeAPIError(w, status, err.Error())
-		return
-	}
-
-	frameID, err := requiredStringArg(req.Args, "frame_id")
-	if err != nil {
-		writeAPIError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-
-	body, contentType, status, err := s.forkyAPIRequest(
-		r.Context(),
-		http.MethodGet,
-		baseURL,
-		"/api/v1/frames/"+url.PathEscape(frameID),
-		nil,
-	)
-	if err != nil {
-		writeAPIError(w, status, err.Error())
-		return
-	}
-
-	writePassthroughResponse(w, http.StatusOK, contentType, body)
+type forkyQuery struct {
+	Filter     forkyFilter     `json:"filter"`
+	Pagination forkyPagination `json:"pagination"`
 }
 
-func (s *service) handleForkyMetadataList(w http.ResponseWriter, r *http.Request, path, itemsKey string) {
-	req, err := decodeOperationRequest(r)
-	if err != nil {
-		writeAPIError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-
-	baseURL, status, err := s.forkyBaseURL(req.Args)
-	if err != nil {
-		writeAPIError(w, status, err.Error())
-		return
-	}
-
-	query, err := forkyMetadataQuery(req.Args)
-	if err != nil {
-		writeAPIError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-
-	body, _, status, err := s.forkyAPIRequest(r.Context(), http.MethodPost, baseURL, path, query)
-	if err != nil {
-		writeAPIError(w, status, err.Error())
-		return
-	}
-
-	data, err := forkyDataObject(body)
-	if err != nil {
-		writeAPIError(w, http.StatusBadGateway, err.Error())
-		return
-	}
-
-	result := map[string]any{itemsKey: data[itemsKey]}
-	if pagination, ok := data["pagination"].(map[string]any); ok {
-		result["total"] = pagination["total"]
-	}
-
-	writeOperationResponse(s.log, w, http.StatusOK, operations.Response{
-		Kind: operations.ResultKindObject,
-		Data: result,
-		Meta: map[string]any{"network": optionalStringArg(req.Args, "network")},
-	})
+type forkyFilter struct {
+	Node            string   `json:"node,omitempty"`
+	Slot            *uint64  `json:"slot,omitempty"`
+	Epoch           *uint64  `json:"epoch,omitempty"`
+	Labels          []string `json:"labels,omitempty"`
+	ConsensusClient string   `json:"consensus_client,omitempty"`
+	EventSource     string   `json:"event_source,omitempty"`
+	Before          string   `json:"before,omitempty"`
+	After           string   `json:"after,omitempty"`
 }
 
-func (s *service) handleForkyLink(w http.ResponseWriter, r *http.Request, argName, pathTemplate string) {
-	req, err := decodeOperationRequest(r)
-	if err != nil {
-		writeAPIError(w, http.StatusBadRequest, err.Error())
-		return
+type forkyPagination struct {
+	Limit  uint64 `json:"limit"`
+	Offset uint64 `json:"offset"`
+}
+
+func forkyMetadataQuery(args operations.ForkyFilterArgs) forkyQuery {
+	limit := args.Limit
+	if limit == 0 {
+		limit = defaultForkyListLimit
 	}
 
-	baseURL, status, err := s.forkyBaseURL(req.Args)
-	if err != nil {
-		writeAPIError(w, status, err.Error())
-		return
+	return forkyQuery{
+		Filter: forkyFilter{
+			Node:            args.Node,
+			Slot:            args.Slot,
+			Epoch:           args.Epoch,
+			Labels:          args.Labels,
+			ConsensusClient: args.ConsensusClient,
+			EventSource:     args.EventSource,
+			Before:          args.Before,
+			After:           args.After,
+		},
+		Pagination: forkyPagination{Limit: limit, Offset: args.Offset},
 	}
-
-	identifier, err := requiredStringArg(req.Args, argName)
-	if err != nil {
-		writeAPIError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-
-	writeOperationResponse(s.log, w, http.StatusOK, operations.Response{
-		Kind: operations.ResultKindObject,
-		Data: map[string]any{"url": strings.TrimRight(baseURL, "/") + fmt.Sprintf(pathTemplate, forkyEscapePath(identifier))},
-		Meta: map[string]any{"network": optionalStringArg(req.Args, "network")},
-	})
 }
 
 func forkyEscapePath(identifier string) string {
@@ -241,155 +154,4 @@ func forkyEscapePath(identifier string) string {
 	}
 
 	return strings.Join(segments, "/")
-}
-
-func (s *service) forkyNetworks() (map[string]string, error) {
-	if s.cartographoorClient == nil {
-		return nil, fmt.Errorf("forky is unavailable")
-	}
-
-	networks := make(map[string]string)
-	for name, network := range s.cartographoorClient.GetActiveNetworks() {
-		if network.ServiceURLs != nil && network.ServiceURLs.Forky != "" {
-			networks[name] = network.ServiceURLs.Forky
-		}
-	}
-
-	return networks, nil
-}
-
-func (s *service) forkyBaseURL(args map[string]any) (string, int, error) {
-	network, err := requiredStringArg(args, "network")
-	if err != nil {
-		return "", http.StatusBadRequest, err
-	}
-
-	networks, err := s.forkyNetworks()
-	if err != nil {
-		return "", http.StatusServiceUnavailable, err
-	}
-
-	baseURL, ok := networks[network]
-	if !ok {
-		names := make([]string, 0, len(networks))
-		for name := range networks {
-			names = append(names, name)
-		}
-		sort.Strings(names)
-		return "", http.StatusNotFound, fmt.Errorf("unknown network %q. Available: %v", network, names)
-	}
-
-	return baseURL, http.StatusOK, nil
-}
-
-func (s *service) forkyAPIRequest(
-	ctx context.Context,
-	method, baseURL, path string,
-	payload any,
-) ([]byte, string, int, error) {
-	requestURL := strings.TrimRight(baseURL, "/") + path
-
-	var requestBody io.Reader
-	if payload != nil {
-		encoded, err := json.Marshal(payload)
-		if err != nil {
-			return nil, "", http.StatusInternalServerError, fmt.Errorf("encoding Forky request: %w", err)
-		}
-
-		requestBody = bytes.NewReader(encoded)
-	}
-
-	requestCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-
-	req, err := http.NewRequestWithContext(requestCtx, method, requestURL, requestBody)
-	if err != nil {
-		return nil, "", http.StatusInternalServerError, fmt.Errorf("creating Forky request: %w", err)
-	}
-
-	if payload != nil {
-		req.Header.Set("Content-Type", "application/json")
-	}
-
-	resp, err := s.httpClient.Do(req)
-	if err != nil {
-		return nil, "", http.StatusBadGateway, fmt.Errorf("executing Forky request: %w", err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil, "", http.StatusBadGateway, fmt.Errorf("reading Forky response: %w", err)
-	}
-
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, "", resp.StatusCode, fmt.Errorf("%s", strings.TrimSpace(string(body)))
-	}
-
-	contentType := resp.Header.Get("Content-Type")
-	if contentType == "" {
-		contentType = "application/json"
-	}
-
-	return body, contentType, http.StatusOK, nil
-}
-
-func forkyMetadataQuery(args map[string]any) (map[string]any, error) {
-	filter := make(map[string]any, 8)
-
-	for _, key := range []string{"node", "consensus_client", "event_source", "before", "after"} {
-		if value := optionalStringArg(args, key); value != "" {
-			filter[key] = value
-		}
-	}
-
-	for _, key := range []string{"slot", "epoch"} {
-		raw, ok := args[key]
-		if !ok || raw == nil {
-			continue
-		}
-
-		value, err := parseInt64Arg(raw, key)
-		if err != nil {
-			return nil, err
-		}
-
-		filter[key] = value
-	}
-
-	if labels := optionalSliceArg(args, "labels"); len(labels) > 0 {
-		parsed := make([]string, 0, len(labels))
-		for _, label := range labels {
-			value, ok := label.(string)
-			if !ok {
-				return nil, fmt.Errorf("labels must be a list of strings")
-			}
-
-			parsed = append(parsed, value)
-		}
-
-		filter["labels"] = parsed
-	}
-
-	return map[string]any{
-		"filter": filter,
-		"pagination": map[string]any{
-			"offset": optionalIntArg(args, "offset", 0),
-			"limit":  optionalIntArg(args, "limit", defaultForkyListLimit),
-		},
-	}, nil
-}
-
-func forkyDataObject(body []byte) (map[string]any, error) {
-	var payload map[string]any
-	if err := json.Unmarshal(body, &payload); err != nil {
-		return nil, fmt.Errorf("invalid Forky JSON response: %w", err)
-	}
-
-	data, ok := payload["data"].(map[string]any)
-	if !ok {
-		return nil, fmt.Errorf("invalid Forky response: data is not an object")
-	}
-
-	return data, nil
 }

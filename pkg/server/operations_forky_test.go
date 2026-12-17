@@ -1,191 +1,141 @@
 package server
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"io"
 	"net/http"
-	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/ethpandaops/cartographoor/pkg/discovery"
+	"github.com/mark3labs/mcp-go/mcp"
 	"github.com/sirupsen/logrus"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ethpandaops/panda/pkg/hosted"
 	"github.com/ethpandaops/panda/pkg/operations"
 )
 
-func TestForkyGetNowUnwrapsDataEnvelope(t *testing.T) {
+func TestForkyListFramesSendsTheFilterItWasGiven(t *testing.T) {
 	t.Parallel()
 
-	forkyServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/api/v1/ethereum/now":
-			assert.Equal(t, http.MethodGet, r.Method)
-			_, _ = w.Write([]byte(`{"data":{"slot":7654321,"epoch":239197}}`))
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	t.Cleanup(forkyServer.Close)
+	transport := &recordingTransport{body: `{"data":{"frames":[],"pagination":{"total":0}}}`, contentType: "application/json"}
+	svc := newForkyOperationService(&http.Client{Transport: transport}, "https://forky.testnet.example")
 
-	svc := newForkyOperationService(forkyServer.Client(), forkyServer.URL)
-	rec := httptest.NewRecorder()
-
-	handled := serveAsOperator(svc, "forky.get_now", rec, newForkyOpRequest(t, map[string]any{"network": "testnet"}))
-	require.True(t, handled)
-	require.Equal(t, http.StatusOK, rec.Code)
-
-	var response operations.Response
-	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &response))
-
-	data, ok := response.Data.(map[string]any)
-	require.True(t, ok)
-	assert.Equal(t, float64(7654321), data["slot"])
-	assert.Equal(t, float64(239197), data["epoch"])
-}
-
-func TestForkyListFramesBuildsMetadataQuery(t *testing.T) {
-	t.Parallel()
-
-	forkyServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/api/v1/metadata":
-			assert.Equal(t, http.MethodPost, r.Method)
-			assert.Equal(t, "application/json", r.Header.Get("Content-Type"))
-
-			var query map[string]any
-			require.NoError(t, json.NewDecoder(r.Body).Decode(&query))
-
-			filter, ok := query["filter"].(map[string]any)
-			require.True(t, ok)
-			assert.Equal(t, "node-1", filter["node"])
-			assert.Equal(t, float64(7654321), filter["slot"])
-			assert.Equal(t, "lighthouse", filter["consensus_client"])
-			assert.Equal(t, "xatu_reorg_event", filter["event_source"])
-			assert.Equal(t, []any{"reorg"}, filter["labels"])
-			assert.NotContains(t, filter, "epoch")
-
-			pagination, ok := query["pagination"].(map[string]any)
-			require.True(t, ok)
-			assert.Equal(t, float64(5), pagination["offset"])
-			assert.Equal(t, float64(10), pagination["limit"])
-
-			_, _ = w.Write([]byte(`{"data":{"frames":[{"id":"abc"}],"pagination":{"total":42}}}`))
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	t.Cleanup(forkyServer.Close)
-
-	svc := newForkyOperationService(forkyServer.Client(), forkyServer.URL)
-	rec := httptest.NewRecorder()
-
-	handled := serveAsOperator(svc, "forky.list_frames", rec, newForkyOpRequest(t, map[string]any{
+	page := executeTyped[operations.ForkyFrames](t, svc, operations.ForkyListFrames.ID, map[string]any{
 		"network":          "testnet",
 		"node":             "node-1",
-		"slot":             7654321,
+		"slot":             0,
 		"labels":           []any{"reorg"},
 		"consensus_client": "lighthouse",
 		"event_source":     "xatu_reorg_event",
 		"offset":           5,
 		"limit":            10,
-	}))
-	require.True(t, handled)
-	require.Equal(t, http.StatusOK, rec.Code)
-
-	var response operations.Response
-	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &response))
-
-	data, ok := response.Data.(map[string]any)
-	require.True(t, ok)
-	assert.Equal(t, float64(42), data["total"])
-
-	frames, ok := data["frames"].([]any)
-	require.True(t, ok)
-	require.Len(t, frames, 1)
+	})
+	assert.Equal(t, operations.ForkyFrames{Frames: []operations.ForkyFrameMetadata{}}, page)
+	assert.Equal(t, http.MethodPost, transport.last.Method)
+	assert.Equal(t, "/api/v1/metadata", transport.last.URL.Path)
+	assert.JSONEq(t, `{
+		"filter": {"node": "node-1", "slot": 0, "labels": ["reorg"], "consensus_client": "lighthouse", "event_source": "xatu_reorg_event"},
+		"pagination": {"offset": 5, "limit": 10}
+	}`, string(transport.lastBody), "slot 0 is a filter, and unset filters are left out")
 }
 
-func TestForkyGetFramePassthroughEscapesIdentifier(t *testing.T) {
+func TestForkyOperationsRefuseMalformedArgumentsBeforeCallingForky(t *testing.T) {
 	t.Parallel()
 
-	forkyServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		assert.Equal(t, "/api/v1/frames/abc%2Fdef%3Fx=1", r.URL.EscapedPath())
-		assert.Empty(t, r.URL.RawQuery)
-		_, _ = w.Write([]byte(`{"data":{"frame":{"metadata":{"id":"escaped"}}}}`))
-	}))
-	t.Cleanup(forkyServer.Close)
+	transport := &recordingTransport{body: `{}`, contentType: "application/json"}
+	svc := newForkyOperationService(&http.Client{Transport: transport}, "https://forky.testnet.example")
 
-	svc := newForkyOperationService(forkyServer.Client(), forkyServer.URL)
-	rec := httptest.NewRecorder()
+	for _, tc := range []struct {
+		id   string
+		args map[string]any
+	}{
+		{operations.ForkyGetFrame.ID, map[string]any{"frame_id": "abc/def?x=1"}},
+		{operations.ForkyLinkFrame.ID, map[string]any{"frame_id": "0d2855c9"}},
+		{operations.ForkyListFrames.ID, map[string]any{"slot": -1}},
+		{operations.ForkyListFrames.ID, map[string]any{"labels": "reorg"}},
+		{operations.ForkyListNodes.ID, map[string]any{"limit": "10"}},
+	} {
+		tc.args["network"] = "testnet"
+		_, _, err := executeAsOperator(t, svc, tc.id, tc.args)
+		assert.Equal(t, http.StatusBadRequest, resultStatus(operations.Media{}, err), "%s %v", tc.id, tc.args)
+	}
 
-	handled := serveAsOperator(svc, "forky.get_frame", rec, newForkyOpRequest(t, map[string]any{
-		"network":  "testnet",
-		"frame_id": "abc/def?x=1",
-	}))
-	require.True(t, handled)
-	assert.Equal(t, http.StatusOK, rec.Code)
-	assert.Contains(t, rec.Body.String(), `"id":"escaped"`)
+	assert.Zero(t, transport.calls)
 }
 
-func TestForkyLinkFrame(t *testing.T) {
+func TestForkyLinksAreUIURLs(t *testing.T) {
 	t.Parallel()
 
 	svc := newForkyOperationService(http.DefaultClient, "https://forky.testnet.example.com/")
-	rec := httptest.NewRecorder()
 
-	handled := serveAsOperator(svc, "forky.link_frame", rec, newForkyOpRequest(t, map[string]any{
-		"network":  "testnet",
-		"frame_id": "0d2855c9",
-	}))
-	require.True(t, handled)
-	require.Equal(t, http.StatusOK, rec.Code)
-
-	var response operations.Response
-	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &response))
-
-	data, ok := response.Data.(map[string]any)
-	require.True(t, ok)
-	assert.Equal(t, "https://forky.testnet.example.com/snapshot/0d2855c9", data["url"])
-}
-
-func TestForkyLinkNodeKeepsPathSeparators(t *testing.T) {
-	t.Parallel()
-
-	svc := newForkyOperationService(http.DefaultClient, "https://forky.testnet.example.com")
-	rec := httptest.NewRecorder()
-
-	handled := serveAsOperator(svc, "forky.link_node", rec, newForkyOpRequest(t, map[string]any{
-		"network": "testnet",
-		"node":    "ethpandaops/testnet/utility-node 001",
-	}))
-	require.True(t, handled)
-	require.Equal(t, http.StatusOK, rec.Code)
-
-	var response operations.Response
-	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &response))
-
-	data, ok := response.Data.(map[string]any)
-	require.True(t, ok)
-	assert.Equal(t,
-		"https://forky.testnet.example.com/node/ethpandaops/testnet/utility-node%20001",
-		data["url"])
+	assert.Equal(t, "https://forky.testnet.example.com/snapshot/0d2855c9-cf83-4b0a-9d83-041f25d39bd5",
+		executeTyped[operations.Link](t, svc, operations.ForkyLinkFrame.ID, map[string]any{"network": "testnet", "frame_id": "0d2855c9-cf83-4b0a-9d83-041f25d39bd5"}).URL)
+	assert.Equal(t, "https://forky.testnet.example.com/node/ethpandaops/testnet/utility-node%20001",
+		executeTyped[operations.Link](t, svc, operations.ForkyLinkNode.ID, map[string]any{"network": "testnet", "node": "ethpandaops/testnet/utility-node 001"}).URL,
+		"node names keep their path separators")
 }
 
 func TestForkyUnknownNetworkListsAvailable(t *testing.T) {
 	t.Parallel()
 
 	svc := newForkyOperationService(http.DefaultClient, "https://forky.testnet.example.com")
-	rec := httptest.NewRecorder()
 
-	handled := serveAsOperator(svc, "forky.get_now", rec, newForkyOpRequest(t, map[string]any{
-		"network": "nope",
-	}))
-	require.True(t, handled)
-	assert.Equal(t, http.StatusNotFound, rec.Code)
-	assert.Contains(t, rec.Body.String(), "testnet")
+	_, _, err := executeAsOperator(t, svc, operations.ForkyGetNow.ID, map[string]any{"network": "nope"})
+	assert.Equal(t, http.StatusNotFound, resultStatus(operations.Media{}, err))
+	assert.Contains(t, err.Error(), "testnet")
+}
+
+func TestTheQueryToolPagesAForkChoiceFrame(t *testing.T) {
+	t.Parallel()
+
+	frameID := "868382b4-094d-4b52-974a-33024dd8d01d"
+	recording := recorded(t, "forky_frame_mainnet_teku.json")
+	require.Greater(t, len(recording), 235_000)
+
+	transport := &recordingTransport{body: string(recording), contentType: "application/json"}
+	usage := &usageCapture{}
+	svc := hostedTestService(t, transport, parityRoutes)
+	svc.cartographoorClient = forkyOperationCartographoor{networks: map[string]discovery.Network{
+		"mainnet": {ServiceURLs: &discovery.ServiceURLs{Forky: "https://forky.mainnet.example"}},
+	}}
+	c, _ := connectMCP(t, publicTestHandler(svc, asTestConnection(testConnection(svc, hosted.Permissions{}, usage.record))))
+
+	res, err := c.CallTool(context.Background(), mcp.CallToolRequest{Params: mcp.CallToolParams{Name: "query", Arguments: map[string]any{
+		"operation": operations.ForkyGetFrame.ID,
+		"args":      map[string]any{"network": "mainnet", "frame_id": frameID},
+	}}})
+	require.NoError(t, err)
+	require.False(t, res.IsError, "%v", res.Content)
+	assert.Equal(t, []string{operations.ForkyGetFrame.ID + " failed=false denied=false"}, usage.take())
+
+	texts := resultTexts(t, res)
+	require.Len(t, texts, 2)
+	assert.LessOrEqual(t, len(texts[0]), agentResultLimit)
+	assert.Contains(t, texts[1], "data.fork_choice_nodes")
+
+	var paged operations.ForkyFrame
+
+	decoder := json.NewDecoder(strings.NewReader(texts[0]))
+	decoder.DisallowUnknownFields()
+	require.NoError(t, decoder.Decode(&paged), "the first page is a whole frame")
+
+	var whole struct {
+		Data struct {
+			Frame operations.ForkyFrame `json:"frame"`
+		} `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(recording, &whole))
+
+	assert.Equal(t, whole.Data.Frame.Metadata, paged.Metadata)
+	assert.Equal(t, whole.Data.Frame.Data.JustifiedCheckpoint, paged.Data.JustifiedCheckpoint)
+	assert.Equal(t, whole.Data.Frame.Data.FinalizedCheckpoint, paged.Data.FinalizedCheckpoint)
+	require.NotEmpty(t, paged.Data.ForkChoiceNodes)
+	assert.Less(t, len(paged.Data.ForkChoiceNodes), len(whole.Data.Frame.Data.ForkChoiceNodes))
+	assert.Equal(t, whole.Data.Frame.Data.ForkChoiceNodes[:len(paged.Data.ForkChoiceNodes)], paged.Data.ForkChoiceNodes)
 }
 
 func newForkyOperationService(httpClient *http.Client, forkyURL string) *service {
@@ -207,22 +157,6 @@ func newForkyOperationService(httpClient *http.Client, forkyURL string) *service
 			},
 		},
 	}
-}
-
-func newForkyOpRequest(t *testing.T, args map[string]any) *http.Request {
-	t.Helper()
-
-	body, err := json.Marshal(operations.Request{Args: args})
-	require.NoError(t, err)
-
-	req := httptest.NewRequest(
-		http.MethodPost,
-		"/api/v1/runtime/operations/forky",
-		io.NopCloser(bytes.NewReader(body)),
-	)
-	req.Header.Set("Content-Type", "application/json")
-
-	return req
 }
 
 type forkyOperationCartographoor struct {
