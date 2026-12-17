@@ -99,3 +99,27 @@ func TestLocalServerRefusesWebPagesButNotItsClients(t *testing.T) {
 
 	assert.Equal(t, "/devnet/upgradoor/pq-devnet-2/api/v1/actions/resume", transport.last.URL.Path)
 }
+
+func TestLocalServerAnswersAServiceNameOnlyWhenAllowed(t *testing.T) {
+	const serviceName = "panda.example.svc.cluster.local"
+
+	get := func(allowedHosts ...string) int {
+		t.Helper()
+
+		svc := devnetTestService(t, &recordingTransport{})
+		svc.resourceRegistry = resource.NewRegistry(svc.log)
+		svc.cfg.BaseURL = "https://panda.example.test"
+		svc.cfg.AllowedHosts = allowedHosts
+
+		req := httptest.NewRequest(http.MethodGet, "/health", nil)
+		req.Host = serviceName + ":2480"
+
+		rec := httptest.NewRecorder()
+		localMCPHandler(svc).ServeHTTP(rec, req)
+
+		return rec.Code
+	}
+
+	assert.Equal(t, http.StatusForbidden, get(), "a service name that only DNS gives the server is refused")
+	assert.Equal(t, http.StatusOK, get(serviceName), "listing it, without the port, lets clients in the cluster through")
+}
