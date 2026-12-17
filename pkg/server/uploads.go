@@ -519,7 +519,15 @@ func (s *service) handleUploadPublish(w http.ResponseWriter, r *http.Request) {
 		ID         string `json:"id"`
 		Visibility string `json:"visibility,omitempty"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || strings.TrimSpace(req.ID) == "" {
+	err := json.NewDecoder(r.Body).Decode(&req)
+
+	var tooLarge *http.MaxBytesError
+	if errors.As(err, &tooLarge) {
+		writeAPIError(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("request body is larger than %d bytes", tooLarge.Limit))
+		return
+	}
+
+	if err != nil || strings.TrimSpace(req.ID) == "" {
 		writeAPIError(w, http.StatusBadRequest, "id is required")
 		return
 	}

@@ -11,6 +11,7 @@ import (
 	"github.com/ethpandaops/panda/modules/clickhouse"
 	"github.com/ethpandaops/panda/pkg/hosted"
 	"github.com/ethpandaops/panda/pkg/operations"
+	"github.com/ethpandaops/panda/pkg/proxy/handlers"
 )
 
 type principalKind int
@@ -140,6 +141,8 @@ func (a *authority) mayQuery(typ, name string) bool {
 		return true
 	case a.kind != principalConnection:
 		return false
+	case typ == "devnet" && name == handlers.DevnetTokenRoute:
+		return false
 	case typ == "devnet":
 		return a.grant.Feature(name)
 	default:
@@ -150,6 +153,10 @@ func (a *authority) mayQuery(typ, name string) bool {
 func (a *authority) queryRefusal(typ, name string) string {
 	if a.kind != principalConnection {
 		return "this request may not query datasources"
+	}
+
+	if typ == "devnet" && name == handlers.DevnetTokenRoute {
+		return "devnet tokens are minted only for the person operating panda, never for an agent connection"
 	}
 
 	if typ == "devnet" {
