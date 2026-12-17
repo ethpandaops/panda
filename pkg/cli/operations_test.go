@@ -18,7 +18,7 @@ import (
 	"github.com/ethpandaops/panda/pkg/operations"
 )
 
-const pendingCLICoverageCeiling = 68
+const pendingCLICoverageCeiling = 48
 
 var pendingCLICoverage = strings.Fields(`
 	benchmarkoor.get_file
@@ -54,27 +54,7 @@ var pendingCLICoverage = strings.Fields(`
 	devnet.list_networks
 	devnet.request
 	devnet.token
-	ethnode.beacon_get
-	ethnode.beacon_post
-	ethnode.eth_block_number
-	ethnode.eth_chain_id
-	ethnode.eth_get_block_by_number
-	ethnode.eth_syncing
-	ethnode.execution_rpc
-	ethnode.get_beacon_headers
-	ethnode.get_config_spec
-	ethnode.get_deposit_contract
-	ethnode.get_finality_checkpoints
-	ethnode.get_fork_schedule
-	ethnode.get_node_health
-	ethnode.get_node_syncing
-	ethnode.get_node_version
-	ethnode.get_peer_count
-	ethnode.get_peers
 	ethnode.list_datasources
-	ethnode.list_networks
-	ethnode.net_peer_count
-	ethnode.web3_client_version
 	evm.faucet
 	network.get
 	network.group
@@ -215,6 +195,24 @@ var coverageSamples = map[string][]string{
 	"panda tracoor traces":               {"mainnet"},
 	"panda tracoor unique":               {"mainnet", "beacon_state", "node"},
 	"panda tracoor url":                  {"mainnet", "beacon_state", tracoorCaptureID},
+	"panda ethnode beacon-get":           {"hoodi", "lb", "/eth/v1/node/identity"},
+	"panda ethnode block":                {"hoodi", "lb"},
+	"panda ethnode block-number":         {"hoodi", "lb"},
+	"panda ethnode chain-id":             {"hoodi", "lb"},
+	"panda ethnode config-spec":          {"hoodi", "lb"},
+	"panda ethnode deposit-contract":     {"hoodi", "lb"},
+	"panda ethnode exec-peers":           {"hoodi", "lb"},
+	"panda ethnode exec-rpc":             {"hoodi", "lb", "eth_getBalance", `["0x00000000219ab540356cbb839cbe05303d7705fa", "latest"]`},
+	"panda ethnode exec-syncing":         {"hoodi", "lb"},
+	"panda ethnode finality":             {"hoodi", "lb"},
+	"panda ethnode fork-schedule":        {"hoodi", "lb"},
+	"panda ethnode header":               {"hoodi", "lb"},
+	"panda ethnode health":               {"hoodi", "lb"},
+	"panda ethnode networks":             {},
+	"panda ethnode peer-list":            {"hoodi", "lb"},
+	"panda ethnode peers":                {"hoodi", "lb"},
+	"panda ethnode syncing":              {"hoodi", "lb"},
+	"panda ethnode version":              {"hoodi", "lb"},
 }
 
 func sampleInvocation(cmd *cobra.Command) ([]string, bool) {
