@@ -1,0 +1,211 @@
+package operations_test
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/ethpandaops/panda/pkg/operations"
+)
+
+type validatorArgs struct {
+	Network string `json:"network" required:"true" description:"Network name"`
+	Index   string `json:"index" required:"true" pattern:"^[0-9]+$"`
+	Order   string `json:"order,omitempty" enum:"asc,desc"`
+	Slot    uint64 `json:"slot,omitempty"`
+}
+
+var lookup = &operations.Operation[validatorArgs, greeting]{Definition: operations.Definition{ID: "test.lookup", Summary: "Look up", Effect: operations.Read}}
+
+func lookupRegistry(t *testing.T) *operations.Registry {
+	t.Helper()
+
+	binding := operations.Bind(lookup, func(_ context.Context, a validatorArgs) (greeting, error) {
+		return greeting{Text: a.Network + "/" + a.Index + "/" + a.Order}, nil
+	})
+
+	registry, err := operations.NewRegistry([]operations.Definition{lookup.Definition}, []operations.Binding{binding})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return registry
+}
+
+func TestArgsComeFromTheArgumentStruct(t *testing.T) {
+	t.Parallel()
+
+	want := []operations.Arg{
+		{Name: "network", Type: "string", Required: true, Description: "Network name"},
+		{Name: "index", Type: "string", Required: true, Pattern: "^[0-9]+$"},
+		{Name: "order", Type: "string", Enum: []string{"asc", "desc"}},
+		{Name: "slot", Type: "integer"},
+	}
+
+	got := lookup.Args()
+	if !slices.EqualFunc(got, want, func(a, b operations.Arg) bool {
+		return a.Name == b.Name && a.Type == b.Type && a.Required == b.Required && a.Description == b.Description &&
+			a.Pattern == b.Pattern && slices.Equal(a.Enum, b.Enum)
+	}) {
+		t.Fatalf("Args = %+v, want %+v", got, want)
+	}
+
+	if raw.Args() != nil {
+		t.Fatalf("an operation that takes Body has arguments %+v", raw.Args())
+	}
+}
+
+func TestBindValidatesArgumentsBeforeTheExecutorRuns(t *testing.T) {
+	t.Parallel()
+
+	registry := lookupRegistry(t)
+
+	refusedArgument := map[string]string{
+		`{"args":{"index":"1"}}`:                                   "network",
+		`{"args":{"network":null,"index":"1"}}`:                    "network",
+		`{"args":{"network":"","index":"1"}}`:                      "network",
+		`{"args":{"network":1,"index":"1"}}`:                       "network",
+		`{"args":{"network":"hoodi","index":"0x1"}}`:               "index",
+		`{"args":{"network":"hoodi","index":"1","order":"up"}}`:    "order",
+		`{"args":{"network":"hoodi","index":"1","slot":-1}}`:       "slot",
+		`{"args":{"network":"hoodi","index":"1","slot":"2"}}`:      "slot",
+		`{"args":{"network":"hoodi","index":"1","extra":true}}`:    "extra",
+		`{"args":["hoodi"]}`:                                       "args",
+		`{"args":{"network":"hoodi","index":"1"},"other":"field"}`: "other",
+	}
+
+	for body, argument := range refusedArgument {
+		_, err := registry.Execute(context.Background(), lookup.ID, operations.Body(body))
+
+		var failed *operations.Error
+		if !errors.As(err, &failed) || failed.Status != http.StatusBadRequest || !strings.Contains(failed.Error(), argument) {
+			t.Errorf("%s = %v, want a 400 naming %s", body, err, argument)
+		}
+	}
+
+	media, err := registry.Execute(context.Background(), lookup.ID, operations.Body(`{"args":{"network":"hoodi","index":"7","order":"desc","slot":18446744073709551615}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got := readAll(t, media); got != `{"text":"hoodi/7/desc"}` {
+		t.Fatalf("valid arguments ran the executor with %s", got)
+	}
+}
+
+type sqlArgs struct {
+	SQL string `json:"sql" required:"true"`
+}
+
+type renamedSQLArgs struct {
+	Statement string `json:"statement" passthrough:"sql"`
+}
+
+type pathArgs struct {
+	Path string `json:"path"`
+}
+
+type narrowedPathArgs struct {
+	Path string `json:"path" enum:"/eth/v1/node/version,/eth/v1/node/health"`
+}
+
+type rpcArgs struct {
+	Method string `json:"method"`
+}
+
+type acceptArgs struct {
+	Accept string `json:"accept"`
+}
+
+func bindingReturning[A, R any](id string) (operations.Definition, operations.Binding) {
+	op := &operations.Operation[A, R]{Definition: operations.Definition{ID: id, Summary: id, Effect: operations.Read}}
+
+	return op.Definition, operations.Bind(op, func(context.Context, A) (R, error) {
+		var r R
+
+		return r, nil
+	})
+}
+
+func TestTypedOperationsCannotPassFreeFormArgumentsThrough(t *testing.T) {
+	t.Parallel()
+
+	refused := map[string]func() (operations.Definition, operations.Binding){
+		"sql": func() (operations.Definition, operations.Binding) {
+			return bindingReturning[sqlArgs, greeting]("test.sql")
+		},
+		"passthrough": func() (operations.Definition, operations.Binding) {
+			return bindingReturning[renamedSQLArgs, greeting]("test.statement")
+		},
+		"path": func() (operations.Definition, operations.Binding) {
+			return bindingReturning[pathArgs, map[string]any]("test.path")
+		},
+		"method": func() (operations.Definition, operations.Binding) {
+			return bindingReturning[rpcArgs, []string]("test.rpc")
+		},
+		"accept": func() (operations.Definition, operations.Binding) {
+			return bindingReturning[acceptArgs, greeting]("test.accept")
+		},
+	}
+
+	for name, build := range refused {
+		def, binding := build()
+
+		registry, err := operations.NewRegistry([]operations.Definition{def}, []operations.Binding{binding})
+		if !errors.Is(err, operations.ErrInvalidDefinition) || registry != nil {
+			t.Errorf("%s: NewRegistry = %v, want it refused for passing a free-form argument into a fixed result", name, err)
+		}
+	}
+
+	allowed := map[string]func() (operations.Definition, operations.Binding){
+		"media": func() (operations.Definition, operations.Binding) {
+			return bindingReturning[sqlArgs, operations.Media]("test.sql")
+		},
+		"enum": func() (operations.Definition, operations.Binding) {
+			return bindingReturning[narrowedPathArgs, greeting]("test.path")
+		},
+		"untyped":  func() (operations.Definition, operations.Binding) { return raw.Definition, rawBinding() },
+		"no paths": func() (operations.Definition, operations.Binding) { return greet.Definition, greetBinding() },
+	}
+
+	for name, build := range allowed {
+		def, binding := build()
+
+		if _, err := operations.NewRegistry([]operations.Definition{def}, []operations.Binding{binding}); err != nil {
+			t.Errorf("%s: NewRegistry = %v, want it accepted", name, err)
+		}
+	}
+}
+
+type badPatternArgs struct {
+	Index string `json:"index" pattern:"["`
+}
+
+type intEnumArgs struct {
+	Count int `json:"count" enum:"1,2"`
+}
+
+func TestRegistryRefusesArgumentTagsItCannotEnforce(t *testing.T) {
+	t.Parallel()
+
+	for name, build := range map[string]func() (operations.Definition, operations.Binding){
+		"bad pattern": func() (operations.Definition, operations.Binding) {
+			return bindingReturning[badPatternArgs, greeting]("test.pattern")
+		},
+		"enum on a number": func() (operations.Definition, operations.Binding) {
+			return bindingReturning[intEnumArgs, greeting]("test.enum")
+		},
+		"arguments not map": func() (operations.Definition, operations.Binding) {
+			return bindingReturning[[]string, greeting]("test.slice")
+		},
+	} {
+		def, binding := build()
+
+		if _, err := operations.NewRegistry([]operations.Definition{def}, []operations.Binding{binding}); !errors.Is(err, operations.ErrInvalidDefinition) {
+			t.Errorf("%s: NewRegistry = %v, want ErrInvalidDefinition", name, err)
+		}
+	}
+}
