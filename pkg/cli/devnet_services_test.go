@@ -118,3 +118,22 @@ func TestDevnetFlagsDoNotShadowGlobalFlags(t *testing.T) {
 		}
 	}
 }
+
+func TestDevnetPathArgumentsAreSentAsTheirSpecType(t *testing.T) {
+	var recorded recordedOperation
+	devnetOperationServer(t, `{}`, &recorded)
+
+	runDevnetCommand(t, "spamoor", "devnet-a", "delete-spammer", "5")
+	assert.Equal(t, "/api/v1/operations/spamoor.delete_spammer", recorded.id)
+	assert.Equal(t, map[string]any{"network": "devnet-a", "id": float64(5)}, recorded.args)
+
+	args := []string{"spamoor", "devnet-a", "delete-spammer", "five"}
+	bindDevnetNetwork(args)
+	cmd, rest, err := rootCmd.Find(args)
+	require.NoError(t, err)
+	require.NoError(t, cmd.ParseFlags(rest))
+
+	recorded = recordedOperation{}
+	assert.Error(t, cmd.RunE(cmd, cmd.Flags().Args()))
+	assert.Empty(t, recorded.id, "a malformed integer never reaches the server")
+}

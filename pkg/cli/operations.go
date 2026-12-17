@@ -80,14 +80,8 @@ func call[A, R any](ctx context.Context, op *operations.Operation[A, R], args A)
 }
 
 func present[R any](res result[R], render func(R) error) error {
-	if !isJSON() {
+	if _, media := any(res.value).(operations.Media); media || !isJSON() {
 		return render(res.value)
-	}
-
-	if _, media := any(res.value).(operations.Media); media {
-		_, err := os.Stdout.Write(res.raw)
-
-		return err
 	}
 
 	return printJSONBytes(res.raw)

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -66,7 +67,7 @@ func TestSpamoorGetSpammerListDecodesARecordedSpammerList(t *testing.T) {
 	var group, member SpamoorSpammerListEntry
 
 	for _, s := range spammers {
-		switch s.ID {
+		switch *s.ID {
 		case 30:
 			group = s
 		case 33:
@@ -75,12 +76,19 @@ func TestSpamoorGetSpammerListDecodesARecordedSpammerList(t *testing.T) {
 	}
 
 	assert.Equal(t, SpamoorSpammerListEntry{
-		ID: 30, Name: "Fuzzing", Scenario: "group", IsGroup: true, CreatedAt: "2026-12-14T10:54:28Z", Description: group.Description,
-		GroupConfig: &SpamoorGroupConfig{ThroughputMode: "shared", TotalThroughput: 10},
+		ID: ptr[int64](30), Name: ptr("Fuzzing"), Scenario: ptr("group"), Status: ptr[int64](0), IsGroup: ptr(true), GroupID: ptr[int64](0),
+		CreatedAt: ptr("2026-12-14T10:54:28Z"), Description: group.Description,
+		GroupConfig: &SpamoorGroupConfig{
+			ThroughputMode: ptr("shared"), TotalThroughput: ptr[int64](10), TotalCount: ptr[int64](0), TotalMaxPending: ptr[int64](0),
+			AutoRestartFailed: ptr(false), AutoRestartCooldown: ptr[int64](0),
+		},
 	}, group)
-	assert.Equal(t, int64(30), member.GroupID)
-	assert.Equal(t, &SpamoorMemberConfig{Weight: 1, Enabled: true, SortOrder: 2}, member.MemberConfig)
+	assert.Equal(t, int64(30), *member.GroupID)
+	assert.Equal(t, &SpamoorMemberConfig{Weight: ptr[int64](1), Enabled: ptr(true), SortOrder: ptr[int64](2)}, member.MemberConfig)
+	assert.Nil(t, member.GroupConfig, "a field the answer leaves out stays unset instead of becoming zero")
 }
+
+func ptr[T any](v T) *T { return &v }
 
 func TestSpamoorGetSpammerListRefusesAnswersItsTypeCannotHold(t *testing.T) {
 	t.Parallel()
@@ -91,6 +99,10 @@ func TestSpamoorGetSpammerListRefusesAnswersItsTypeCannotHold(t *testing.T) {
 		"html":            {ContentType: "text/html", Body: bytes.NewReader([]byte("<html>login</html>"))},
 		"json as text":    {ContentType: "text/plain", Body: bytes.NewReader([]byte(`[]`))},
 		"object not list": {ContentType: "application/json", Body: bytes.NewReader([]byte(`{"error":"x"}`))},
+		"null":            {ContentType: "application/json", Body: bytes.NewReader([]byte(`null`))},
+		"null entry":      {ContentType: "application/json", Body: bytes.NewReader([]byte(`[{"id":1},null]`))},
+		"other objects":   {ContentType: "application/json", Body: bytes.NewReader([]byte(`[{"error":"x","code":3}]`))},
+		"other nested":    {ContentType: "application/json", Body: bytes.NewReader([]byte(`[{"id":1,"group_config":{"message":"x"}}]`))},
 	} {
 		binding := op.Bind(func(context.Context, string, string, serviceapi.Request) (operations.Media, error) {
 			return answer, nil
@@ -119,4 +131,55 @@ func TestTypedOperationsTakeTheArgumentsTheSpecDeclares(t *testing.T) {
 		assert.Equal(t, inferredArgs(op.Service, op.Spec), op.Args, op.ID)
 		assert.Equal(t, inferredDefinition(op.Service, op.Spec).Summary, op.Summary, op.ID)
 	}
+}
+
+type cancelArgs struct {
+	Network string `json:"network" required:"true"`
+	RunID   string `json:"run_id" required:"true"`
+}
+
+type cancelResult struct {
+	RunID  string  `json:"run_id" required:"true"`
+	Status *string `json:"status,omitempty"`
+}
+
+func TestATypedTriggerThatRanSaysSoWhenItsAnswerDoesNotFit(t *testing.T) {
+	t.Parallel()
+
+	op := &operations.Operation[cancelArgs, cancelResult]{Definition: operations.Definition{
+		ID: "svc.cancel_run", Summary: "Cancel a run", Effect: operations.Trigger, Needs: operations.NeedsFeature("svc"),
+	}}
+	spec := serviceapi.Operation{ID: op.ID, Method: http.MethodPost, Path: "/api/runs/{run_id}/cancel", Params: []serviceapi.Param{
+		{Name: "run_id", Wire: "run_id", In: serviceapi.InPath, Type: "string", Required: true},
+	}}
+
+	run := func(answer string) (*operations.Error, int) {
+		sent := 0
+		binding := typed(op).bind(serviceapi.Service{Name: "svc"}, spec, func(context.Context, string, string, serviceapi.Request) (operations.Media, error) {
+			sent++
+
+			return operations.Media{ContentType: "application/json", Body: bytes.NewReader([]byte(answer))}, nil
+		})
+
+		registry, err := operations.NewRegistry([]operations.Definition{op.Definition}, []operations.Binding{binding})
+		require.NoError(t, err)
+
+		_, err = registry.Execute(context.Background(), op.ID, operations.Body(`{"args":{"network":"devnet-a","run_id":"7"}}`))
+
+		var failed *operations.Error
+		if err != nil {
+			require.ErrorAs(t, err, &failed)
+		}
+
+		return failed, sent
+	}
+
+	failed, sent := run(`{"status":"cancelled"}`)
+	require.NotNil(t, failed, "an answer without the required run_id does not fit")
+	assert.Equal(t, http.StatusBadGateway, failed.Status)
+	assert.Equal(t, 1, sent)
+	assert.True(t, strings.HasPrefix(failed.Error(), "svc.cancel_run ran: "), "the error says the request was sent and accepted")
+
+	failed, _ = run(`{"run_id":"7","status":"cancelled"}`)
+	assert.Nil(t, failed)
 }

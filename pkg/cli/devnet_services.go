@@ -154,7 +154,12 @@ func devnetOperationArgs(cmd *cobra.Command, op serviceapi.Operation, args []str
 
 	for _, p := range op.Params {
 		if p.In == serviceapi.InPath {
-			opArgs[p.Name] = args[positional]
+			value, err := devnetPathValue(p, args[positional])
+			if err != nil {
+				return nil, err
+			}
+
+			opArgs[p.Name] = value
 			positional++
 
 			continue
@@ -390,4 +395,28 @@ func firstPositionalArg(cmd *cobra.Command, args []string) string {
 	}
 
 	return ""
+}
+
+func devnetPathValue(p serviceapi.Param, arg string) (any, error) {
+	var (
+		value any
+		err   error
+	)
+
+	switch p.Type {
+	case "integer":
+		value, err = strconv.ParseInt(arg, 10, 64)
+	case "number":
+		value, err = strconv.ParseFloat(arg, 64)
+	case "boolean":
+		value, err = strconv.ParseBool(arg)
+	default:
+		return arg, nil
+	}
+
+	if err != nil {
+		return nil, fmt.Errorf("<%s> must be %s, got %q", p.Flag(), map[string]string{"integer": "an integer", "number": "a number", "boolean": "true or false"}[p.Type], arg)
+	}
+
+	return value, nil
 }

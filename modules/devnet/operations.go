@@ -8,6 +8,8 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"reflect"
+	"strings"
 
 	"github.com/ethpandaops/panda/modules/devnet/serviceapi"
 	"github.com/ethpandaops/panda/pkg/operations"
@@ -43,7 +45,7 @@ type typedOperation struct {
 func typed[A, R any](op *operations.Operation[A, R]) typedOperation {
 	return typedOperation{definition: op.Definition, args: op.Args(), bind: func(svc serviceapi.Service, spec serviceapi.Operation, relay Relay) operations.Binding {
 		return operations.Bind(op, func(ctx context.Context, args A) (R, error) {
-			return execute[A, R](ctx, relay, svc, spec, args)
+			return execute[A, R](ctx, relay, svc, spec, op.Effect, args)
 		})
 	}}
 }
@@ -126,7 +128,7 @@ func send(ctx context.Context, relay Relay, svc serviceapi.Service, spec service
 	return relay(ctx, network, svc.Name, req)
 }
 
-func execute[A, R any](ctx context.Context, relay Relay, svc serviceapi.Service, spec serviceapi.Operation, args A) (R, error) {
+func execute[A, R any](ctx context.Context, relay Relay, svc serviceapi.Service, spec serviceapi.Operation, effect operations.Effect, args A) (R, error) {
 	var result R
 
 	encoded, err := json.Marshal(args)
@@ -148,20 +150,88 @@ func execute[A, R any](ctx context.Context, relay Relay, svc serviceapi.Service,
 		return result, err
 	}
 
+	unreadable := func(reason string) error {
+		if effect == operations.Trigger {
+			reason = fmt.Sprintf("%s ran: %s accepted the request, but %s", spec.ID, svc.Name, reason)
+		}
+
+		return operations.NewError(http.StatusBadGateway, reason)
+	}
+
 	data, err := io.ReadAll(media.Body)
 	if err != nil {
-		return result, operations.NewError(http.StatusBadGateway, fmt.Sprintf("reading the %s answer: %v", svc.Name, err))
+		return result, unreadable(fmt.Sprintf("reading the %s answer failed: %v", svc.Name, err))
 	}
 
 	if mediaType, _, _ := mime.ParseMediaType(media.ContentType); mediaType != "application/json" {
-		return result, operations.NewError(http.StatusBadGateway, fmt.Sprintf("%s answered %s with %q, not JSON", svc.Name, spec.ID, media.ContentType))
+		return result, unreadable(fmt.Sprintf("%s answered %s with %q, not JSON", svc.Name, spec.ID, media.ContentType))
+	}
+
+	if err := fits(data, reflect.TypeFor[R](), "the answer"); err != nil {
+		return result, unreadable(fmt.Sprintf("%s answered %s with JSON panda cannot read: %v", svc.Name, spec.ID, err))
 	}
 
 	if err := json.Unmarshal(data, &result); err != nil {
-		return result, operations.NewError(http.StatusBadGateway, fmt.Sprintf("%s answered %s with JSON panda cannot read: %v", svc.Name, spec.ID, err))
+		return result, unreadable(fmt.Sprintf("%s answered %s with JSON panda cannot read: %v", svc.Name, spec.ID, err))
 	}
 
 	return result, nil
+}
+
+func fits(data json.RawMessage, t reflect.Type, where string) error {
+	for t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+
+	if bytes.Equal(bytes.TrimSpace(data), []byte("null")) {
+		return fmt.Errorf("%s is null", where)
+	}
+
+	switch t.Kind() {
+	case reflect.Slice:
+		var items []json.RawMessage
+		if json.Unmarshal(data, &items) != nil {
+			return nil
+		}
+
+		for i, item := range items {
+			if err := fits(item, t.Elem(), fmt.Sprintf("%s[%d]", where, i)); err != nil {
+				return err
+			}
+		}
+	case reflect.Struct:
+		var fields map[string]json.RawMessage
+		if json.Unmarshal(data, &fields) != nil {
+			return nil
+		}
+
+		known := 0
+
+		for i := range t.NumField() {
+			field := t.Field(i)
+			name, _, _ := strings.Cut(field.Tag.Get("json"), ",")
+
+			value, present := fields[name]
+			if present {
+				known++
+			}
+
+			switch {
+			case field.Tag.Get("required") == "true" && !present:
+				return fmt.Errorf("%s has no %s", where, name)
+			case present && !bytes.Equal(bytes.TrimSpace(value), []byte("null")):
+				if err := fits(value, field.Type, where+"."+name); err != nil {
+					return err
+				}
+			}
+		}
+
+		if known == 0 && len(fields) > 0 {
+			return fmt.Errorf("%s has none of the fields the spec describes", where)
+		}
+	}
+
+	return nil
 }
 
 // Operations returns every generated service operation in spec order.

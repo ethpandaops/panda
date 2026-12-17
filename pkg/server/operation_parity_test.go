@@ -227,6 +227,7 @@ var parityFixedArgs = map[string]any{
 
 var parityUncataloguedArgs = map[string]map[string]any{
 	"benchmarkoor.list_datasources": {},
+	"block_archive.download_ssz":    {"network": "testnet", "slot": 1, "block_root": "0x" + strings.Repeat("ab", 32)},
 	"block_archive.get_base_url":    {},
 	"clickhouse.list_datasources":   {},
 	"clickhouse.query_raw":          {"datasource": "xatu", "sql": "SELECT 1"},

@@ -172,17 +172,7 @@ func TestBlockArchiveDownloadSSZReturnsTheRecordedBlockUnchanged(t *testing.T) {
 	}))
 	t.Cleanup(archive.Close)
 
-	mod := blockarchive.New()
-	require.NoError(t, mod.Init([]byte("url: "+archive.URL)))
-
-	log := logrus.New()
-	log.SetOutput(io.Discard)
-
-	registry := module.NewRegistry(log)
-	registry.Add(mod)
-	require.NoError(t, registry.InitModule("block_archive", []byte("url: "+archive.URL)))
-
-	svc := &service{log: log, moduleRegistry: registry, httpClient: archive.Client()}
+	svc := blockArchiveService(t, archive)
 
 	media, data, err := executeAsOperator(t, svc, operations.BlockArchiveDownloadSSZ.ID, map[string]any{
 		"network": "hoodi", "slot": 2000000, "block_root": "0x" + strings.ToUpper(root[2:]),
@@ -196,6 +186,19 @@ func TestBlockArchiveDownloadSSZReturnsTheRecordedBlockUnchanged(t *testing.T) {
 
 	_, _, err = executeAsOperator(t, svc, operations.BlockArchiveDownloadSSZ.ID, map[string]any{"network": "hoodi", "slot": 2000001, "block_root": root})
 	assert.Equal(t, http.StatusNotFound, resultStatus(operations.Media{}, err))
+}
+
+func blockArchiveService(t *testing.T, archive *httptest.Server) *service {
+	t.Helper()
+
+	log := logrus.New()
+	log.SetOutput(io.Discard)
+
+	registry := module.NewRegistry(log)
+	registry.Add(blockarchive.New())
+	require.NoError(t, registry.InitModule("block_archive", []byte("url: "+archive.URL)))
+
+	return &service{log: log, moduleRegistry: registry, httpClient: archive.Client()}
 }
 
 func TestFaucetStartAndStatusDecodeTheRecordedReceipt(t *testing.T) {
@@ -240,18 +243,35 @@ func TestFaucetStartAndStatusDecodeTheRecordedReceipt(t *testing.T) {
 	assert.False(t, started.Terminal)
 	close(submitted)
 
-	var status operations.FaucetJob
+	var status map[string]any
 
 	require.Eventually(t, func() bool {
 		_, data, err := executeAsOperator(t, svc, operations.EVMFaucetStatus.ID, map[string]any{"job_id": started.ID})
 		require.NoError(t, err)
+
+		status = nil
 		require.NoError(t, json.Unmarshal(data, &status))
 
-		return status.Terminal && status.State == operations.FaucetJobConfirmed
+		return status["terminal"] == true && status["state"] == operations.FaucetJobConfirmed
 	}, time.Second, 5*time.Millisecond)
 
-	assert.Equal(t, answer.Result.TransactionHash, status.ClaimHash)
-	assert.Equal(t, uint64(0x409300), status.BlockNumber)
-	assert.Equal(t, "1000000000000000000", status.AmountWei)
+	for _, key := range []string{"started_at", "expires_at"} {
+		stamp, _ := status[key].(string)
+		_, err := time.Parse(time.RFC3339Nano, stamp)
+		require.NoError(t, err, key)
+		delete(status, key)
+	}
+
+	assert.Equal(t, map[string]any{
+		"job_id":       started.ID,
+		"network":      "fusaka-devnet-3",
+		"address":      "0x2fe0a1e67f077401afe701abda74bc2df0b2cdd2",
+		"amount_wei":   "1000000000000000000",
+		"state":        "confirmed",
+		"session":      "session",
+		"claim_hash":   answer.Result.TransactionHash,
+		"block_number": float64(0x409300),
+		"terminal":     true,
+	}, status, "evm.faucet_status returns the job itself, with these fields")
 	assert.Equal(t, "/execution/fusaka-devnet-3/lb/", transport.last.URL.Path)
 }

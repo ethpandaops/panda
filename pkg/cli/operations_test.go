@@ -18,6 +18,8 @@ import (
 	"github.com/ethpandaops/panda/pkg/operations"
 )
 
+const pendingCLICoverageCeiling = 103
+
 var pendingCLICoverage = strings.Fields(`
 	benchmarkoor.get_file
 	benchmarkoor.get_index
@@ -134,7 +136,11 @@ var sliceOperations = []string{
 	operations.EVMFaucetStatus.ID,
 }
 
-func reachable(cmd *cobra.Command) bool {
+func runsFromRoot(cmd *cobra.Command) bool {
+	if !cmd.Runnable() {
+		return false
+	}
+
 	for ; cmd != nil; cmd = cmd.Parent() {
 		if cmd == rootCmd {
 			return true
@@ -152,8 +158,12 @@ func TestEveryOperationHasACommandOrASkip(t *testing.T) {
 	for _, def := range knownOperations() {
 		known[def.ID] = true
 
-		_, skipped := skippedOperations[def.ID]
-		covered := slices.ContainsFunc(operationCommands[def.ID], reachable)
+		reason, skipped := skippedOperations[def.ID]
+		covered := slices.ContainsFunc(operationCommands[def.ID], runsFromRoot)
+
+		if skipped && strings.TrimSpace(reason) == "" {
+			t.Errorf("%s is skipped without a reason", def.ID)
+		}
 
 		switch {
 		case skipped && covered:
@@ -179,6 +189,11 @@ func TestEveryOperationHasACommandOrASkip(t *testing.T) {
 		if !slices.Contains(uncovered, id) {
 			t.Errorf("%s is covered now; remove it from pendingCLICoverage", id)
 		}
+	}
+
+	if len(pendingCLICoverage) > pendingCLICoverageCeiling {
+		t.Errorf("pendingCLICoverage has %d operations, more than its ceiling of %d; give the new operation a command, adapter or Skip",
+			len(pendingCLICoverage), pendingCLICoverageCeiling)
 	}
 
 	for _, id := range sliceOperations {
@@ -299,29 +314,59 @@ func TestClickHouseCommandsCallClickHouseQuery(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, string(tsv), out, "query prints the rows as ClickHouse answered")
 
-	out, err = runCommand(t, "json", "clickhouse", "query", "xatu", "SELECT 1")
-	require.NoError(t, err)
-	assert.Equal(t, string(tsv), out, "--json prints the Media result unchanged")
-
-	out, err = runCommand(t, "text", "clickhouse", "query-raw", "xatu", "SELECT 1")
-	require.NoError(t, err)
-	assert.JSONEq(t, `{
+	table := `{
 		"columns": ["slot", "proposer", "graffiti"],
 		"rows": [["0", "0", "tab\tand\nnewline"], ["1", "3", null], ["2", "6", "tab\tand\nnewline"]]
-	}`, out, "query-raw renders tabular Media as columns and rows, unescaping fields and reading \\N as null")
+	}`
+
+	for _, run := range []struct{ format, command string }{
+		{"text", "query-raw"},
+		{"json", "query-raw"},
+		{"json", "query"},
+	} {
+		out, err := runCommand(t, run.format, "clickhouse", run.command, "xatu", "SELECT 1")
+		require.NoError(t, err, run)
+		assert.JSONEq(t, table, out, "%v renders tabular Media as columns and rows, unescaping fields and reading \\N as null", run)
+	}
 }
 
-func TestClickHouseQueryRawPrintsOtherFormatsUnchanged(t *testing.T) {
-	ndjson := "{\"slot\":0}\n{\"slot\":1}\n"
-	operationServer(t, map[string]operationAnswer{operations.ClickHouseQuery.ID: {
-		contentType: "application/x-ndjson; charset=UTF-8",
-		header:      http.Header{"X-Clickhouse-Format": {"JSONEachRow"}},
-		body:        ndjson,
-	}})
+func TestClickHouseOutputForOtherFormats(t *testing.T) {
+	answer := func(format, contentType, body string) {
+		header := http.Header{}
+		if format != "" {
+			header.Set("X-Clickhouse-Format", format)
+		}
 
-	out, err := runCommand(t, "text", "clickhouse", "query-raw", "xatu", "SELECT 1 FORMAT JSONEachRow")
+		operationServer(t, map[string]operationAnswer{operations.ClickHouseQuery.ID: {contentType: contentType, header: header, body: body}})
+	}
+
+	ndjson := "{\"slot\":0}\n{\"slot\":1}\n"
+	answer("JSONEachRow", "application/x-ndjson; charset=UTF-8", ndjson)
+
+	for _, run := range [][]string{{"text", "query-raw"}, {"json", "query-raw"}, {"json", "query"}, {"text", "query"}} {
+		out, err := runCommand(t, run[0], "clickhouse", run[1], "xatu", "SELECT 1 FORMAT JSONEachRow")
+		require.NoError(t, err, run)
+		assert.Equal(t, ndjson, out, run)
+	}
+
+	answer("Parquet", "application/octet-stream", "PAR1")
+
+	for _, run := range [][]string{{"json", "query-raw"}, {"json", "query"}} {
+		_, err := runCommand(t, run[0], "clickhouse", run[1], "xatu", "SELECT 1 FORMAT Parquet")
+		assert.Error(t, err, run)
+	}
+
+	out, err := runCommand(t, "text", "clickhouse", "query-raw", "xatu", "SELECT 1 FORMAT Parquet")
 	require.NoError(t, err)
-	assert.Equal(t, ndjson, out)
+	assert.Equal(t, "PAR1", out)
+
+	answer("", "text/tab-separated-values", "x\n1\n")
+
+	for _, run := range [][]string{{"text", "query-raw"}, {"json", "query-raw"}, {"json", "query"}} {
+		out, err := runCommand(t, run[0], "clickhouse", run[1], "xatu", "SELECT 1")
+		assert.Error(t, err, run)
+		assert.Empty(t, out, run)
+	}
 }
 
 func TestSpamoorSpammerListCallsTheGeneratedOperation(t *testing.T) {

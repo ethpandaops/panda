@@ -70,7 +70,8 @@ var clickhouseQueryCmd = clickHouseCommand(&cobra.Command{
 	Short: "Execute a SQL query",
 	Long: `Execute a SQL query against a ClickHouse datasource and print the rows
 in the format ClickHouse answers in: tab-separated with a header line, unless
-the SQL names another FORMAT.
+the SQL names another FORMAT. With --json the rows are printed as JSON columns
+and rows, as query-raw prints them.
 
 Datasource names come from 'panda datasources' or 'panda clickhouse list-datasources'.
 Read 'panda datasets <name>' for a dataset's query syntax rules, use
@@ -82,14 +83,14 @@ Examples:
   panda clickhouse query <datasource> "SELECT 1 FORMAT JSONEachRow"
   panda clickhouse query-raw <datasource> "SELECT 1"`,
 	Args: cobra.ExactArgs(2),
-}, writeMedia)
+}, printClickHouseRows)
 
 var clickhouseQueryRawCmd = clickHouseCommand(&cobra.Command{
 	Use:   "query-raw <datasource> <sql>",
 	Short: "Execute a SQL query and print its rows as JSON columns and rows",
 	Long: `Execute a SQL query and print the rows as JSON: {"columns": [...], "rows": [[...]]}.
-When the SQL names a FORMAT other than the default, the rows are printed as
-ClickHouse answered. With --json the rows are printed as ClickHouse answered.
+When the SQL names another FORMAT, the rows are printed as ClickHouse answered;
+with --json only a JSON format is printed, and any other is an error.
 
 Keep result sets bounded: aggregate in SQL or add a LIMIT when inspecting rows.
 For cross-source analysis, run separate bounded queries and combine them in a
@@ -130,9 +131,30 @@ func isUnknownClickHouseTableError(message string) bool {
 		strings.Contains(lower, "unknown_database")
 }
 
+func printClickHouseRows(media operations.Media) error {
+	if isJSON() {
+		return printClickHouseJSON(media)
+	}
+
+	return writeMedia(media)
+}
+
 func printClickHouseTable(media operations.Media) error {
-	if media.Header.Get(operations.ClickHouseFormatHeader) != operations.ClickHouseDefaultFormat {
+	if format := media.Header.Get(operations.ClickHouseFormatHeader); isJSON() || format == "" || format == operations.ClickHouseDefaultFormat {
+		return printClickHouseJSON(media)
+	}
+
+	return writeMedia(media)
+}
+
+func printClickHouseJSON(media operations.Media) error {
+	switch format := media.Header.Get(operations.ClickHouseFormatHeader); {
+	case format == "":
+		return errors.New("the server did not say which format ClickHouse answered in, so the rows cannot be read as columns and rows; upgrade the panda server")
+	case strings.HasPrefix(format, "JSON") || format == "NDJSON":
 		return writeMedia(media)
+	case format != operations.ClickHouseDefaultFormat:
+		return fmt.Errorf("ClickHouse answered in %s, which is not JSON; drop --json, or drop the FORMAT clause to get columns and rows", format)
 	}
 
 	data, err := io.ReadAll(media.Body)
