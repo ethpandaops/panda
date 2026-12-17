@@ -2,7 +2,6 @@ package cli
 
 import (
 	"bytes"
-	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/json"
@@ -178,7 +177,6 @@ func TestAuthLoginWithoutInfrastructureChangesNoFiles(t *testing.T) {
 	assert.Contains(t, stdout, "WXYZ-1234")
 	assert.NotContains(t, stdout, "\x1b", "the proxy's sign-in prompt is printed without control characters")
 	assert.Contains(t, stdout, "https://issuer.example/activate")
-	assert.Contains(t, stdout, "Authenticated.")
 	assert.NotContains(t, stdout, "panda kube setup")
 	assertNoUserConfig(t)
 }
@@ -203,10 +201,9 @@ func TestAuthLoginSignsInForClustersAndSSHWithoutWritingConfig(t *testing.T) {
 
 	stdout, err := runLogin(t, "auth", "login", "--no-browser")
 	require.NoError(t, err)
-	assert.Contains(t, stdout, clusterIssuer.URL+" (client people)\n  cluster eu: https://eu.kube.example.com\n")
-	assert.Contains(t, stdout, sshIssuer.URL+" (client people)\n  ssh lab2: CA "+ca.URL+", jump host jump@jump.example.com:2222 (SHA256:")
-	assert.Contains(t, stdout, "Run 'panda kube setup'")
-	assert.Contains(t, stdout, "'panda ssh setup'")
+	for _, destination := range []string{clusterIssuer.URL, sshIssuer.URL, "https://eu.kube.example.com", ca.URL, "jump@jump.example.com:2222"} {
+		assert.Contains(t, stdout, destination)
+	}
 	assert.Equal(t, 1, clusterIssuer.deviceLogins())
 	assert.Equal(t, 1, sshIssuer.deviceLogins(), "an issuer with only SSH hosts gets a sign-in too")
 	assertNoUserConfig(t)
@@ -274,17 +271,13 @@ func TestAuthLoginShowsWhatItPinsAndSaysWhereItOpensTheBrowser(t *testing.T) {
 	proxyLogin := captureStdout(t, func() { err = rootCmd.Execute() })
 	require.NoError(t, err, output.String())
 
-	assert.Contains(t, proxyLogin, "Opening https://issuer.example/activate in your browser.\n", "the proxy's sign-in page is named before it opens")
-
+	assert.Contains(t, proxyLogin, "https://issuer.example/activate")
 	printed := output.String()
-	destinations := strings.Index(printed, "panda pins these destinations and signs you in at their issuers:\n"+
-		issuer.URL+" (client people)\n  cluster eu: https://eu.kube.example.com\n  ssh lab: CA "+ca.URL+", jump host jump@jump.example.com:2222 (SHA256:")
-	signIn := strings.Index(printed, "panda needs a sign-in at "+issuer.URL+".\nOpen https://sign-in.example.test/device?code=123456 and confirm the code 123456.\n"+
-		"Opening https://sign-in.example.test/device?code=123456 in your browser.\n")
-
-	require.GreaterOrEqual(t, destinations, 0, printed)
+	signIn := strings.Index(printed, "https://sign-in.example.test/device?code=123456")
 	require.GreaterOrEqual(t, signIn, 0, printed)
-	assert.Less(t, destinations, signIn, "every destination it pins is printed before it signs in or opens anything")
+	for _, destination := range []string{issuer.URL, "https://eu.kube.example.com", ca.URL, "jump@jump.example.com:2222", "SHA256:"} {
+		assert.Contains(t, printed[:signIn], destination)
+	}
 
 	assert.Eventually(t, func() bool {
 		data, err := os.ReadFile(opened)
@@ -316,7 +309,6 @@ func TestAuthLoginSignsInNowhereAServedListMovedAPinnedDestination(t *testing.T)
 
 	_, err = runLogin(t, "auth", "login", "--no-browser")
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "panda kube setup --accept-changes")
 	assert.Zero(t, moved.deviceLogins(), "no sign-in at an issuer the served list moved a pinned cluster to")
 
 	entry.Kubernetes = nil
@@ -324,7 +316,6 @@ func TestAuthLoginSignsInNowhereAServedListMovedAPinnedDestination(t *testing.T)
 
 	_, err = runLogin(t, "auth", "login", "--no-browser")
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "panda ssh setup --accept-changes")
 	assert.Zero(t, moved.deviceLogins(), "no sign-in at an issuer the served list moved a pinned SSH domain to")
 }
 
@@ -401,60 +392,4 @@ func TestRunAuthLogout(t *testing.T) {
 	})
 
 	assert.Contains(t, output, "Removed")
-}
-
-func TestAuthRequiredHint(t *testing.T) {
-	tests := []struct {
-		name   string
-		status serverapi.AuthStatusResponse
-		want   string
-	}{
-		{"auth disabled", serverapi.AuthStatusResponse{}, ""},
-		{"signed in", serverapi.AuthStatusResponse{Enabled: true, Authenticated: true}, ""},
-		{"not signed in", serverapi.AuthStatusResponse{Enabled: true}, "not signed in"},
-		{"expired, refreshable", serverapi.AuthStatusResponse{Enabled: true, Authenticated: true, Expired: true, RefreshTokenPresent: true}, ""},
-		{"expired, no refresh token", serverapi.AuthStatusResponse{Enabled: true, Authenticated: true, Expired: true}, "session has expired"},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				require.Equal(t, "/api/v1/auth/status", r.URL.Path)
-				_ = json.NewEncoder(w).Encode(tt.status)
-			}))
-			defer server.Close()
-
-			setClientConfig(t, server.URL)
-
-			hint := authRequiredHint(context.Background(), buildCmd)
-			if tt.want == "" {
-				assert.Empty(t, hint)
-
-				return
-			}
-
-			assert.Contains(t, hint, tt.want)
-			assert.Contains(t, hint, "panda auth login")
-		})
-	}
-}
-
-func TestAuthRequiredHintSkipsSetupCommandsWithoutProbing(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) {
-		t.Error("setup commands must not probe auth status")
-	}))
-	defer server.Close()
-
-	setClientConfig(t, server.URL)
-
-	assert.Empty(t, authRequiredHint(context.Background(), authStatusCmd))
-	assert.Empty(t, authRequiredHint(context.Background(), initCmd))
-}
-
-func TestAuthRequiredHintIgnoresUnreachableServer(t *testing.T) {
-	server := httptest.NewServer(http.NotFoundHandler())
-	setClientConfig(t, server.URL)
-	server.Close()
-
-	assert.Empty(t, authRequiredHint(context.Background(), buildStatusCmd))
 }

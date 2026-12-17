@@ -74,7 +74,7 @@ func TestRunLoginDropsSupersededAttempt(t *testing.T) {
 	fake := &fakeAuthClient{
 		pollResp: &authclient.Tokens{AccessToken: "at", RefreshToken: "rt", ExpiresAt: time.Now().Add(time.Hour)},
 	}
-	ctrl, _ := newTestController(t, fake)
+	ctrl, path := newTestController(t, fake)
 
 	// A newer login is already current; the old attempt below must be dropped.
 	current := &pendingLogin{state: serverapi.AuthLoginPending, cancel: func() {}}
@@ -84,6 +84,9 @@ func TestRunLoginDropsSupersededAttempt(t *testing.T) {
 	ctrl.runLogin(context.Background(), fake, &authclient.DeviceAuth{DeviceCode: "d"}, old)
 
 	require.False(t, ctrl.Status().Authenticated, "superseded attempt must not persist tokens")
-	require.Equal(t, serverapi.AuthLoginPending, old.state, "superseded attempt must not record a result")
-	require.Same(t, current, ctrl.pending, "current login must be untouched")
+	require.NoFileExists(t, path)
+	require.Equal(t, serverapi.AuthLoginPending, ctrl.LoginState().State)
+	ctrl.runLogin(t.Context(), fake, &authclient.DeviceAuth{DeviceCode: "new"}, current)
+	require.True(t, ctrl.Status().Authenticated)
+	require.FileExists(t, path)
 }

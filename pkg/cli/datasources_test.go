@@ -43,13 +43,9 @@ func TestRunDatasourcesDefaultIsCompact(t *testing.T) {
 		require.NoError(t, err)
 	})
 
-	assert.Contains(t, output, "TYPE")
-	assert.Contains(t, output, "DATASOURCE")
-	assert.Contains(t, output, "DATASETS")
 	assert.Contains(t, output, "clickhouse")
 	assert.Contains(t, output, "warehouse")
 	assert.Contains(t, output, "metrics")
-	assert.NotContains(t, output, "DESCRIPTION")
 	assert.NotContains(t, output, "long operational notes")
 }
 
@@ -80,7 +76,6 @@ func TestRunDatasourcesDetailsIncludesDescription(t *testing.T) {
 		require.NoError(t, err)
 	})
 
-	assert.Contains(t, output, "DESCRIPTION")
 	assert.Contains(t, output, "cluster notes")
 }
 

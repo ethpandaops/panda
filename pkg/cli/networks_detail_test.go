@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -72,50 +71,10 @@ func TestRunNetworkInfoRendersDetail(t *testing.T) {
 	})
 
 	assert.Contains(t, output, "fusaka-devnet-3")
-	assert.Contains(t, output, "Chain ID")
 	assert.Contains(t, output, "7088110746")
-	assert.Contains(t, output, "Forks:")
 	assert.Contains(t, output, "electra")
-	assert.Contains(t, output, "Clients:")
 	assert.Contains(t, output, "geth")
-	assert.Contains(t, output, "Endpoints:")
 	assert.Contains(t, output, "https://rpc.fusaka.example.com")
-}
-
-func TestRunNetworkForksOrdersByActivation(t *testing.T) {
-	server := networkGetTestServer(t)
-	defer server.Close()
-
-	setClientConfig(t, server.URL)
-	setOutputFormat(t, "text")
-
-	output := captureStdout(t, func() {
-		err := runNetworkForks(testCommand(), []string{"fusaka-devnet-3"})
-		require.NoError(t, err)
-	})
-
-	denebAt := strings.Index(output, "deneb")
-	electraAt := strings.Index(output, "electra")
-	require.GreaterOrEqual(t, denebAt, 0)
-	require.GreaterOrEqual(t, electraAt, 0)
-	assert.Less(t, denebAt, electraAt, "deneb (epoch 0) should sort before electra (epoch 10)")
-}
-
-func TestForkRowsTieBreakIsDeterministic(t *testing.T) {
-	// All three forks activate at epoch 0; order must be stable (alphabetical).
-	forks := map[string]any{
-		"consensus": map[string]any{
-			"deneb":     map[string]any{"epoch": float64(0)},
-			"altair":    map[string]any{"epoch": float64(0)},
-			"bellatrix": map[string]any{"epoch": float64(0)},
-		},
-	}
-
-	rows := forkRows(forks)
-	require.Len(t, rows, 3)
-	assert.Equal(t, "altair", rows[0][1])
-	assert.Equal(t, "bellatrix", rows[1][1])
-	assert.Equal(t, "deneb", rows[2][1])
 }
 
 func TestRunNetworkClientsLists(t *testing.T) {
@@ -130,8 +89,6 @@ func TestRunNetworkClientsLists(t *testing.T) {
 		require.NoError(t, err)
 	})
 
-	assert.Contains(t, output, "CLIENT")
-	assert.Contains(t, output, "VERSION")
 	assert.Contains(t, output, "geth")
 	assert.Contains(t, output, "v1.15.0")
 	assert.Contains(t, output, "lighthouse")

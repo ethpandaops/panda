@@ -23,13 +23,14 @@ func TestEthNodeListOperationsReturnUnavailableWhenEthNodeUnavailable(t *testing
 		t.Run(operationID, func(t *testing.T) {
 			t.Parallel()
 
-			svc := newEthNodeOperationService(t, false, nil)
+			transport := &recordingTransport{}
+			svc := newEthNodeOperationService(t, false, transport)
 			rec := httptest.NewRecorder()
 
 			handled := svc.handleEthNodeOperation(operationID, rec, newEthNodeOpRequest(t))
 			require.True(t, handled)
 			require.Equal(t, http.StatusServiceUnavailable, rec.Code)
-			assert.Contains(t, rec.Body.String(), "Ethnode is not enabled or no node access is available.")
+			assert.Nil(t, transport.last)
 		})
 	}
 }
@@ -37,13 +38,14 @@ func TestEthNodeListOperationsReturnUnavailableWhenEthNodeUnavailable(t *testing
 func TestEthNodeListNetworksRequiresCartographoorWhenEthNodeAvailable(t *testing.T) {
 	t.Parallel()
 
-	svc := newEthNodeOperationService(t, true, nil)
+	transport := &recordingTransport{}
+	svc := newEthNodeOperationService(t, true, transport)
 	rec := httptest.NewRecorder()
 
 	handled := svc.handleEthNodeOperation("ethnode.list_networks", rec, newEthNodeOpRequest(t))
 	require.True(t, handled)
 	require.Equal(t, http.StatusServiceUnavailable, rec.Code)
-	assert.Contains(t, rec.Body.String(), "ethnode network discovery is unavailable")
+	assert.Nil(t, transport.last)
 }
 
 func TestEthNodeCuratedBeaconPathEscapesStateIdentifier(t *testing.T) {

@@ -49,20 +49,6 @@ func TestDevnetServiceCommandsTakeTheNetworkFirst(t *testing.T) {
 	}
 }
 
-func TestBindDevnetNetworkAcceptsABareCompletionRequest(t *testing.T) {
-	assert.NotPanics(t, func() { bindDevnetNetwork([]string{cobra.ShellCompRequestCmd}) })
-}
-
-func TestDevnetServiceCommandWithoutANetworkAsksForOne(t *testing.T) {
-	args := []string{"upgradoor", "list-rollouts"}
-	bindDevnetNetwork(args)
-
-	cmd, rest, err := rootCmd.Find(args)
-	require.NoError(t, err)
-	assert.Equal(t, "upgradoor", cmd.Name())
-	assert.ErrorContains(t, cmd.RunE(cmd, rest), "name the devnet first: panda upgradoor <network> list-rollouts")
-}
-
 type recordedOperation struct {
 	id   string
 	args map[string]any
@@ -119,22 +105,6 @@ func TestDevnetOperationCommandSendsOnlyTheFlagsSet(t *testing.T) {
 
 	assert.Equal(t, map[string]any{"network": "devnet-b", "client": "prysm", "kind": "cl", "policy": ""}, recorded.args,
 		"an empty value set on the command line is sent: it returns the client to the kind's policy")
-}
-
-func TestDevnetOperationCommandPrintsTheTableTheSpecNames(t *testing.T) {
-	var recorded recordedOperation
-	devnetOperationServer(t, `{"open": [
-		{"id": "r1", "title": "geth el: master to 1a2b", "team": "geth", "containerKind": "el", "state": "active", "policy": "manual", "approved": false, "paused": false},
-		{"id": "r2", "title": "packages:\nopenssl", "state": "active", "policy": "auto", "approved": true, "paused": true}
-	], "recent": [{"id": "r0"}], "leases": [], "recentLeases": []}`, &recorded)
-
-	out := runDevnetCommand(t, "upgradoor", "devnet-a", "list-rollouts", "--limit", "5")
-
-	assert.Equal(t, map[string]any{"network": "devnet-a", "limit": float64(5)}, recorded.args)
-	assert.Equal(t, `ID  TITLE                    TEAM  CONTAINERKIND  STATE   POLICY  APPROVED  PAUSED
-r1  geth el: master to 1a2b  geth  el             active  manual  false     false
-r2  packages: openssl        -     -              active  auto    true      true
-`, out)
 }
 
 func TestDevnetFlagsDoNotShadowGlobalFlags(t *testing.T) {

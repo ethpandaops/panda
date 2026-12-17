@@ -372,7 +372,7 @@ func TestHostedClickHouseQueryForwardsParametersOnlyAsQueryParameters(t *testing
 	body, _ := json.Marshal(map[string]any{"args": map[string]any{
 		"datasource": "xatu",
 		"sql":        sql,
-		"parameters": map[string]any{"x": 1, "readonly": 0, "default_format": "JSON"},
+		"parameters": map[string]any{"x": 1, "readonly": 0, "default_format": "JSON", "flag": true, "empty": nil, "items": []any{`a'b\c`, false, nil, []int{2, 3}}},
 	}})
 
 	rec := httptest.NewRecorder()
@@ -387,6 +387,9 @@ func TestHostedClickHouseQueryForwardsParametersOnlyAsQueryParameters(t *testing
 		"param_x":              {"1"},
 		"param_readonly":       {"0"},
 		"param_default_format": {"JSON"},
+		"param_flag":           {"1"},
+		"param_empty":          {""},
+		"param_items":          {`['a\'b\\c',0,NULL,[2,3]]`},
 	}
 	if got := transport.last.URL.Query(); got.Encode() != want.Encode() {
 		t.Fatalf("query = %s, want %s", got.Encode(), want.Encode())

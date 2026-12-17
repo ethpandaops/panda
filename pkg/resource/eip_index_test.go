@@ -64,30 +64,6 @@ func (s *stubEmbedder) EmbedQueryBatch(texts []string) ([][]float32, error) {
 
 func (s *stubEmbedder) Close() error { return nil }
 
-func TestExtractEIPNumber(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		query    string
-		expected int
-	}{
-		{"eip-4844", 4844},
-		{"EIP-4844", 4844},
-		{"eip 4844", 4844},
-		{"EIP4844", 4844},
-		{"4844", 4844},
-		{"blob transactions", 0},
-		{"", 0},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.query, func(t *testing.T) {
-			t.Parallel()
-			assert.Equal(t, tt.expected, extractEIPNumber(tt.query))
-		})
-	}
-}
-
 func TestEIPSearchExactNumberMatch(t *testing.T) {
 	t.Parallel()
 

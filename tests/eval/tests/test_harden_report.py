@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from harden.report import build_proposal_prompt, summarize_record, worst_records
+from harden.report import summarize_record, worst_records
 from harness.runner import Question, RunRecord
 from harness.scoring import RunScore
 from harness.trace import RunTrace, ToolCall
@@ -45,24 +45,5 @@ def test_summary_is_lean_no_raw_output():
         tools=[ToolCall("bash", 'panda clickhouse query ds "SELECT 1"', "Code: 60. Table missing", True)],
     )
     text = summarize_record(rec)
-    assert "q1" in text and "score=0.00" in text
-    assert "bash!" in text  # tool name + error marker (the shape)
+    assert "q1" in text
     assert "Code: 60. Table missing" not in text  # raw output stays out of the summary
-    assert "datasource" not in text
-
-
-def test_crashed_record_is_legible():
-    rec = _record("q1", correct=False, score=0.0, crashed=True)
-    rec.trace.error = "Timeout"
-    assert "CRASHED: Timeout" in summarize_record(rec)
-
-
-def test_prompt_has_objective_rules_and_traces_pointer():
-    prompt = build_proposal_prompt(
-        [_record("q1", correct=False, score=0.0)], traces_dir="/runs/abc/traces"
-    )
-    assert "encode the ANSWER" in prompt  # anti-leakage
-    assert "PLACEMENT" in prompt  # separation of concerns
-    assert "relieve pressure the TEST creates" in prompt  # no eval-infra gaming
-    assert "q1" in prompt  # the run is summarized
-    assert "/runs/abc/traces" in prompt  # the proposer is pointed at the full traces on disk

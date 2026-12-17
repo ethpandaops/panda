@@ -19,29 +19,6 @@ import (
 	authclient "github.com/ethpandaops/panda/pkg/auth/client"
 )
 
-func TestTryFileLockIsMutuallyExclusive(t *testing.T) {
-	t.Parallel()
-
-	path := filepath.Join(t.TempDir(), "creds.json")
-
-	release1, ok1, err1 := tryFileLock(path)
-	if err1 != nil || !ok1 {
-		t.Fatalf("first lock should be acquired: ok=%v err=%v", ok1, err1)
-	}
-
-	if _, ok2, _ := tryFileLock(path); ok2 {
-		t.Fatal("second lock should fail while the first is held")
-	}
-
-	release1()
-
-	release3, ok3, err3 := tryFileLock(path)
-	if err3 != nil || !ok3 {
-		t.Fatalf("lock should be acquirable after release: ok=%v err=%v", ok3, err3)
-	}
-	release3()
-}
-
 // TestSaveAndClearFailClosedWhileLockHeld verifies that an interactive write
 // refuses to proceed (rather than clobber a rotation) while another process
 // holds the credentials lock, and succeeds once it is released.

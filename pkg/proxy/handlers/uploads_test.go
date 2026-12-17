@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	"github.com/sirupsen/logrus"
+	"github.com/stretchr/testify/require"
 )
 
 func testUploadsHandler(t *testing.T) *UploadsHandler {
@@ -43,13 +45,6 @@ func TestNewUploadsHandlerRequiresCoreFields(t *testing.T) {
 
 	if _, err := NewUploadsHandler(log, UploadsConfig{Endpoint: "x", PublicBaseURL: "y"}); err == nil {
 		t.Fatal("expected error when bucket is missing")
-	}
-}
-
-func TestNewUploadsHandlerDefaultsMaxObjectBytes(t *testing.T) {
-	h := testUploadsHandler(t)
-	if h.cfg.MaxObjectBytes != DefaultMaxObjectBytes {
-		t.Fatalf("MaxObjectBytes = %d, want %d", h.cfg.MaxObjectBytes, DefaultMaxObjectBytes)
 	}
 }
 
@@ -423,4 +418,22 @@ func TestUploadsHandlerNeverOverwritesAPublishedKey(t *testing.T) {
 	if rec.Code == http.StatusOK || backend.puts != 1 {
 		t.Fatalf("publish over an object of another size: status = %d, PUTs = %d, want an error and no PUT", rec.Code, backend.puts)
 	}
+}
+
+func TestDefaultUploadLimit(t *testing.T) {
+	h, backend := fakeS3UploadsHandler(t)
+	uploadAs(t, h, "alice", "small")
+	chunk := make([]byte, 1<<20)
+	var readers []io.Reader
+	for range 101 {
+		readers = append(readers, bytes.NewReader(chunk))
+	}
+	zero := io.MultiReader(readers...)
+	req := httptest.NewRequest(http.MethodPost, "/uploads?name=large.txt", io.LimitReader(zero, (100<<20)+1))
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req.WithContext(WithUploader(req.Context(), "alice")))
+	require.Equal(t, http.StatusRequestEntityTooLarge, rec.Code)
+	backend.mu.Lock()
+	defer backend.mu.Unlock()
+	require.Equal(t, 1, backend.puts)
 }

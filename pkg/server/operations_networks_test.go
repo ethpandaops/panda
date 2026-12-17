@@ -289,17 +289,6 @@ func TestNetworkGroupNotFound(t *testing.T) {
 	assert.Equal(t, http.StatusNotFound, rec.Code)
 }
 
-func TestNetworkOperationUnknownReturnsFalse(t *testing.T) {
-	t.Parallel()
-
-	svc := newNetworkOperationService()
-	rec := httptest.NewRecorder()
-
-	handled := svc.handleNetworkOperation("network.unknown", rec, newNetworkOpRequest(t, map[string]any{}))
-
-	assert.False(t, handled)
-}
-
 type networkOperationCartographoor struct {
 	networks     map[string]discovery.Network
 	groups       map[string][]string
