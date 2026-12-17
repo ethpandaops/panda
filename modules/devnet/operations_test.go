@@ -118,18 +118,26 @@ func TestSpamoorGetSpammerListRefusesAnswersItsTypeCannotHold(t *testing.T) {
 	}
 }
 
-func TestTypedOperationsTakeTheArgumentsTheSpecDeclares(t *testing.T) {
+func TestGeneratedOperationsTakeTheArgumentsTheSpecDeclares(t *testing.T) {
 	t.Parallel()
 
-	require.NotEmpty(t, typedOperations)
+	require.Len(t, typedOperations, len(Operations()))
 
 	for _, op := range Operations() {
-		if _, typed := typedOperations[op.ID]; !typed {
-			continue
+		args := []operations.Arg{{Name: serviceapi.NetworkArg, Type: "string", Required: true, Description: serviceapi.NetworkDescription(op.Service.Name)}}
+		for _, p := range op.Spec.Params {
+			args = append(args, operations.Arg{Name: p.Name, Type: p.Type, Required: p.Required, Description: p.Description, Enum: p.Enum})
 		}
 
-		assert.Equal(t, inferredArgs(op.Service, op.Spec), op.Args, op.ID)
-		assert.Equal(t, inferredDefinition(op.Service, op.Spec).Summary, op.Summary, op.ID)
+		assert.Equal(t, args, op.Args, op.ID)
+		assert.Equal(t, op.Spec.ID, op.ID)
+		assert.Equal(t, serviceapi.Summary(op.Service, op.Spec), op.Summary, op.ID)
+		assert.Equal(t, operations.NeedsFeature(op.Service.Name), op.Needs, op.ID)
+		assert.True(t, op.Agent, op.ID)
+
+		if op.Spec.Trigger() {
+			assert.Equal(t, operations.Trigger, op.Effect, "%s changes something, so it is a trigger", op.ID)
+		}
 	}
 }
 

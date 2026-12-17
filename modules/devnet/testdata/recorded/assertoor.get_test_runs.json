@@ -1,0 +1,39 @@
+{
+  "source": "assertoor 9c7cca5 run locally against geth --dev 1.17.11 (no beacon node), 2026-12-17",
+  "args": {
+    "network": "local",
+    "test_id": "long-sleep"
+  },
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/test_runs",
+    "query": {
+      "test_id": [
+        "long-sleep"
+      ]
+    }
+  },
+  "status": 200,
+  "content_type": "application/json",
+  "body": {
+    "status": "OK",
+    "data": [
+      {
+        "run_id": 5,
+        "test_id": "long-sleep",
+        "name": "Long sleep test",
+        "status": "aborted",
+        "start_time": 1797541337,
+        "stop_time": 1797541363
+      },
+      {
+        "run_id": 4,
+        "test_id": "long-sleep",
+        "name": "Long sleep test",
+        "status": "success",
+        "start_time": 1797541291,
+        "stop_time": 1797541337
+      }
+    ]
+  }
+}

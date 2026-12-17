@@ -1,0 +1,76 @@
+{
+  "source": "upgradoor 359bae0 userapi handlers over its in-memory store and scheduler (test harness), 2026-12-17",
+  "args": {
+    "network": "hegota-devnet-0"
+  },
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/public/images"
+  },
+  "status": 200,
+  "content_type": "application/json; charset=utf-8",
+  "body": {
+    "images": [
+      {
+        "image": "ethereum/client-go:stable",
+        "kind": "el",
+        "digest": "sha256:9e1a",
+        "revision": "a1b2c3d",
+        "hostsOn": [
+          "lighthouse-geth-1"
+        ],
+        "hostsBehind": []
+      },
+      {
+        "image": "hyperledger/besu:25.10.0",
+        "kind": "el",
+        "digest": "sha256:be50",
+        "revision": "a1b2c3d",
+        "hostsOn": [
+          "prysm-besu-1"
+        ],
+        "hostsBehind": []
+      },
+      {
+        "image": "nethermindeth/nethermind:1.33.0",
+        "kind": "el",
+        "digest": "sha256:4e11",
+        "revision": "a1b2c3d",
+        "hostsOn": [
+          "teku-nethermind-1"
+        ],
+        "hostsBehind": []
+      },
+      {
+        "image": "consensys/teku:25.10.0",
+        "kind": "cl",
+        "digest": "sha256:3a01",
+        "revision": "f00dfeed",
+        "hostsOn": [
+          "teku-nethermind-1"
+        ],
+        "hostsBehind": []
+      },
+      {
+        "image": "prysm/beacon-chain:v6.0.4",
+        "kind": "cl",
+        "digest": "sha256:9a01",
+        "revision": "f00dfeed",
+        "hostsOn": [
+          "prysm-besu-1"
+        ],
+        "hostsBehind": []
+      },
+      {
+        "image": "sigp/lighthouse:v8.0.0",
+        "kind": "cl",
+        "digest": "sha256:7c02",
+        "revision": "f00dfeed",
+        "hostsOn": [],
+        "hostsBehind": [
+          "lighthouse-geth-1"
+        ]
+      }
+    ]
+  }
+}

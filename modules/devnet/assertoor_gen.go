@@ -2,7 +2,10 @@
 
 package devnet
 
-import "github.com/ethpandaops/panda/modules/devnet/serviceapi"
+import (
+	"github.com/ethpandaops/panda/modules/devnet/serviceapi"
+	"github.com/ethpandaops/panda/pkg/operations"
+)
 
 var assertoorAPI = serviceapi.Service{
 	Name:  "assertoor",
@@ -347,3 +350,814 @@ var assertoorAPI = serviceapi.Service{
 		},
 	},
 }
+
+type AssertoorClientResponse struct {
+	ClError      *string `json:"cl_error,omitempty"`
+	ClHeadRoot   *string `json:"cl_head_root,omitempty"`
+	ClHeadSlot   *int64  `json:"cl_head_slot,omitempty"`
+	ClReady      *bool   `json:"cl_ready,omitempty"`
+	ClRefresh    *string `json:"cl_refresh,omitempty"`
+	ClStatus     *string `json:"cl_status,omitempty"`
+	ClType       *int64  `json:"cl_type,omitempty"`
+	ClVersion    *string `json:"cl_version,omitempty"`
+	ElError      *string `json:"el_error,omitempty"`
+	ElHeadHash   *string `json:"el_head_hash,omitempty"`
+	ElHeadNumber *int64  `json:"el_head_number,omitempty"`
+	ElReady      *bool   `json:"el_ready,omitempty"`
+	ElRefresh    *string `json:"el_refresh,omitempty"`
+	ElStatus     *string `json:"el_status,omitempty"`
+	ElType       *int64  `json:"el_type,omitempty"`
+	ElVersion    *string `json:"el_version,omitempty"`
+	Index        *int64  `json:"index,omitempty"`
+	Name         *string `json:"name,omitempty"`
+}
+
+type AssertoorGetClientsResponse struct {
+	ClientCount *int64                    `json:"client_count,omitempty"`
+	Clients     []AssertoorClientResponse `json:"clients,omitempty"`
+}
+
+type AssertoorGetClientsResult struct {
+	Data   *AssertoorGetClientsResponse `json:"data,omitempty"`
+	Status *string                      `json:"status,omitempty"`
+}
+
+type AssertoorGetClientsArgs struct {
+	Network string `json:"network" required:"true" description:"Devnet that runs assertoor; network.list with devnets_only lists devnets"`
+}
+
+type AssertoorGetDashboardConfigArgs struct {
+	Network string `json:"network" required:"true" description:"Devnet that runs assertoor; network.list with devnets_only lists devnets"`
+}
+
+type AssertoorResponse struct {
+	Data   any     `json:"data,omitempty"`
+	Status *string `json:"status,omitempty"`
+}
+
+type AssertoorUpdateDashboardConfigArgs struct {
+	Network string `json:"network" required:"true" description:"Devnet that runs assertoor; network.list with devnets_only lists devnets"`
+}
+
+type AssertoorGetGlobalVariablesResponse struct {
+	Names []string `json:"names,omitempty"`
+}
+
+type AssertoorGetGlobalVariablesResult struct {
+	Data   *AssertoorGetGlobalVariablesResponse `json:"data,omitempty"`
+	Status *string                              `json:"status,omitempty"`
+}
+
+type AssertoorGetGlobalVariablesArgs struct {
+	Network string `json:"network" required:"true" description:"Devnet that runs assertoor; network.list with devnets_only lists devnets"`
+}
+
+type AssertoorLogEntry struct {
+	Data    map[string]string `json:"data,omitempty"`
+	Datalen *int64            `json:"datalen,omitempty"`
+	Level   *int64            `json:"level,omitempty"`
+	Msg     *string           `json:"msg,omitempty"`
+	Tidx    *int64            `json:"tidx,omitempty"`
+	Time    *string           `json:"time,omitempty"`
+}
+
+type AssertoorGetLogsResponse struct {
+	Log []AssertoorLogEntry `json:"log,omitempty"`
+}
+
+type AssertoorGetLogsResult struct {
+	Data   *AssertoorGetLogsResponse `json:"data,omitempty"`
+	Status *string                   `json:"status,omitempty"`
+}
+
+type AssertoorGetLogsArgs struct {
+	Network string `json:"network" required:"true" description:"Devnet that runs assertoor; network.list with devnets_only lists devnets"`
+	Since   string `json:"since" required:"true" description:"Log index to start from (0 for all)"`
+}
+
+type AssertoorNetworkStatusResponse struct {
+	ChainID        *int64  `json:"chain_id,omitempty"`
+	ClReadyCount   *int64  `json:"cl_ready_count,omitempty"`
+	ClientCount    *int64  `json:"client_count,omitempty"`
+	CurrentEpoch   *int64  `json:"current_epoch,omitempty"`
+	CurrentSlot    *int64  `json:"current_slot,omitempty"`
+	ElHeadHash     *string `json:"el_head_hash,omitempty"`
+	ElHeadNumber   *int64  `json:"el_head_number,omitempty"`
+	ElReadyCount   *int64  `json:"el_ready_count,omitempty"`
+	FinalizedEpoch *int64  `json:"finalized_epoch,omitempty"`
+	FinalizedRoot  *string `json:"finalized_root,omitempty"`
+	GenesisTime    *int64  `json:"genesis_time,omitempty"`
+	HeadRoot       *string `json:"head_root,omitempty"`
+	HeadSlot       *int64  `json:"head_slot,omitempty"`
+	JustifiedEpoch *int64  `json:"justified_epoch,omitempty"`
+	JustifiedRoot  *string `json:"justified_root,omitempty"`
+	NetworkName    *string `json:"network_name,omitempty"`
+	SlotDurationMs *int64  `json:"slot_duration_ms,omitempty"`
+	SlotsPerEpoch  *int64  `json:"slots_per_epoch,omitempty"`
+	TestsQueued    *int64  `json:"tests_queued,omitempty"`
+	TestsRunning   *int64  `json:"tests_running,omitempty"`
+}
+
+type AssertoorGetNetworkStatusResult struct {
+	Data   *AssertoorNetworkStatusResponse `json:"data,omitempty"`
+	Status *string                         `json:"status,omitempty"`
+}
+
+type AssertoorGetNetworkStatusArgs struct {
+	Network string `json:"network" required:"true" description:"Devnet that runs assertoor; network.list with devnets_only lists devnets"`
+}
+
+type AssertoorFolderEntry struct {
+	Description *string `json:"description,omitempty"`
+	Name        *string `json:"name,omitempty"`
+	Path        *string `json:"path,omitempty"`
+}
+
+type AssertoorPlaybookEntry struct {
+	Description *string  `json:"description,omitempty"`
+	File        *string  `json:"file,omitempty"`
+	ID          *string  `json:"id,omitempty"`
+	Name        *string  `json:"name,omitempty"`
+	Tags        []string `json:"tags,omitempty"`
+	Timeout     *string  `json:"timeout,omitempty"`
+	Version     *string  `json:"version,omitempty"`
+}
+
+type AssertoorIndexResponse struct {
+	BaseURL   *string                  `json:"base_url,omitempty"`
+	Folders   []AssertoorFolderEntry   `json:"folders,omitempty"`
+	Generated *string                  `json:"generated,omitempty"`
+	IndexURL  *string                  `json:"index_url,omitempty"`
+	Playbooks []AssertoorPlaybookEntry `json:"playbooks,omitempty"`
+}
+
+type AssertoorGetPlaybookLibraryResult struct {
+	Data   *AssertoorIndexResponse `json:"data,omitempty"`
+	Status *string                 `json:"status,omitempty"`
+}
+
+type AssertoorGetPlaybookLibraryArgs struct {
+	Network string `json:"network" required:"true" description:"Devnet that runs assertoor; network.list with devnets_only lists devnets"`
+}
+
+type AssertoorGetPlaybookLibraryCheckResponse struct {
+	LocalName   *string `json:"local_name,omitempty"`
+	LocalTestID *string `json:"local_test_id,omitempty"`
+	LocalYaml   *string `json:"local_yaml,omitempty"`
+	RemoteID    *string `json:"remote_id,omitempty"`
+	RemoteName  *string `json:"remote_name,omitempty"`
+	RemoteURL   *string `json:"remote_url,omitempty"`
+	RemoteYaml  *string `json:"remote_yaml,omitempty"`
+	State       *string `json:"state,omitempty"`
+}
+
+type AssertoorGetPlaybookLibraryCheckResult struct {
+	Data   *AssertoorGetPlaybookLibraryCheckResponse `json:"data,omitempty"`
+	Status *string                                   `json:"status,omitempty"`
+}
+
+type AssertoorGetPlaybookLibraryCheckArgs struct {
+	Network string `json:"network" required:"true" description:"Devnet that runs assertoor; network.list with devnets_only lists devnets"`
+	File    string `json:"file" required:"true" description:"Library file path (e.g. stable/stability-check.yaml)"`
+}
+
+type AssertoorGetTaskDescriptorArgs struct {
+	Network string `json:"network" required:"true" description:"Devnet that runs assertoor; network.list with devnets_only lists devnets"`
+	Name    string `json:"name" required:"true" description:"Task name"`
+}
+
+type AssertoorGetTaskDescriptorsArgs struct {
+	Network string `json:"network" required:"true" description:"Devnet that runs assertoor; network.list with devnets_only lists devnets"`
+}
+
+type AssertoorTestSchedule struct {
+	Cron      []string `json:"cron,omitempty"`
+	SkipQueue *bool    `json:"skipQueue,omitempty"`
+	Startup   *bool    `json:"startup,omitempty"`
+}
+
+type AssertoorGetTestResponse struct {
+	BasePath    *string                `json:"basePath,omitempty"`
+	Config      map[string]any         `json:"config,omitempty"`
+	ConfigVars  map[string]string      `json:"configVars,omitempty"`
+	Description *string                `json:"description,omitempty"`
+	ID          *string                `json:"id,omitempty"`
+	Name        *string                `json:"name,omitempty"`
+	Schedule    *AssertoorTestSchedule `json:"schedule,omitempty"`
+	Source      *string                `json:"source,omitempty"`
+	Tags        []string               `json:"tags,omitempty"`
+	Timeout     *int64                 `json:"timeout,omitempty"`
+	Vars        map[string]any         `json:"vars,omitempty"`
+	Version     *string                `json:"version,omitempty"`
+}
+
+type AssertoorGetTestResult struct {
+	Data   *AssertoorGetTestResponse `json:"data,omitempty"`
+	Status *string                   `json:"status,omitempty"`
+}
+
+type AssertoorGetTestArgs struct {
+	Network string `json:"network" required:"true" description:"Devnet that runs assertoor; network.list with devnets_only lists devnets"`
+	TestID  string `json:"test_id" required:"true" description:"ID of the test definition to get details for"`
+}
+
+type AssertoorGetTestLatestResultArgs struct {
+	Network string  `json:"network" required:"true" description:"Devnet that runs assertoor; network.list with devnets_only lists devnets"`
+	TestID  string  `json:"test_id" required:"true" description:"Test ID"`
+	Meta    *string `json:"meta,omitempty" description:"Set to 1 to receive a JSON envelope"`
+}
+
+type AssertoorGetTestNextRunEntryEarliest struct {
+	Expression *string `json:"expression,omitempty"`
+	Next       *int64  `json:"next,omitempty"`
+}
+
+type AssertoorGetTestNextRunEntry struct {
+	Expression *string `json:"expression,omitempty"`
+	Next       *int64  `json:"next,omitempty"`
+}
+
+type AssertoorGetTestNextRunResponse struct {
+	Earliest *AssertoorGetTestNextRunEntryEarliest `json:"earliest,omitempty"`
+	Entries  []AssertoorGetTestNextRunEntry        `json:"entries,omitempty"`
+	TestID   *string                               `json:"test_id,omitempty"`
+}
+
+type AssertoorGetTestNextRunResult struct {
+	Data   *AssertoorGetTestNextRunResponse `json:"data,omitempty"`
+	Status *string                          `json:"status,omitempty"`
+}
+
+type AssertoorGetTestNextRunArgs struct {
+	Network string `json:"network" required:"true" description:"Devnet that runs assertoor; network.list with devnets_only lists devnets"`
+	TestID  string `json:"test_id" required:"true" description:"Test ID"`
+}
+
+type AssertoorUpdateTestScheduleArgs struct {
+	Network  string         `json:"network" required:"true" description:"Devnet that runs assertoor; network.list with devnets_only lists devnets"`
+	TestID   string         `json:"test_id" required:"true" description:"Test ID"`
+	Schedule map[string]any `json:"schedule,omitempty" description:"Schedule is the new schedule. May be null to clear."`
+}
+
+type AssertoorGetTestYamlResponse struct {
+	Source *string `json:"source,omitempty"`
+	Yaml   *string `json:"yaml,omitempty"`
+}
+
+type AssertoorGetTestYamlResult struct {
+	Data   *AssertoorGetTestYamlResponse `json:"data,omitempty"`
+	Status *string                       `json:"status,omitempty"`
+}
+
+type AssertoorGetTestYamlArgs struct {
+	Network string `json:"network" required:"true" description:"Devnet that runs assertoor; network.list with devnets_only lists devnets"`
+	TestID  string `json:"test_id" required:"true" description:"ID of the test definition to get YAML for"`
+}
+
+type AssertoorGetTestQueueEntry struct {
+	Name   *string `json:"name,omitempty"`
+	RunID  *int64  `json:"run_id,omitempty"`
+	Status *string `json:"status,omitempty"`
+	TestID *string `json:"test_id,omitempty"`
+}
+
+type AssertoorGetTestQueueResponse struct {
+	Queue []AssertoorGetTestQueueEntry `json:"queue,omitempty"`
+}
+
+type AssertoorGetTestQueueResult struct {
+	Data   *AssertoorGetTestQueueResponse `json:"data,omitempty"`
+	Status *string                        `json:"status,omitempty"`
+}
+
+type AssertoorGetTestQueueArgs struct {
+	Network string `json:"network" required:"true" description:"Devnet that runs assertoor; network.list with devnets_only lists devnets"`
+}
+
+type AssertoorGetTestRunTaskResult struct {
+	Index *int64  `json:"index,omitempty"`
+	Name  *string `json:"name,omitempty"`
+	Size  *int64  `json:"size,omitempty"`
+	Type  *string `json:"type,omitempty"`
+	URL   *string `json:"url,omitempty"`
+}
+
+type AssertoorGetTestRunTask struct {
+	Completed     *bool                           `json:"completed,omitempty"`
+	Index         *int64                          `json:"index,omitempty"`
+	Name          *string                         `json:"name,omitempty"`
+	ParentIndex   *int64                          `json:"parent_index,omitempty"`
+	Result        *string                         `json:"result,omitempty"`
+	ResultError   *string                         `json:"result_error,omitempty"`
+	ResultFiles   []AssertoorGetTestRunTaskResult `json:"result_files,omitempty"`
+	RunConcurrent *bool                           `json:"run_concurrent,omitempty"`
+	Runtime       *int64                          `json:"runtime,omitempty"`
+	StartTime     *int64                          `json:"start_time,omitempty"`
+	Started       *bool                           `json:"started,omitempty"`
+	Status        *string                         `json:"status,omitempty"`
+	StopTime      *int64                          `json:"stop_time,omitempty"`
+	Timeout       *int64                          `json:"timeout,omitempty"`
+	Title         *string                         `json:"title,omitempty"`
+}
+
+type AssertoorGetTestRunResponse struct {
+	Name      *string                   `json:"name,omitempty"`
+	RunID     *int64                    `json:"run_id,omitempty"`
+	StartTime *int64                    `json:"start_time,omitempty"`
+	Status    *string                   `json:"status,omitempty"`
+	StopTime  *int64                    `json:"stop_time,omitempty"`
+	Tasks     []AssertoorGetTestRunTask `json:"tasks,omitempty"`
+	TestID    *string                   `json:"test_id,omitempty"`
+}
+
+type AssertoorGetTestRunResult struct {
+	Data   *AssertoorGetTestRunResponse `json:"data,omitempty"`
+	Status *string                      `json:"status,omitempty"`
+}
+
+type AssertoorGetTestRunArgs struct {
+	Network string `json:"network" required:"true" description:"Devnet that runs assertoor; network.list with devnets_only lists devnets"`
+	RunID   string `json:"run_id" required:"true" description:"ID of the test run to get details for"`
+}
+
+type AssertoorPostTestRunCancelResponse struct {
+	Name   *string `json:"name,omitempty"`
+	RunID  *int64  `json:"run_id,omitempty"`
+	Status *string `json:"status,omitempty"`
+	TestID *string `json:"test_id,omitempty"`
+}
+
+type AssertoorCancelTestRunResult struct {
+	Data   *AssertoorPostTestRunCancelResponse `json:"data,omitempty"`
+	Status *string                             `json:"status,omitempty"`
+}
+
+type AssertoorCancelTestRunArgs struct {
+	Network     string `json:"network" required:"true" description:"Devnet that runs assertoor; network.list with devnets_only lists devnets"`
+	RunID       string `json:"run_id" required:"true" description:"ID of the test run to cancel"`
+	SkipCleanup *bool  `json:"skip_cleanup,omitempty"`
+}
+
+type AssertoorGetTestRunDetailedTaskLog struct {
+	Data    map[string]string `json:"data,omitempty"`
+	Datalen *int64            `json:"datalen,omitempty"`
+	Level   *string           `json:"level,omitempty"`
+	Msg     *string           `json:"msg,omitempty"`
+	Time    *string           `json:"time,omitempty"`
+}
+
+type AssertoorGetTestRunDetailedTask struct {
+	Completed       *bool                                `json:"completed,omitempty"`
+	ConfigYaml      *string                              `json:"config_yaml,omitempty"`
+	Index           *int64                               `json:"index,omitempty"`
+	Log             []AssertoorGetTestRunDetailedTaskLog `json:"log,omitempty"`
+	Name            *string                              `json:"name,omitempty"`
+	ParentIndex     *int64                               `json:"parent_index,omitempty"`
+	Progress        *float64                             `json:"progress,omitempty"`
+	ProgressMessage *string                              `json:"progress_message,omitempty"`
+	Result          *string                              `json:"result,omitempty"`
+	ResultError     *string                              `json:"result_error,omitempty"`
+	ResultFiles     []AssertoorGetTestRunTaskResult      `json:"result_files,omitempty"`
+	ResultYaml      *string                              `json:"result_yaml,omitempty"`
+	RunConcurrent   *bool                                `json:"run_concurrent,omitempty"`
+	Runtime         *int64                               `json:"runtime,omitempty"`
+	StartTime       *int64                               `json:"start_time,omitempty"`
+	Started         *bool                                `json:"started,omitempty"`
+	Status          *string                              `json:"status,omitempty"`
+	StopTime        *int64                               `json:"stop_time,omitempty"`
+	Timeout         *int64                               `json:"timeout,omitempty"`
+	Title           *string                              `json:"title,omitempty"`
+}
+
+type AssertoorGetTestRunDetailsResponse struct {
+	Name      *string                           `json:"name,omitempty"`
+	RunID     *int64                            `json:"run_id,omitempty"`
+	StartTime *int64                            `json:"start_time,omitempty"`
+	Status    *string                           `json:"status,omitempty"`
+	StopTime  *int64                            `json:"stop_time,omitempty"`
+	Tasks     []AssertoorGetTestRunDetailedTask `json:"tasks,omitempty"`
+	TestID    *string                           `json:"test_id,omitempty"`
+}
+
+type AssertoorGetTestRunDetailsResult struct {
+	Data   *AssertoorGetTestRunDetailsResponse `json:"data,omitempty"`
+	Status *string                             `json:"status,omitempty"`
+}
+
+type AssertoorGetTestRunDetailsArgs struct {
+	Network string `json:"network" required:"true" description:"Devnet that runs assertoor; network.list with devnets_only lists devnets"`
+	RunID   string `json:"run_id" required:"true" description:"ID of the test run to get details for"`
+}
+
+type AssertoorGetRunResultArgs struct {
+	Network string `json:"network" required:"true" description:"Devnet that runs assertoor; network.list with devnets_only lists devnets"`
+	RunID   string `json:"run_id" required:"true" description:"ID of the test run"`
+}
+
+type AssertoorGetTestRunStatusResult struct {
+	Data   *string `json:"data,omitempty"`
+	Status *string `json:"status,omitempty"`
+}
+
+type AssertoorGetTestRunStatusArgs struct {
+	Network string `json:"network" required:"true" description:"Devnet that runs assertoor; network.list with devnets_only lists devnets"`
+	RunID   string `json:"run_id" required:"true" description:"ID of the test run to get the status for"`
+}
+
+type AssertoorGetTestRunTaskDetailsResult struct {
+	Data   *AssertoorGetTestRunDetailedTask `json:"data,omitempty"`
+	Status *string                          `json:"status,omitempty"`
+}
+
+type AssertoorGetTestRunTaskDetailsArgs struct {
+	Network   string `json:"network" required:"true" description:"Devnet that runs assertoor; network.list with devnets_only lists devnets"`
+	RunID     string `json:"run_id" required:"true" description:"ID of the test run"`
+	TaskIndex string `json:"task_index" required:"true" description:"Index of the task to get details for"`
+}
+
+type AssertoorGetTestRunsResponse struct {
+	Name      *string `json:"name,omitempty"`
+	RunID     *int64  `json:"run_id,omitempty"`
+	StartTime *int64  `json:"start_time,omitempty"`
+	Status    *string `json:"status,omitempty"`
+	StopTime  *int64  `json:"stop_time,omitempty"`
+	TestID    *string `json:"test_id,omitempty"`
+}
+
+type AssertoorGetTestRunsResult struct {
+	Data   []AssertoorGetTestRunsResponse `json:"data,omitempty"`
+	Status *string                        `json:"status,omitempty"`
+}
+
+type AssertoorGetTestRunsArgs struct {
+	Network string  `json:"network" required:"true" description:"Devnet that runs assertoor; network.list with devnets_only lists devnets"`
+	TestID  *string `json:"test_id,omitempty" description:"Return test runs for this test ID only"`
+}
+
+type AssertoorPostTestRunsDeleteResponse struct {
+	Deleted []int64  `json:"deleted,omitempty"`
+	Errors  []string `json:"errors,omitempty"`
+}
+
+type AssertoorDeleteTestRunsResult struct {
+	Data   *AssertoorPostTestRunsDeleteResponse `json:"data,omitempty"`
+	Status *string                              `json:"status,omitempty"`
+}
+
+type AssertoorDeleteTestRunsArgs struct {
+	Network  string  `json:"network" required:"true" description:"Devnet that runs assertoor; network.list with devnets_only lists devnets"`
+	TestRuns []int64 `json:"test_runs,omitempty"`
+}
+
+type AssertoorPostTestRunsScheduleResponse struct {
+	Config map[string]any `json:"config,omitempty"`
+	Name   *string        `json:"name,omitempty"`
+	RunID  *int64         `json:"run_id,omitempty"`
+	TestID *string        `json:"test_id,omitempty"`
+}
+
+type AssertoorScheduleTestRunResult struct {
+	Data   *AssertoorPostTestRunsScheduleResponse `json:"data,omitempty"`
+	Status *string                                `json:"status,omitempty"`
+}
+
+type AssertoorScheduleTestRunArgs struct {
+	Network        string         `json:"network" required:"true" description:"Devnet that runs assertoor; network.list with devnets_only lists devnets"`
+	AllowDuplicate *bool          `json:"allow_duplicate,omitempty"`
+	Config         map[string]any `json:"config,omitempty"`
+	Queue          map[string]any `json:"queue,omitempty" description:"Queue is the modern (v2) way of expressing where the new test should slot relative to the runner's pending queue. When unset the request falls back to SkipQueue. See ScheduleQueueOption."`
+	SkipQueue      *bool          `json:"skip_queue,omitempty" description:"SkipQueue is the legacy boolean that drove \"off-queue parallel execution\". Kept for backward compatibility — when Queue is supplied it wins; otherwise we fall through to this field. Deprecated: use Queue with mode=\"immediate\"."`
+	TestID         *string        `json:"test_id,omitempty"`
+}
+
+type AssertoorGetTestsResponse struct {
+	BasePath    *string  `json:"basePath,omitempty"`
+	Description *string  `json:"description,omitempty"`
+	ID          *string  `json:"id,omitempty"`
+	Name        *string  `json:"name,omitempty"`
+	Source      *string  `json:"source,omitempty"`
+	Tags        []string `json:"tags,omitempty"`
+	Version     *string  `json:"version,omitempty"`
+}
+
+type AssertoorGetTestsResult struct {
+	Data   []AssertoorGetTestsResponse `json:"data,omitempty"`
+	Status *string                     `json:"status,omitempty"`
+}
+
+type AssertoorGetTestsArgs struct {
+	Network string `json:"network" required:"true" description:"Devnet that runs assertoor; network.list with devnets_only lists devnets"`
+}
+
+type AssertoorPostTestsDeleteResponse struct {
+	Deleted []string `json:"deleted,omitempty"`
+	Errors  []string `json:"errors,omitempty"`
+}
+
+type AssertoorDeleteTestsResult struct {
+	Data   *AssertoorPostTestsDeleteResponse `json:"data,omitempty"`
+	Status *string                           `json:"status,omitempty"`
+}
+
+type AssertoorDeleteTestsArgs struct {
+	Network string   `json:"network" required:"true" description:"Devnet that runs assertoor; network.list with devnets_only lists devnets"`
+	Tests   []string `json:"tests,omitempty"`
+}
+
+type AssertoorPostTestsRegisterResponse struct {
+	Config map[string]any `json:"config,omitempty"`
+	Name   *string        `json:"name,omitempty"`
+	TestID *string        `json:"test_id,omitempty"`
+}
+
+type AssertoorRegisterTestResult struct {
+	Data   *AssertoorPostTestsRegisterResponse `json:"data,omitempty"`
+	Status *string                             `json:"status,omitempty"`
+}
+
+type AssertoorRegisterTestArgs struct {
+	Network      string         `json:"network" required:"true" description:"Devnet that runs assertoor; network.list with devnets_only lists devnets"`
+	CleanupTasks []any          `json:"cleanup_tasks,omitempty"`
+	Config       map[string]any `json:"config,omitempty"`
+	ConfigVars   map[string]any `json:"config_vars,omitempty"`
+	ID           *string        `json:"id,omitempty"`
+	Name         *string        `json:"name,omitempty"`
+	Schedule     map[string]any `json:"schedule,omitempty"`
+	Tasks        []any          `json:"tasks,omitempty"`
+	Timeout      *string        `json:"timeout,omitempty"`
+}
+
+type AssertoorPostTestsRegisterExternalResponse struct {
+	Config map[string]any `json:"config,omitempty"`
+	Name   *string        `json:"name,omitempty"`
+	TestID *string        `json:"test_id,omitempty"`
+}
+
+type AssertoorRegisterExternalTestResult struct {
+	Data   *AssertoorPostTestsRegisterExternalResponse `json:"data,omitempty"`
+	Status *string                                     `json:"status,omitempty"`
+}
+
+type AssertoorRegisterExternalTestArgs struct {
+	Network    string         `json:"network" required:"true" description:"Devnet that runs assertoor; network.list with devnets_only lists devnets"`
+	Config     map[string]any `json:"config,omitempty"`
+	ConfigVars map[string]any `json:"config_vars,omitempty"`
+	File       *string        `json:"file,omitempty"`
+	Name       *string        `json:"name,omitempty"`
+	Schedule   map[string]any `json:"schedule,omitempty"`
+	Timeout    *int64         `json:"timeout,omitempty"`
+}
+
+type AssertoorGetVersionResponse struct {
+	Release *string `json:"release,omitempty"`
+	Version *string `json:"version,omitempty"`
+}
+
+type AssertoorGetVersionResult struct {
+	Data   *AssertoorGetVersionResponse `json:"data,omitempty"`
+	Status *string                      `json:"status,omitempty"`
+}
+
+type AssertoorGetVersionArgs struct {
+	Network string `json:"network" required:"true" description:"Devnet that runs assertoor; network.list with devnets_only lists devnets"`
+}
+
+var AssertoorGetClients = &operations.Operation[AssertoorGetClientsArgs, AssertoorGetClientsResult]{Definition: operations.Definition{
+	ID:      "assertoor.get_clients",
+	Summary: "Get list of configured clients (assertoor, the devnet test runner)",
+	Effect:  operations.Read,
+	Needs:   operations.NeedsFeature("assertoor"),
+	Agent:   true,
+}}
+
+var AssertoorGetDashboardConfig = &operations.Operation[AssertoorGetDashboardConfigArgs, operations.Media]{Definition: operations.Definition{
+	ID:      "assertoor.get_dashboard_config",
+	Summary: "Get the active dashboard config (assertoor, the devnet test runner)",
+	Effect:  operations.Read,
+	Needs:   operations.NeedsFeature("assertoor"),
+	Agent:   true,
+}}
+
+var AssertoorUpdateDashboardConfig = &operations.Operation[AssertoorUpdateDashboardConfigArgs, AssertoorResponse]{Definition: operations.Definition{
+	ID:      "assertoor.update_dashboard_config",
+	Summary: "Replace the active dashboard config (assertoor, the devnet test runner)",
+	Effect:  operations.Trigger,
+	Needs:   operations.NeedsFeature("assertoor"),
+	Agent:   true,
+}}
+
+var AssertoorGetGlobalVariables = &operations.Operation[AssertoorGetGlobalVariablesArgs, AssertoorGetGlobalVariablesResult]{Definition: operations.Definition{
+	ID:      "assertoor.get_global_variables",
+	Summary: "Get global variable names (assertoor, the devnet test runner)",
+	Effect:  operations.Read,
+	Needs:   operations.NeedsFeature("assertoor"),
+	Agent:   true,
+}}
+
+var AssertoorGetLogs = &operations.Operation[AssertoorGetLogsArgs, AssertoorGetLogsResult]{Definition: operations.Definition{
+	ID:      "assertoor.get_logs",
+	Summary: "Get application logs (assertoor, the devnet test runner)",
+	Effect:  operations.Read,
+	Needs:   operations.NeedsFeature("assertoor"),
+	Agent:   true,
+}}
+
+var AssertoorGetNetworkStatus = &operations.Operation[AssertoorGetNetworkStatusArgs, AssertoorGetNetworkStatusResult]{Definition: operations.Definition{
+	ID:      "assertoor.get_network_status",
+	Summary: "Get a network-wide status snapshot (assertoor, the devnet test runner)",
+	Effect:  operations.Read,
+	Needs:   operations.NeedsFeature("assertoor"),
+	Agent:   true,
+}}
+
+var AssertoorGetPlaybookLibrary = &operations.Operation[AssertoorGetPlaybookLibraryArgs, AssertoorGetPlaybookLibraryResult]{Definition: operations.Definition{
+	ID:      "assertoor.get_playbook_library",
+	Summary: "Get the published playbook library index (assertoor, the devnet test runner)",
+	Effect:  operations.Read,
+	Needs:   operations.NeedsFeature("assertoor"),
+	Agent:   true,
+}}
+
+var AssertoorGetPlaybookLibraryCheck = &operations.Operation[AssertoorGetPlaybookLibraryCheckArgs, AssertoorGetPlaybookLibraryCheckResult]{Definition: operations.Definition{
+	ID:      "assertoor.get_playbook_library_check",
+	Summary: "Compare a library playbook against the locally-registered copy (assertoor, the devnet test runner)",
+	Effect:  operations.Read,
+	Needs:   operations.NeedsFeature("assertoor"),
+	Agent:   true,
+}}
+
+var AssertoorGetTaskDescriptor = &operations.Operation[AssertoorGetTaskDescriptorArgs, operations.Media]{Definition: operations.Definition{
+	ID:      "assertoor.get_task_descriptor",
+	Summary: "Get a specific task descriptor (assertoor, the devnet test runner)",
+	Effect:  operations.Read,
+	Needs:   operations.NeedsFeature("assertoor"),
+	Agent:   true,
+}}
+
+var AssertoorGetTaskDescriptors = &operations.Operation[AssertoorGetTaskDescriptorsArgs, operations.Media]{Definition: operations.Definition{
+	ID:      "assertoor.get_task_descriptors",
+	Summary: "Get all task descriptors (assertoor, the devnet test runner)",
+	Effect:  operations.Read,
+	Needs:   operations.NeedsFeature("assertoor"),
+	Agent:   true,
+}}
+
+var AssertoorGetTest = &operations.Operation[AssertoorGetTestArgs, AssertoorGetTestResult]{Definition: operations.Definition{
+	ID:      "assertoor.get_test",
+	Summary: "Get test definition by test ID (assertoor, the devnet test runner)",
+	Effect:  operations.Read,
+	Needs:   operations.NeedsFeature("assertoor"),
+	Agent:   true,
+}}
+
+var AssertoorGetTestLatestResult = &operations.Operation[AssertoorGetTestLatestResultArgs, operations.Media]{Definition: operations.Definition{
+	ID:      "assertoor.get_test_latest_result",
+	Summary: "Get the latest run-level result markdown for a test (assertoor, the devnet test runner)",
+	Effect:  operations.Read,
+	Needs:   operations.NeedsFeature("assertoor"),
+	Agent:   true,
+}}
+
+var AssertoorGetTestNextRun = &operations.Operation[AssertoorGetTestNextRunArgs, AssertoorGetTestNextRunResult]{Definition: operations.Definition{
+	ID:      "assertoor.get_test_next_run",
+	Summary: "Get the next planned cron firings for a test (assertoor, the devnet test runner)",
+	Effect:  operations.Read,
+	Needs:   operations.NeedsFeature("assertoor"),
+	Agent:   true,
+}}
+
+var AssertoorUpdateTestSchedule = &operations.Operation[AssertoorUpdateTestScheduleArgs, AssertoorResponse]{Definition: operations.Definition{
+	ID:      "assertoor.update_test_schedule",
+	Summary: "Update a test's run schedule (assertoor, the devnet test runner)",
+	Effect:  operations.Trigger,
+	Needs:   operations.NeedsFeature("assertoor"),
+	Agent:   true,
+}}
+
+var AssertoorGetTestYaml = &operations.Operation[AssertoorGetTestYamlArgs, AssertoorGetTestYamlResult]{Definition: operations.Definition{
+	ID:      "assertoor.get_test_yaml",
+	Summary: "Get test YAML source by test ID (assertoor, the devnet test runner)",
+	Effect:  operations.Read,
+	Needs:   operations.NeedsFeature("assertoor"),
+	Agent:   true,
+}}
+
+var AssertoorGetTestQueue = &operations.Operation[AssertoorGetTestQueueArgs, AssertoorGetTestQueueResult]{Definition: operations.Definition{
+	ID:      "assertoor.get_test_queue",
+	Summary: "Get the current test runner queue (assertoor, the devnet test runner)",
+	Effect:  operations.Read,
+	Needs:   operations.NeedsFeature("assertoor"),
+	Agent:   true,
+}}
+
+var AssertoorGetTestRun = &operations.Operation[AssertoorGetTestRunArgs, AssertoorGetTestRunResult]{Definition: operations.Definition{
+	ID:      "assertoor.get_test_run",
+	Summary: "Get test run by run ID (assertoor, the devnet test runner)",
+	Effect:  operations.Read,
+	Needs:   operations.NeedsFeature("assertoor"),
+	Agent:   true,
+}}
+
+var AssertoorCancelTestRun = &operations.Operation[AssertoorCancelTestRunArgs, AssertoorCancelTestRunResult]{Definition: operations.Definition{
+	ID:      "assertoor.cancel_test_run",
+	Summary: "Cancel test run by test ID (assertoor, the devnet test runner)",
+	Effect:  operations.Trigger,
+	Needs:   operations.NeedsFeature("assertoor"),
+	Agent:   true,
+}}
+
+var AssertoorGetTestRunDetails = &operations.Operation[AssertoorGetTestRunDetailsArgs, AssertoorGetTestRunDetailsResult]{Definition: operations.Definition{
+	ID:      "assertoor.get_test_run_details",
+	Summary: "Get detailed test run by run ID (assertoor, the devnet test runner)",
+	Effect:  operations.Read,
+	Needs:   operations.NeedsFeature("assertoor"),
+	Agent:   true,
+}}
+
+var AssertoorGetRunResult = &operations.Operation[AssertoorGetRunResultArgs, operations.Media]{Definition: operations.Definition{
+	ID:      "assertoor.get_test_run_result",
+	Summary: "Get the run-level result markdown (assertoor, the devnet test runner)",
+	Effect:  operations.Read,
+	Needs:   operations.NeedsFeature("assertoor"),
+	Agent:   true,
+}}
+
+var AssertoorGetTestRunStatus = &operations.Operation[AssertoorGetTestRunStatusArgs, AssertoorGetTestRunStatusResult]{Definition: operations.Definition{
+	ID:      "assertoor.get_test_run_status",
+	Summary: "Get test run status by run ID (assertoor, the devnet test runner)",
+	Effect:  operations.Read,
+	Needs:   operations.NeedsFeature("assertoor"),
+	Agent:   true,
+}}
+
+var AssertoorGetTestRunTaskDetails = &operations.Operation[AssertoorGetTestRunTaskDetailsArgs, AssertoorGetTestRunTaskDetailsResult]{Definition: operations.Definition{
+	ID:      "assertoor.get_test_run_task_details",
+	Summary: "Get detailed task of a given test run (assertoor, the devnet test runner)",
+	Effect:  operations.Read,
+	Needs:   operations.NeedsFeature("assertoor"),
+	Agent:   true,
+}}
+
+var AssertoorGetTestRuns = &operations.Operation[AssertoorGetTestRunsArgs, AssertoorGetTestRunsResult]{Definition: operations.Definition{
+	ID:      "assertoor.get_test_runs",
+	Summary: "Get list of test runs (assertoor, the devnet test runner)",
+	Effect:  operations.Read,
+	Needs:   operations.NeedsFeature("assertoor"),
+	Agent:   true,
+}}
+
+var AssertoorDeleteTestRuns = &operations.Operation[AssertoorDeleteTestRunsArgs, AssertoorDeleteTestRunsResult]{Definition: operations.Definition{
+	ID:      "assertoor.delete_test_runs",
+	Summary: "Delete test runs (assertoor, the devnet test runner)",
+	Effect:  operations.Trigger,
+	Needs:   operations.NeedsFeature("assertoor"),
+	Agent:   true,
+}}
+
+var AssertoorScheduleTestRun = &operations.Operation[AssertoorScheduleTestRunArgs, AssertoorScheduleTestRunResult]{Definition: operations.Definition{
+	ID:      "assertoor.schedule_test_run",
+	Summary: "Schedule new test run by test ID (assertoor, the devnet test runner)",
+	Effect:  operations.Trigger,
+	Needs:   operations.NeedsFeature("assertoor"),
+	Agent:   true,
+}}
+
+var AssertoorGetTests = &operations.Operation[AssertoorGetTestsArgs, AssertoorGetTestsResult]{Definition: operations.Definition{
+	ID:      "assertoor.get_tests",
+	Summary: "Get list of test definitions (assertoor, the devnet test runner)",
+	Effect:  operations.Read,
+	Needs:   operations.NeedsFeature("assertoor"),
+	Agent:   true,
+}}
+
+var AssertoorDeleteTests = &operations.Operation[AssertoorDeleteTestsArgs, AssertoorDeleteTestsResult]{Definition: operations.Definition{
+	ID:      "assertoor.delete_tests",
+	Summary: "Delete tests (assertoor, the devnet test runner)",
+	Effect:  operations.Trigger,
+	Needs:   operations.NeedsFeature("assertoor"),
+	Agent:   true,
+}}
+
+var AssertoorRegisterTest = &operations.Operation[AssertoorRegisterTestArgs, AssertoorRegisterTestResult]{Definition: operations.Definition{
+	ID:      "assertoor.register_test",
+	Summary: "Register new test via yaml configuration (assertoor, the devnet test runner)",
+	Effect:  operations.Trigger,
+	Needs:   operations.NeedsFeature("assertoor"),
+	Agent:   true,
+}}
+
+var AssertoorRegisterExternalTest = &operations.Operation[AssertoorRegisterExternalTestArgs, AssertoorRegisterExternalTestResult]{Definition: operations.Definition{
+	ID:      "assertoor.register_external_test",
+	Summary: "Register new test via external test configuration (assertoor, the devnet test runner)",
+	Effect:  operations.Trigger,
+	Needs:   operations.NeedsFeature("assertoor"),
+	Agent:   true,
+}}
+
+var AssertoorGetVersion = &operations.Operation[AssertoorGetVersionArgs, AssertoorGetVersionResult]{Definition: operations.Definition{
+	ID:      "assertoor.get_version",
+	Summary: "Get build version information (assertoor, the devnet test runner)",
+	Effect:  operations.Read,
+	Needs:   operations.NeedsFeature("assertoor"),
+	Agent:   true,
+}}

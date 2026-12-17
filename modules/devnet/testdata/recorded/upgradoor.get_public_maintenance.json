@@ -1,0 +1,69 @@
+{
+  "source": "upgradoor 359bae0 userapi handlers over its in-memory store and scheduler (test harness), 2026-12-17",
+  "args": {
+    "network": "hegota-devnet-0",
+    "window": 86400
+  },
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/public/maintenance",
+    "query": {
+      "window": [
+        "86400"
+      ]
+    }
+  },
+  "status": 200,
+  "content_type": "application/json; charset=utf-8",
+  "body": {
+    "windows": [
+      {
+        "lease": "lease-failed",
+        "host": "teku-nethermind-1",
+        "validators": [
+          {
+            "start": 100,
+            "end": 200
+          }
+        ],
+        "from": "2026-11-14T06:02:00Z",
+        "to": "2026-11-14T06:09:00Z",
+        "fromSlot": 5410,
+        "toSlot": 5445,
+        "work": "image",
+        "failed": true
+      },
+      {
+        "lease": "lease-reboot",
+        "host": "prysm-besu-1",
+        "validators": [
+          {
+            "start": 200,
+            "end": 300
+          }
+        ],
+        "from": "2026-11-14T10:51:00Z",
+        "to": "2026-11-14T11:04:00Z",
+        "fromSlot": 6855,
+        "toSlot": 6920,
+        "work": "reboot"
+      },
+      {
+        "lease": "lease-lighthouse",
+        "host": "lighthouse-geth-1",
+        "validators": [
+          {
+            "start": 0,
+            "end": 100
+          }
+        ],
+        "from": "2026-11-14T11:41:00Z",
+        "to": "2026-11-14T12:00:05Z",
+        "fromSlot": 7105,
+        "toSlot": 7200,
+        "open": true,
+        "work": "image"
+      }
+    ]
+  }
+}

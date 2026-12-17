@@ -1,0 +1,60 @@
+{
+  "source": "spamoor e6bc9fb on hegota-devnet-0, 2026-12-17",
+  "args": {
+    "network": "hegota-devnet-0"
+  },
+  "request": {
+    "method": "GET",
+    "path": "/api/scenarios"
+  },
+  "status": 200,
+  "content_type": "application/json",
+  "body": [
+    {
+      "name": "Simple",
+      "description": "Simple scenarios",
+      "scenarios": [
+        {
+          "name": "aave-lending",
+          "description": "Deploy a full Aave V3 market and have wallets organically supply/borrow/repay/withdraw two tokens, with oracle price moves and occasional liquidations"
+        },
+        {
+          "name": "blob-average",
+          "description": "Send blob transactions to maintain a network-wide average blob count"
+        },
+        {
+          "name": "blob-combined",
+          "description": "Send blob transactions with different configurations"
+        }
+      ]
+    },
+    {
+      "name": "Complex",
+      "description": "Complex scenarios (require additional configuration)",
+      "scenarios": [
+        {
+          "name": "calltx",
+          "description": "Deploy a contract and repeatedly call a function on it"
+        },
+        {
+          "name": "deploytx",
+          "description": "Send deploy transactions"
+        },
+        {
+          "name": "factorydeploytx",
+          "description": "Deploy contracts using CREATE2 factory"
+        }
+      ]
+    },
+    {
+      "name": "Bloatnet",
+      "description": "Scenarios specifically designed for state bloating",
+      "scenarios": [
+        {
+          "name": "erc20_bloater",
+          "description": "Bloat ERC20 contract storage to target GB size using sequential addresses"
+        }
+      ]
+    }
+  ]
+}

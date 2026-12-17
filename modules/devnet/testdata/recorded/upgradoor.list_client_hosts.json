@@ -1,0 +1,107 @@
+{
+  "source": "upgradoor 359bae0 userapi handlers over its in-memory store and scheduler (test harness), 2026-12-17",
+  "args": {
+    "network": "hegota-devnet-0",
+    "client": "lighthouse",
+    "limit": 3
+  },
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/clients/lighthouse/hosts",
+    "query": {
+      "limit": [
+        "3"
+      ]
+    }
+  },
+  "status": 200,
+  "content_type": "application/json; charset=utf-8",
+  "body": {
+    "client": "lighthouse",
+    "version": "90c29a669d6aecee",
+    "total": 1,
+    "matched": 1,
+    "offset": 0,
+    "limit": 3,
+    "hosts": [
+      {
+        "host": "lighthouse-geth-1",
+        "state": "rolling",
+        "reason": "verifying",
+        "slot": "verifying",
+        "containers": [
+          {
+            "name": "lighthouse",
+            "id": "c0ffeelighthouse",
+            "image": "sigp/lighthouse:v8.0.0",
+            "imageId": "sha256:1dlighthouse",
+            "digest": "sha256:7c01",
+            "revision": "a1b2c3d",
+            "version": "8.0.0",
+            "state": "running",
+            "health": "healthy",
+            "restartCount": 1,
+            "startedAt": "2026-11-12T12:00:00Z",
+            "managed": true,
+            "kind": "cl",
+            "team": "lighthouse",
+            "impact": "node",
+            "configuredImage": "sigp/lighthouse:v8.0.0",
+            "registry": {
+              "digest": "sha256:7c02",
+              "revision": "f00dfeed",
+              "checkedAt": "2026-11-14T11:59:00Z",
+              "pulled": false
+            },
+            "command": [
+              "--http",
+              "--metrics"
+            ],
+            "overridable": true,
+            "stats": {
+              "memory": 6442450944,
+              "memoryLimit": 17179869184
+            }
+          },
+          {
+            "name": "lighthouse-validator",
+            "id": "c0ffeevc",
+            "image": "sigp/lighthouse:v8.0.0",
+            "imageId": "sha256:1dvc",
+            "digest": "sha256:7c01",
+            "state": "running",
+            "restartCount": 0,
+            "startedAt": "2026-11-12T12:00:00Z",
+            "managed": true,
+            "kind": "vc",
+            "team": "lighthouse",
+            "impact": "node",
+            "configuredImage": "sigp/lighthouse:v8.0.0",
+            "override": {
+              "image": "sigp/lighthouse:v8.0.1-rc.0",
+              "removeFlags": [
+                "--suggested-fee-recipient=0x0"
+              ],
+              "by": "lighthouse@sigmaprime.io",
+              "reason": "try the release candidate",
+              "until": "2026-11-15T18:00:00Z",
+              "applied": false
+            },
+            "overridable": true
+          }
+        ],
+        "usage": {
+          "cpu": 38,
+          "memory": 69,
+          "disk": 64,
+          "disks": [
+            {
+              "mount": "/",
+              "used": 64
+            }
+          ]
+        }
+      }
+    ]
+  }
+}
