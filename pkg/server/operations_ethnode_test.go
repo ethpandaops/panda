@@ -27,7 +27,7 @@ func TestEthNodeListOperationsReturnUnavailableWhenEthNodeUnavailable(t *testing
 			svc := newEthNodeOperationService(t, false, transport)
 			rec := httptest.NewRecorder()
 
-			handled := svc.handleEthNodeOperation(operationID, rec, newEthNodeOpRequest(t))
+			handled := svc.serveOperation(operationID, rec, newEthNodeOpRequest(t))
 			require.True(t, handled)
 			require.Equal(t, http.StatusServiceUnavailable, rec.Code)
 			assert.Nil(t, transport.last)
@@ -42,7 +42,7 @@ func TestEthNodeListNetworksRequiresCartographoorWhenEthNodeAvailable(t *testing
 	svc := newEthNodeOperationService(t, true, transport)
 	rec := httptest.NewRecorder()
 
-	handled := svc.handleEthNodeOperation("ethnode.list_networks", rec, newEthNodeOpRequest(t))
+	handled := svc.serveOperation("ethnode.list_networks", rec, newEthNodeOpRequest(t))
 	require.True(t, handled)
 	require.Equal(t, http.StatusServiceUnavailable, rec.Code)
 	assert.Nil(t, transport.last)
@@ -55,7 +55,7 @@ func TestEthNodeCuratedBeaconPathEscapesStateIdentifier(t *testing.T) {
 	svc := newEthNodeOperationService(t, true, transport)
 
 	rec := httptest.NewRecorder()
-	handled := svc.handleEthNodeOperation("ethnode.get_finality_checkpoints", rec, newEthNodeOpRequestWithArgs(t, map[string]any{
+	handled := svc.serveOperation("ethnode.get_finality_checkpoints", rec, newEthNodeOpRequestWithArgs(t, map[string]any{
 		"network":  "testnet",
 		"instance": "node-a",
 		"state_id": "abc/def?x=1",

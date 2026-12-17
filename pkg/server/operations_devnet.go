@@ -25,45 +25,34 @@ var devnetMethods = map[string]struct{}{
 	http.MethodGet: {}, http.MethodPost: {}, http.MethodPut: {}, http.MethodPatch: {}, http.MethodDelete: {},
 }
 
-func (s *service) handleDevnetOperation(operationID string, w http.ResponseWriter, r *http.Request) bool {
-	switch operationID {
-	case "devnet.list_networks":
-		s.handleDevnetListNetworks(w, r)
-	case "devnet.request":
-		s.handleDevnetRequest(w, r)
-	case "devnet.token":
-		s.handleDevnetToken(w, r)
-	default:
-		svc, op, ok := devnet.OperationByID(operationID)
-		if !ok {
-			return false
-		}
-
-		s.handleDevnetServiceOperation(w, r, svc, op)
+func (s *service) devnetBindings() []operations.Binding {
+	bindings := []operations.Binding{
+		bindHandler(operations.DevnetListNetworks, s.handleDevnetListNetworks),
+		bindHandler(operations.DevnetRequest, s.handleDevnetRequest),
+		bindHandler(operations.DevnetToken, s.handleDevnetToken),
 	}
 
-	return true
+	for _, op := range devnet.Operations() {
+		bindings = append(bindings, bindHandler(op.Operation, func(w http.ResponseWriter, r *http.Request) {
+			s.handleDevnetServiceOperation(w, r, op.Service, op.Spec)
+		}))
+	}
+
+	return bindings
 }
 
 func devnetServiceOperations() []catalogOperation {
 	var ops []catalogOperation
 
-	for _, svc := range devnet.Services {
-		for _, op := range svc.Operations {
-			args := []operationArg{required(serviceapi.NetworkArg, "string",
-				fmt.Sprintf("Devnet that runs %s; network.list with devnets_only lists devnets", svc.Name))}
+	for _, op := range devnet.Operations() {
+		args := []operationArg{required(serviceapi.NetworkArg, "string",
+			fmt.Sprintf("Devnet that runs %s; network.list with devnets_only lists devnets", op.Service.Name))}
 
-			for _, p := range op.Params {
-				args = append(args, operationArg{Name: p.Name, Type: p.Type, Required: p.Required, Description: p.Description, Enum: p.Enum})
-			}
-
-			ops = append(ops, featureOp(svc.Name, catalogOperation{
-				ID:      op.ID,
-				Summary: fmt.Sprintf("%s (%s, the devnet %s)", op.Summary, svc.Name, svc.Title),
-				Args:    args,
-				Trigger: op.Trigger(),
-			}))
+		for _, p := range op.Spec.Params {
+			args = append(args, operationArg{Name: p.Name, Type: p.Type, Required: p.Required, Description: p.Description, Enum: p.Enum})
 		}
+
+		ops = append(ops, catalogEntry(op.Definition, args...))
 	}
 
 	return ops

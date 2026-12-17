@@ -173,6 +173,12 @@ func (b *Builder) Build(ctx context.Context) (Service, error) {
 
 	built = svc.(*service)
 
+	if _, err := built.operationRegistry(); err != nil {
+		_ = cleanup(ctx)
+
+		return nil, fmt.Errorf("building the operation registry: %w", err)
+	}
+
 	if searchRuntime.OperationIndex != nil {
 		built.operationIndex = searchRuntime.OperationIndex
 	}

@@ -48,7 +48,7 @@ func TestDoraNetworkOverviewUsesNativeOverviewEndpoint(t *testing.T) {
 	svc := newDoraOperationService(doraServer.Client(), doraServer.URL)
 	rec := httptest.NewRecorder()
 
-	handled := svc.handleDoraOperation("dora.get_network_overview", rec, newDoraOpRequest(t, "testnet"))
+	handled := svc.serveOperation("dora.get_network_overview", rec, newDoraOpRequest(t, "testnet"))
 	require.True(t, handled)
 	require.Equal(t, http.StatusOK, rec.Code)
 
@@ -91,7 +91,7 @@ func TestDoraNetworkOverviewRejectsLegacyOverviewShape(t *testing.T) {
 	svc := newDoraOperationService(doraServer.Client(), doraServer.URL)
 	rec := httptest.NewRecorder()
 
-	handled := svc.handleDoraOperation("dora.get_network_overview", rec, newDoraOpRequest(t, "testnet"))
+	handled := svc.serveOperation("dora.get_network_overview", rec, newDoraOpRequest(t, "testnet"))
 	require.True(t, handled)
 	assert.Equal(t, http.StatusBadGateway, rec.Code)
 }
@@ -112,7 +112,7 @@ func TestDoraNetworkOverviewRejectsDoraErrorEnvelope(t *testing.T) {
 	svc := newDoraOperationService(doraServer.Client(), doraServer.URL)
 	rec := httptest.NewRecorder()
 
-	handled := svc.handleDoraOperation("dora.get_network_overview", rec, newDoraOpRequest(t, "testnet"))
+	handled := svc.serveOperation("dora.get_network_overview", rec, newDoraOpRequest(t, "testnet"))
 	require.True(t, handled)
 	assert.Equal(t, http.StatusBadGateway, rec.Code)
 	assert.Contains(t, rec.Body.String(), "dora API error")
@@ -131,7 +131,7 @@ func TestDoraDataPassthroughEscapesIdentifier(t *testing.T) {
 	svc := newDoraOperationService(doraServer.Client(), doraServer.URL)
 	rec := httptest.NewRecorder()
 
-	handled := svc.handleDoraOperation("dora.get_slot", rec, newDoraOpRequestWithArgs(t, map[string]any{
+	handled := svc.serveOperation("dora.get_slot", rec, newDoraOpRequestWithArgs(t, map[string]any{
 		"network":      "testnet",
 		"slot_or_hash": "abc/def?x=1",
 	}))

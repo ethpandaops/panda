@@ -31,19 +31,12 @@ var (
 	faucetAmountPattern  = regexp.MustCompile(`^[0-9]+$`)
 )
 
-func (s *service) handleEVMOperation(operationID string, w http.ResponseWriter, r *http.Request) bool {
-	switch operationID {
-	case "evm.faucet":
-		s.handleEVMFaucet(w, r)
-	case "evm.faucet_start":
-		s.handleEVMFaucetStart(w, r)
-	case "evm.faucet_status":
-		s.handleEVMFaucetStatus(w, r)
-	default:
-		return false
+func (s *service) evmBindings() []operations.Binding {
+	return []operations.Binding{
+		bindHandler(operations.EVMFaucet, s.handleEVMFaucet),
+		bindHandler(operations.EVMFaucetStart, s.handleEVMFaucetStart),
+		bindHandler(operations.EVMFaucetStatus, s.handleEVMFaucetStatus),
 	}
-
-	return true
 }
 
 func (s *service) handleEVMFaucet(w http.ResponseWriter, r *http.Request) {

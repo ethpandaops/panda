@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -20,6 +21,7 @@ import (
 	"github.com/ethpandaops/panda/internal/version"
 	"github.com/ethpandaops/panda/modules/clickhouse"
 	"github.com/ethpandaops/panda/pkg/hosted"
+	"github.com/ethpandaops/panda/pkg/operations"
 	"github.com/ethpandaops/panda/pkg/resource"
 	"github.com/ethpandaops/panda/pkg/searchsvc"
 )
@@ -90,36 +92,43 @@ func runResourceRead(s *service, r *http.Request, args map[string]any) (*httptes
 	return rec, nil
 }
 
-func (s *service) runCatalogOperation(ctx context.Context, op catalogOperation, args map[string]any) (*httptest.ResponseRecorder, error) {
+func (s *service) runCatalogOperation(ctx context.Context, op catalogOperation, args map[string]any) (int, []byte, error) {
 	if args == nil {
 		args = map[string]any{}
 	}
 
-	if op.run != nil {
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, "/", nil)
-		if err != nil {
-			return nil, err
-		}
-
-		return op.run(s, req, args)
-	}
-
-	body, err := json.Marshal(map[string]any{"args": args})
+	body, err := json.Marshal(operations.Request{Args: args})
 	if err != nil {
-		return nil, err
+		return 0, nil, err
 	}
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "/api/v1/operations/"+op.ID, bytes.NewReader(body))
+	registry, err := s.operationRegistry()
 	if err != nil {
-		return nil, err
+		return 0, nil, err
 	}
 
-	rec := httptest.NewRecorder()
-	if !s.dispatchOperation(op.ID, rec, req) {
-		return nil, fmt.Errorf("operation %q is not available on this server", op.ID)
+	media, err := registry.Execute(ctx, op.ID, body)
+
+	var failed *operations.Error
+	if errors.As(err, &failed) {
+		return failed.Status, failed.Body, nil
 	}
 
-	return rec, nil
+	if err != nil {
+		return 0, nil, err
+	}
+
+	data, err := io.ReadAll(media.Body)
+	if err != nil {
+		return 0, nil, err
+	}
+
+	status := media.Status
+	if status == 0 {
+		status = http.StatusOK
+	}
+
+	return status, data, nil
 }
 
 type agentCaller struct {
@@ -146,15 +155,15 @@ func (c agentCaller) offered(op catalogOperation) bool {
 
 	p := c.conn.Permissions
 
-	switch op.resource {
-	case resourceDatasource:
-		return p.DatasourceOfType(op.resourceName)
-	case resourceNode:
+	switch needs := op.def.Needs; needs.Kind {
+	case operations.RequiresDatasource:
+		return p.DatasourceOfType(needs.Name)
+	case operations.RequiresNodes:
 		return p.NodeRead()
-	case resourceWorkflow:
+	case operations.RequiresWorkflow:
 		return len(p.Workflows) > 0
-	case resourceFeature:
-		return p.Feature(op.resourceName)
+	case operations.RequiresFeature:
+		return p.Feature(needs.Name)
 	default:
 		return true
 	}
@@ -173,24 +182,26 @@ func (c agentCaller) refusal(op catalogOperation, args map[string]any) string {
 
 	p := c.conn.Permissions
 
+	needs := op.def.Needs
+
 	if !c.offered(op) {
-		switch op.resource {
-		case resourceDatasource:
-			return fmt.Sprintf("this connection may not query %s datasources; %s", op.resourceName, askYourPerson)
-		case resourceNode:
+		switch needs.Kind {
+		case operations.RequiresDatasource:
+			return fmt.Sprintf("this connection may not query %s datasources; %s", needs.Name, askYourPerson)
+		case operations.RequiresNodes:
 			return "this connection may not read Ethereum nodes; " + askYourPerson
-		case resourceWorkflow:
+		case operations.RequiresWorkflow:
 			return "this connection may not use workflows; " + askYourPerson
 		default:
-			return fmt.Sprintf("this connection may not use %s; %s", op.resourceName, askYourPerson)
+			return fmt.Sprintf("this connection may not use %s; %s", needs.Name, askYourPerson)
 		}
 	}
 
-	typ, name := op.resourceName, stringArg(args, "datasource")
-	if op.ID == "resources.read" {
+	typ, name := needs.Name, stringArg(args, "datasource")
+	if op.ID == operations.ResourcesRead.ID {
 		typ = "clickhouse"
 		name, _ = clickhouse.SchemaDatasource(strings.TrimSpace(stringArg(args, "uri")))
-	} else if op.resource != resourceDatasource {
+	} else if needs.Kind != operations.RequiresDatasource {
 		name = ""
 	}
 
@@ -199,7 +210,7 @@ func (c agentCaller) refusal(op catalogOperation, args map[string]any) string {
 			typ, name, orNone(p.DatasourcesOfType(typ)), askYourPerson)
 	}
 
-	if workflow := stringArg(args, "workflow"); op.resource == resourceWorkflow && workflow != "" && !p.Workflow(workflow) {
+	if workflow := stringArg(args, "workflow"); needs.Kind == operations.RequiresWorkflow && workflow != "" && !p.Workflow(workflow) {
 		return fmt.Sprintf("this connection may not use workflow %q; it may use %s. To use another, %s",
 			workflow, orNone(p.Workflows), askYourPerson)
 	}
@@ -217,9 +228,9 @@ func (c agentCaller) narrowed(op catalogOperation) catalogOperation {
 
 	for i, a := range op.Args {
 		switch {
-		case a.Name == "datasource" && op.resource == resourceDatasource && !p.AllData:
-			op.Args[i].Enum = p.DatasourcesOfType(op.resourceName)
-		case a.Name == "workflow" && op.resource == resourceWorkflow:
+		case a.Name == "datasource" && op.def.Needs.Kind == operations.RequiresDatasource && !p.AllData:
+			op.Args[i].Enum = p.DatasourcesOfType(op.def.Needs.Name)
+		case a.Name == "workflow" && op.def.Needs.Kind == operations.RequiresWorkflow:
 			op.Args[i].Enum = slices.Clone(p.Workflows)
 		}
 	}
@@ -259,16 +270,16 @@ func recordedOperation(id string) string {
 
 func (s *service) callOperation(ctx context.Context, caller agentCaller, id string, args map[string]any, trigger bool) (int, string, error) {
 	op, found := catalogOperationByID(id)
-	if !found || op.Trigger != trigger {
+	if !found || op.trigger() != trigger {
 		caller.recordUse(ctx, recordedOperation(id), true, false)
 	}
 
 	switch {
 	case !found:
 		return http.StatusNotFound, "", fmt.Errorf("unknown operation %q; use search to find operations", id)
-	case op.Trigger != trigger && trigger:
+	case op.trigger() != trigger && trigger:
 		return http.StatusBadRequest, "", fmt.Errorf("%s has no side effects; use the query tool", id)
-	case op.Trigger != trigger:
+	case op.trigger() != trigger:
 		return http.StatusBadRequest, "", fmt.Errorf("%s has side effects; use the trigger tool", id)
 	}
 
@@ -278,33 +289,33 @@ func (s *service) callOperation(ctx context.Context, caller agentCaller, id stri
 		return http.StatusForbidden, "", errors.New(reason)
 	}
 
-	rec, err := s.runCatalogOperation(ctx, op, args)
+	code, data, err := s.runCatalogOperation(ctx, op, args)
 	if err != nil {
 		caller.recordUse(ctx, id, true, false)
 
 		return http.StatusBadGateway, "", err
 	}
 
-	caller.recordUse(ctx, id, rec.Code >= 400 && rec.Code != http.StatusForbidden, rec.Code == http.StatusForbidden)
+	caller.recordUse(ctx, id, code >= 400 && code != http.StatusForbidden, code == http.StatusForbidden)
 
-	body := rec.Body.String()
+	body := string(data)
 	if len(body) > agentResultLimit {
-		body = body[:agentResultLimit] + fmt.Sprintf("\n\n[truncated: the result was %d bytes; narrow the query or add LIMIT]", rec.Body.Len())
+		body = body[:agentResultLimit] + fmt.Sprintf("\n\n[truncated: the result was %d bytes; narrow the query or add LIMIT]", len(data))
 	}
 
-	if rec.Code >= 400 {
+	if code >= 400 {
 		var apiErr struct {
 			Error string `json:"error"`
 		}
 
-		if json.Unmarshal(rec.Body.Bytes(), &apiErr) == nil && apiErr.Error != "" {
+		if json.Unmarshal(data, &apiErr) == nil && apiErr.Error != "" {
 			body = apiErr.Error
 		}
 
-		return rec.Code, "", fmt.Errorf("%s", strings.TrimSpace(body))
+		return code, "", fmt.Errorf("%s", strings.TrimSpace(body))
 	}
 
-	return rec.Code, body, nil
+	return code, body, nil
 }
 
 type agentSearchRequest struct {
@@ -408,7 +419,7 @@ func namedOperations(caller agentCaller, query string) []agentSearchOperation {
 }
 
 func (op catalogOperation) tool() string {
-	if op.Trigger {
+	if op.trigger() {
 		return "trigger"
 	}
 

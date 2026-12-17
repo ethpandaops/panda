@@ -14,37 +14,41 @@ import (
 	"github.com/ethpandaops/panda/pkg/operations"
 )
 
-func (s *service) handleCBTOperation(operationID string, w http.ResponseWriter, r *http.Request) bool {
-	switch operationID {
-	case "cbt.list_networks":
-		s.handleCBTListNetworks(w)
-	case "cbt.list_models":
-		s.handleCBTPassthrough(w, r, "/api/v1/models", "type", "database", "search")
-	case "cbt.list_external_models":
-		s.handleCBTPassthrough(w, r, "/api/v1/models/external", "database")
-	case "cbt.get_external_model":
-		s.handleCBTIDPassthrough(w, r, "/api/v1/models/external/%s")
-	case "cbt.get_external_bounds":
-		s.handleCBTOptionalIDPassthrough(w, r, "/api/v1/models/external/bounds", "/api/v1/models/external/%s/bounds")
-	case "cbt.list_transformations":
-		s.handleCBTPassthrough(w, r, "/api/v1/models/transformations", "database", "type", "status")
-	case "cbt.get_transformation":
-		s.handleCBTIDPassthrough(w, r, "/api/v1/models/transformations/%s")
-	case "cbt.get_transformation_coverage":
-		s.handleCBTOptionalIDPassthrough(w, r, "/api/v1/models/transformations/coverage", "/api/v1/models/transformations/%s/coverage", "database")
-	case "cbt.debug_coverage":
-		s.handleCBTCoverageDebug(w, r)
-	case "cbt.get_scheduled_runs":
-		s.handleCBTOptionalIDPassthrough(w, r, "/api/v1/models/transformations/runs", "/api/v1/models/transformations/%s/runs", "database")
-	case "cbt.get_interval_types":
-		s.handleCBTPassthrough(w, r, "/api/v1/interval/types")
-	case "cbt.link_model":
-		s.handleCBTLinkModel(w, r)
-	default:
-		return false
+func (s *service) cbtBindings() []operations.Binding {
+	return []operations.Binding{
+		bindHandler(operations.CBTListNetworks, func(w http.ResponseWriter, _ *http.Request) {
+			s.handleCBTListNetworks(w)
+		}),
+		bindHandler(operations.CBTListModels, func(w http.ResponseWriter, r *http.Request) {
+			s.handleCBTPassthrough(w, r, "/api/v1/models", "type", "database", "search")
+		}),
+		bindHandler(operations.CBTListExternalModels, func(w http.ResponseWriter, r *http.Request) {
+			s.handleCBTPassthrough(w, r, "/api/v1/models/external", "database")
+		}),
+		bindHandler(operations.CBTGetExternalModel, func(w http.ResponseWriter, r *http.Request) {
+			s.handleCBTIDPassthrough(w, r, "/api/v1/models/external/%s")
+		}),
+		bindHandler(operations.CBTGetExternalBounds, func(w http.ResponseWriter, r *http.Request) {
+			s.handleCBTOptionalIDPassthrough(w, r, "/api/v1/models/external/bounds", "/api/v1/models/external/%s/bounds")
+		}),
+		bindHandler(operations.CBTListTransformations, func(w http.ResponseWriter, r *http.Request) {
+			s.handleCBTPassthrough(w, r, "/api/v1/models/transformations", "database", "type", "status")
+		}),
+		bindHandler(operations.CBTGetTransformation, func(w http.ResponseWriter, r *http.Request) {
+			s.handleCBTIDPassthrough(w, r, "/api/v1/models/transformations/%s")
+		}),
+		bindHandler(operations.CBTGetTransformationCoverage, func(w http.ResponseWriter, r *http.Request) {
+			s.handleCBTOptionalIDPassthrough(w, r, "/api/v1/models/transformations/coverage", "/api/v1/models/transformations/%s/coverage", "database")
+		}),
+		bindHandler(operations.CBTDebugCoverage, s.handleCBTCoverageDebug),
+		bindHandler(operations.CBTGetScheduledRuns, func(w http.ResponseWriter, r *http.Request) {
+			s.handleCBTOptionalIDPassthrough(w, r, "/api/v1/models/transformations/runs", "/api/v1/models/transformations/%s/runs", "database")
+		}),
+		bindHandler(operations.CBTGetIntervalTypes, func(w http.ResponseWriter, r *http.Request) {
+			s.handleCBTPassthrough(w, r, "/api/v1/interval/types")
+		}),
+		bindHandler(operations.CBTLinkModel, s.handleCBTLinkModel),
 	}
-
-	return true
 }
 
 func (s *service) handleCBTListNetworks(w http.ResponseWriter) {

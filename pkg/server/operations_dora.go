@@ -17,37 +17,39 @@ import (
 
 const defaultSlotsPerEpoch = 32
 
-func (s *service) handleDoraOperation(operationID string, w http.ResponseWriter, r *http.Request) bool {
-	switch operationID {
-	case "dora.list_networks":
-		s.handleDoraListNetworks(w)
-	case "dora.get_base_url":
-		s.handleDoraBaseURL(w, r)
-	case "dora.get_network_overview":
-		s.handleDoraNetworkOverview(w, r)
-	case "dora.get_validator":
-		s.handleDoraDataGetPassthrough(w, r, "index_or_pubkey", "/api/v1/validator/%s")
-	case "dora.get_validators":
-		s.handleDoraValidators(w, r)
-	case "dora.get_slot":
-		s.handleDoraDataGetPassthrough(w, r, "slot_or_hash", "/api/v1/slot/%s")
-	case "dora.get_epoch":
-		s.handleDoraDataGetPassthrough(w, r, "epoch", "/api/v1/epoch/%s")
-	case "dora.link_validator":
-		s.handleDoraLink(w, r, "/validator/%s")
-	case "dora.link_slot":
-		s.handleDoraLink(w, r, "/slot/%s")
-	case "dora.link_epoch":
-		s.handleDoraLink(w, r, "/epoch/%s")
-	case "dora.link_address":
-		s.handleDoraLink(w, r, "/address/%s")
-	case "dora.link_block":
-		s.handleDoraLink(w, r, "/block/%s")
-	default:
-		return false
+func (s *service) doraBindings() []operations.Binding {
+	return []operations.Binding{
+		bindHandler(operations.DoraListNetworks, func(w http.ResponseWriter, _ *http.Request) {
+			s.handleDoraListNetworks(w)
+		}),
+		bindHandler(operations.DoraGetBaseURL, s.handleDoraBaseURL),
+		bindHandler(operations.DoraGetNetworkOverview, s.handleDoraNetworkOverview),
+		bindHandler(operations.DoraGetValidator, func(w http.ResponseWriter, r *http.Request) {
+			s.handleDoraDataGetPassthrough(w, r, "index_or_pubkey", "/api/v1/validator/%s")
+		}),
+		bindHandler(operations.DoraGetValidators, s.handleDoraValidators),
+		bindHandler(operations.DoraGetSlot, func(w http.ResponseWriter, r *http.Request) {
+			s.handleDoraDataGetPassthrough(w, r, "slot_or_hash", "/api/v1/slot/%s")
+		}),
+		bindHandler(operations.DoraGetEpoch, func(w http.ResponseWriter, r *http.Request) {
+			s.handleDoraDataGetPassthrough(w, r, "epoch", "/api/v1/epoch/%s")
+		}),
+		bindHandler(operations.DoraLinkValidator, func(w http.ResponseWriter, r *http.Request) {
+			s.handleDoraLink(w, r, "/validator/%s")
+		}),
+		bindHandler(operations.DoraLinkSlot, func(w http.ResponseWriter, r *http.Request) {
+			s.handleDoraLink(w, r, "/slot/%s")
+		}),
+		bindHandler(operations.DoraLinkEpoch, func(w http.ResponseWriter, r *http.Request) {
+			s.handleDoraLink(w, r, "/epoch/%s")
+		}),
+		bindHandler(operations.DoraLinkAddress, func(w http.ResponseWriter, r *http.Request) {
+			s.handleDoraLink(w, r, "/address/%s")
+		}),
+		bindHandler(operations.DoraLinkBlock, func(w http.ResponseWriter, r *http.Request) {
+			s.handleDoraLink(w, r, "/block/%s")
+		}),
 	}
-
-	return true
 }
 
 func (s *service) handleDoraListNetworks(w http.ResponseWriter) {

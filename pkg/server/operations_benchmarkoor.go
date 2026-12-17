@@ -25,45 +25,45 @@ var benchmarkoorReservedParams = map[string]struct{}{
 	"order":  {},
 }
 
-func (s *service) handleBenchmarkoorOperation(operationID string, w http.ResponseWriter, r *http.Request) bool {
-	switch operationID {
-	case "benchmarkoor.list_datasources":
-		s.handleBenchmarkoorListDatasources(w, r)
-	case "benchmarkoor.get_index":
-		s.handleBenchmarkoorPassthrough(w, r, "/index/", nil)
-	case "benchmarkoor.list_runs":
-		s.handleBenchmarkoorQuery(w, r, "/index/query/runs", map[string]string{
-			"run_id": "run_id", "client": "client", "status": "status", "suite_hash": "suite_hash",
-		})
-	case "benchmarkoor.get_run":
-		s.handleBenchmarkoorGetRun(w, r)
-	case "benchmarkoor.list_suites":
-		s.handleBenchmarkoorQuery(w, r, "/index/query/suites", map[string]string{
-			"suite_hash": "suite_hash",
-		})
-	case "benchmarkoor.get_suite_stats":
-		s.handleBenchmarkoorSuiteStats(w, r)
-	case "benchmarkoor.query_test_stats":
-		s.handleBenchmarkoorQuery(w, r, "/index/query/test_stats", map[string]string{
-			"run_id": "run_id", "client": "client", "test_name": "test_name", "suite_hash": "suite_hash",
-		})
-	case "benchmarkoor.query_block_logs":
-		s.handleBenchmarkoorQuery(w, r, "/index/query/test_stats_block_logs", map[string]string{
-			"run_id": "run_id", "client": "client", "test_name": "test_name", "suite_hash": "suite_hash",
-		})
-	case "benchmarkoor.list_live_runs":
-		s.handleBenchmarkoorPassthrough(w, r, "/index/live_runs", nil)
-	case "benchmarkoor.get_file":
-		s.handleBenchmarkoorGetFile(w, r)
-	case "benchmarkoor.link_run":
-		s.handleBenchmarkoorLink(w, r, "run_id", "/runs/%s")
-	case "benchmarkoor.link_suite":
-		s.handleBenchmarkoorLink(w, r, "suite_hash", "/suites/%s")
-	default:
-		return false
+func (s *service) benchmarkoorBindings() []operations.Binding {
+	return []operations.Binding{
+		bindHandler(operations.BenchmarkoorListDatasources, s.handleBenchmarkoorListDatasources),
+		bindHandler(operations.BenchmarkoorGetIndex, func(w http.ResponseWriter, r *http.Request) {
+			s.handleBenchmarkoorPassthrough(w, r, "/index/", nil)
+		}),
+		bindHandler(operations.BenchmarkoorListRuns, func(w http.ResponseWriter, r *http.Request) {
+			s.handleBenchmarkoorQuery(w, r, "/index/query/runs", map[string]string{
+				"run_id": "run_id", "client": "client", "status": "status", "suite_hash": "suite_hash",
+			})
+		}),
+		bindHandler(operations.BenchmarkoorGetRun, s.handleBenchmarkoorGetRun),
+		bindHandler(operations.BenchmarkoorListSuites, func(w http.ResponseWriter, r *http.Request) {
+			s.handleBenchmarkoorQuery(w, r, "/index/query/suites", map[string]string{
+				"suite_hash": "suite_hash",
+			})
+		}),
+		bindHandler(operations.BenchmarkoorGetSuiteStats, s.handleBenchmarkoorSuiteStats),
+		bindHandler(operations.BenchmarkoorQueryTestStats, func(w http.ResponseWriter, r *http.Request) {
+			s.handleBenchmarkoorQuery(w, r, "/index/query/test_stats", map[string]string{
+				"run_id": "run_id", "client": "client", "test_name": "test_name", "suite_hash": "suite_hash",
+			})
+		}),
+		bindHandler(operations.BenchmarkoorQueryBlockLogs, func(w http.ResponseWriter, r *http.Request) {
+			s.handleBenchmarkoorQuery(w, r, "/index/query/test_stats_block_logs", map[string]string{
+				"run_id": "run_id", "client": "client", "test_name": "test_name", "suite_hash": "suite_hash",
+			})
+		}),
+		bindHandler(operations.BenchmarkoorListLiveRuns, func(w http.ResponseWriter, r *http.Request) {
+			s.handleBenchmarkoorPassthrough(w, r, "/index/live_runs", nil)
+		}),
+		bindHandler(operations.BenchmarkoorGetFile, s.handleBenchmarkoorGetFile),
+		bindHandler(operations.BenchmarkoorLinkRun, func(w http.ResponseWriter, r *http.Request) {
+			s.handleBenchmarkoorLink(w, r, "run_id", "/runs/%s")
+		}),
+		bindHandler(operations.BenchmarkoorLinkSuite, func(w http.ResponseWriter, r *http.Request) {
+			s.handleBenchmarkoorLink(w, r, "suite_hash", "/suites/%s")
+		}),
 	}
-
-	return true
 }
 
 func (s *service) handleBenchmarkoorListDatasources(w http.ResponseWriter, r *http.Request) {

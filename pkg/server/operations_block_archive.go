@@ -37,23 +37,16 @@ type blockArchiveNetworksCache struct {
 	fetchedAt time.Time
 }
 
-func (s *service) handleBlockArchiveOperation(operationID string, w http.ResponseWriter, r *http.Request) bool {
-	switch operationID {
-	case "block_archive.list_networks":
-		s.handleBlockArchiveListNetworks(w, r)
-	case "block_archive.get_base_url":
-		s.handleBlockArchiveBaseURL(w)
-	case "block_archive.download_ssz":
-		s.handleBlockArchiveDownloadSSZ(w, r)
-	case "block_archive.get_block_json":
-		s.handleBlockArchiveBlockJSON(w, r)
-	case "block_archive.link":
-		s.handleBlockArchiveLink(w, r)
-	default:
-		return false
+func (s *service) blockArchiveBindings() []operations.Binding {
+	return []operations.Binding{
+		bindHandler(operations.BlockArchiveListNetworks, s.handleBlockArchiveListNetworks),
+		bindHandler(operations.BlockArchiveGetBaseURL, func(w http.ResponseWriter, _ *http.Request) {
+			s.handleBlockArchiveBaseURL(w)
+		}),
+		bindHandler(operations.BlockArchiveDownloadSSZ, s.handleBlockArchiveDownloadSSZ),
+		bindHandler(operations.BlockArchiveGetBlockJSON, s.handleBlockArchiveBlockJSON),
+		bindHandler(operations.BlockArchiveLink, s.handleBlockArchiveLink),
 	}
-
-	return true
 }
 
 func (s *service) handleBlockArchiveListNetworks(w http.ResponseWriter, r *http.Request) {
