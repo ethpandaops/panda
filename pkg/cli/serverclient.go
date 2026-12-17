@@ -301,6 +301,7 @@ func runServerOperationRaw(cmd *cobra.Command, operationID string, args map[stri
 type apiError struct {
 	Status  int
 	Message string
+	Body    []byte
 }
 
 func (e *apiError) Error() string {
@@ -325,7 +326,7 @@ func decodeAPIError(status int, data []byte) error {
 		message = strings.TrimSpace(string(data))
 	}
 
-	return &apiError{Status: status, Message: message}
+	return &apiError{Status: status, Message: message, Body: data}
 }
 
 func serverErrorHint(status int, message string) string {

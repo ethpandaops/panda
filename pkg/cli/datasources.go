@@ -3,13 +3,12 @@ package cli
 import (
 	"context"
 	"fmt"
-	"net/url"
 	"sort"
 	"strings"
 
 	"github.com/spf13/cobra"
 
-	"github.com/ethpandaops/panda/pkg/serverapi"
+	"github.com/ethpandaops/panda/pkg/operations"
 )
 
 var (
@@ -17,7 +16,7 @@ var (
 	datasourcesDetails bool
 )
 
-var datasourcesCmd = &cobra.Command{
+var datasourcesCmd = listDatasourcesCommand(&cobra.Command{
 	GroupID: groupDiscovery,
 	Use:     "datasources",
 	Short:   "List available datasources from the server",
@@ -29,8 +28,8 @@ Examples:
   panda datasources --type clickhouse   # List only ClickHouse datasources
   panda datasources --details           # Include descriptions
   panda datasources --json              # Output as JSON`,
-	RunE: runDatasources,
-}
+	Args: cobra.NoArgs,
+}, &datasourcesType)
 
 func init() {
 	rootCmd.AddCommand(datasourcesCmd)
@@ -42,25 +41,22 @@ func init() {
 	))
 }
 
-func runDatasources(cmd *cobra.Command, _ []string) error {
-	response, err := listDatasources(cmd.Context(), datasourcesType)
-	if err != nil {
-		return fmt.Errorf("listing datasources: %w", err)
-	}
+func listDatasourcesCommand(cmd *cobra.Command, datasourceType *string) *cobra.Command {
+	return adapt(cmd, operations.DatasourcesList, func([]string) (operations.DatasourcesListArgs, error) {
+		return operations.DatasourcesListArgs{Type: *datasourceType}, nil
+	}, printDatasources)
+}
 
-	if isJSON() {
-		return printJSON(response)
-	}
-
-	if len(response.Datasources) == 0 {
+func printDatasources(list operations.Datasources) error {
+	if len(list.Datasources) == 0 {
 		fmt.Println("No datasources found.")
 
 		return nil
 	}
 
-	rows := make([][]string, 0, len(response.Datasources))
+	rows := make([][]string, 0, len(list.Datasources))
 
-	for _, info := range response.Datasources {
+	for _, info := range list.Datasources {
 		seen := make(map[string]bool, len(info.Contents))
 		datasets := make([]string, 0, len(info.Contents))
 
@@ -118,16 +114,8 @@ func formatBindingParams(params map[string]string) string {
 	return strings.Join(pairs, ", ")
 }
 
-func listDatasources(ctx context.Context, filterType string) (*serverapi.DatasourcesResponse, error) {
-	query := url.Values{}
-	if filterType != "" {
-		query.Set("type", filterType)
-	}
+func listDatasources(ctx context.Context, filterType string) (operations.Datasources, error) {
+	res, err := call(ctx, operations.DatasourcesList, operations.DatasourcesListArgs{Type: filterType})
 
-	var response serverapi.DatasourcesResponse
-	if err := serverGetJSON(ctx, "/api/v1/datasources", query, &response); err != nil {
-		return nil, err
-	}
-
-	return &response, nil
+	return res.value, err
 }

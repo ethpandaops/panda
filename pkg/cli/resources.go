@@ -2,13 +2,14 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
-	"net/http"
-	"net/url"
+	"io"
 	"sort"
 
 	"github.com/spf13/cobra"
 
+	"github.com/ethpandaops/panda/pkg/operations"
 	"github.com/ethpandaops/panda/pkg/serverapi"
 )
 
@@ -48,14 +49,15 @@ Examples:
 	RunE: runResourcesRead,
 }
 
-var resourcesListCmd = &cobra.Command{
+var resourcesListCmd = adapt(&cobra.Command{
 	Use:   "list",
 	Short: "List available server resources",
 	Args:  cobra.NoArgs,
-	RunE:  runResourcesList,
-}
+}, operations.ResourcesList, func([]string) (struct{}, error) { return struct{}{}, nil }, printResources)
 
 func init() {
+	covers(resourcesReadCmd, operations.ResourcesRead.Definition)
+
 	rootCmd.AddCommand(resourcesCmd)
 	resourcesCmd.AddCommand(resourcesListCmd)
 	resourcesCmd.AddCommand(resourcesReadCmd)
@@ -66,19 +68,10 @@ func runResources(cmd *cobra.Command, args []string) error {
 		return runResourcesRead(cmd, args)
 	}
 
-	return runResourcesList(cmd, args)
+	return resourcesListCmd.RunE(cmd, nil)
 }
 
-func runResourcesList(cmd *cobra.Command, _ []string) error {
-	response, err := listResources(cmd.Context())
-	if err != nil {
-		return fmt.Errorf("listing resources: %w", err)
-	}
-
-	if isJSON() {
-		return printJSON(response)
-	}
-
+func printResources(response operations.Resources) error {
 	sort.Slice(response.Resources, func(i, j int) bool {
 		return response.Resources[i].URI < response.Resources[j].URI
 	})
@@ -119,7 +112,7 @@ func runResourcesList(cmd *cobra.Command, _ []string) error {
 }
 
 func runResourcesRead(cmd *cobra.Command, args []string) error {
-	response, err := readResource(cmd.Context(), args[0])
+	response, err := readResource(commandContext(cmd), args[0])
 	if err != nil {
 		return err
 	}
@@ -133,30 +126,22 @@ func runResourcesRead(cmd *cobra.Command, args []string) error {
 	return nil
 }
 
-func listResources(ctx context.Context) (*serverapi.ListResourcesResponse, error) {
-	var response serverapi.ListResourcesResponse
-	if err := serverGetJSON(ctx, "/api/v1/resources", nil, &response); err != nil {
-		return nil, err
+func readResource(ctx context.Context, uri string) (*serverapi.ResourceResponse, error) {
+	res, err := call(ctx, operations.ResourcesRead, operations.ResourcesReadArgs{URI: uri})
+
+	var failed *apiError
+	if errors.As(err, &failed) {
+		return nil, formatResourceReadError(uri, failed.Status, failed.Body)
 	}
 
-	return &response, nil
-}
-
-func readResource(ctx context.Context, uri string) (*serverapi.ResourceResponse, error) {
-	query := url.Values{"uri": []string{uri}}
-
-	data, status, headers, err := serverDo(ctx, http.MethodGet, "/api/v1/resources/read", nil, query, nil)
 	if err != nil {
 		return nil, err
 	}
 
-	if status < 200 || status >= 300 {
-		return nil, formatResourceReadError(uri, status, data)
+	content, err := io.ReadAll(res.value.Body)
+	if err != nil {
+		return nil, fmt.Errorf("reading %s: %w", uri, err)
 	}
 
-	return &serverapi.ResourceResponse{
-		URI:      uri,
-		MIMEType: headers.Get("Content-Type"),
-		Content:  string(data),
-	}, nil
+	return &serverapi.ResourceResponse{URI: uri, MIMEType: res.value.ContentType, Content: string(content)}, nil
 }

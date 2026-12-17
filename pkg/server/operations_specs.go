@@ -1,76 +1,47 @@
 package server
 
 import (
+	"context"
 	"net/http"
 	"strings"
 
 	"github.com/ethpandaops/panda/pkg/operations"
+	"github.com/ethpandaops/panda/pkg/types"
 )
+
+const specsUnavailable = "consensus specs not available"
 
 func (s *service) specsBindings() []operations.Binding {
 	return []operations.Binding{
-		bindHandler(operations.SpecsGetConstant, s.handleSpecsGetConstant),
-		bindHandler(operations.SpecsListConstants, s.handleSpecsListConstants),
-		bindHandler(operations.SpecsGetSpec, s.handleSpecsGetSpec),
+		operations.Bind(operations.SpecsGetConstant, s.specsGetConstant),
+		operations.Bind(operations.SpecsListConstants, s.specsListConstants),
+		operations.Bind(operations.SpecsGetSpec, s.specsGetSpec),
 	}
 }
 
-func (s *service) handleSpecsGetConstant(w http.ResponseWriter, r *http.Request) {
+func (s *service) specsGetConstant(_ context.Context, args operations.SpecsGetConstantArgs) (types.SpecConstant, error) {
 	if s.specsRegistry == nil {
-		writeAPIError(w, http.StatusServiceUnavailable, "consensus specs not available")
-		return
+		return types.SpecConstant{}, operations.NewError(http.StatusServiceUnavailable, specsUnavailable)
 	}
 
-	req, err := decodeOperationRequest(r)
-	if err != nil {
-		writeAPIError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-
-	name, err := requiredStringArg(req.Args, "name")
-	if err != nil {
-		writeAPIError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-
-	fork := optionalStringArg(req.Args, "fork")
-
-	constant, found := s.specsRegistry.GetConstant(name, fork)
+	constant, found := s.specsRegistry.GetConstant(args.Name, args.Fork)
 	if !found {
-		writeAPIError(w, http.StatusNotFound, "constant not found: "+name)
-		return
+		return types.SpecConstant{}, operations.NewError(http.StatusNotFound, "constant not found: "+args.Name)
 	}
 
-	writeOperationResponse(s.log, w, http.StatusOK, operations.Response{
-		Kind: operations.ResultKindObject,
-		Data: map[string]any{
-			"name":  constant.Name,
-			"value": constant.Value,
-			"fork":  constant.Fork,
-		},
-	})
+	return constant, nil
 }
 
-func (s *service) handleSpecsListConstants(w http.ResponseWriter, r *http.Request) {
+func (s *service) specsListConstants(_ context.Context, args operations.SpecsListConstantsArgs) (operations.SpecConstants, error) {
 	if s.specsRegistry == nil {
-		writeAPIError(w, http.StatusServiceUnavailable, "consensus specs not available")
-		return
+		return operations.SpecConstants{}, operations.NewError(http.StatusServiceUnavailable, specsUnavailable)
 	}
 
-	req, err := decodeOperationRequest(r)
-	if err != nil {
-		writeAPIError(w, http.StatusBadRequest, err.Error())
-		return
-	}
+	prefix := strings.ToUpper(args.Prefix)
+	constants := []types.SpecConstant{}
 
-	fork := optionalStringArg(req.Args, "fork")
-	prefix := strings.ToUpper(optionalStringArg(req.Args, "prefix"))
-
-	allConstants := s.specsRegistry.AllConstants()
-	results := make([]map[string]string, 0, len(allConstants))
-
-	for _, c := range allConstants {
-		if fork != "" && c.Fork != fork {
+	for _, c := range s.specsRegistry.AllConstants() {
+		if args.Fork != "" && c.Fork != args.Fork {
 			continue
 		}
 
@@ -78,60 +49,21 @@ func (s *service) handleSpecsListConstants(w http.ResponseWriter, r *http.Reques
 			continue
 		}
 
-		results = append(results, map[string]string{
-			"name":  c.Name,
-			"value": c.Value,
-			"fork":  c.Fork,
-		})
+		constants = append(constants, c)
 	}
 
-	writeOperationResponse(s.log, w, http.StatusOK, operations.Response{
-		Kind: operations.ResultKindObject,
-		Data: map[string]any{
-			"constants": results,
-			"count":     len(results),
-		},
-	})
+	return operations.SpecConstants{Constants: constants, Count: len(constants)}, nil
 }
 
-func (s *service) handleSpecsGetSpec(w http.ResponseWriter, r *http.Request) {
+func (s *service) specsGetSpec(_ context.Context, args operations.SpecsGetSpecArgs) (types.ConsensusSpec, error) {
 	if s.specsRegistry == nil {
-		writeAPIError(w, http.StatusServiceUnavailable, "consensus specs not available")
-		return
+		return types.ConsensusSpec{}, operations.NewError(http.StatusServiceUnavailable, specsUnavailable)
 	}
 
-	req, err := decodeOperationRequest(r)
-	if err != nil {
-		writeAPIError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-
-	fork, err := requiredStringArg(req.Args, "fork")
-	if err != nil {
-		writeAPIError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-
-	topic, err := requiredStringArg(req.Args, "topic")
-	if err != nil {
-		writeAPIError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-
-	spec, found := s.specsRegistry.GetSpec(fork, topic)
+	spec, found := s.specsRegistry.GetSpec(args.Fork, args.Topic)
 	if !found {
-		writeAPIError(w, http.StatusNotFound, "spec not found: "+fork+"/"+topic)
-		return
+		return types.ConsensusSpec{}, operations.NewError(http.StatusNotFound, "spec not found: "+args.Fork+"/"+args.Topic)
 	}
 
-	writeOperationResponse(s.log, w, http.StatusOK, operations.Response{
-		Kind: operations.ResultKindObject,
-		Data: map[string]any{
-			"fork":    spec.Fork,
-			"topic":   spec.Topic,
-			"title":   spec.Title,
-			"content": spec.Content,
-			"url":     spec.URL,
-		},
-	})
+	return spec, nil
 }

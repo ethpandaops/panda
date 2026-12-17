@@ -130,19 +130,11 @@ func init() {
 	covers(benchmarkoorLinkCmd, operations.BenchmarkoorLinkRun.Definition, operations.BenchmarkoorLinkSuite.Definition)
 }
 
-var benchmarkoorDatasourcesCmd = &cobra.Command{
+var benchmarkoorDatasourcesCmd = listDatasourcesCommand(&cobra.Command{
 	Use:   "datasources",
 	Short: "List benchmarkoor datasources",
 	Args:  cobra.NoArgs,
-	RunE: func(cmd *cobra.Command, _ []string) error {
-		response, err := runServerOperation(cmd, "benchmarkoor.list_datasources", map[string]any{})
-		if err != nil {
-			return err
-		}
-
-		return printListing(response, "datasources", "No benchmarkoor datasources found.")
-	},
-}
+}, new("benchmarkoor"))
 
 var benchmarkoorIndexCmd = adapt(&cobra.Command{
 	Use:   "index",

@@ -361,7 +361,7 @@ func TestAttributionMiddlewareLiftsHeader(t *testing.T) {
 		seen = attribution.FromContext(r.Context())
 	}))
 
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/datasources", nil)
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/operations/datasources.list", nil)
 	req.Header.Set(attribution.Header, "discord:sam")
 	handler.ServeHTTP(httptest.NewRecorder(), req)
 

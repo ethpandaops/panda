@@ -183,6 +183,7 @@ CLI commands and groups include:
 - `schema`
 - `search` (`search operations` searches operations as the MCP `search` tool does; `search <query>` includes them)
 - `server`
+- `specs` (consensus spec constants and documents)
 - `ssh` (SSH certificates: `ssh HOST.DOMAIN` gets a short-lived certificate for that host from the step-ca SSH CA in the access list and connects through its pinned jump host with panda's own SSH client (`golang.org/x/crypto/ssh`), so it needs no OpenSSH; `ssh cert` only gets the certificate; `ssh setup` writes an ssh config so plain ssh does the same; see `docs/ssh.md`)
 - `tracoor`
 - `upgrade`

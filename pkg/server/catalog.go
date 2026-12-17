@@ -36,22 +36,20 @@ func required(name, typ, description string) operations.Arg {
 var (
 	argDatasource = required("datasource", "string", "Datasource name from datasources.list")
 	argNetwork    = required("network", "string", "Network name, e.g. mainnet, hoodi, or a devnet")
-	argFork       = arg("fork", "string", "Fork name; defaults to the latest")
-	argWorkflow   = required("workflow", "string", "Workflow id from workflows.list")
 )
 
 var operationCatalog = slices.Concat([]catalogOperation{
-	catalogEntry(operations.DatasourcesList.Definition),
-	catalogEntry(operations.ResourcesList.Definition),
-	catalogEntry(operations.ResourcesRead.Definition, required("uri", "string", "Resource URI from resources.list")),
+	typedEntry(operations.DatasourcesList),
+	typedEntry(operations.ResourcesList),
+	typedEntry(operations.ResourcesRead),
 	typedEntry(operations.ClickHouseQuery),
 	typedEntry(operations.PrometheusQuery),
 	typedEntry(operations.PrometheusQueryRange),
 	typedEntry(operations.PrometheusGetLabels),
 	typedEntry(operations.PrometheusGetLabelValues),
-	catalogEntry(operations.NetworkList.Definition, arg("active", "boolean", "Only active networks"), arg("devnets_only", "boolean", "Only devnets")),
-	catalogEntry(operations.NetworkGet.Definition, argNetwork),
-	catalogEntry(operations.NetworkGroup.Definition, required("group", "string", "Devnet group name from network.list's groups, e.g. fusaka")),
+	typedEntry(operations.NetworkList),
+	typedEntry(operations.NetworkGet),
+	typedEntry(operations.NetworkGroup),
 	typedEntry(operations.DoraListNetworks),
 	typedEntry(operations.DoraGetNetworkOverview),
 	typedEntry(operations.DoraGetValidator),
@@ -84,9 +82,9 @@ var operationCatalog = slices.Concat([]catalogOperation{
 	typedEntry(operations.BlockArchiveListNetworks),
 	typedEntry(operations.BlockArchiveGetBlockJSON),
 	typedEntry(operations.BlockArchiveLink),
-	catalogEntry(operations.SpecsGetConstant.Definition, required("name", "string", "Constant name, e.g. SLOTS_PER_EPOCH"), argFork),
-	catalogEntry(operations.SpecsListConstants.Definition, arg("prefix", "string", "Name prefix filter"), argFork),
-	catalogEntry(operations.SpecsGetSpec.Definition, required("topic", "string", "Spec topic, e.g. beacon-chain or fork-choice"), argFork),
+	typedEntry(operations.SpecsGetConstant),
+	typedEntry(operations.SpecsListConstants),
+	typedEntry(operations.SpecsGetSpec),
 	typedEntry(operations.EthNodeListNetworks),
 	typedEntry(operations.EthNodeGetNodeSyncing),
 	typedEntry(operations.EthNodeGetFinalityCheckpoints),
@@ -128,12 +126,12 @@ var operationCatalog = slices.Concat([]catalogOperation{
 	typedEntry(operations.BenchmarkoorGetFile),
 	typedEntry(operations.BenchmarkoorLinkRun),
 	typedEntry(operations.BenchmarkoorLinkSuite),
-	catalogEntry(operations.WorkflowsList.Definition),
-	catalogEntry(operations.WorkflowsRunStatus.Definition, argWorkflow, required("run_id", "integer", "Run id from workflows.dispatch")),
-	catalogEntry(operations.WorkflowsDispatch.Definition, argWorkflow, arg("inputs", "object", "Workflow inputs as listed by workflows.list")),
+	typedEntry(operations.WorkflowsList),
+	typedEntry(operations.WorkflowsRunStatus),
+	typedEntry(operations.WorkflowsDispatch),
 	typedEntry(operations.EVMFaucetStart),
 	typedEntry(operations.EVMFaucetStatus),
-	catalogEntry(operations.UploadsCreate.Definition, required("name", "string", "File name with extension, e.g. report.html, notes.md or logs.tar.gz; markdown is rendered to HTML"), arg("content", "string", "The file's content, for a small file. Omit it to get a one-time upload_url and send the file from disk with an HTTP PUT, up to 100 MB"), arg("encoding", "string", "base64 when content is base64-encoded binary, e.g. an image")),
+	typedEntry(operations.UploadsCreate),
 }, devnetServiceOperations())
 
 func catalogOperationByID(id string) (catalogOperation, bool) {

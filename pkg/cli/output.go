@@ -78,41 +78,6 @@ func printKeyValue(pairs [][2]string) {
 	_ = w.Flush()
 }
 
-func printDatasourceList(response *operations.Response) error {
-	if isJSON() {
-		return printJSON(response)
-	}
-
-	data, _ := response.Data.(map[string]any)
-	items, _ := data["datasources"].([]any)
-
-	if len(items) == 0 {
-		fmt.Println("No datasources found.")
-
-		return nil
-	}
-
-	rows := make([][]string, 0, len(items))
-	for _, item := range items {
-		entry, _ := item.(map[string]any)
-		name, _ := entry["name"].(string)
-		dsType, _ := entry["type"].(string)
-		rows = append(rows, []string{name, dsType})
-	}
-
-	sort.Slice(rows, func(i, j int) bool {
-		if rows[i][1] != rows[j][1] {
-			return rows[i][1] < rows[j][1]
-		}
-
-		return rows[i][0] < rows[j][0]
-	})
-
-	printTable([]string{"DATASOURCE", "TYPE"}, rows)
-
-	return nil
-}
-
 func printListing(response *operations.Response, key, emptyMessage string) error {
 	if isJSON() {
 		return printJSON(response)

@@ -83,19 +83,11 @@ func nodeArgs(args []string) (operations.EthNodeArgs, error) {
 	return operations.EthNodeArgs{Network: args[0], Instance: args[1]}, nil
 }
 
-var ethNodeListDatasourcesCmd = &cobra.Command{
+var ethNodeListDatasourcesCmd = listDatasourcesCommand(&cobra.Command{
 	Use:   "list-datasources",
 	Short: "List available ethnode datasources",
 	Args:  cobra.NoArgs,
-	RunE: func(cmd *cobra.Command, _ []string) error {
-		response, err := runServerOperation(cmd, "ethnode.list_datasources", map[string]any{})
-		if err != nil {
-			return err
-		}
-
-		return printDatasourceList(response)
-	},
-}
+}, new("ethnode"))
 
 var ethNodeNetworksCmd = adapt(&cobra.Command{
 	Use:   "networks",
