@@ -5,9 +5,7 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"math/big"
 	"net/http"
-	"regexp"
 	"time"
 
 	"github.com/sirupsen/logrus"
@@ -25,116 +23,11 @@ const (
 
 const faucetReceiptInstance = "lb"
 
-var (
-	faucetNetworkPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*[a-z0-9]$|^[a-z0-9]$`)
-	faucetAddressPattern = regexp.MustCompile(`^0x[0-9a-fA-F]{40}$`)
-	faucetAmountPattern  = regexp.MustCompile(`^[0-9]+$`)
-)
-
 func (s *service) evmBindings() []operations.Binding {
 	return []operations.Binding{
-		bindHandler(operations.EVMFaucet, s.handleEVMFaucet),
 		operations.Bind(operations.EVMFaucetStart, s.faucetStart),
 		operations.Bind(operations.EVMFaucetStatus, s.faucetStatus),
 	}
-}
-
-func (s *service) handleEVMFaucet(w http.ResponseWriter, r *http.Request) {
-	network, address, amountWei, ok := s.decodeFaucetRequest(w, r)
-	if !ok {
-		return
-	}
-
-	job, status, err := s.faucetJobStore().start(r.Context(), network, address, amountWei, "")
-	if err != nil {
-		writeAPIError(w, status, err.Error())
-		return
-	}
-	ctx, cancel := context.WithTimeout(r.Context(), 600*time.Second)
-	defer cancel()
-	for {
-		if job.State == operations.FaucetJobFailed {
-			writeAPIError(w, http.StatusBadGateway, "faucet job "+job.ID+" failed: "+job.Error)
-			return
-		}
-		if job.ClaimHash != "" {
-			result := &faucet.Result{Session: job.Session, Target: job.Address, ClaimHash: job.ClaimHash, AmountWei: job.AmountWei, Confirmed: job.State == operations.FaucetJobConfirmed, BlockNumber: job.BlockNumber}
-			writeOperationResponse(s.log, w, http.StatusOK, operations.Response{Kind: operations.ResultKindObject, Data: result, Meta: map[string]any{"job_id": job.ID}})
-			return
-		}
-		if job.Terminal {
-			writeAPIError(w, http.StatusBadGateway, "faucet job "+job.ID+" stopped: "+job.Error+"; check original address balance before retrying")
-			return
-		}
-		select {
-		case <-ctx.Done():
-			writeAPIError(w, http.StatusGatewayTimeout, "faucet wait ended; job "+job.ID+" continues independently; poll evm.faucet_status")
-			return
-		case <-time.After(faucetReceiptPollInterval):
-		}
-		job, _ = s.faucetJobStore().get(job.ID, requestOwner(r.Context()))
-	}
-}
-
-func (s *service) decodeFaucetRequest(w http.ResponseWriter, r *http.Request) (string, string, *big.Int, bool) {
-	if !s.faucetAuthenticated(r.Context()) {
-		writeAPIError(w, http.StatusUnauthorized,
-			"panda auth required to use the faucet: run 'panda auth login' first")
-
-		return "", "", nil, false
-	}
-
-	req, err := decodeOperationRequest(r)
-	if err != nil {
-		writeAPIError(w, http.StatusBadRequest, err.Error())
-
-		return "", "", nil, false
-	}
-
-	network, err := requiredStringArg(req.Args, "network")
-	if err != nil {
-		writeAPIError(w, http.StatusBadRequest, err.Error())
-
-		return "", "", nil, false
-	}
-
-	if !faucetNetworkPattern.MatchString(network) {
-		writeAPIError(w, http.StatusBadRequest, "invalid network name")
-
-		return "", "", nil, false
-	}
-
-	address, err := requiredStringArg(req.Args, "address")
-	if err != nil {
-		writeAPIError(w, http.StatusBadRequest, err.Error())
-
-		return "", "", nil, false
-	}
-	if !faucetAddressPattern.MatchString(address) {
-		writeAPIError(w, http.StatusBadRequest, "invalid Ethereum address")
-		return "", "", nil, false
-	}
-	var amountWei *big.Int
-	if raw, ok := req.Args["amount_wei"]; ok && raw != nil {
-		value, valid := raw.(string)
-		if !valid || !faucetAmountPattern.MatchString(value) {
-			writeAPIError(w, http.StatusBadRequest, "amount_wei must be a decimal wei string")
-			return "", "", nil, false
-		}
-		amountWei, valid = new(big.Int).SetString(value, 10)
-		if !valid || amountWei.Sign() <= 0 {
-			writeAPIError(w, http.StatusBadRequest, "amount_wei must be a positive decimal wei string")
-			return "", "", nil, false
-		}
-	}
-
-	if err := s.faucetNetworkKnown(network); err != nil {
-		writeOperationResult(w, operations.Media{}, err)
-
-		return "", "", nil, false
-	}
-
-	return network, address, amountWei, true
 }
 
 func (s *service) faucetNetworkKnown(network string) error {

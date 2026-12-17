@@ -13,7 +13,6 @@ import (
 	"mime"
 	"net"
 	"net/http"
-	"net/http/httptest"
 	"net/url"
 	"path"
 	"strconv"
@@ -25,10 +24,9 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/ethpandaops/panda/pkg/hosted"
+	"github.com/ethpandaops/panda/pkg/operations"
 	"github.com/ethpandaops/panda/pkg/proxy"
 )
-
-const maxLocalUploadBytes int64 = 1 << 30
 
 const (
 	uploadMaxItems            = 32
@@ -201,15 +199,6 @@ func (s *uploadStore) sweeper(done <-chan struct{}) {
 	}
 }
 
-type uploadStoredResponse struct {
-	ID          string `json:"id"`
-	Name        string `json:"name"`
-	ContentType string `json:"content_type"`
-	PreviewPath string `json:"preview_path"`
-	PreviewURL  string `json:"preview_url,omitempty"`
-	Next        string `json:"next,omitempty"`
-}
-
 func (s *service) ownedUpload(ctx context.Context, id string) (*uploadItem, bool) {
 	it, ok := s.uploads.get(id)
 	if !ok || it.owner != requestOwner(ctx) {
@@ -236,38 +225,15 @@ func uploadContentType(name string) string {
 	return "application/octet-stream"
 }
 
+const uploadsDisabled = "uploads are disabled on this server (server.uploads: false in config.yaml)"
+
 func (s *service) handleUploadsDisabled(w http.ResponseWriter, _ *http.Request) {
-	writeAPIError(w, http.StatusForbidden, "uploads are disabled on this server (server.uploads: false in config.yaml)")
+	writeAPIError(w, http.StatusForbidden, uploadsDisabled)
 }
 
-func (s *service) handleUpload(w http.ResponseWriter, r *http.Request) {
-	name := uploadName(r.URL.Query().Get("name"))
-
-	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxLocalUploadBytes))
-	if err != nil {
-		var maxErr *http.MaxBytesError
-		if errors.As(err, &maxErr) {
-			writeAPIError(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("file exceeds %d bytes", maxLocalUploadBytes))
-			return
-		}
-
-		writeAPIError(w, http.StatusBadRequest, fmt.Sprintf("reading body: %v", err))
-
-		return
-	}
-
-	stored, status, err := s.storeUpload(name, data, "", "")
-	if err != nil {
-		writeAPIError(w, status, err.Error())
-		return
-	}
-
-	writeJSON(w, http.StatusOK, stored)
-}
-
-func (s *service) storeUpload(name string, data []byte, owner, grantID string) (uploadStoredResponse, int, error) {
+func (s *service) storeUpload(name string, data []byte, owner, grantID string) (operations.Upload, int, error) {
 	if len(data) == 0 {
-		return uploadStoredResponse{}, http.StatusBadRequest, errors.New("empty body")
+		return operations.Upload{}, http.StatusBadRequest, errors.New("empty body")
 	}
 
 	ct := uploadContentType(name)
@@ -275,7 +241,7 @@ func (s *service) storeUpload(name string, data []byte, owner, grantID string) (
 	if isMarkdown(name) {
 		htmlName, htmlData, err := renderMarkdown(name, data)
 		if err != nil {
-			return uploadStoredResponse{}, http.StatusBadRequest, fmt.Errorf("rendering markdown: %w", err)
+			return operations.Upload{}, http.StatusBadRequest, fmt.Errorf("rendering markdown: %w", err)
 		}
 
 		name, data, ct = htmlName, htmlData, "text/html; charset=utf-8"
@@ -283,7 +249,7 @@ func (s *service) storeUpload(name string, data []byte, owner, grantID string) (
 
 	id := s.uploads.putOwned(name, ct, data, owner, grantID)
 
-	return uploadStoredResponse{
+	return operations.Upload{
 		ID:          id,
 		Name:        name,
 		ContentType: ct,
@@ -291,92 +257,72 @@ func (s *service) storeUpload(name string, data []byte, owner, grantID string) (
 	}, http.StatusOK, nil
 }
 
-func runUploadCreate(s *service, r *http.Request, args map[string]any) (*httptest.ResponseRecorder, error) {
-	rec := httptest.NewRecorder()
+func (s *service) uploadBindings() []operations.Binding {
+	return []operations.Binding{
+		operations.Bind(operations.UploadsCreate, s.uploadsCreate),
+	}
+}
 
+func (s *service) uploadsCreate(ctx context.Context, args operations.UploadsCreateArgs) (operations.Upload, error) {
 	if !s.cfg.UploadsEnabled() {
-		s.handleUploadsDisabled(rec, r)
-		return rec, nil
+		return operations.Upload{}, operations.NewError(http.StatusForbidden, uploadsDisabled)
 	}
 
-	name := strings.TrimSpace(stringArg(args, "name"))
-	if name == "" {
-		writeAPIError(rec, http.StatusBadRequest, "name is required, e.g. report.html")
-		return rec, nil
+	if strings.TrimSpace(args.Name) == "" {
+		return operations.Upload{}, operations.NewError(http.StatusBadRequest, "name is required, e.g. report.html")
 	}
 
-	content, encoding := stringArg(args, "content"), stringArg(args, "encoding")
-	if content == "" && encoding == "" {
-		return s.createUploadLink(rec, r, uploadName(name))
+	name := uploadName(args.Name)
+
+	if args.Content == "" && args.Encoding == "" {
+		return s.createUploadLink(ctx, name)
 	}
 
-	data := []byte(content)
+	data := []byte(args.Content)
 
-	switch encoding {
-	case "":
-	case "base64":
-		decoded, err := base64.StdEncoding.DecodeString(string(data))
+	if args.Encoding == "base64" {
+		decoded, err := base64.StdEncoding.DecodeString(args.Content)
 		if err != nil {
-			writeAPIError(rec, http.StatusBadRequest, "content is not valid base64")
-			return rec, nil
+			return operations.Upload{}, operations.NewError(http.StatusBadRequest, "content is not valid base64")
 		}
 
 		data = decoded
-	default:
-		writeAPIError(rec, http.StatusBadRequest, fmt.Sprintf("unknown encoding %q; omit it for text or use base64", encoding))
-		return rec, nil
 	}
 
-	grantID := requestGrant(r.Context())
-
-	stored, status, err := s.storeUpload(uploadName(name), data, requestOwner(r.Context()), grantID)
+	stored, status, err := s.storeUpload(name, data, requestOwner(ctx), requestGrant(ctx))
 	if err != nil {
-		writeAPIError(rec, status, err.Error())
-		return rec, nil
+		return operations.Upload{}, operations.NewError(status, err.Error())
 	}
 
 	stored.PreviewURL = s.uploadPreviewURL(stored.ID)
 	stored.Next = uploadPreviewNext
-	writeJSON(rec, http.StatusOK, stored)
 
-	return rec, nil
+	return stored, nil
 }
 
-type uploadLinkResponse struct {
-	UploadURL string    `json:"upload_url"`
-	Method    string    `json:"method"`
-	MaxBytes  int64     `json:"max_bytes"`
-	ExpiresAt time.Time `json:"expires_at"`
-	Next      string    `json:"next"`
-}
-
-func (s *service) createUploadLink(rec *httptest.ResponseRecorder, r *http.Request, name string) (*httptest.ResponseRecorder, error) {
-	grantID := requestGrant(r.Context())
-
+func (s *service) createUploadLink(ctx context.Context, name string) (operations.Upload, error) {
 	expires := time.Now().Add(uploadLinkTTL)
 
-	token, err := s.uploads.addLink(uploadLink{name: name, owner: requestOwner(r.Context()), grantID: grantID, expires: expires})
+	token, err := s.uploads.addLink(uploadLink{name: name, owner: requestOwner(ctx), grantID: requestGrant(ctx), expires: expires})
 	if err != nil {
-		writeAPIError(rec, http.StatusTooManyRequests, err.Error())
-		return rec, nil
+		return operations.Upload{}, operations.NewError(http.StatusTooManyRequests, err.Error())
 	}
 
 	uploadURL := s.serverURL("/upload/" + token)
 	if uploadURL == "" {
-		writeAPIError(rec, http.StatusServiceUnavailable, "this server has no public address for upload links; pass the file inline as content")
-		return rec, nil
+		return operations.Upload{}, operations.NewError(http.StatusServiceUnavailable, "this server has no public address for upload links; pass the file inline as content")
 	}
 
-	writeJSON(rec, http.StatusOK, uploadLinkResponse{
+	expiresAt := expires.UTC().Truncate(time.Second)
+
+	return operations.Upload{
 		UploadURL: uploadURL,
 		Method:    http.MethodPut,
 		MaxBytes:  uploadLinkMaxBytes,
-		ExpiresAt: expires.UTC().Truncate(time.Second),
+		ExpiresAt: &expiresAt,
 		Next: fmt.Sprintf("Send the file as the body of one HTTP PUT to upload_url before expires_at, e.g. curl -sS -T %s UPLOAD_URL. "+
 			"The link works once. Its response has preview_url: send that to your person, who makes the file public from it.", name),
-	})
-
-	return rec, nil
+	}, nil
 }
 
 func (s *service) handleUploadLink(w http.ResponseWriter, r *http.Request) {

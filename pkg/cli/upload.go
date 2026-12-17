@@ -3,6 +3,7 @@ package cli
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -10,12 +11,15 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"runtime"
 	"strings"
 
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
+
+	"github.com/ethpandaops/panda/pkg/operations"
 )
 
 var (
@@ -53,13 +57,6 @@ Examples:
 	},
 }
 
-type uploadStored struct {
-	ID          string `json:"id"`
-	Name        string `json:"name"`
-	ContentType string `json:"content_type"`
-	PreviewPath string `json:"preview_path"`
-}
-
 func uploadOne(cmd *cobra.Command, arg string, single bool) error {
 	var body io.Reader
 
@@ -84,21 +81,16 @@ func uploadOne(cmd *cobra.Command, arg string, single bool) error {
 		}
 	}
 
-	query := url.Values{}
-	query.Set("name", name)
+	ctx := commandContext(cmd)
 
-	data, status, _, err := serverDo(commandContext(cmd), http.MethodPost, "/api/v1/uploads", body, query, nil)
+	link, err := call(ctx, operations.UploadsCreate, operations.UploadsCreateArgs{Name: name})
 	if err != nil {
 		return err
 	}
 
-	if status < 200 || status >= 300 {
-		return decodeAPIError(status, data)
-	}
-
-	var stored uploadStored
-	if err := json.Unmarshal(data, &stored); err != nil {
-		return fmt.Errorf("decoding response: %w", err)
+	stored, err := sendUpload(ctx, link.value, body)
+	if err != nil {
+		return err
 	}
 
 	if uploadPublic || uploadTeam {
@@ -134,6 +126,29 @@ func uploadOne(cmd *cobra.Command, arg string, single bool) error {
 	}
 
 	return nil
+}
+
+func sendUpload(ctx context.Context, link operations.Upload, body io.Reader) (operations.Upload, error) {
+	target, err := url.Parse(link.UploadURL)
+	if err != nil || link.UploadURL == "" {
+		return operations.Upload{}, fmt.Errorf("the server answered uploads.create without an upload link")
+	}
+
+	data, status, _, err := serverDo(ctx, http.MethodPut, "/upload/"+path.Base(target.Path), body, nil, nil)
+	if err != nil {
+		return operations.Upload{}, err
+	}
+
+	if status < 200 || status >= 300 {
+		return operations.Upload{}, decodeAPIError(status, data)
+	}
+
+	var stored operations.Upload
+	if err := json.Unmarshal(data, &stored); err != nil {
+		return operations.Upload{}, fmt.Errorf("decoding response: %w", err)
+	}
+
+	return stored, nil
 }
 
 func publishUpload(cmd *cobra.Command, id, visibility string) error {
@@ -245,6 +260,8 @@ func openBrowser(target string) error {
 }
 
 func init() {
+	covers(uploadCmd, operations.UploadsCreate.Definition)
+
 	rootCmd.AddCommand(uploadCmd)
 	uploadCmd.AddCommand(uploadDeleteCmd)
 	uploadDeleteCmd.Flags().BoolVarP(&uploadDelYes, "yes", "y", false,

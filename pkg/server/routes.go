@@ -53,7 +53,6 @@ func (s *service) trustedRoutes() []route {
 	routes := []route{
 		{http.MethodGet, "/health", credAnyone, http.HandlerFunc(handleHealth)},
 		{http.MethodGet, "/ready", credAnyone, http.HandlerFunc(s.handleReady)},
-		{http.MethodGet, "/api/v1/datasources", credOperator, http.HandlerFunc(s.handleAPIDatasources)},
 		{http.MethodGet, "/api/v1/proxy/auth", credOperator, http.HandlerFunc(s.handleAPIProxyAuthMetadata)},
 		{http.MethodGet, "/api/v1/infrastructure", credOperator, http.HandlerFunc(s.handleAPIInfrastructure)},
 		{http.MethodGet, "/api/v1/auth/status", credOperator, http.HandlerFunc(s.handleAuthStatus)},
@@ -65,13 +64,8 @@ func (s *service) trustedRoutes() []route {
 		{http.MethodGet, "/api/v1/search/eips", credOperator, http.HandlerFunc(s.handleAPISearchEIPs)},
 		{http.MethodGet, "/api/v1/search/consensus-specs", credOperator, http.HandlerFunc(s.handleAPISearchSpecs)},
 		{http.MethodGet, "/api/v1/search/operations", credOperator, http.HandlerFunc(s.handleAPISearchOperations)},
-		{http.MethodGet, "/api/v1/resources", credOperator, http.HandlerFunc(s.handleAPIListResources)},
-		{http.MethodGet, "/api/v1/resources/read", credOperator, http.HandlerFunc(s.handleAPIReadResource)},
 		{http.MethodPost, "/api/v1/build/trigger", credOperator, http.HandlerFunc(s.handleAPIBuildTrigger)},
 		{http.MethodPost, "/api/v1/build/status", credOperator, http.HandlerFunc(s.handleAPIBuildStatus)},
-		{http.MethodGet, "/api/v1/workflows", credOperator, http.HandlerFunc(s.handleAPIWorkflowList)},
-		{http.MethodPost, "/api/v1/workflows/dispatch", credOperator, http.HandlerFunc(s.handleAPIWorkflowDispatch)},
-		{http.MethodPost, "/api/v1/workflows/run-status", credOperator, http.HandlerFunc(s.handleAPIWorkflowRunStatus)},
 		{anyMethod, "/api/v1/operations/{operationID}", credOperator, http.HandlerFunc(s.handleAPIOperation)},
 		{anyMethod, "/sse", credOperator, sse},
 		{anyMethod, "/sse/*", credOperator, sse},
@@ -83,13 +77,11 @@ func (s *service) trustedRoutes() []route {
 
 	if !s.cfg.UploadsEnabled() {
 		return append(routes,
-			route{anyMethod, "/api/v1/uploads", credOperator, http.HandlerFunc(s.handleUploadsDisabled)},
 			route{anyMethod, "/api/v1/uploads/*", credOperator, http.HandlerFunc(s.handleUploadsDisabled)},
 		)
 	}
 
 	return append(routes,
-		route{http.MethodPost, "/api/v1/uploads", credOperator, http.HandlerFunc(s.handleUpload)},
 		route{http.MethodPost, "/api/v1/uploads/publish", credOperator, http.HandlerFunc(s.handleUploadPublish)},
 		route{http.MethodDelete, "/api/v1/uploads/published", credOperator, http.HandlerFunc(s.handleUploadDeletePublished)},
 		route{http.MethodGet, "/u/{id}", credOperator, http.HandlerFunc(s.handleUploadPreviewPage)},

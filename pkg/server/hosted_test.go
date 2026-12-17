@@ -154,12 +154,10 @@ func schemaTestService(t *testing.T, transport http.RoundTripper) *service {
 func readHostedResource(t *testing.T, svc *service, uri string) *httptest.ResponseRecorder {
 	t.Helper()
 
-	req := httptest.NewRequest(http.MethodGet, "/", nil).WithContext(connectionContext(svc))
+	media, err := svc.resourcesRead(connectionContext(svc), operations.ResourcesReadArgs{URI: uri})
 
-	rec, err := runResourceRead(svc, req, map[string]any{"uri": uri})
-	if err != nil {
-		t.Fatalf("runResourceRead(%q) error = %v", uri, err)
-	}
+	rec := httptest.NewRecorder()
+	writeOperationResult(rec, media, err)
 
 	return rec
 }

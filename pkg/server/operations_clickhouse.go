@@ -17,63 +17,9 @@ import (
 
 func (s *service) clickHouseBindings() []operations.Binding {
 	return []operations.Binding{
-		bindHandler(operations.ClickHouseListDatasources, s.handleClickHouseListDatasources),
 		operations.Bind(operations.ClickHouseQuery, s.clickHouseQuery),
 		operations.Bind(operations.ClickHouseQueryRaw, s.clickHouseQuery),
 	}
-}
-
-func (s *service) handleClickHouseListDatasources(w http.ResponseWriter, r *http.Request) {
-	view, err := s.view(r.Context())
-	if err != nil {
-		writeAPIError(w, http.StatusBadGateway, err.Error())
-		return
-	}
-
-	items := make([]listItem, 0)
-	for _, info := range view.ofType("clickhouse") {
-		item := listItem{
-			Name:        info.Name,
-			Description: info.Description,
-			URL:         info.Metadata["url"],
-			Type:        info.Type,
-		}
-
-		extra := make(map[string]any, 2)
-
-		if database := info.Metadata["database"]; database != "" {
-			extra["database"] = database
-		}
-
-		if len(info.Contents) > 0 {
-			datasets := make([]map[string]any, 0, len(info.Contents))
-			for _, b := range info.Contents {
-				d := map[string]any{"dataset": b.Dataset}
-				if len(b.Params) > 0 {
-					d["params"] = b.Params
-				}
-
-				if b.Notes != "" {
-					d["notes"] = b.Notes
-				}
-
-				datasets = append(datasets, d)
-			}
-
-			extra["datasets"] = datasets
-		}
-
-		if len(extra) > 0 {
-			item.Extra = extra
-		}
-
-		items = append(items, item)
-	}
-
-	writeOperationResponse(s.log, w, http.StatusOK, operations.Response{
-		Kind: operations.ResultKindObject,
-		Data: map[string]any{"datasources": items},
-	})
 }
 
 func (s *service) clickHouseQuery(ctx context.Context, args operations.ClickHouseQueryArgs) (operations.Media, error) {
