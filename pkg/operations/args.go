@@ -22,7 +22,8 @@ import (
 // the upstream decide the shape of the result. An expression tag names the
 // language of an argument that selects data but cannot change the shape of
 // the answer, such as promql, whose every answer is one of Prometheus's four
-// result types; only the languages in fixedShapeLanguages count.
+// result types; a language counts only on an operation that reads the
+// datasource fixedShapeLanguages names for it.
 type Arg struct {
 	Name        string   `json:"name"`
 	Type        string   `json:"type"`
@@ -34,7 +35,11 @@ type Arg struct {
 
 var freeFormNames = []string{"sql", "query", "path", "url", "uri", "endpoint", "method", "accept", "format"}
 
-var fixedShapeLanguages = []string{"promql"}
+var fixedShapeLanguages = map[string]Requirement{"promql": NeedsDatasource("prometheus")}
+
+type freeFormField struct {
+	path, language string
+}
 
 func lastWord(name string) string {
 	start := 0
@@ -51,7 +56,7 @@ func lastWord(name string) string {
 	return strings.ToLower(name[start:])
 }
 
-func freeFormFields(t reflect.Type, prefix string, seen map[reflect.Type]bool) []string {
+func freeFormFields(t reflect.Type, prefix string, seen map[reflect.Type]bool) []freeFormField {
 	for t.Kind() == reflect.Pointer || t.Kind() == reflect.Slice || t.Kind() == reflect.Array || t.Kind() == reflect.Map {
 		t = t.Elem()
 	}
@@ -62,7 +67,7 @@ func freeFormFields(t reflect.Type, prefix string, seen map[reflect.Type]bool) [
 
 	seen[t] = true
 
-	var found []string
+	var found []freeFormField
 
 	for i := range t.NumField() {
 		field := t.Field(i)
@@ -78,12 +83,13 @@ func freeFormFields(t reflect.Type, prefix string, seen map[reflect.Type]bool) [
 
 		path := prefix + name
 
-		switch kind := field.Tag.Get("passthrough"); {
+		switch kind, language := field.Tag.Get("passthrough"), field.Tag.Get("expression"); {
 		case kind != "":
-			found = append(found, fmt.Sprintf("%s (%s)", path, kind))
-		case slices.Contains(fixedShapeLanguages, field.Tag.Get("expression")):
+			found = append(found, freeFormField{path: fmt.Sprintf("%s (%s)", path, kind)})
+		case language != "":
+			found = append(found, freeFormField{path: fmt.Sprintf("%s (%s)", path, language), language: language})
 		case field.Tag.Get("enum") == "" && slices.Contains(freeFormNames, lastWord(name)):
-			found = append(found, path)
+			found = append(found, freeFormField{path: path})
 		}
 
 		found = append(found, freeFormFields(field.Type, path+".", seen)...)

@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"encoding/json"
+	"net/http"
 	"os"
 	"strings"
 	"testing"
@@ -36,12 +38,44 @@ func runCommandWithFlags(t *testing.T, format string, args ...string) (string, e
 	return runCommand(t, format, args...)
 }
 
-func TestNetworkServiceCommandsSendTheirOperationsArguments(t *testing.T) {
+func serverSampleAnswers(t *testing.T) map[string]operationAnswer {
+	t.Helper()
+
+	data, err := os.ReadFile("../server/testdata/operation_parity.json")
+	require.NoError(t, err)
+
+	var golden struct {
+		Calls map[string]struct {
+			HTTP struct {
+				Status      int    `json:"status"`
+				ContentType string `json:"content_type"`
+				Body        string `json:"body"`
+			} `json:"http"`
+		} `json:"calls"`
+	}
+	require.NoError(t, json.Unmarshal(data, &golden))
+
 	answers := map[string]operationAnswer{}
-	for _, def := range knownOperations() {
-		answers[def.ID] = operationAnswer{contentType: "application/json", body: `{}`}
+
+	for row, call := range golden.Calls {
+		body := strings.ReplaceAll(call.HTTP.Body, "{<volatile>,", `{"id":"00000000-0000-0000-0000-000000000000",`)
+
+		id, sample := strings.CutSuffix(row, " sample")
+		if sample && call.HTTP.Status == http.StatusOK && !strings.Contains(body, "<volatile>") {
+			answers[id] = operationAnswer{contentType: call.HTTP.ContentType, body: body}
+		}
 	}
 
+	return answers
+}
+
+func TestNetworkServiceCommandsSendTheirOperationsArguments(t *testing.T) {
+	answers := serverSampleAnswers(t)
+	for _, id := range []string{operations.DoraLinkAddress.ID, operations.DoraLinkBlock.ID, operations.TracoorDownloadURL.ID} {
+		answers[id] = operationAnswer{contentType: "application/json", body: `{"url":"https://example.com/link"}`}
+	}
+
+	answers[operations.TracoorListUniqueValues.ID] = operationAnswer{contentType: "application/json", body: `{"node":["n1"],"slot":["1"]}`}
 	calls := operationServer(t, answers)
 
 	for _, tc := range []struct {
@@ -118,7 +152,8 @@ func TestNetworkServiceCommandsSendTheirOperationsArguments(t *testing.T) {
 	} {
 		*calls = nil
 
-		_, _ = runCommandWithFlags(t, "json", tc.command...)
+		_, err := runCommandWithFlags(t, "json", tc.command...)
+		require.NoError(t, err, strings.Join(tc.command, " "))
 		assert.Equal(t, []recordedOperation{tc.want}, *calls, strings.Join(tc.command, " "))
 	}
 

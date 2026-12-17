@@ -140,7 +140,9 @@ func TestCBTLinkModelEscapesPathSegments(t *testing.T) {
 func TestServiceAnswersOverTheLimitAreRefused(t *testing.T) {
 	t.Parallel()
 
-	for size, want := range map[int]int{serviceMaxResponseSize: http.StatusOK, serviceMaxResponseSize + 1: http.StatusBadGateway} {
+	const limit = 16 << 20
+
+	for size, want := range map[int]int{limit: http.StatusOK, limit + 1: http.StatusBadGateway} {
 		body := `{"interval_types":{}}`
 		transport := &recordingTransport{body: strings.Repeat(" ", size-len(body)) + body, contentType: "application/json"}
 		rec := httptest.NewRecorder()
@@ -148,7 +150,13 @@ func TestServiceAnswersOverTheLimitAreRefused(t *testing.T) {
 		handled := serveAsOperator(newCBTOperationService(transport), "cbt.get_interval_types", rec, newCBTOpRequest(t, map[string]any{"network": "testnet"}))
 
 		require.True(t, handled)
-		assert.Equal(t, want, rec.Code, "an answer of %d bytes", size)
+		assert.Equal(t, want, rec.Code, "a CBT answer of %d bytes", size)
+
+		validators := string(recorded(t, "dora_validators_hoodi.json"))
+		dora, _ := recordedUpstream(t, map[string]recordedAnswer{"GET /api/v1/validators": {body: []byte(strings.Repeat(" ", size-len(validators)) + validators)}})
+
+		_, _, err := executeAsOperator(t, newDoraOperationService(dora.Client(), dora.URL), operations.DoraGetValidators.ID, map[string]any{"network": "testnet"})
+		assert.Equal(t, want, resultStatus(operations.Media{}, err), "a Dora answer of %d bytes: %v", size, err)
 	}
 }
 

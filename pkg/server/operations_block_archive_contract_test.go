@@ -144,3 +144,44 @@ func TestBlockArchiveLinkNamesTheBlockDownloadSSZFetches(t *testing.T) {
 	assert.Equal(t, archive.URL+"/hoodi/2000000/"+blockArchiveRecordedRoot+".ssz", link.DownloadURL,
 		"the download URL is the path block_archive.download_ssz fetches, with the root in lower case")
 }
+
+func TestBlockArchiveRefusesAnswersOverItsLimits(t *testing.T) {
+	t.Parallel()
+
+	const listLimit, blockLimit = 1 << 20, 50 << 20
+
+	networks := `{"networks":[]}`
+
+	for _, tc := range []struct {
+		name, id string
+		size     int
+		args     map[string]any
+		want     int
+	}{
+		{"networks at the limit", operations.BlockArchiveListNetworks.ID, listLimit, map[string]any{}, http.StatusOK},
+		{"networks over the limit", operations.BlockArchiveListNetworks.ID, listLimit + 1, map[string]any{}, http.StatusBadGateway},
+		{"block at the limit", operations.BlockArchiveDownloadSSZ.ID, blockLimit, map[string]any{"network": "hoodi", "slot": 2000000, "block_root": blockArchiveRecordedRoot}, http.StatusOK},
+		{"block over the limit", operations.BlockArchiveDownloadSSZ.ID, blockLimit + 1, map[string]any{"network": "hoodi", "slot": 2000000, "block_root": blockArchiveRecordedRoot}, http.StatusBadGateway},
+	} {
+		archive := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/api/v1/networks" && tc.id == operations.BlockArchiveListNetworks.ID {
+				_, _ = w.Write([]byte(strings.Repeat(" ", tc.size-len(networks)) + networks))
+
+				return
+			}
+
+			if r.URL.Path == "/api/v1/networks" {
+				_, _ = w.Write([]byte(`{"networks":[{"name":"hoodi","polling":true}]}`))
+
+				return
+			}
+
+			_, _ = w.Write(make([]byte, tc.size))
+		}))
+
+		_, _, err := executeAsOperator(t, blockArchiveService(t, archive), tc.id, tc.args)
+		archive.Close()
+
+		assert.Equal(t, tc.want, resultStatus(operations.Media{}, err), "%s: %v", tc.name, err)
+	}
+}

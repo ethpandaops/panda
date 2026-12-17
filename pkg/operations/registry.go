@@ -141,7 +141,7 @@ type Binding struct {
 
 	args      []Arg
 	argsErr   error
-	freeForm  []string
+	freeForm  []freeFormField
 	resultFor reflect.Type
 	run       func(ctx context.Context, body Body) (Media, error)
 }
@@ -297,6 +297,10 @@ func NewRegistry(declared []Definition, bindings []Binding) (*Registry, error) {
 		}
 
 		errs = append(errs, b.passthroughErrors()...)
+
+		if untypedResult(b.resultFor) {
+			errs = append(errs, fmt.Errorf("%w: %s returns %s, which holds any answer; give it a type, or return Media", ErrInvalidDefinition, b.ID, b.resultFor))
+		}
 		bound[b.ID] = b
 	}
 
@@ -321,11 +325,28 @@ func (b Binding) passthroughErrors() []error {
 	errs := make([]error, 0, len(b.freeForm))
 
 	for _, field := range b.freeForm {
-		errs = append(errs, fmt.Errorf("%w: %s passes %s through to the upstream but returns %s; return Media, constrain it with an enum, or tag the expression language whose answers it cannot reshape",
-			ErrInvalidDefinition, b.ID, field, b.resultFor))
+		if needs, ok := fixedShapeLanguages[field.language]; ok && needs == b.Needs {
+			continue
+		}
+
+		errs = append(errs, fmt.Errorf("%w: %s passes %s through to the upstream but returns %s; return Media, constrain it with an enum, or tag the expression language whose answers it cannot reshape on an operation that reads its datasource",
+			ErrInvalidDefinition, b.ID, field.path, b.resultFor))
 	}
 
 	return errs
+}
+
+func untypedResult(t reflect.Type) bool {
+	switch {
+	case t == reflect.TypeFor[json.RawMessage](), t.Kind() == reflect.Interface:
+		return true
+	case t.Kind() == reflect.Slice:
+		return t.Elem().Kind() == reflect.Uint8 || untypedResult(t.Elem())
+	case t.Kind() == reflect.Map:
+		return untypedResult(t.Elem())
+	}
+
+	return false
 }
 
 // Definitions returns every registered operation, sorted by id.
