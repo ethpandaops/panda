@@ -1,0 +1,1 @@
+{"interval_types":{"block":[{"name":"Block number"}],"entity":[{"name":"Validator index"}],"slot":[{"name":"Slot","expression":"math.floor((value - 1606824023) / 12)"},{"name":"Datetime","expression":"value * 1000","format":"datetime"},{"name":"Timestamp"}]}}
