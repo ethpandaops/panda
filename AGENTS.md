@@ -145,7 +145,9 @@ MCP tools are exactly these three in every mode, with the same names, schemas, a
 - `query` — run a read operation from the catalog
 - `trigger` — run an operation with side effects, such as starting a workflow
 
-Do not add MCP tools. A new operation is an exported `Definition` in `pkg/operations/operations.go` with its effect (`Read`, or `Trigger` when it has side effects), the resource a hosted connection needs (a datasource type, Ethereum nodes, a workflow, or a feature such as `faucet` or `uploads`), `Agent` when agents may use it and `Operator` when only the person running the server may; the server binds it exactly once in its module's bindings (`pkg/server/operations_*.go`), and the registry refuses to start on a missing, duplicate or orphan binding. An agent capability is also a `catalogEntry` in `pkg/server/catalog.go` with its arguments; agents find it with `search` and run it with `query` or `trigger`. `/api/v1/operations/{id}` runs a `Trigger` only on POST. Devnet service operations (`spamoor.*`, `assertoor.*`, `upgradoor.*`) are generated from the API specs in `specs/` (see `specs/README.md`), not written by hand. Deleting published uploads stays in the `panda` CLI, where it is confirmed interactively.
+Do not add MCP tools. A new operation is an exported `Definition` in `pkg/operations/operations.go` with its effect (`Read`, or `Trigger` when it has side effects), the resource a hosted connection needs (a datasource type, Ethereum nodes, a workflow, or a feature such as `faucet` or `uploads`), `Agent` when agents may use it and `Operator` when only the person running the server may; the server binds it exactly once in its module's bindings (`pkg/server/operations_*.go`), and the registry refuses to start on a missing, duplicate or orphan binding. An agent capability is also an entry in `pkg/server/catalog.go`; agents find it with `search` and run it with `query` or `trigger`.
+
+A typed operation, `Operation[A, R]`, takes its arguments from the tags of `A` (`json`, `required`, `description`, `enum`, `pattern`, `passthrough`), which search, validation and `typedEntry` all read. Its executor is `func(ctx, A) (R, error)` and never writes an HTTP response: the transports encode `R` (HTTP returns JSON or passes `Media` through; MCP returns the same JSON, text `Media` as text, refuses binary, and pages or refuses whole values over 60 KB; the CLI's `--json` prints the result). Only `Media` carries raw bytes, and the registry refuses a typed operation with a free-form argument (`sql`, `path`, `method`, `accept`, or a `passthrough` tag) unless it returns `Media` or narrows the argument with an enum. Each typed operation has a contract test that decodes a recorded upstream answer (`testdata/contracts`). Its CLI command references it by value: `adapt` for one operation, `call` and `covers` for a recipe over several, or `Skip` with a reason; `TestEveryOperationHasACommandOrASkip` fails for an operation with none, and `pendingCLICoverage` lists the operations not moved yet, which only shrinks. `/api/v1/operations/{id}` runs a `Trigger` only on POST. Devnet service operations (`spamoor.*`, `assertoor.*`, `upgradoor.*`) are generated from the API specs in `specs/` (see `specs/README.md`), not written by hand. Deleting published uploads stays in the `panda` CLI, where it is confirmed interactively.
 
 Who an agent acts for depends on the mode:
 - local (no `hosted:` config): the person running the server. Read and trigger are allowed, `trigger` is always listed, nothing is recorded, and operations run with the server's own proxy credentials. The local server also serves MCP resources.
@@ -175,10 +177,11 @@ CLI commands and groups include:
 - `kubectl` (runs the kubectl on `PATH` when it is 1.31 or newer, else downloads a pinned, SHA-256-checked kubectl into the cache; see `docs/kube.md`)
 - `networks`
 - `prometheus`
+- `query`, `trigger` (`panda query <operation> '<args as JSON>'` runs any read operation and `panda trigger` any trigger, as the MCP tools do)
 - `read`
 - `resources`
 - `schema`
-- `search`
+- `search` (`search operations` searches operations as the MCP `search` tool does; `search <query>` includes them)
 - `server`
 - `ssh` (SSH certificates: `ssh HOST.DOMAIN` gets a short-lived certificate for that host from the step-ca SSH CA in the access list and connects through its pinned jump host with panda's own SSH client (`golang.org/x/crypto/ssh`), so it needs no OpenSSH; `ssh cert` only gets the certificate; `ssh setup` writes an ssh config so plain ssh does the same; see `docs/ssh.md`)
 - `tracoor`

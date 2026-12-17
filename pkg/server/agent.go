@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -22,6 +21,7 @@ import (
 	"github.com/ethpandaops/panda/pkg/operations"
 	"github.com/ethpandaops/panda/pkg/resource"
 	"github.com/ethpandaops/panda/pkg/searchsvc"
+	"github.com/ethpandaops/panda/pkg/serverapi"
 )
 
 const (
@@ -90,40 +90,6 @@ func runResourceRead(s *service, r *http.Request, args map[string]any) (*httptes
 	return rec, nil
 }
 
-func (s *service) runCatalogOperation(ctx context.Context, op catalogOperation, args map[string]any) (int, []byte, error) {
-	if args == nil {
-		args = map[string]any{}
-	}
-
-	body, err := json.Marshal(operations.Request{Args: args})
-	if err != nil {
-		return 0, nil, err
-	}
-
-	media, err := s.execute(ctx, op.ID, body)
-
-	var failed *operations.Error
-	if errors.As(err, &failed) {
-		return failed.Status, failed.Body, nil
-	}
-
-	if err != nil {
-		return 0, nil, err
-	}
-
-	data, err := io.ReadAll(media.Body)
-	if err != nil {
-		return 0, nil, err
-	}
-
-	status := media.Status
-	if status == 0 {
-		status = http.StatusOK
-	}
-
-	return status, data, nil
-}
-
 func (a *authority) narrowed(op catalogOperation) catalogOperation {
 	if a.kind != principalConnection {
 		return op
@@ -178,43 +144,50 @@ func recordedOperation(id string) string {
 	return unknownOperation
 }
 
-func (s *service) callOperation(ctx context.Context, auth *authority, id string, args map[string]any, trigger bool) (status int, result string, err error) {
+func (s *service) callOperation(ctx context.Context, id string, args map[string]any, trigger bool) (operations.Media, error) {
 	op, found := catalogOperationByID(id)
-
-	defer func() { auth.recordCall(ctx, recordedOperation(id), status) }()
 
 	switch {
 	case !found:
-		return http.StatusNotFound, "", fmt.Errorf("unknown operation %q; use search to find operations", id)
+		return operations.Media{}, operations.NewError(http.StatusNotFound, fmt.Sprintf("unknown operation %q; use search to find operations", id))
 	case op.trigger() != trigger && trigger:
-		return http.StatusBadRequest, "", fmt.Errorf("%s has no side effects; use the query tool", id)
+		return operations.Media{}, operations.NewError(http.StatusBadRequest, id+" has no side effects; use the query tool")
 	case op.trigger() != trigger:
-		return http.StatusBadRequest, "", fmt.Errorf("%s has side effects; use the trigger tool", id)
+		return operations.Media{}, operations.NewError(http.StatusBadRequest, id+" has side effects; use the trigger tool")
 	}
 
-	code, data, err := s.runCatalogOperation(ctx, op, args)
+	if args == nil {
+		args = map[string]any{}
+	}
+
+	body, err := json.Marshal(operations.Request{Args: args})
 	if err != nil {
-		return http.StatusBadGateway, "", err
+		return operations.Media{}, operations.NewError(http.StatusBadRequest, err.Error())
 	}
 
-	body := string(data)
-	if len(body) > agentResultLimit {
-		body = body[:agentResultLimit] + fmt.Sprintf("\n\n[truncated: the result was %d bytes; narrow the query or add LIMIT]", len(data))
+	media, err := s.execute(ctx, id, body)
+
+	var failed *operations.Error
+	if err != nil && !errors.As(err, &failed) {
+		return operations.Media{}, operations.NewError(http.StatusBadGateway, err.Error())
 	}
 
-	if code >= 400 {
-		var apiErr struct {
-			Error string `json:"error"`
-		}
+	return media, err
+}
 
-		if json.Unmarshal(data, &apiErr) == nil && apiErr.Error != "" {
-			body = apiErr.Error
-		}
+func resultStatus(media operations.Media, err error) int {
+	var failed *operations.Error
 
-		return code, "", fmt.Errorf("%s", strings.TrimSpace(body))
+	switch {
+	case errors.As(err, &failed):
+		return failed.Status
+	case err != nil:
+		return http.StatusInternalServerError
+	case media.Status == 0:
+		return http.StatusOK
+	default:
+		return media.Status
 	}
-
-	return code, body, nil
 }
 
 type agentSearchRequest struct {
@@ -279,6 +252,29 @@ func (s *service) agentSearch(caller *authority, req agentSearchRequest) (agentS
 	}
 
 	return result, nil
+}
+
+func (s *service) handleAPISearchOperations(w http.ResponseWriter, r *http.Request) {
+	caller, ok := authorityFrom(r.Context())
+	if !ok {
+		writeAPIError(w, http.StatusUnauthorized, errNoAuthority.Error())
+
+		return
+	}
+
+	query := strings.TrimSpace(r.URL.Query().Get("query"))
+
+	found := namedOperations(caller, query)
+	if len(found) == 0 {
+		found = s.searchOperations(caller, query)
+	}
+
+	response := serverapi.SearchOperationsResponse{Query: query, Operations: make([]serverapi.SearchOperation, 0, len(found))}
+	for _, op := range found {
+		response.Operations = append(response.Operations, serverapi.SearchOperation{ID: op.ID, Summary: op.Summary, Args: op.Args, Tool: op.Tool})
+	}
+
+	writeJSON(w, http.StatusOK, response)
 }
 
 type operationSimilarity interface {
@@ -510,12 +506,13 @@ func (s *service) newAgentMCPServer(opts ...mcpserver.ServerOption) *mcpserver.M
 				return mcp.NewToolResultError(err.Error()), nil
 			}
 
-			_, body, err := s.callOperation(ctx, caller, req.GetString("operation", ""), args, trigger)
-			if err != nil {
-				return mcp.NewToolResultError(err.Error()), nil
-			}
+			id := req.GetString("operation", "")
+			media, err := s.callOperation(ctx, id, args, trigger)
 
-			return mcp.NewToolResultText(body), nil
+			result, status := agentResult(id, trigger, media, err)
+			caller.recordCall(ctx, recordedOperation(id), status)
+
+			return result, nil
 		}))
 	}
 

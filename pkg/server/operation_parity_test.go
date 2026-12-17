@@ -91,8 +91,13 @@ func (u *parityUpstream) RoundTrip(req *http.Request) (*http.Response, error) {
 
 	header := http.Header{"Content-Type": []string{"application/json"}, "Set-Cookie": []string{"upstream=1"}, "X-Upstream": []string{"1"}}
 	payload := fmt.Sprintf(`{"jsonrpc":"2.0","id":1,"result":"0x10","status":"OK","data":{"echo":%q}}`, req.Method+" "+req.URL.Path)
-	if strings.HasPrefix(req.URL.Path, "/devnet/token/") {
+	switch {
+	case strings.HasPrefix(req.URL.Path, "/devnet/token/"):
 		payload = `{"token":"eyJ.parity.jwt","user":"alice@example.com","expires_at":"2099-01-01T00:00:00Z"}`
+	case strings.HasPrefix(req.URL.Path, "/api/v1/validator/"):
+		payload = `{"status":"OK","data":{"validatorindex":1,"pubkey":"0x` + strings.Repeat("ab", 48) + `","status":"active_ongoing","balance":32000000000,"effectivebalance":32000000000,"exitepoch":18446744073709551615}}`
+	case strings.HasSuffix(req.URL.Path, "/api/spammers"):
+		payload = `[{"id":1,"name":"parity","scenario":"eoatx","status":1,"created_at":"2026-01-01T00:00:00Z","is_group":false,"group_id":0}]`
 	}
 
 	return &http.Response{StatusCode: http.StatusOK, Header: header, Body: io.NopCloser(strings.NewReader(payload)), Request: req}, nil
@@ -222,7 +227,6 @@ var parityFixedArgs = map[string]any{
 
 var parityUncataloguedArgs = map[string]map[string]any{
 	"benchmarkoor.list_datasources": {},
-	"block_archive.download_ssz":    {"network": "testnet", "slot": 1, "block_root": "0x" + strings.Repeat("ab", 32)},
 	"block_archive.get_base_url":    {},
 	"clickhouse.list_datasources":   {},
 	"clickhouse.query_raw":          {"datasource": "xatu", "sql": "SELECT 1"},

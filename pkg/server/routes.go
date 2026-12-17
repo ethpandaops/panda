@@ -64,6 +64,7 @@ func (s *service) trustedRoutes() []route {
 		{http.MethodGet, "/api/v1/search/runbooks", credOperator, http.HandlerFunc(s.handleAPISearchRunbooks)},
 		{http.MethodGet, "/api/v1/search/eips", credOperator, http.HandlerFunc(s.handleAPISearchEIPs)},
 		{http.MethodGet, "/api/v1/search/consensus-specs", credOperator, http.HandlerFunc(s.handleAPISearchSpecs)},
+		{http.MethodGet, "/api/v1/search/operations", credOperator, http.HandlerFunc(s.handleAPISearchOperations)},
 		{http.MethodGet, "/api/v1/resources", credOperator, http.HandlerFunc(s.handleAPIListResources)},
 		{http.MethodGet, "/api/v1/resources/read", credOperator, http.HandlerFunc(s.handleAPIReadResource)},
 		{http.MethodPost, "/api/v1/build/trigger", credOperator, http.HandlerFunc(s.handleAPIBuildTrigger)},

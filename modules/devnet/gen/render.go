@@ -35,6 +35,14 @@ func writeGoFiles(outDir, specsDir string, services []service) error {
 		list.WriteString(varName(svc.Name) + ", ")
 	}
 
+	list.WriteString("}\n\nvar typedOperations = map[string]typedOperation{\n")
+
+	for _, svc := range services {
+		for _, op := range svc.typed {
+			fmt.Fprintf(&list, "%q: typed(%s),\n", op.spec.ID, op.value)
+		}
+	}
+
 	list.WriteString("}\n")
 
 	if err := writeGo(filepath.Join(outDir, "services"+generatedSuffix), list.String()); err != nil {
@@ -83,7 +91,13 @@ func varName(service string) string {
 func serviceSource(svc service, specsDir string) string {
 	var b strings.Builder
 
-	fmt.Fprintf(&b, "%s\n\npackage devnet\n\nimport \"github.com/ethpandaops/panda/modules/devnet/serviceapi\"\n\n", header(filepath.Join(specsDir, svc.spec)))
+	fmt.Fprintf(&b, "%s\n\npackage devnet\n\n", header(filepath.Join(specsDir, svc.spec)))
+
+	if len(svc.typed) > 0 {
+		b.WriteString("import (\n\"github.com/ethpandaops/panda/modules/devnet/serviceapi\"\n\"github.com/ethpandaops/panda/pkg/operations\"\n)\n\n")
+	} else {
+		b.WriteString("import \"github.com/ethpandaops/panda/modules/devnet/serviceapi\"\n\n")
+	}
 	fmt.Fprintf(&b, "var %s = serviceapi.Service{\nName: %q,\nTitle: %q,\nOperations: []serviceapi.Operation{\n", varName(svc.Name), svc.Name, svc.Title)
 
 	for _, op := range svc.Operations {
@@ -136,6 +150,24 @@ func serviceSource(svc service, specsDir string) string {
 	}
 
 	b.WriteString("},\n}\n")
+	b.WriteString(typedSource(svc))
+
+	return b.String()
+}
+
+func typedSource(svc service) string {
+	var b strings.Builder
+
+	for _, name := range svc.types.order {
+		fmt.Fprintf(&b, "\ntype %s %s\n", name, svc.types.decls[name])
+	}
+
+	for _, op := range svc.typed {
+		fmt.Fprintf(&b, "\nvar %s = &operations.Operation[%s, %s]{Definition: operations.Definition{\n", op.value, op.args, op.result)
+		field(&b, "ID", op.spec.ID)
+		field(&b, "Summary", serviceapi.Summary(svc.Service, op.spec))
+		fmt.Fprintf(&b, "Effect: %s,\nNeeds: operations.NeedsFeature(%q),\nAgent: true,\n}}\n", op.effect, op.grant)
+	}
 
 	return b.String()
 }

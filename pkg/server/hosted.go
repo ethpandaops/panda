@@ -2,7 +2,6 @@ package server
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -92,26 +91,16 @@ func (s *service) handleHostedOperation(w http.ResponseWriter, r *http.Request) 
 	}
 
 	op, found := catalogOperationByID(id)
+	media, err := s.callOperation(r.Context(), id, req.Args, found && op.trigger())
 
-	status, body, err := s.callOperation(r.Context(), caller, id, req.Args, found && op.trigger())
-	if err != nil {
-		if status == http.StatusForbidden {
-			w.Header().Set("WWW-Authenticate", `Bearer error="insufficient_scope"`)
-		}
+	status := resultStatus(media, err)
+	caller.recordCall(r.Context(), recordedOperation(id), status)
 
-		writeAPIError(w, status, err.Error())
-
-		return
+	if status == http.StatusForbidden {
+		w.Header().Set("WWW-Authenticate", `Bearer error="insufficient_scope"`)
 	}
 
-	contentType := "application/json"
-	if !json.Valid([]byte(body)) {
-		contentType = "text/plain; charset=utf-8"
-	}
-
-	w.Header().Set("Content-Type", contentType)
-	w.WriteHeader(status)
-	_, _ = w.Write([]byte(body))
+	writeOperationResult(w, media, err)
 }
 
 func limitRequestBody(limit int64) func(http.Handler) http.Handler {

@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/ethpandaops/panda/pkg/access"
+	"github.com/ethpandaops/panda/pkg/operations"
 	"github.com/ethpandaops/panda/pkg/types"
 )
 
@@ -264,4 +265,19 @@ type WorkflowRunStatusResponse struct {
 	Status     string `json:"status"`
 	Conclusion string `json:"conclusion"`
 	HTMLURL    string `json:"html_url"`
+}
+
+// SearchOperationsResponse lists the operations a search matched, as the MCP
+// search tool returns them: by id, with their arguments when the query names
+// them, and the tool that runs each, query or trigger.
+type SearchOperationsResponse struct {
+	Query      string            `json:"query"`
+	Operations []SearchOperation `json:"operations"`
+}
+
+type SearchOperation struct {
+	ID      string           `json:"id"`
+	Summary string           `json:"summary"`
+	Args    []operations.Arg `json:"args,omitempty"`
+	Tool    string           `json:"tool"`
 }

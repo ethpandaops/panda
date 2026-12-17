@@ -9,6 +9,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/ethpandaops/panda/pkg/operations"
 	"github.com/ethpandaops/panda/pkg/serverapi"
 )
 
@@ -42,8 +43,12 @@ patterns without unrelated protocol results. When called with a query and no
 subcommand, this command searches all indices at once and prints compact
 summaries for non-example results.
 
+Operations, the calls panda runs, are searched the same way an agent searches
+them over MCP: 'panda search operations "<topic>"'.
+
 Examples:
   panda search examples "attestation participation"
+  panda search operations "validator balance"
   panda search runbooks "finality delay"
   panda search "eip-4844"
   panda search eips "account abstraction"
@@ -73,6 +78,23 @@ var searchEIPsCmd = &cobra.Command{
 	RunE:  runSearchEIPs,
 }
 
+var searchOperationsCmd = &cobra.Command{
+	Use:   "operations [query...]",
+	Short: "Search operations, as the MCP search tool does; name operation ids for their arguments",
+	Long: `Search the operations panda runs, the same list an agent searches with the
+MCP search tool. Name one or more operation ids to get their arguments, and
+leave the query empty to list every operation.
+
+Each operation shows the command that runs it and the MCP call an agent makes.
+
+Examples:
+  panda search operations "validator balance"
+  panda search operations dora.get_validator
+  panda search operations`,
+	Args: cobra.ArbitraryArgs,
+	RunE: runSearchOperations,
+}
+
 var searchSpecsCmd = &cobra.Command{
 	Use:     "consensus-specs <query...>",
 	Aliases: []string{"specs"},
@@ -87,6 +109,9 @@ func init() {
 	searchCmd.AddCommand(searchRunbooksCmd)
 	searchCmd.AddCommand(searchEIPsCmd)
 	searchCmd.AddCommand(searchSpecsCmd)
+	searchCmd.AddCommand(searchOperationsCmd)
+
+	searchOperationsCmd.ValidArgsFunction = noCompletions
 
 	searchCmd.Flags().IntVar(&searchAllLimit, "limit", 3, "Max results per index (default: 3)")
 	searchCmd.ValidArgsFunction = noCompletions
@@ -150,15 +175,22 @@ func runSearchAll(cmd *cobra.Command, args []string) error {
 		runbooksResp *serverapi.SearchRunbooksResponse
 		eipsResp     *serverapi.SearchEIPsResponse
 		specsResp    *serverapi.SearchSpecsResponse
+		opsResp      *serverapi.SearchOperationsResponse
 		examplesErr  error
 		runbooksErr  error
 		eipsErr      error
 		specsErr     error
+		opsErr       error
 	)
 
 	var wg sync.WaitGroup
 
-	wg.Add(4)
+	wg.Add(5)
+
+	go func() {
+		defer wg.Done()
+		opsResp, opsErr = searchOperations(ctx, query)
+	}()
 
 	go func() {
 		defer wg.Done()
@@ -199,16 +231,27 @@ func runSearchAll(cmd *cobra.Command, args []string) error {
 			return fmt.Errorf("searching specs: %w", specsErr)
 		}
 
+		if opsErr != nil {
+			return fmt.Errorf("searching operations: %w", opsErr)
+		}
+
 		return printJSON(map[string]any{
-			"query":    query,
-			"examples": examplesResp,
-			"runbooks": compactRunbookResponse(runbooksResp),
-			"eips":     eipsResp,
-			"specs":    specsResp,
+			"query":      query,
+			"operations": opsResp.Operations[:min(len(opsResp.Operations), searchAllLimit)],
+			"examples":   examplesResp,
+			"runbooks":   compactRunbookResponse(runbooksResp),
+			"eips":       eipsResp,
+			"specs":      specsResp,
 		})
 	}
 
 	sections := 0
+
+	if opsErr == nil && len(opsResp.Operations) > 0 {
+		sections++
+		fmt.Printf("=== Operations (%d) ===\n\n", len(opsResp.Operations))
+		printOperationResults(opsResp.Operations[:min(len(opsResp.Operations), searchAllLimit)])
+	}
 
 	if examplesErr == nil && len(examplesResp.Results) > 0 {
 		if sections > 0 {
@@ -274,12 +317,70 @@ func runSearchAll(cmd *cobra.Command, args []string) error {
 		errs = append(errs, fmt.Sprintf("specs: %v", specsErr))
 	}
 
+	if opsErr != nil {
+		errs = append(errs, fmt.Sprintf("operations: %v", opsErr))
+	}
+
 	if len(errs) > 0 {
 		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "\nWarning: some searches failed: %s\n",
 			strings.Join(errs, "; "))
 	}
 
 	return nil
+}
+
+func runSearchOperations(cmd *cobra.Command, args []string) error {
+	response, err := searchOperations(commandContext(cmd), strings.Join(args, " "))
+	if err != nil {
+		return err
+	}
+
+	if isJSON() {
+		return printJSON(response)
+	}
+
+	if len(response.Operations) == 0 {
+		fmt.Println("No matching operations found.")
+
+		return nil
+	}
+
+	printOperationResults(response.Operations)
+
+	return nil
+}
+
+func printOperationResults(ops []serverapi.SearchOperation) {
+	for i, op := range ops {
+		if i > 0 {
+			fmt.Println("---")
+		}
+
+		fmt.Printf("%s (%s)\n  %s\n", op.ID, op.Tool, op.Summary)
+
+		for _, arg := range op.Args {
+			required := ""
+			if arg.Required {
+				required = ", required"
+			}
+
+			fmt.Printf("    %s (%s%s): %s\n", arg.Name, arg.Type, required, arg.Description)
+		}
+
+		def, known := knownOperation(op.ID)
+		if !known {
+			def = operations.Definition{ID: op.ID, Effect: operations.Read}
+			if op.Tool == "trigger" {
+				def.Effect = operations.Trigger
+			}
+		}
+
+		fmt.Printf("  CLI: %s\n", operationUsage(def, op.Args))
+		fmt.Printf("  MCP: %s {\"operation\": %q, \"args\": {...}}\n", op.Tool, op.ID)
+	}
+
+	fmt.Println()
+	fmt.Println("Arguments of an operation: panda search operations <id>")
 }
 
 func runSearchExamples(cmd *cobra.Command, args []string) error {
@@ -531,6 +632,15 @@ func printSpecResults(response *serverapi.SearchSpecsResponse) {
 		fmt.Printf("  Read full content: panda read %s\n", result.Ref)
 		fmt.Printf("  %s\n", result.URL)
 	}
+}
+
+func searchOperations(ctx context.Context, queryText string) (*serverapi.SearchOperationsResponse, error) {
+	var response serverapi.SearchOperationsResponse
+	if err := serverGetJSON(ctx, "/api/v1/search/operations", url.Values{"query": []string{queryText}}, &response); err != nil {
+		return nil, err
+	}
+
+	return &response, nil
 }
 
 func searchExamples(ctx context.Context, queryText, category, dataset string, limit int) (*serverapi.SearchExamplesResponse, error) {

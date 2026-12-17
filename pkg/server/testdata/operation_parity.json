@@ -252,6 +252,7 @@
   "GET /api/v1/search/consensus-specs",
   "GET /api/v1/search/eips",
   "GET /api/v1/search/examples",
+  "GET /api/v1/search/operations",
   "GET /api/v1/search/runbooks",
   "GET /api/v1/workflows",
   "GET /health",
@@ -3535,22 +3536,22 @@
     "error": true,
     "body": "",
     "usage": [
-     "unknown failed=true denied=false"
+     "block_archive.download_ssz failed=true denied=false"
     ]
    },
    "agent_none": {
     "error": true,
     "body": "",
     "usage": [
-     "unknown failed=true denied=false"
+     "block_archive.download_ssz failed=true denied=false"
     ]
    },
    "hosted_http": {
-    "status": 404,
+    "status": 400,
     "content_type": "application/json",
     "body": "",
     "usage": [
-     "unknown failed=true denied=false"
+     "block_archive.download_ssz failed=true denied=false"
     ]
    }
   },
@@ -3565,28 +3566,40 @@
    },
    "mcp": {
     "error": true,
-    "body": ""
+    "body": "",
+    "upstream": [
+     "GET block-archiver.analytics.production.platform.ethpandaops.io/testnet/1/0xabababababababababababababababababababababababababababababababab.ssz? auth=\"\" delegation=\"\" datasource=\"\" body=\"\""
+    ]
    },
    "agent_all": {
     "error": true,
     "body": "",
+    "upstream": [
+     "GET block-archiver.analytics.production.platform.ethpandaops.io/testnet/1/0xabababababababababababababababababababababababababababababababab.ssz? auth=\"\" delegation=\"\" datasource=\"\" body=\"\""
+    ],
     "usage": [
-     "unknown failed=true denied=false"
+     "block_archive.download_ssz failed=true denied=false"
     ]
    },
    "agent_none": {
     "error": true,
     "body": "",
+    "upstream": [
+     "GET block-archiver.analytics.production.platform.ethpandaops.io/testnet/1/0xabababababababababababababababababababababababababababababababab.ssz? auth=\"\" delegation=\"\" datasource=\"\" body=\"\""
+    ],
     "usage": [
-     "unknown failed=true denied=false"
+     "block_archive.download_ssz failed=true denied=false"
     ]
    },
    "hosted_http": {
-    "status": 404,
-    "content_type": "application/json",
-    "body": "",
+    "status": 200,
+    "content_type": "application/octet-stream",
+    "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /testnet/1/0xabababababababababababababababababababababababababababababababab.ssz\"}}",
+    "upstream": [
+     "GET block-archiver.analytics.production.platform.ethpandaops.io/testnet/1/0xabababababababababababababababababababababababababababababababab.ssz? auth=\"\" delegation=\"\" datasource=\"\" body=\"\""
+    ],
     "usage": [
-     "unknown failed=true denied=false"
+     "block_archive.download_ssz failed=false denied=false"
     ]
    }
   },
@@ -5611,19 +5624,19 @@
    "http": {
     "status": 200,
     "content_type": "application/json",
-    "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /api/v1/validator/1\"}}",
+    "body": "{\"validatorindex\":1,\"pubkey\":\"0xabababababababababababababababababababababababababababababababababababababababababababababababab\",\"name\":\"\",\"status\":\"active_ongoing\",\"isonline\":false,\"slashed\":false,\"balance\":32000000000,\"effectivebalance\":32000000000,\"activationeligibilityepoch\":0,\"activationepoch\":0,\"exitepoch\":18446744073709551615,\"withdrawableepoch\":0,\"withdrawalcredentials\":\"\"}",
     "upstream": [
      "GET dora.testnet.example/api/v1/validator/1? auth=\"\" delegation=\"\" datasource=\"\" body=\"\""
     ]
    },
    "mcp": {
-    "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /api/v1/validator/1\"}}",
+    "body": "{\"validatorindex\":1,\"pubkey\":\"0xabababababababababababababababababababababababababababababababababababababababababababababababab\",\"name\":\"\",\"status\":\"active_ongoing\",\"isonline\":false,\"slashed\":false,\"balance\":32000000000,\"effectivebalance\":32000000000,\"activationeligibilityepoch\":0,\"activationepoch\":0,\"exitepoch\":18446744073709551615,\"withdrawableepoch\":0,\"withdrawalcredentials\":\"\"}",
     "upstream": [
      "GET dora.testnet.example/api/v1/validator/1? auth=\"\" delegation=\"\" datasource=\"\" body=\"\""
     ]
    },
    "agent_all": {
-    "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /api/v1/validator/1\"}}",
+    "body": "{\"validatorindex\":1,\"pubkey\":\"0xabababababababababababababababababababababababababababababababababababababababababababababababab\",\"name\":\"\",\"status\":\"active_ongoing\",\"isonline\":false,\"slashed\":false,\"balance\":32000000000,\"effectivebalance\":32000000000,\"activationeligibilityepoch\":0,\"activationepoch\":0,\"exitepoch\":18446744073709551615,\"withdrawableepoch\":0,\"withdrawalcredentials\":\"\"}",
     "upstream": [
      "GET dora.testnet.example/api/v1/validator/1? auth=\"\" delegation=\"\" datasource=\"\" body=\"\""
     ],
@@ -5632,7 +5645,7 @@
     ]
    },
    "agent_none": {
-    "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /api/v1/validator/1\"}}",
+    "body": "{\"validatorindex\":1,\"pubkey\":\"0xabababababababababababababababababababababababababababababababababababababababababababababababab\",\"name\":\"\",\"status\":\"active_ongoing\",\"isonline\":false,\"slashed\":false,\"balance\":32000000000,\"effectivebalance\":32000000000,\"activationeligibilityepoch\":0,\"activationepoch\":0,\"exitepoch\":18446744073709551615,\"withdrawableepoch\":0,\"withdrawalcredentials\":\"\"}",
     "upstream": [
      "GET dora.testnet.example/api/v1/validator/1? auth=\"\" delegation=\"\" datasource=\"\" body=\"\""
     ],
@@ -5643,7 +5656,7 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
-    "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /api/v1/validator/1\"}}",
+    "body": "{\"validatorindex\":1,\"pubkey\":\"0xabababababababababababababababababababababababababababababababababababababababababababababababab\",\"name\":\"\",\"status\":\"active_ongoing\",\"isonline\":false,\"slashed\":false,\"balance\":32000000000,\"effectivebalance\":32000000000,\"activationeligibilityepoch\":0,\"activationepoch\":0,\"exitepoch\":18446744073709551615,\"withdrawableepoch\":0,\"withdrawalcredentials\":\"\"}",
     "upstream": [
      "GET dora.testnet.example/api/v1/validator/1? auth=\"\" delegation=\"\" datasource=\"\" body=\"\""
     ],
@@ -7731,7 +7744,7 @@
   },
   "evm.faucet_start empty": {
    "http": {
-    "status": 401,
+    "status": 400,
     "content_type": "application/json",
     "body": ""
    },
@@ -7761,7 +7774,7 @@
   },
   "evm.faucet_start sample": {
    "http": {
-    "status": 401,
+    "status": 400,
     "content_type": "application/json",
     "body": ""
    },
@@ -7791,7 +7804,7 @@
   },
   "evm.faucet_status empty": {
    "http": {
-    "status": 401,
+    "status": 400,
     "content_type": "application/json",
     "body": ""
    },
@@ -10781,19 +10794,19 @@
    "http": {
     "status": 200,
     "content_type": "application/json",
-    "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /devnet/spamoor/devnet-a/api/spammers\"}}",
+    "body": "[{\"created_at\":\"2026-01-01T00:00:00Z\",\"description\":\"\",\"group_id\":0,\"id\":1,\"is_group\":false,\"name\":\"parity\",\"scenario\":\"eoatx\",\"status\":1}]",
     "upstream": [
      "GET hosted.proxy/devnet/spamoor/devnet-a/api/spammers? auth=\"Bearer server-token\" delegation=\"\" datasource=\"spamoor\" body=\"\""
     ]
    },
    "mcp": {
-    "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /devnet/spamoor/devnet-a/api/spammers\"}}",
+    "body": "[{\"created_at\":\"2026-01-01T00:00:00Z\",\"description\":\"\",\"group_id\":0,\"id\":1,\"is_group\":false,\"name\":\"parity\",\"scenario\":\"eoatx\",\"status\":1}]",
     "upstream": [
      "GET hosted.proxy/devnet/spamoor/devnet-a/api/spammers? auth=\"Bearer server-token\" delegation=\"\" datasource=\"spamoor\" body=\"\""
     ]
    },
    "agent_all": {
-    "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /devnet/spamoor/devnet-a/api/spammers\"}}",
+    "body": "[{\"created_at\":\"2026-01-01T00:00:00Z\",\"description\":\"\",\"group_id\":0,\"id\":1,\"is_group\":false,\"name\":\"parity\",\"scenario\":\"eoatx\",\"status\":1}]",
     "upstream": [
      "GET hosted.proxy/devnet/spamoor/devnet-a/api/spammers? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"spamoor\" body=\"\""
     ],
@@ -10811,7 +10824,7 @@
    "hosted_http": {
     "status": 200,
     "content_type": "application/json",
-    "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /devnet/spamoor/devnet-a/api/spammers\"}}",
+    "body": "[{\"created_at\":\"2026-01-01T00:00:00Z\",\"description\":\"\",\"group_id\":0,\"id\":1,\"is_group\":false,\"name\":\"parity\",\"scenario\":\"eoatx\",\"status\":1}]",
     "upstream": [
      "GET hosted.proxy/devnet/spamoor/devnet-a/api/spammers? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"spamoor\" body=\"\""
     ],

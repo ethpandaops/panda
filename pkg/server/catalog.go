@@ -6,35 +6,31 @@ import (
 	"github.com/ethpandaops/panda/pkg/operations"
 )
 
-type operationArg struct {
-	Name        string   `json:"name"`
-	Type        string   `json:"type"`
-	Required    bool     `json:"required,omitempty"`
-	Description string   `json:"description,omitempty"`
-	Enum        []string `json:"enum,omitempty"`
-}
-
 type catalogOperation struct {
-	ID      string         `json:"id"`
-	Summary string         `json:"summary"`
-	Args    []operationArg `json:"args,omitempty"`
+	ID      string           `json:"id"`
+	Summary string           `json:"summary"`
+	Args    []operations.Arg `json:"args,omitempty"`
 	def     operations.Definition
 }
 
-func catalogEntry(def operations.Definition, args ...operationArg) catalogOperation {
+func catalogEntry(def operations.Definition, args ...operations.Arg) catalogOperation {
 	return catalogOperation{ID: def.ID, Summary: def.Summary, Args: args, def: def}
+}
+
+func typedEntry[A, R any](op *operations.Operation[A, R]) catalogOperation {
+	return catalogEntry(op.Definition, op.Args()...)
 }
 
 func (op catalogOperation) trigger() bool {
 	return op.def.Effect == operations.Trigger
 }
 
-func arg(name, typ, description string) operationArg {
-	return operationArg{Name: name, Type: typ, Description: description}
+func arg(name, typ, description string) operations.Arg {
+	return operations.Arg{Name: name, Type: typ, Description: description}
 }
 
-func required(name, typ, description string) operationArg {
-	return operationArg{Name: name, Type: typ, Required: true, Description: description}
+func required(name, typ, description string) operations.Arg {
+	return operations.Arg{Name: name, Type: typ, Required: true, Description: description}
 }
 
 var (
@@ -50,7 +46,7 @@ var (
 	argDoraEpoch     = required("epoch", "string", "Epoch number, as a string")
 
 	argForkyFrameID = required("frame_id", "string", "Frame id from forky.list_frames")
-	argsForkyFilter = []operationArg{
+	argsForkyFilter = []operations.Arg{
 		argNetwork,
 		arg("node", "string", "Only frames from this node name"),
 		arg("slot", "integer", "Only frames captured at this wall-clock slot"),
@@ -64,14 +60,14 @@ var (
 		arg("limit", "integer", "Maximum rows; defaults to 100"),
 	}
 
-	argTracoorArtifact = operationArg{
+	argTracoorArtifact = operations.Arg{
 		Name:        "artifact",
 		Type:        "string",
 		Required:    true,
 		Description: "Artifact type: beacon states, beacon blocks, invalid (bad) beacon blocks, invalid beacon blobs, execution block traces, invalid execution blocks",
 		Enum:        []string{"beacon_state", "beacon_block", "beacon_bad_block", "beacon_bad_blob", "execution_block_trace", "execution_bad_block"},
 	}
-	argsTracoorFilter = []operationArg{
+	argsTracoorFilter = []operations.Arg{
 		argNetwork,
 		argTracoorArtifact,
 		arg("node", "string", "Only captures from this node name"),
@@ -97,7 +93,7 @@ var (
 
 	argBenchRunID     = required("run_id", "string", "Run id from benchmarkoor.list_runs")
 	argBenchSuiteHash = required("suite_hash", "string", "Suite hash from benchmarkoor.list_suites or a run's suite_hash")
-	argsBenchQuery    = []operationArg{
+	argsBenchQuery    = []operations.Arg{
 		argDatasource,
 		arg("limit", "integer", "Maximum rows; the server defaults to 100, max 10000"),
 		arg("offset", "integer", "Rows to skip"),
@@ -115,7 +111,7 @@ var operationCatalog = slices.Concat([]catalogOperation{
 	catalogEntry(operations.DatasourcesList.Definition),
 	catalogEntry(operations.ResourcesList.Definition),
 	catalogEntry(operations.ResourcesRead.Definition, required("uri", "string", "Resource URI from resources.list")),
-	catalogEntry(operations.ClickHouseQuery.Definition, argDatasource, required("sql", "string", "SQL; filter by partition keys and add LIMIT"), arg("parameters", "object", "Query parameters, referenced as {name:Type} in the SQL")),
+	typedEntry(operations.ClickHouseQuery),
 	catalogEntry(operations.PrometheusQuery.Definition, argDatasource, required("query", "string", "PromQL"), arg("time", "string", "RFC3339 or unix time; defaults to now")),
 	catalogEntry(operations.PrometheusQueryRange.Definition, argDatasource, required("query", "string", "PromQL"), required("start", "string", "RFC3339, unix time or relative like now-1h"), required("end", "string", "RFC3339, unix time or now"), required("step", "string", "Resolution, e.g. 30s or 5m")),
 	catalogEntry(operations.PrometheusGetLabels.Definition, argDatasource),
@@ -125,7 +121,7 @@ var operationCatalog = slices.Concat([]catalogOperation{
 	catalogEntry(operations.NetworkGroup.Definition, required("group", "string", "Devnet group name from network.list's groups, e.g. fusaka")),
 	catalogEntry(operations.DoraListNetworks.Definition),
 	catalogEntry(operations.DoraGetNetworkOverview.Definition, argNetwork),
-	catalogEntry(operations.DoraGetValidator.Definition, argNetwork, argDoraValidator),
+	typedEntry(operations.DoraGetValidator),
 	catalogEntry(operations.DoraGetValidators.Definition, argNetwork, arg("limit", "integer", "Maximum validators; defaults to 100, Dora caps it at 1000"), arg("status", "string", "Comma-separated validator statuses, e.g. active_ongoing,exited_slashed (pending_initialized, pending_queued, active_ongoing, active_exiting, active_slashed, exited_unslashed, exited_slashed, withdrawal_possible, withdrawal_done)")),
 	catalogEntry(operations.DoraGetSlot.Definition, argNetwork, argDoraSlot),
 	catalogEntry(operations.DoraGetEpoch.Definition, argNetwork, argDoraEpoch),
@@ -147,7 +143,7 @@ var operationCatalog = slices.Concat([]catalogOperation{
 	catalogEntry(operations.ForkyLinkNode.Definition, argNetwork, required("node", "string", "Node name from forky.list_nodes; may contain /")),
 	catalogEntry(operations.TracoorListNetworks.Definition),
 	catalogEntry(operations.TracoorGetConfig.Definition, argNetwork),
-	catalogEntry(operations.TracoorListArtifacts.Definition, slices.Concat(argsTracoorFilter, []operationArg{arg("id", "string", "Capture id; returns just that capture"), arg("limit", "integer", "Maximum captures; defaults to 100"), arg("offset", "integer", "Captures to skip; defaults to 0"), arg("order_by", "string", "Sort order, e.g. fetched_at ASC; Tracoor defaults to fetched_at DESC")})...),
+	catalogEntry(operations.TracoorListArtifacts.Definition, slices.Concat(argsTracoorFilter, []operations.Arg{arg("id", "string", "Capture id; returns just that capture"), arg("limit", "integer", "Maximum captures; defaults to 100"), arg("offset", "integer", "Captures to skip; defaults to 0"), arg("order_by", "string", "Sort order, e.g. fetched_at ASC; Tracoor defaults to fetched_at DESC")})...),
 	catalogEntry(operations.TracoorCountArtifacts.Definition, argsTracoorFilter...),
 	catalogEntry(operations.TracoorListUniqueValues.Definition, argNetwork, argTracoorArtifact, required("fields", "array", "Field names. beacon_state: node, slot, epoch, state_root, node_version, network, beacon_implementation. beacon_block and beacon_bad_block: the same with block_root instead of state_root. beacon_bad_blob: as beacon_block plus index. execution_block_trace: node, block_hash, block_number, network, node_version, execution_implementation. execution_bad_block: as execution_block_trace plus block_extra_data")),
 	catalogEntry(operations.TracoorDownloadURL.Definition, argNetwork, argTracoorArtifact, required("id", "string", "Capture id from tracoor.list_artifacts")),
@@ -155,6 +151,7 @@ var operationCatalog = slices.Concat([]catalogOperation{
 	catalogEntry(operations.BlockArchiveListNetworks.Definition, arg("active", "boolean", "true for only networks the archiver is polling, false for only those it is not; omit for all")),
 	catalogEntry(operations.BlockArchiveGetBlockJSON.Definition, required("network", "string", "Network name from block_archive.list_networks"), argArchiveSlot, argArchiveBlockRoot),
 	catalogEntry(operations.BlockArchiveLink.Definition, required("network", "string", "Network name from block_archive.list_networks"), argArchiveSlot, argArchiveBlockRoot),
+	typedEntry(operations.BlockArchiveDownloadSSZ),
 	catalogEntry(operations.SpecsGetConstant.Definition, required("name", "string", "Constant name, e.g. SLOTS_PER_EPOCH"), argFork),
 	catalogEntry(operations.SpecsListConstants.Definition, arg("prefix", "string", "Name prefix filter"), argFork),
 	catalogEntry(operations.SpecsGetSpec.Definition, required("topic", "string", "Spec topic, e.g. beacon-chain or fork-choice"), argFork),
@@ -189,21 +186,21 @@ var operationCatalog = slices.Concat([]catalogOperation{
 	catalogEntry(operations.CBTGetIntervalTypes.Definition, argNetwork),
 	catalogEntry(operations.CBTLinkModel.Definition, argNetwork, required("id", "string", "Model id as database.table")),
 	catalogEntry(operations.BenchmarkoorGetIndex.Definition, argDatasource),
-	catalogEntry(operations.BenchmarkoorListRuns.Definition, slices.Concat(argsBenchQuery, []operationArg{argBenchRunFilter, argBenchClientFilter, arg("status", "string", "Only runs with this status: running, completed, failed, container_died, cancelled or timeout"), argBenchSuiteFilter})...),
+	catalogEntry(operations.BenchmarkoorListRuns.Definition, slices.Concat(argsBenchQuery, []operations.Arg{argBenchRunFilter, argBenchClientFilter, arg("status", "string", "Only runs with this status: running, completed, failed, container_died, cancelled or timeout"), argBenchSuiteFilter})...),
 	catalogEntry(operations.BenchmarkoorGetRun.Definition, argDatasource, argBenchRunID),
 	catalogEntry(operations.BenchmarkoorListLiveRuns.Definition, argDatasource),
-	catalogEntry(operations.BenchmarkoorListSuites.Definition, slices.Concat(argsBenchQuery, []operationArg{argBenchSuiteFilter})...),
+	catalogEntry(operations.BenchmarkoorListSuites.Definition, slices.Concat(argsBenchQuery, []operations.Arg{argBenchSuiteFilter})...),
 	catalogEntry(operations.BenchmarkoorGetSuiteStats.Definition, argDatasource, argBenchSuiteHash, arg("max_runs_per_client", "integer", "Only each client's most recent N runs; omit or 0 for all")),
-	catalogEntry(operations.BenchmarkoorQueryTestStats.Definition, slices.Concat(argsBenchQuery, []operationArg{argBenchRunFilter, argBenchClientFilter, argBenchTestNameFilter, argBenchSuiteFilter})...),
-	catalogEntry(operations.BenchmarkoorQueryBlockLogs.Definition, slices.Concat(argsBenchQuery, []operationArg{argBenchRunFilter, argBenchClientFilter, argBenchTestNameFilter, argBenchSuiteFilter})...),
+	catalogEntry(operations.BenchmarkoorQueryTestStats.Definition, slices.Concat(argsBenchQuery, []operations.Arg{argBenchRunFilter, argBenchClientFilter, argBenchTestNameFilter, argBenchSuiteFilter})...),
+	catalogEntry(operations.BenchmarkoorQueryBlockLogs.Definition, slices.Concat(argsBenchQuery, []operations.Arg{argBenchRunFilter, argBenchClientFilter, argBenchTestNameFilter, argBenchSuiteFilter})...),
 	catalogEntry(operations.BenchmarkoorGetFile.Definition, argDatasource, required("path", "string", "Storage path relative to a discovery path, e.g. <discovery_path>/runs/<run_id>/result.json; must not contain ..")),
 	catalogEntry(operations.BenchmarkoorLinkRun.Definition, argDatasource, argBenchRunID),
 	catalogEntry(operations.BenchmarkoorLinkSuite.Definition, argDatasource, argBenchSuiteHash),
 	catalogEntry(operations.WorkflowsList.Definition),
 	catalogEntry(operations.WorkflowsRunStatus.Definition, argWorkflow, required("run_id", "integer", "Run id from workflows.dispatch")),
 	catalogEntry(operations.WorkflowsDispatch.Definition, argWorkflow, arg("inputs", "object", "Workflow inputs as listed by workflows.list")),
-	catalogEntry(operations.EVMFaucetStart.Definition, argNetwork, required("address", "string", "0x-prefixed address to fund"), arg("amount_wei", "string", "Exact payout as decimal wei; defaults to the faucet minimum"), arg("request_id", "string", "Your id for this claim; retrying with it returns the same job instead of starting another")),
-	catalogEntry(operations.EVMFaucetStatus.Definition, required("job_id", "string", "Job id from evm.faucet_start")),
+	typedEntry(operations.EVMFaucetStart),
+	typedEntry(operations.EVMFaucetStatus),
 	catalogEntry(operations.UploadsCreate.Definition, required("name", "string", "File name with extension, e.g. report.html, notes.md or logs.tar.gz; markdown is rendered to HTML"), arg("content", "string", "The file's content, for a small file. Omit it to get a one-time upload_url and send the file from disk with an HTTP PUT, up to 100 MB"), arg("encoding", "string", "base64 when content is base64-encoded binary, e.g. an image")),
 }, devnetServiceOperations())
 

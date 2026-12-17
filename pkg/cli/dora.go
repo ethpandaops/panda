@@ -2,9 +2,13 @@ package cli
 
 import (
 	"fmt"
+	"math"
+	"strconv"
 	"strings"
 
 	"github.com/spf13/cobra"
+
+	"github.com/ethpandaops/panda/pkg/operations"
 )
 
 var doraCmd = &cobra.Command{
@@ -129,21 +133,55 @@ func formatDoraWarnings(value any) string {
 	return strings.Join(parts, "; ")
 }
 
-var doraValidatorCmd = &cobra.Command{
+var doraValidatorCmd = adapt(&cobra.Command{
 	Use:   "validator <network> <index-or-pubkey>",
-	Short: "Get validator details (always JSON)",
+	Short: "Get a validator's status, balances and epochs",
 	Args:  cobra.ExactArgs(2),
-	RunE: func(cmd *cobra.Command, args []string) error {
-		response, err := runServerOperationRaw(cmd, "dora.get_validator", map[string]any{
-			"network":         args[0],
-			"index_or_pubkey": args[1],
-		})
-		if err != nil {
-			return err
-		}
+}, operations.DoraGetValidator, func(args []string) (operations.DoraGetValidatorArgs, error) {
+	return operations.DoraGetValidatorArgs{Network: args[0], IndexOrPubkey: args[1]}, nil
+}, printDoraValidator)
 
-		return printJSONBytes(response.Body)
-	},
+func printDoraValidator(v operations.DoraValidator) error {
+	pairs := [][2]string{
+		{"Index", strconv.FormatUint(v.Index, 10)},
+		{"Pubkey", v.Pubkey},
+	}
+
+	if v.Name != "" {
+		pairs = append(pairs, [2]string{"Name", printable(v.Name)})
+	}
+
+	printKeyValue(append(pairs, [][2]string{
+		{"Status", v.Status},
+		{"Online", strconv.FormatBool(v.Online)},
+		{"Slashed", strconv.FormatBool(v.Slashed)},
+		{"Balance", formatGwei(v.Balance)},
+		{"Effective balance", formatGwei(v.EffectiveBalance)},
+		{"Activation eligibility epoch", formatEpoch(v.ActivationEligibilityEpoch)},
+		{"Activation epoch", formatEpoch(v.ActivationEpoch)},
+		{"Exit epoch", formatEpoch(v.ExitEpoch)},
+		{"Withdrawable epoch", formatEpoch(v.WithdrawableEpoch)},
+		{"Withdrawal credentials", v.WithdrawalCredentials},
+	}...))
+
+	return nil
+}
+
+func formatGwei(gwei uint64) string {
+	whole, fraction := gwei/1e9, strings.TrimRight(fmt.Sprintf("%09d", gwei%1e9), "0")
+	if fraction == "" {
+		return fmt.Sprintf("%d ETH", whole)
+	}
+
+	return fmt.Sprintf("%d.%s ETH", whole, fraction)
+}
+
+func formatEpoch(epoch uint64) string {
+	if epoch == math.MaxUint64 {
+		return "not set"
+	}
+
+	return strconv.FormatUint(epoch, 10)
 }
 
 var doraSlotCmd = &cobra.Command{

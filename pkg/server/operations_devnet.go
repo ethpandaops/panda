@@ -28,63 +28,34 @@ var devnetMethods = map[string]struct{}{
 func (s *service) devnetBindings() []operations.Binding {
 	bindings := []operations.Binding{
 		bindHandler(operations.DevnetListNetworks, s.handleDevnetListNetworks),
-		bindHandler(operations.DevnetRequest, s.handleDevnetRequest),
+		operations.Bind(operations.DevnetRequest, s.devnetRequest),
 		bindHandler(operations.DevnetToken, s.handleDevnetToken),
 	}
 
 	for _, op := range devnet.Operations() {
-		bindings = append(bindings, bindHandler(op.Operation, func(w http.ResponseWriter, r *http.Request) {
-			s.handleDevnetServiceOperation(w, r, op.Service, op.Spec)
-		}))
+		bindings = append(bindings, op.Bind(s.relayDevnetService))
 	}
 
 	return bindings
 }
 
 func devnetServiceOperations() []catalogOperation {
-	var ops []catalogOperation
-
+	ops := make([]catalogOperation, 0, len(devnet.Operations()))
 	for _, op := range devnet.Operations() {
-		args := []operationArg{required(serviceapi.NetworkArg, "string",
-			fmt.Sprintf("Devnet that runs %s; network.list with devnets_only lists devnets", op.Service.Name))}
-
-		for _, p := range op.Spec.Params {
-			args = append(args, operationArg{Name: p.Name, Type: p.Type, Required: p.Required, Description: p.Description, Enum: p.Enum})
-		}
-
-		ops = append(ops, catalogEntry(op.Definition, args...))
+		ops = append(ops, catalogEntry(op.Definition, op.Args...))
 	}
 
 	return ops
 }
 
-func (s *service) handleDevnetServiceOperation(w http.ResponseWriter, r *http.Request, svc serviceapi.Service, op serviceapi.Operation) {
-	opReq, err := decodeOperationRequest(r)
-	if err != nil {
-		writeAPIError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-
-	network, err := requiredStringArg(opReq.Args, serviceapi.NetworkArg)
-	if err != nil {
-		writeAPIError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-
-	built, err := op.Request(opReq.Args)
-	if err != nil {
-		writeAPIError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-
+func (s *service) relayDevnetService(ctx context.Context, network, service string, built serviceapi.Request) (operations.Media, error) {
 	apiPath, err := devnetAPIPath(built.Path)
 	if err != nil {
-		writeAPIError(w, http.StatusBadRequest, err.Error())
-		return
+		return operations.Media{}, operations.NewError(http.StatusBadRequest, err.Error())
 	}
 
-	s.relayDevnetRequest(w, r, devnetRequest{
-		network: network, service: svc.Name, method: built.Method, path: apiPath, query: built.Query, body: built.Body,
+	return s.relayDevnet(ctx, devnetRequest{
+		network: network, service: service, method: built.Method, path: apiPath, query: built.Query, body: built.Body,
 	})
 }
 
@@ -239,53 +210,45 @@ func parseDevnetRequest(args map[string]any) (devnetRequest, error) {
 	return req, nil
 }
 
-func (s *service) handleDevnetRequest(w http.ResponseWriter, r *http.Request) {
-	opReq, err := decodeOperationRequest(r)
-	if err != nil {
-		writeAPIError(w, http.StatusBadRequest, err.Error())
-		return
+func (s *service) devnetRequest(ctx context.Context, body operations.Body) (operations.Media, error) {
+	var opReq operations.Request
+	if err := decodeJSONNumbers(bytes.NewReader(body), &opReq); err != nil {
+		return operations.Media{}, operations.NewError(http.StatusBadRequest, "invalid request body: "+err.Error())
 	}
 
 	req, err := parseDevnetRequest(opReq.Args)
 	if err != nil {
-		writeAPIError(w, http.StatusBadRequest, err.Error())
-		return
+		return operations.Media{}, operations.NewError(http.StatusBadRequest, err.Error())
 	}
 
-	s.relayDevnetRequest(w, r, req)
+	return s.relayDevnet(ctx, req)
 }
 
-func (s *service) relayDevnetRequest(w http.ResponseWriter, r *http.Request, req devnetRequest) {
-	suffix, relayed := s.relayedDevnetServices(r.Context())[req.service]
+func (s *service) relayDevnet(ctx context.Context, req devnetRequest) (operations.Media, error) {
+	suffix, relayed := s.relayedDevnetServices(ctx)[req.service]
 	if !relayed {
-		writeAPIError(w, http.StatusForbidden, fmt.Sprintf(
+		return operations.Media{}, operations.NewError(http.StatusForbidden, fmt.Sprintf(
 			"devnet service %q is not available through the proxy: it is not configured under devnet_services, or your account is not in its allowed_orgs. "+
 				"Public endpoints are reachable at the service URL that panda devnets services lists", req.service))
-
-		return
 	}
 
 	if s.cartographoorClient == nil {
-		writeAPIError(w, http.StatusServiceUnavailable, "devnet network discovery is unavailable")
-		return
+		return operations.Media{}, operations.NewError(http.StatusServiceUnavailable, "devnet network discovery is unavailable")
 	}
 
 	network, ok := s.cartographoorClient.GetNetwork(req.network)
 	if !ok {
-		writeAPIError(w, http.StatusNotFound, fmt.Sprintf("unknown network %q; list devnets with panda devnets services", req.network))
-		return
+		return operations.Media{}, operations.NewError(http.StatusNotFound, fmt.Sprintf("unknown network %q; list devnets with panda devnets services", req.network))
 	}
 
 	serviceURL := devnetServiceURL(network, req.service)
 	if serviceURL == "" {
-		writeAPIError(w, http.StatusNotFound, fmt.Sprintf("network %q has no %s service", req.network, req.service))
-		return
+		return operations.Media{}, operations.NewError(http.StatusNotFound, fmt.Sprintf("network %q has no %s service", req.network, req.service))
 	}
 
 	label, err := devnetLabel(serviceURL, req.service, suffix)
 	if err != nil {
-		writeAPIError(w, http.StatusBadGateway, err.Error())
-		return
+		return operations.Media{}, operations.NewError(http.StatusBadGateway, err.Error())
 	}
 
 	requestPath := fmt.Sprintf("/devnet/%s/%s%s", req.service, label, req.path)
@@ -301,18 +264,16 @@ func (s *service) relayDevnetRequest(w http.ResponseWriter, r *http.Request, req
 		headers.Set("Content-Type", "application/json")
 	}
 
-	data, status, respHeaders, err := s.proxyDatasourceRequest(r.Context(), "devnet", req.service, req.method, requestPath, body, headers)
+	data, status, respHeaders, err := s.proxyDatasourceRequest(ctx, "devnet", req.service, req.method, requestPath, body, headers)
 	if err != nil {
-		writeAPIError(w, status, err.Error())
-		return
+		return operations.Media{}, operations.NewError(status, err.Error())
 	}
 
 	if status < 200 || status >= 300 {
-		writeAPIError(w, status, devnetErrorMessage(req.service, status, data, respHeaders))
-		return
+		return operations.Media{}, operations.NewError(status, devnetErrorMessage(req.service, status, data, respHeaders))
 	}
 
-	writePassthroughResponse(w, status, respHeaders.Get("Content-Type"), data)
+	return operations.Media{Status: status, ContentType: respHeaders.Get("Content-Type"), Body: bytes.NewReader(data)}, nil
 }
 
 type devnetTokenResult struct {
