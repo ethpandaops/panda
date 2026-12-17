@@ -14,6 +14,7 @@ import (
 
 	"github.com/ethpandaops/panda/pkg/attribution"
 	"github.com/ethpandaops/panda/pkg/faucet"
+	"github.com/ethpandaops/panda/pkg/hosted"
 	"github.com/ethpandaops/panda/pkg/operations"
 )
 
@@ -185,4 +186,31 @@ func TestFaucetStatusRecoversReceiptAfterBackgroundDeadline(t *testing.T) {
 			require.Equal(t, job.ID, recovered.ID, "receipt recovery must not start a second claim")
 		})
 	}
+}
+
+func TestFaucetJobsAreReadableOnlyByWhoStartedThem(t *testing.T) {
+	svc := hostedTestService(t, &recordingTransport{}, nil)
+
+	caller := func(principal string) context.Context {
+		return withAuthority(context.Background(), svc.connectionAuthority(&hosted.Caller{
+			Principal: principal, GrantID: "grt_" + principal, Permissions: hosted.Permissions{Features: []string{"faucet"}},
+		}))
+	}
+
+	j := newFaucetJobs(func(ctx context.Context, _, _ string, _ *big.Int, _ func(faucet.Progress)) error {
+		<-ctx.Done()
+		return ctx.Err()
+	})
+	t.Cleanup(j.stop)
+	svc.faucetJobsOnce.Do(func() { svc.faucetJobsInst = j })
+
+	job, _, err := j.start(caller("alice"), "hoodi", "0x1111111111111111111111111111111111111111", nil, "")
+	require.NoError(t, err)
+
+	_, err = svc.faucetStatus(caller("bob"), operations.EVMFaucetStatusArgs{JobID: job.ID})
+	require.Equal(t, http.StatusNotFound, resultStatus(operations.Media{}, err))
+
+	own, err := svc.faucetStatus(caller("alice"), operations.EVMFaucetStatusArgs{JobID: job.ID})
+	require.NoError(t, err)
+	require.Equal(t, job.ID, own.ID)
 }

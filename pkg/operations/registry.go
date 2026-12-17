@@ -141,6 +141,7 @@ type Binding struct {
 
 	args      []Arg
 	argsErr   error
+	freeForm  []string
 	typed     bool
 	resultFor reflect.Type
 	run       func(ctx context.Context, body Body) (Media, error)
@@ -155,6 +156,7 @@ func Bind[A, R any](op *Operation[A, R], exec func(context.Context, A) (R, error
 		Definition: op.Definition,
 		args:       args,
 		argsErr:    argsErr,
+		freeForm:   freeFormFields(reflect.TypeFor[A](), "", map[reflect.Type]bool{}),
 		typed:      reflect.TypeFor[A]() != reflect.TypeFor[Body](),
 		resultFor:  reflect.TypeFor[R](),
 		run: func(ctx context.Context, body Body) (Media, error) {
@@ -302,13 +304,11 @@ func (b Binding) passthroughErrors() []error {
 		return nil
 	}
 
-	var errs []error
+	errs := make([]error, 0, len(b.freeForm))
 
-	for _, arg := range b.args {
-		if kind := arg.freeForm(); kind != "" {
-			errs = append(errs, fmt.Errorf("%w: %s passes %s (%s) through to the upstream but returns %s; return Media or constrain %s with an enum",
-				ErrInvalidDefinition, b.ID, arg.Name, kind, b.resultFor, arg.Name))
-		}
+	for _, field := range b.freeForm {
+		errs = append(errs, fmt.Errorf("%w: %s passes %s through to the upstream but returns %s; return Media or constrain it with an enum",
+			ErrInvalidDefinition, b.ID, field, b.resultFor))
 	}
 
 	return errs

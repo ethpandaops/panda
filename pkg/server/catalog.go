@@ -151,7 +151,6 @@ var operationCatalog = slices.Concat([]catalogOperation{
 	catalogEntry(operations.BlockArchiveListNetworks.Definition, arg("active", "boolean", "true for only networks the archiver is polling, false for only those it is not; omit for all")),
 	catalogEntry(operations.BlockArchiveGetBlockJSON.Definition, required("network", "string", "Network name from block_archive.list_networks"), argArchiveSlot, argArchiveBlockRoot),
 	catalogEntry(operations.BlockArchiveLink.Definition, required("network", "string", "Network name from block_archive.list_networks"), argArchiveSlot, argArchiveBlockRoot),
-	typedEntry(operations.BlockArchiveDownloadSSZ),
 	catalogEntry(operations.SpecsGetConstant.Definition, required("name", "string", "Constant name, e.g. SLOTS_PER_EPOCH"), argFork),
 	catalogEntry(operations.SpecsListConstants.Definition, arg("prefix", "string", "Name prefix filter"), argFork),
 	catalogEntry(operations.SpecsGetSpec.Definition, required("topic", "string", "Spec topic, e.g. beacon-chain or fork-choice"), argFork),

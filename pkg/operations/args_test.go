@@ -120,6 +120,34 @@ type acceptArgs struct {
 	Accept string `json:"accept"`
 }
 
+type upperSQLArgs struct {
+	SQL string `json:"SQL"`
+}
+
+type endpointArgs struct {
+	Endpoint string `json:"endpoint"`
+}
+
+type urlArgs struct {
+	URL string `json:"url"`
+}
+
+type queryArgs struct {
+	Query string `json:"query"`
+}
+
+type nestedSQLArgs struct {
+	Filter struct {
+		SQL string `json:"sql"`
+	} `json:"filter"`
+}
+
+type sliceOfPathsArgs struct {
+	Steps []struct {
+		Path string `json:"path"`
+	} `json:"steps"`
+}
+
 func bindingReturning[A, R any](id string) (operations.Definition, operations.Binding) {
 	op := &operations.Operation[A, R]{Definition: operations.Definition{ID: id, Summary: id, Effect: operations.Read}}
 
@@ -148,6 +176,24 @@ func TestTypedOperationsCannotPassFreeFormArgumentsThrough(t *testing.T) {
 		},
 		"accept": func() (operations.Definition, operations.Binding) {
 			return bindingReturning[acceptArgs, greeting]("test.accept")
+		},
+		"SQL": func() (operations.Definition, operations.Binding) {
+			return bindingReturning[upperSQLArgs, greeting]("test.upper")
+		},
+		"endpoint": func() (operations.Definition, operations.Binding) {
+			return bindingReturning[endpointArgs, greeting]("test.endpoint")
+		},
+		"url": func() (operations.Definition, operations.Binding) {
+			return bindingReturning[urlArgs, greeting]("test.url")
+		},
+		"query": func() (operations.Definition, operations.Binding) {
+			return bindingReturning[queryArgs, greeting]("test.query")
+		},
+		"sql in a nested struct": func() (operations.Definition, operations.Binding) {
+			return bindingReturning[nestedSQLArgs, greeting]("test.nested")
+		},
+		"path in a slice of structs": func() (operations.Definition, operations.Binding) {
+			return bindingReturning[sliceOfPathsArgs, greeting]("test.steps")
 		},
 	}
 
@@ -207,5 +253,34 @@ func TestRegistryRefusesArgumentTagsItCannotEnforce(t *testing.T) {
 		if _, err := operations.NewRegistry([]operations.Definition{def}, []operations.Binding{binding}); !errors.Is(err, operations.ErrInvalidDefinition) {
 			t.Errorf("%s: NewRegistry = %v, want ErrInvalidDefinition", name, err)
 		}
+	}
+}
+
+func TestBindRefusesKeysThatOnlyFoldToAnArgumentName(t *testing.T) {
+	t.Parallel()
+
+	registry := lookupRegistry(t)
+
+	for _, body := range []string{
+		`{"args":{"network":"hoodi","index":"1","Network":"../../x"}}`,
+		`{"args":{"network":"hoodi","index":"1","networ\u212a":"../../x"}}`,
+		`{"args":{"network":"hoodi","index":"1","inde\u017f":"0x1"}}`,
+		`{"args":{"Network":"hoodi","index":"1"}}`,
+	} {
+		_, err := registry.Execute(context.Background(), lookup.ID, operations.Body(body))
+
+		var failed *operations.Error
+		if !errors.As(err, &failed) || failed.Status != http.StatusBadRequest {
+			t.Errorf("%s = %v, want 400", body, err)
+		}
+	}
+
+	media, err := registry.Execute(context.Background(), lookup.ID, operations.Body(`{"args":{"network":"hoodi","index":"1"}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got := readAll(t, media); got != `{"text":"hoodi/1/"}` {
+		t.Fatalf("the control ran with %s", got)
 	}
 }

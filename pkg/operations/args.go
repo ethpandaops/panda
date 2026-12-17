@@ -26,20 +26,48 @@ type Arg struct {
 	Description string   `json:"description,omitempty"`
 	Enum        []string `json:"enum,omitempty"`
 	Pattern     string   `json:"pattern,omitempty"`
-	Passthrough string   `json:"-"`
 }
 
-var freeFormNames = []string{"sql", "path", "method", "accept"}
+var freeFormNames = []string{"sql", "query", "path", "url", "uri", "endpoint", "method", "accept"}
 
-func (a Arg) freeForm() string {
-	switch {
-	case a.Passthrough != "":
-		return a.Passthrough
-	case slices.Contains(freeFormNames, a.Name) && len(a.Enum) == 0:
-		return a.Name
-	default:
-		return ""
+func freeFormFields(t reflect.Type, prefix string, seen map[reflect.Type]bool) []string {
+	for t.Kind() == reflect.Pointer || t.Kind() == reflect.Slice || t.Kind() == reflect.Array || t.Kind() == reflect.Map {
+		t = t.Elem()
 	}
+
+	if t.Kind() != reflect.Struct || t == reflect.TypeFor[Body]() || seen[t] {
+		return nil
+	}
+
+	seen[t] = true
+
+	var found []string
+
+	for i := range t.NumField() {
+		field := t.Field(i)
+
+		name, _, _ := strings.Cut(field.Tag.Get("json"), ",")
+		if !field.IsExported() || name == "-" {
+			continue
+		}
+
+		if name == "" {
+			name = field.Name
+		}
+
+		path := prefix + name
+
+		switch kind := field.Tag.Get("passthrough"); {
+		case kind != "":
+			found = append(found, fmt.Sprintf("%s (%s)", path, kind))
+		case field.Tag.Get("enum") == "" && slices.Contains(freeFormNames, strings.ToLower(name)):
+			found = append(found, path)
+		}
+
+		found = append(found, freeFormFields(field.Type, path+".", seen)...)
+	}
+
+	return found
 }
 
 // Args returns the arguments of op, read from the tags of A. An operation that
@@ -80,7 +108,6 @@ func argsOf(t reflect.Type) ([]Arg, map[string]*regexp.Regexp, error) {
 			Required:    field.Tag.Get("required") == "true",
 			Description: field.Tag.Get("description"),
 			Pattern:     field.Tag.Get("pattern"),
-			Passthrough: field.Tag.Get("passthrough"),
 		}
 
 		if enum := field.Tag.Get("enum"); enum != "" {
@@ -131,6 +158,12 @@ func argType(t reflect.Type) string {
 }
 
 func validate(args []Arg, patterns map[string]*regexp.Regexp, sent map[string]json.RawMessage) error {
+	for name := range sent {
+		if !slices.ContainsFunc(args, func(arg Arg) bool { return arg.Name == name }) {
+			return NewError(http.StatusBadRequest, fmt.Sprintf("unknown argument %q", name))
+		}
+	}
+
 	for _, arg := range args {
 		value, present := sent[arg.Name]
 		if !present || string(value) == "null" {

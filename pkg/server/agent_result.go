@@ -28,32 +28,38 @@ func agentResult(id string, trigger bool, media operations.Media, err error) (*m
 		}
 	}
 
+	status := resultStatus(media, nil)
+
 	if !textual(media.ContentType, data) {
-		tool := "query"
+		reason := fmt.Sprintf("returned %d bytes of %s, which MCP cannot carry because it is not text", len(data), orUnknown(media.ContentType))
 		if trigger {
-			tool = "trigger"
+			return mcp.NewToolResultText(fmt.Sprintf("%s ran and %s.", id, reason)), status
 		}
 
-		return mcp.NewToolResultError(fmt.Sprintf(
-			"%s returned %d bytes of %s, which MCP cannot carry because it is not text; run it with the panda CLI and write the bytes to a file: panda %s %s '<args as JSON>' > <file>",
-			id, len(data), orUnknown(media.ContentType), tool, id)), http.StatusNotAcceptable
+		return mcp.NewToolResultError(fmt.Sprintf("%s %s; run it with the panda CLI and write the bytes to a file: panda query %s '<args as JSON>' > <file>",
+			id, reason, id)), http.StatusNotAcceptable
 	}
 
 	if len(data) <= agentResultLimit {
-		return mcp.NewToolResultText(string(data)), resultStatus(media, nil)
+		return mcp.NewToolResultText(string(data)), status
 	}
 
-	page, shown, total, unit := firstPage(media.ContentType, data, agentResultLimit)
-	if shown == 0 {
-		return mcp.NewToolResultError(fmt.Sprintf(
-			"the result of %s is %d bytes, more than the %d an agent result holds, and cannot be cut into whole items or lines; narrow the query, such as with LIMIT, a filter or a shorter range",
+	p, ok := firstPage(media.ContentType, data, agentResultLimit)
+	switch {
+	case !ok && trigger:
+		return mcp.NewToolResultText(fmt.Sprintf("%s ran. Its result is %d bytes, more than the %d an agent result holds, with no list or text to show part of.",
+			id, len(data), agentResultLimit)), status
+	case !ok:
+		return mcp.NewToolResultError(fmt.Sprintf("the result of %s is %d bytes, more than the %d an agent result holds, with no list or text to show part of; narrow the request",
 			id, len(data), agentResultLimit)), http.StatusRequestEntityTooLarge
+	case p.shown == p.total:
+		return mcp.NewToolResultText(p.text), status
 	}
 
-	note := fmt.Sprintf("Showing the first %d of %d %s: the whole result is %d bytes, over the %d-byte limit of an agent result. Narrow the query to read the rest.",
-		shown, total, unit, len(data), agentResultLimit)
+	note := fmt.Sprintf("Showing the first %d of %d %s%s: the whole result is %d bytes, over the %d-byte limit of an agent result. Narrow the request to read the rest.",
+		p.shown, p.total, p.unit, p.of(), len(data), agentResultLimit)
 
-	return &mcp.CallToolResult{Content: []mcp.Content{mcp.NewTextContent(page), mcp.NewTextContent(note)}}, resultStatus(media, nil)
+	return &mcp.CallToolResult{Content: []mcp.Content{mcp.NewTextContent(p.text), mcp.NewTextContent(note)}}, status
 }
 
 func agentError(err error) string {
@@ -67,9 +73,8 @@ func agentError(err error) string {
 		return message
 	}
 
-	page, shown, total, _ := firstLines([]byte(message), agentResultLimit)
-	if shown > 0 {
-		return fmt.Sprintf("%s\n\n[the error is %d bytes; these are its first %d of %d lines]", page, len(message), shown, total)
+	if p := firstRecords([]byte(message), agentResultLimit, false); p.shown > 0 {
+		return fmt.Sprintf("%s\n\n[the error is %d bytes; these are its first %d of %d lines]", p.text, len(message), p.shown, p.total)
 	}
 
 	cut := agentResultLimit
@@ -104,56 +109,203 @@ func jsonMedia(mediaType string) bool {
 	return mediaType == "application/json" || strings.HasSuffix(mediaType, "+json")
 }
 
-func firstPage(contentType string, data []byte, limit int) (page string, shown, total int, unit string) {
-	mediaType, _, _ := mime.ParseMediaType(contentType)
-	if !jsonMedia(mediaType) {
-		return firstLines(data, limit)
-	}
-
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	if token, err := decoder.Token(); err != nil || token != json.Delim('[') {
-		return "", 0, 0, "items"
-	}
-
-	var items []string
-
-	size := len("[]")
-
-	for decoder.More() {
-		var item json.RawMessage
-		if err := decoder.Decode(&item); err != nil {
-			return "", 0, 0, "items"
-		}
-
-		if total++; len(items) == total-1 && size+len(item)+1 <= limit {
-			items = append(items, string(item))
-			size += len(item) + 1
-		}
-	}
-
-	if len(items) == 0 {
-		return "", 0, total, "items"
-	}
-
-	return "[" + strings.Join(items, ",") + "]", len(items), total, "items"
+type page struct {
+	text         string
+	shown, total int
+	unit         string
+	path         string
 }
 
-func firstLines(data []byte, limit int) (string, int, int, string) {
-	lines := strings.SplitAfter(strings.TrimSuffix(string(data), "\n"), "\n")
+func (p page) of() string {
+	if p.path == "" {
+		return ""
+	}
 
-	var page strings.Builder
+	return " in " + p.path
+}
 
-	shown := 0
-	for _, line := range lines {
-		if page.Len()+len(line) > limit {
+func firstPage(contentType string, data []byte, limit int) (page, bool) {
+	mediaType, _, _ := mime.ParseMediaType(contentType)
+	if jsonMedia(mediaType) {
+		return pageJSON(data, limit, "")
+	}
+
+	p := firstRecords(data, limit, mediaType == "text/csv")
+
+	return p, p.shown > 0
+}
+
+func pageJSON(raw []byte, limit int, path string) (page, bool) {
+	var compact bytes.Buffer
+	if err := json.Compact(&compact, raw); err != nil {
+		return page{}, false
+	}
+
+	if compact.Len() <= limit {
+		return page{text: compact.String(), shown: 1, total: 1}, true
+	}
+
+	switch compact.Bytes()[0] {
+	case '[':
+		return pageArray(compact.Bytes(), limit, path)
+	case '"':
+		return pageString(compact.Bytes(), limit, path)
+	case '{':
+		return pageObject(compact.Bytes(), limit, path)
+	default:
+		return page{}, false
+	}
+}
+
+func pageArray(raw []byte, limit int, path string) (page, bool) {
+	var items []json.RawMessage
+	if err := json.Unmarshal(raw, &items); err != nil {
+		return page{}, false
+	}
+
+	var shown []string
+
+	size := len("[]")
+	for _, item := range items {
+		if size+len(item)+1 > limit {
 			break
 		}
 
-		page.WriteString(line)
-		shown++
+		shown = append(shown, string(item))
+		size += len(item) + 1
 	}
 
-	return page.String(), shown, len(lines), "lines"
+	return page{text: "[" + strings.Join(shown, ",") + "]", shown: len(shown), total: len(items), unit: "items", path: path}, len(shown) > 0
+}
+
+func pageString(raw []byte, limit int, path string) (page, bool) {
+	var text string
+	if err := json.Unmarshal(raw, &text); err != nil {
+		return page{}, false
+	}
+
+	lines := strings.SplitAfter(text, "\n")
+
+	var shown strings.Builder
+
+	size, count := len(`""`), 0
+	for _, line := range lines {
+		encoded, _ := json.Marshal(line)
+		if size+len(encoded)-2 > limit {
+			break
+		}
+
+		shown.WriteString(line)
+		size += len(encoded) - 2
+		count++
+	}
+
+	encoded, _ := json.Marshal(shown.String())
+
+	return page{text: string(encoded), shown: count, total: len(lines), unit: "lines", path: path}, count > 0
+}
+
+func pageObject(raw []byte, limit int, path string) (page, bool) {
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	if _, err := decoder.Token(); err != nil {
+		return page{}, false
+	}
+
+	var keys []string
+
+	var values []json.RawMessage
+
+	largest := -1
+	for decoder.More() {
+		key, err := decoder.Token()
+		if err != nil {
+			return page{}, false
+		}
+
+		var value json.RawMessage
+		if err := decoder.Decode(&value); err != nil {
+			return page{}, false
+		}
+
+		if largest < 0 || len(value) > len(values[largest]) {
+			largest = len(values)
+		}
+
+		name, _ := key.(string)
+		keys = append(keys, name)
+		values = append(values, value)
+	}
+
+	if largest < 0 {
+		return page{}, false
+	}
+
+	member := keys[largest]
+	if path != "" {
+		member = path + "." + member
+	}
+
+	inner, ok := pageJSON(values[largest], limit-(len(raw)-len(values[largest])), member)
+	if !ok {
+		return page{}, false
+	}
+
+	values[largest] = json.RawMessage(inner.text)
+
+	var rebuilt strings.Builder
+
+	rebuilt.WriteByte('{')
+
+	for i, key := range keys {
+		if i > 0 {
+			rebuilt.WriteByte(',')
+		}
+
+		encoded, _ := json.Marshal(key)
+		rebuilt.Write(encoded)
+		rebuilt.WriteByte(':')
+		rebuilt.Write(values[i])
+	}
+
+	rebuilt.WriteByte('}')
+	inner.text = rebuilt.String()
+
+	return inner, rebuilt.Len() <= limit
+}
+
+// RFC 4180 lets a quoted field hold line breaks, so a record runs until its
+// quotes are balanced.
+func firstRecords(data []byte, limit int, csv bool) page {
+	lines := strings.SplitAfter(strings.TrimSuffix(string(data), "\n"), "\n")
+
+	unit, records := "lines", lines
+	if csv {
+		unit, records = "records", nil
+
+		for _, line := range lines {
+			if n := len(records); n > 0 && strings.Count(records[n-1], `"`)%2 == 1 {
+				records[n-1] += line
+
+				continue
+			}
+
+			records = append(records, line)
+		}
+	}
+
+	var shown strings.Builder
+
+	count := 0
+	for _, record := range records {
+		if shown.Len()+len(record) > limit {
+			break
+		}
+
+		shown.WriteString(record)
+		count++
+	}
+
+	return page{text: shown.String(), shown: count, total: len(records), unit: unit}
 }
 
 func orUnknown(contentType string) string {

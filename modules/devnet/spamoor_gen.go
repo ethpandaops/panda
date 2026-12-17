@@ -476,31 +476,31 @@ var spamoorAPI = serviceapi.Service{
 }
 
 type SpamoorGroupConfig struct {
-	AutoRestartCooldown int64  `json:"auto_restart_cooldown"`
-	AutoRestartFailed   bool   `json:"auto_restart_failed"`
-	ThroughputMode      string `json:"throughput_mode"`
-	TotalCount          int64  `json:"total_count"`
-	TotalMaxPending     int64  `json:"total_max_pending"`
-	TotalThroughput     int64  `json:"total_throughput"`
+	AutoRestartCooldown *int64  `json:"auto_restart_cooldown,omitempty"`
+	AutoRestartFailed   *bool   `json:"auto_restart_failed,omitempty"`
+	ThroughputMode      *string `json:"throughput_mode,omitempty"`
+	TotalCount          *int64  `json:"total_count,omitempty"`
+	TotalMaxPending     *int64  `json:"total_max_pending,omitempty"`
+	TotalThroughput     *int64  `json:"total_throughput,omitempty"`
 }
 
 type SpamoorMemberConfig struct {
-	Enabled   bool  `json:"enabled"`
-	SortOrder int64 `json:"sort_order"`
-	Weight    int64 `json:"weight"`
+	Enabled   *bool  `json:"enabled,omitempty"`
+	SortOrder *int64 `json:"sort_order,omitempty"`
+	Weight    *int64 `json:"weight,omitempty"`
 }
 
 type SpamoorSpammerListEntry struct {
-	CreatedAt    string               `json:"created_at"`
-	Description  string               `json:"description"`
+	CreatedAt    *string              `json:"created_at,omitempty"`
+	Description  *string              `json:"description,omitempty"`
 	GroupConfig  *SpamoorGroupConfig  `json:"group_config,omitempty"`
-	GroupID      int64                `json:"group_id"`
-	ID           int64                `json:"id"`
-	IsGroup      bool                 `json:"is_group"`
+	GroupID      *int64               `json:"group_id,omitempty"`
+	ID           *int64               `json:"id,omitempty"`
+	IsGroup      *bool                `json:"is_group,omitempty"`
 	MemberConfig *SpamoorMemberConfig `json:"member_config,omitempty"`
-	Name         string               `json:"name"`
-	Scenario     string               `json:"scenario"`
-	Status       int64                `json:"status"`
+	Name         *string              `json:"name,omitempty"`
+	Scenario     *string              `json:"scenario,omitempty"`
+	Status       *int64               `json:"status,omitempty"`
 }
 
 type SpamoorGetSpammerListArgs struct {

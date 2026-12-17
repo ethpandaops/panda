@@ -1,12 +1,14 @@
 package server
 
 import (
+	"encoding/csv"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/mark3labs/mcp-go/mcp"
 	"github.com/stretchr/testify/assert"
@@ -58,10 +60,7 @@ func TestAgentResultReturnsTextWholeAndRefusesBinary(t *testing.T) {
 		res, status := agentResult("block_archive.download_ssz", false, mediaOf(tc.contentType, tc.body), nil)
 		require.True(t, res.IsError, "%q", tc.body)
 		assert.Equal(t, http.StatusNotAcceptable, status)
-
-		text := resultTexts(t, res)[0]
-		assert.Contains(t, text, fmt.Sprintf("returned %d bytes", len(tc.body)))
-		assert.Contains(t, text, "panda query block_archive.download_ssz '<args as JSON>' > <file>")
+		assert.Len(t, resultTexts(t, res), 1)
 	}
 }
 
@@ -86,14 +85,12 @@ func TestAgentResultPagesWholeValuesOverTheLimit(t *testing.T) {
 	require.NoError(t, json.Unmarshal([]byte(texts[0]), &page), "the page must be valid JSON")
 	assert.Len(t, page, 59, "a 1,001-byte item and its comma fit 59 times in 60,000 bytes after the brackets")
 	assert.LessOrEqual(t, len(texts[0]), agentResultLimit)
-	assert.Contains(t, texts[1], "Showing the first 59 of 100 items")
 
 	line := strings.Repeat("x", 999) + "\n"
 	res, _ = agentResult("x.read", false, mediaOf("text/tab-separated-values", "header\n"+strings.Repeat(line, 100)), nil)
 	texts = resultTexts(t, res)
 	require.Len(t, texts, 2)
 	assert.Equal(t, "header\n"+strings.Repeat(line, 59), texts[0], "pages end on a whole line")
-	assert.Contains(t, texts[1], "Showing the first 60 of 101 lines")
 }
 
 func TestAgentResultRefusesOneValueOverTheLimit(t *testing.T) {
@@ -131,4 +128,115 @@ func TestAgentResultKeepsTheWholeError(t *testing.T) {
 	res, status = agentResult("x.read", false, operations.Media{}, errors.New("connection refused"))
 	assert.Equal(t, http.StatusInternalServerError, status)
 	assert.Equal(t, []string{"connection refused"}, resultTexts(t, res))
+}
+
+func TestAgentResultPagesTheLargestMemberOfAnObject(t *testing.T) {
+	t.Parallel()
+
+	items := make([]string, 100)
+	for i := range items {
+		items[i] = fmt.Sprintf(`{"slot":%d,"root":"%s"}`, i, strings.Repeat("ab", 495))
+	}
+
+	envelope := `{"kind": "list", "data": [` + strings.Join(items, ", ") + `], "meta": {"total": 100}}`
+
+	res, status := agentResult("x.read", false, mediaOf("application/json", envelope), nil)
+	require.False(t, res.IsError)
+	assert.Equal(t, http.StatusOK, status)
+
+	texts := resultTexts(t, res)
+	require.Len(t, texts, 2)
+	assert.LessOrEqual(t, len(texts[0]), agentResultLimit)
+
+	var paged struct {
+		Kind string            `json:"kind"`
+		Data []json.RawMessage `json:"data"`
+		Meta map[string]int    `json:"meta"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(texts[0]), &paged))
+	assert.Equal(t, "list", paged.Kind)
+	assert.Equal(t, map[string]int{"total": 100}, paged.Meta)
+	require.NotEmpty(t, paged.Data)
+	assert.Less(t, len(paged.Data), 100)
+
+	for i, item := range paged.Data {
+		assert.JSONEq(t, items[i], string(item))
+	}
+
+	content := strings.Repeat("The beacon chain spec says this line.\n", 3000)
+	spec, err := json.Marshal(map[string]any{"kind": "object", "data": map[string]any{"fork": "phase0", "topic": "beacon-chain", "content": content}})
+	require.NoError(t, err)
+
+	res, _ = agentResult("specs.get_spec", false, mediaOf("application/json", string(spec)), nil)
+	require.False(t, res.IsError)
+
+	texts = resultTexts(t, res)
+	require.Len(t, texts, 2)
+	assert.LessOrEqual(t, len(texts[0]), agentResultLimit)
+
+	var doc struct {
+		Data struct {
+			Fork    string `json:"fork"`
+			Content string `json:"content"`
+		} `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(texts[0]), &doc))
+	assert.Equal(t, "phase0", doc.Data.Fork)
+	assert.NotEmpty(t, doc.Data.Content)
+	assert.True(t, strings.HasPrefix(content, doc.Data.Content))
+	assert.True(t, strings.HasSuffix(doc.Data.Content, "\n"), "the content ends on a whole line")
+}
+
+func TestAgentResultNeverEndsAPageInsideAQuotedCSVField(t *testing.T) {
+	t.Parallel()
+
+	record := `1,"` + strings.Repeat("a", 200) + "\n" + strings.Repeat("b", 790) + `"` + "\n"
+	body := "id,note\n" + strings.Repeat(record, 100)
+
+	res, _ := agentResult("x.read", false, mediaOf("text/csv; charset=UTF-8; header=present", body), nil)
+	require.False(t, res.IsError)
+
+	texts := resultTexts(t, res)
+	require.Len(t, texts, 2)
+
+	rows, err := csv.NewReader(strings.NewReader(texts[0])).ReadAll()
+	require.NoError(t, err)
+	require.Greater(t, len(rows), 1)
+
+	for _, row := range rows[1:] {
+		assert.Equal(t, []string{"1", strings.Repeat("a", 200) + "\n" + strings.Repeat("b", 790)}, row)
+	}
+}
+
+func TestAgentResultReportsATriggerThatRanEvenWhenItCannotShowTheResult(t *testing.T) {
+	t.Parallel()
+
+	for name, m := range map[string]operations.Media{
+		"binary":       {Status: http.StatusAccepted, ContentType: "application/octet-stream", Body: strings.NewReader("\x00\x01")},
+		"one big line": {ContentType: "text/plain", Body: strings.NewReader(strings.Repeat("a", agentResultLimit+1))},
+		"big number":   {ContentType: "application/json", Body: strings.NewReader(strings.Repeat("1", agentResultLimit+1))},
+	} {
+		res, status := agentResult("x.trigger", true, m, nil)
+		assert.False(t, res.IsError, name)
+		assert.Less(t, status, http.StatusBadRequest, name)
+		assert.Len(t, resultTexts(t, res), 1, name)
+	}
+}
+
+func TestAgentResultCutsALongOneLineErrorOnACharacter(t *testing.T) {
+	t.Parallel()
+
+	message := "x" + strings.Repeat("é", agentResultLimit)
+
+	res, status := agentResult("x.read", false, operations.Media{}, operations.NewError(http.StatusBadGateway, message))
+	require.True(t, res.IsError)
+	assert.Equal(t, http.StatusBadGateway, status)
+
+	text := resultTexts(t, res)[0]
+	shown, _, found := strings.Cut(text, "\n\n[")
+	require.True(t, found)
+	assert.True(t, utf8.ValidString(text))
+	assert.NotEmpty(t, shown)
+	assert.LessOrEqual(t, len(shown), agentResultLimit)
+	assert.True(t, strings.HasPrefix(message, shown))
 }

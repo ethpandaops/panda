@@ -70,7 +70,8 @@ services:
     typed:                           # generate Go argument and result types
       getSpammerList:
         effect: read                 # read or trigger; a POST, PUT or DELETE is a trigger
-        grant: spamoor               # the feature a connection's grant must hold
+        grant: spamoor               # the feature a connection's grant must hold; must be the service
+        name: SpamoorListSpammers    # optional Go name, when the default collides with another
 ```
 
 Keys under `commands`, `tables`, `exclude` and `typed` are operationIds, or
@@ -80,14 +81,24 @@ Keys under `commands`, `tables`, `exclude` and `typed` are operationIds, or
 
 An operation listed under `typed` becomes an `operations.Operation[A, R]` in
 `<service>_gen.go`. `A` holds the network and the spec's parameters, with the
-same names, types, descriptions and enums an untyped operation takes. `R` comes
-from the JSON schema of the success response, with a Go type per named schema,
-such as `SpamoorSpammerListEntry`. The executor relays the request and decodes
-the answer into `R`, so an answer that is not JSON or does not fit fails with
-502 instead of passing through. Its effect and grant come from `services.yaml`,
-not from the HTTP method. A typed operation needs a JSON success response;
-every other operation keeps its untyped binding, which returns what the service
-answered.
+same names, types, descriptions and enums an untyped operation takes, so the
+CLI sends an integer path parameter as a JSON number. `R` comes from the JSON
+schema of the success response, with a Go type per named schema, such as
+`SpamoorSpammerListEntry`. A property the schema requires is a value with
+`required:"true"`; any other is a pointer, slice or map left out when absent,
+so a missing field is never read as zero.
+
+The executor relays the request and decodes the answer into `R`. An answer that
+is not JSON, is `null`, lacks a required field or shares no field with `R`
+fails with 502 instead of passing through. For a trigger, that error says the
+service accepted the request, so nobody repeats an action that already ran.
+
+Its effect comes from `services.yaml`, not from the HTTP method, but a POST,
+PUT or DELETE cannot be declared a read. Its grant must be the service's own
+feature. When an operation's Go name collides with a schema type or another
+operation, the generator fails and asks for a `name`. A typed operation needs a
+JSON success response; every other operation keeps its untyped binding, which
+returns what the service answered.
 
 ## Updating a spec
 

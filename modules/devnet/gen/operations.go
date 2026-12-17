@@ -39,7 +39,7 @@ func loadService(specPath string, cfg serviceConfig) (service, error) {
 	svc := service{
 		Service: serviceapi.Service{Name: cfg.Name, Title: cfg.Title},
 		spec:    cfg.Spec,
-		types:   &goTypes{prefix: goName(cfg.Name), decls: map[string]string{}},
+		types:   newGoTypes(cfg.Name),
 	}
 	seen := map[string]string{}
 	used := map[string]bool{}
