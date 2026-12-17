@@ -52,18 +52,11 @@ func init() {
 	clickhouseQueryRawCmd.ValidArgsFunction = completeDatasourceNames("clickhouse")
 }
 
-var clickhouseListDatasourcesCmd = &cobra.Command{
+var clickhouseListDatasourcesCmd = listDatasourcesCommand(&cobra.Command{
 	Use:   "list-datasources",
 	Short: "List available ClickHouse datasources",
-	RunE: func(cmd *cobra.Command, _ []string) error {
-		response, err := runServerOperation(cmd, "clickhouse.list_datasources", map[string]any{})
-		if err != nil {
-			return err
-		}
-
-		return printDatasourceList(response)
-	},
-}
+	Args:  cobra.NoArgs,
+}, new("clickhouse"))
 
 var clickhouseQueryCmd = clickHouseCommand(&cobra.Command{
 	Use:   "query <datasource> <sql>",

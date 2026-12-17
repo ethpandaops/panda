@@ -1,0 +1,734 @@
+{
+  "networkMetadata": {
+    "glamsterdam": {
+      "displayName": "Glamsterdam Devnets",
+      "description": "Glamsterdam is the planned Ethereum hard fork following Fusaka, focused on scaling the L1 and improving UX with EIPs spanning execution, consensus, and protocol-level changes.",
+      "links": null,
+      "image": "https://ethpandaops.io/img/bal.jpg",
+      "stats": {
+        "totalNetworks": 18,
+        "activeNetworks": 1,
+        "inactiveNetworks": 17,
+        "networkNames": [
+          "sepsf-2",
+          "devnet-3",
+          "msf-2",
+          "devnet-2",
+          "msf-1",
+          "devnet-11",
+          "hsf-1",
+          "devnet-5",
+          "pbt-1",
+          "devnet-8",
+          "hsf-0",
+          "devnet-12",
+          "devnet-7",
+          "sepsf-1",
+          "devnet-10",
+          "devnet-9",
+          "devnet-6",
+          "devnet-4"
+        ]
+      }
+    }
+  },
+  "networks": {
+    "glamsterdam-devnet-7": {
+      "name": "devnet-7",
+      "repository": "ethpandaops/glamsterdam-devnets",
+      "path": "network-configs/devnet-7",
+      "url": "https://github.com/ethpandaops/glamsterdam-devnets/tree/master/network-configs/devnet-7",
+      "status": "inactive",
+      "lastUpdated": "2026-12-17T20:24:18.740510911Z",
+      "selfHostedDns": true
+    },
+    "glamsterdam-devnet-8": {
+      "name": "devnet-8",
+      "repository": "ethpandaops/glamsterdam-devnets",
+      "path": "network-configs/devnet-8",
+      "url": "https://github.com/ethpandaops/glamsterdam-devnets/tree/master/network-configs/devnet-8",
+      "status": "active",
+      "lastUpdated": "2026-12-17T20:24:19.845525213Z",
+      "chainId": 7091047534,
+      "genesisConfig": {
+        "consensusLayer": [
+          {
+            "path": "/cl/bootstrap_nodes.txt",
+            "url": "https://config.glamsterdam-devnet-8.ethpandaops.io/cl/bootstrap_nodes.txt"
+          },
+          {
+            "path": "/cl/config.yaml",
+            "url": "https://config.glamsterdam-devnet-8.ethpandaops.io/cl/config.yaml"
+          },
+          {
+            "path": "/cl/genesis.ssz",
+            "url": "https://config.glamsterdam-devnet-8.ethpandaops.io/cl/genesis.ssz"
+          },
+          {
+            "path": "/cl/deposit_contract.txt",
+            "url": "https://config.glamsterdam-devnet-8.ethpandaops.io/cl/deposit_contract.txt"
+          },
+          {
+            "path": "/cl/deposit_contract_block.txt",
+            "url": "https://config.glamsterdam-devnet-8.ethpandaops.io/cl/deposit_contract_block.txt"
+          },
+          {
+            "path": "/cl/deposit_contract_block_hash.txt",
+            "url": "https://config.glamsterdam-devnet-8.ethpandaops.io/cl/deposit_contract_block_hash.txt"
+          }
+        ],
+        "executionLayer": [
+          {
+            "path": "/el/enodes.txt",
+            "url": "https://config.glamsterdam-devnet-8.ethpandaops.io/el/enodes.txt"
+          },
+          {
+            "path": "/el/besu.json",
+            "url": "https://config.glamsterdam-devnet-8.ethpandaops.io/el/besu.json"
+          },
+          {
+            "path": "/el/chainspec.json",
+            "url": "https://config.glamsterdam-devnet-8.ethpandaops.io/el/chainspec.json"
+          },
+          {
+            "path": "/el/genesis.json",
+            "url": "https://config.glamsterdam-devnet-8.ethpandaops.io/el/genesis.json"
+          }
+        ],
+        "metadata": [
+          {
+            "path": "/metadata/besu.json",
+            "url": "https://config.glamsterdam-devnet-8.ethpandaops.io/metadata/besu.json"
+          },
+          {
+            "path": "/metadata/bootstrap_nodes.txt",
+            "url": "https://config.glamsterdam-devnet-8.ethpandaops.io/metadata/bootstrap_nodes.txt"
+          },
+          {
+            "path": "/metadata/chainspec.json",
+            "url": "https://config.glamsterdam-devnet-8.ethpandaops.io/metadata/chainspec.json"
+          },
+          {
+            "path": "/metadata/config.yaml",
+            "url": "https://config.glamsterdam-devnet-8.ethpandaops.io/metadata/config.yaml"
+          },
+          {
+            "path": "/metadata/deposit_contract.txt",
+            "url": "https://config.glamsterdam-devnet-8.ethpandaops.io/metadata/deposit_contract.txt"
+          },
+          {
+            "path": "/metadata/deposit_contract_block.txt",
+            "url": "https://config.glamsterdam-devnet-8.ethpandaops.io/metadata/deposit_contract_block.txt"
+          },
+          {
+            "path": "/metadata/deposit_contract_block_hash.txt",
+            "url": "https://config.glamsterdam-devnet-8.ethpandaops.io/metadata/deposit_contract_block_hash.txt"
+          },
+          {
+            "path": "/metadata/genesis.json",
+            "url": "https://config.glamsterdam-devnet-8.ethpandaops.io/metadata/genesis.json"
+          },
+          {
+            "path": "/metadata/genesis.ssz",
+            "url": "https://config.glamsterdam-devnet-8.ethpandaops.io/metadata/genesis.ssz"
+          }
+        ],
+        "api": [
+          {
+            "path": "/api/v1/nodes/inventory",
+            "url": "https://config.glamsterdam-devnet-8.ethpandaops.io/api/v1/nodes/inventory"
+          },
+          {
+            "path": "/api/v1/nodes/validator-ranges",
+            "url": "https://config.glamsterdam-devnet-8.ethpandaops.io/api/v1/nodes/validator-ranges"
+          }
+        ],
+        "genesisTime": 1786622400
+      },
+      "serviceUrls": {
+        "faucet": "https://faucet.glamsterdam-devnet-8.ethpandaops.io",
+        "jsonRpc": "https://rpc.glamsterdam-devnet-8.ethpandaops.io",
+        "beaconRpc": "https://beacon.glamsterdam-devnet-8.ethpandaops.io",
+        "assertoor": "https://assertoor.glamsterdam-devnet-8.ethpandaops.io",
+        "dora": "https://dora.glamsterdam-devnet-8.ethpandaops.io",
+        "checkpointSync": "https://checkpoint-sync.glamsterdam-devnet-8.ethpandaops.io",
+        "devnetSpec": "https://github.com/ethpandaops/glamsterdam-devnets/tree/master/network-configs/devnet-8/metadata",
+        "forky": "https://forky.glamsterdam-devnet-8.ethpandaops.io",
+        "syncoor": "https://syncoor.glamsterdam-devnet-8.ethpandaops.io",
+        "spamoor": "https://spamoor.glamsterdam-devnet-8.ethpandaops.io",
+        "buildoor": "https://buildoor.glamsterdam-devnet-8.ethpandaops.io"
+      },
+      "images": {
+        "url": "https://github.com/ethpandaops/glamsterdam-devnets/blob/master/ansible/inventories/devnet-8/group_vars/all/images.yaml",
+        "clients": [
+          {
+            "name": "lighthouse",
+            "version": "v8.4.0-rc.1"
+          },
+          {
+            "name": "lodestar",
+            "version": "v2.0.0"
+          },
+          {
+            "name": "nimbus",
+            "version": "multiarch-v26.11.2"
+          },
+          {
+            "name": "prysm",
+            "version": "v7.4.0"
+          },
+          {
+            "name": "prysm_validator",
+            "version": "v7.4.0"
+          },
+          {
+            "name": "teku",
+            "version": "26.11.1"
+          },
+          {
+            "name": "grandine",
+            "version": "3.0.0-rc.5"
+          },
+          {
+            "name": "besu",
+            "version": "26.11.3"
+          },
+          {
+            "name": "geth",
+            "version": "v1.17.11"
+          },
+          {
+            "name": "erigon",
+            "version": "v3.8.3"
+          },
+          {
+            "name": "nethermind",
+            "version": "master"
+          },
+          {
+            "name": "reth",
+            "version": "v2.12.0"
+          },
+          {
+            "name": "nimbusel",
+            "version": "v0.4.5"
+          },
+          {
+            "name": "ethrex",
+            "version": "33.0.0"
+          }
+        ],
+        "tools": [
+          {
+            "name": "mev_boost",
+            "version": "develop"
+          },
+          {
+            "name": "mev_builder",
+            "version": "develop"
+          },
+          {
+            "name": "mev_relay",
+            "version": "main"
+          },
+          {
+            "name": "buildoor",
+            "version": "main-latest"
+          },
+          {
+            "name": "authenticatoor",
+            "version": "main-latest"
+          },
+          {
+            "name": "upgradoor",
+            "version": "master-latest"
+          },
+          {
+            "name": "xatu_sentry",
+            "version": "feat-rust-d8162ed-debian"
+          },
+          {
+            "name": "xatu_cannon",
+            "version": "latest"
+          },
+          {
+            "name": "xatu_mimicry",
+            "version": "latest"
+          },
+          {
+            "name": "xatu_cl_mimicry",
+            "version": "latest"
+          },
+          {
+            "name": "xatu_relay_monitor",
+            "version": "latest"
+          },
+          {
+            "name": "ethereum_metrics_exporter",
+            "version": "latest"
+          },
+          {
+            "name": "tx_fuzz",
+            "version": "latest"
+          },
+          {
+            "name": "forkmon",
+            "version": "darkmode"
+          },
+          {
+            "name": "forky",
+            "version": "latest"
+          },
+          {
+            "name": "fauceth",
+            "version": "fix_fee_estimation"
+          },
+          {
+            "name": "powfaucet",
+            "version": "v2.5.1 # fixed client bundle + 250000 ethTxGasLimit default"
+          },
+          {
+            "name": "homepage",
+            "version": "latest"
+          },
+          {
+            "name": "checkpointz",
+            "version": "gloas-latest"
+          },
+          {
+            "name": "blockscout",
+            "version": "latest"
+          },
+          {
+            "name": "blockscout_frontend",
+            "version": "latest"
+          },
+          {
+            "name": "beacon_metrics_gazer",
+            "version": "latest"
+          },
+          {
+            "name": "eth_fauceth",
+            "version": "latest"
+          },
+          {
+            "name": "blobscan",
+            "version": "latest"
+          },
+          {
+            "name": "blobscan_indexer",
+            "version": "latest"
+          },
+          {
+            "name": "dora",
+            "version": "master-latest"
+          },
+          {
+            "name": "dugtrio",
+            "version": "master-latest"
+          },
+          {
+            "name": "ethereum_genesis_generator",
+            "version": "6.2.0"
+          },
+          {
+            "name": "tracoor",
+            "version": "0.1.2-debian"
+          },
+          {
+            "name": "ncli",
+            "version": "unstable"
+          },
+          {
+            "name": "lcli",
+            "version": "unstable"
+          },
+          {
+            "name": "zcli",
+            "version": "gloas"
+          },
+          {
+            "name": "assertoor",
+            "version": "master-latest"
+          },
+          {
+            "name": "erpc",
+            "version": "latest"
+          },
+          {
+            "name": "prometheus",
+            "version": "v2.40.7"
+          },
+          {
+            "name": "node_exporter",
+            "version": "v1.5.0"
+          },
+          {
+            "name": "cl_bootnode",
+            "version": "cleanup"
+          },
+          {
+            "name": "json_rpc_snooper",
+            "version": "latest"
+          },
+          {
+            "name": "nginx_proxy",
+            "version": "alpine"
+          },
+          {
+            "name": "nginx_proxy_gen",
+            "version": "nginxproxy/docker-gen"
+          },
+          {
+            "name": "nginx_proxy_acme",
+            "version": "nginxproxy/acme-companion"
+          },
+          {
+            "name": "nginx_proxy_cert_loader",
+            "version": "latest"
+          },
+          {
+            "name": "nginx_proxy_cert_linker",
+            "version": "nginxproxy/docker-gen"
+          },
+          {
+            "name": "vector",
+            "version": "0.56.0-alpine"
+          },
+          {
+            "name": "spamoor",
+            "version": "master-latest"
+          },
+          {
+            "name": "blobber",
+            "version": "latest"
+          },
+          {
+            "name": "syncoor_web",
+            "version": "master"
+          },
+          {
+            "name": "syncoor_server",
+            "version": "master"
+          },
+          {
+            "name": "slashoor",
+            "version": "master"
+          }
+        ]
+      },
+      "selfHostedDns": true,
+      "forks": {
+        "consensus": {
+          "altair": {
+            "epoch": 0,
+            "timestamp": 1786622400
+          },
+          "bellatrix": {
+            "epoch": 0,
+            "timestamp": 1786622400
+          },
+          "capella": {
+            "epoch": 0,
+            "timestamp": 1786622400
+          },
+          "deneb": {
+            "epoch": 0,
+            "timestamp": 1786622400
+          },
+          "electra": {
+            "epoch": 0,
+            "timestamp": 1786622400
+          },
+          "fulu": {
+            "epoch": 0,
+            "timestamp": 1786622400
+          },
+          "gloas": {
+            "epoch": 1536,
+            "timestamp": 1787212224
+          }
+        }
+      },
+      "blobSchedule": [
+        {
+          "epoch": 0,
+          "timestamp": 1786622400,
+          "maxBlobsPerBlock": 21
+        }
+      ]
+    },
+    "hoodi": {
+      "name": "hoodi",
+      "description": "Long-term public testnet designed for staking/validator testing with high validator counts.",
+      "status": "active",
+      "lastUpdated": "2026-12-17T20:23:49.814508436Z",
+      "chainId": 560048,
+      "genesisConfig": {
+        "metadata": [
+          {
+            "path": "/eth-clients/hoodi/refs/heads/main/metadata/config.yaml",
+            "url": "https://raw.githubusercontent.com/eth-clients/hoodi/refs/heads/main/metadata/config.yaml"
+          }
+        ],
+        "genesisTime": 1742213400
+      },
+      "serviceUrls": {
+        "explorer": "https://hoodi.etherscan.io",
+        "beaconExplorer": "https://hoodi.beaconcha.in",
+        "forkmon": "https://forkmon.hoodi.ethpandaops.io",
+        "dora": "https://dora.hoodi.ethpandaops.io",
+        "checkpointSync": "https://checkpoint-sync.hoodi.ethpandaops.io",
+        "forky": "https://forky.hoodi.ethpandaops.io",
+        "tracoor": "https://tracoor.hoodi.ethpandaops.io",
+        "cbt": "https://cbt.hoodi.ethpandaops.io",
+        "cbtApi": "https://cbt-api-hoodi.analytics.production.platform.ethpandaops.io"
+      },
+      "selfHostedDns": false,
+      "forks": {
+        "consensus": {
+          "altair": {
+            "epoch": 0,
+            "timestamp": 1742213400
+          },
+          "bellatrix": {
+            "epoch": 0,
+            "timestamp": 1742213400
+          },
+          "capella": {
+            "epoch": 0,
+            "timestamp": 1742213400
+          },
+          "deneb": {
+            "epoch": 0,
+            "timestamp": 1742213400
+          },
+          "electra": {
+            "epoch": 2048,
+            "timestamp": 1742999832,
+            "minClientVersions": {
+              "grandine": "1.0.0",
+              "lighthouse": "7.0.0-beta.0",
+              "lodestar": "1.27.0",
+              "nimbus": "25.2.0",
+              "prysm": "5.3.0",
+              "teku": "25.2.0"
+            }
+          },
+          "fulu": {
+            "epoch": 50688,
+            "timestamp": 1761677592,
+            "minClientVersions": {
+              "grandine": "2.0.0.rc0",
+              "lighthouse": "8.0.0-rc.2",
+              "lodestar": "1.35.0",
+              "nimbus": "25.9.2",
+              "prysm": "6.1.3",
+              "teku": "25.10.0",
+              "tysm": "0.43.0"
+            }
+          },
+          "gloas": {
+            "epoch": 143616,
+            "timestamp": 1797361944,
+            "minClientVersions": {
+              "ethlambda": "2.0.0",
+              "grandine": "3.0.0-rc.5",
+              "lighthouse": "8.4.0-rc.1",
+              "lodestar": "2.0.0",
+              "nimbus": "26.11.2",
+              "prysm": "7.4.0",
+              "silver": "0.1.0-alpha.25",
+              "teku": "26.11.1"
+            }
+          }
+        },
+        "execution": {
+          "amsterdam": {
+            "block": 0,
+            "timestamp": 1797361944,
+            "minClientVersions": {
+              "besu": "26.11.3",
+              "erigon": "3.8.3",
+              "ethrex": "33.0.0",
+              "geth": "1.17.11",
+              "nethermind": "2.3.0",
+              "reth": "2.12.0"
+            }
+          }
+        }
+      },
+      "blobSchedule": [
+        {
+          "epoch": 52480,
+          "timestamp": 1762365720,
+          "maxBlobsPerBlock": 15
+        },
+        {
+          "epoch": 54016,
+          "timestamp": 1762955544,
+          "maxBlobsPerBlock": 21
+        }
+      ]
+    },
+    "mainnet": {
+      "name": "mainnet",
+      "description": "Production Ethereum network",
+      "status": "active",
+      "lastUpdated": "2026-12-17T20:23:49.814498899Z",
+      "chainId": 1,
+      "genesisConfig": {
+        "metadata": [
+          {
+            "path": "/eth-clients/mainnet/refs/heads/main/metadata/config.yaml",
+            "url": "https://raw.githubusercontent.com/eth-clients/mainnet/refs/heads/main/metadata/config.yaml"
+          }
+        ],
+        "genesisTime": 1606824023
+      },
+      "serviceUrls": {
+        "explorer": "https://etherscan.io",
+        "beaconExplorer": "https://beaconcha.in",
+        "forkmon": "https://forkmon.mainnet.ethpandaops.io",
+        "dora": "https://light-mainnet.beaconcha.in",
+        "ethstats": "https://ethstats.mainnet.ethpandaops.io",
+        "blobArchive": "https://blob-archive.mainnet.ethpandaops.io",
+        "forky": "https://forky.mainnet.ethpandaops.io",
+        "tracoor": "https://tracoor.mainnet.ethpandaops.io",
+        "cbt": "https://cbt.mainnet.ethpandaops.io",
+        "cbtApi": "https://cbt-api-mainnet.analytics.production.platform.ethpandaops.io"
+      },
+      "selfHostedDns": false,
+      "forks": {
+        "consensus": {
+          "altair": {
+            "epoch": 74240,
+            "timestamp": 1635332183
+          },
+          "bellatrix": {
+            "epoch": 144896,
+            "timestamp": 1662464087
+          },
+          "capella": {
+            "epoch": 194048,
+            "timestamp": 1681338455
+          },
+          "deneb": {
+            "epoch": 269568,
+            "timestamp": 1710338135
+          },
+          "electra": {
+            "epoch": 364032,
+            "timestamp": 1746612311,
+            "minClientVersions": {
+              "grandine": "1.1.0",
+              "lighthouse": "7.0.0",
+              "lodestar": "1.29.0",
+              "nimbus": "25.4.1",
+              "prysm": "6.0.0",
+              "teku": "25.4.1"
+            }
+          },
+          "fulu": {
+            "epoch": 411392,
+            "timestamp": 1764798551,
+            "minClientVersions": {
+              "grandine": "2.0.0",
+              "lighthouse": "8.0.0",
+              "lodestar": "1.36.0",
+              "nimbus": "25.11.0",
+              "prysm": "7.0.0",
+              "teku": "25.11.0",
+              "tysm": "0.49.0"
+            }
+          }
+        },
+        "execution": {
+          "arrow_glacier": {
+            "block": 13773000,
+            "timestamp": 1639079723
+          },
+          "berlin": {
+            "block": 12244000,
+            "timestamp": 1618481223
+          },
+          "byzantium": {
+            "block": 4370000,
+            "timestamp": 1508131331
+          },
+          "constantinople": {
+            "block": 7280000,
+            "timestamp": 1551383524
+          },
+          "dao": {
+            "block": 1920000,
+            "timestamp": 1469020840
+          },
+          "frontier": {
+            "block": 0,
+            "timestamp": 1438269973
+          },
+          "gray_glacier": {
+            "block": 15050000,
+            "timestamp": 1656586444
+          },
+          "homestead": {
+            "block": 1150000,
+            "timestamp": 1457981393
+          },
+          "istanbul": {
+            "block": 9069000,
+            "timestamp": 1575764709
+          },
+          "london": {
+            "block": 12965000,
+            "timestamp": 1628166822
+          },
+          "muir_glacier": {
+            "block": 9200000,
+            "timestamp": 1577953849
+          },
+          "paris": {
+            "block": 15537394,
+            "timestamp": 1663224179
+          },
+          "petersburg": {
+            "block": 7280000,
+            "timestamp": 1551383524
+          },
+          "spurious_dragon": {
+            "block": 2675000,
+            "timestamp": 1479831344
+          },
+          "tangerine_whistle": {
+            "block": 2463000,
+            "timestamp": 1476796771
+          }
+        }
+      },
+      "blobSchedule": [
+        {
+          "epoch": 412672,
+          "timestamp": 1765290071,
+          "maxBlobsPerBlock": 15
+        },
+        {
+          "epoch": 419072,
+          "timestamp": 1767747671,
+          "maxBlobsPerBlock": 21
+        }
+      ]
+    }
+  },
+  "clients": {},
+  "providers": [
+    {
+      "name": "static"
+    },
+    {
+      "name": "github"
+    }
+  ],
+  "lastUpdate": "2026-12-17T20:25:31.770056592Z",
+  "duration": 101.95559298
+}

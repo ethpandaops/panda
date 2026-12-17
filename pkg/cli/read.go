@@ -4,11 +4,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/url"
 	"strings"
 
 	"github.com/spf13/cobra"
 
+	"github.com/ethpandaops/panda/pkg/operations"
 	"github.com/ethpandaops/panda/pkg/serverapi"
 )
 
@@ -34,6 +34,7 @@ Examples:
 }
 
 func init() {
+	covers(readCmd, operations.ResourcesRead.Definition)
 	rootCmd.AddCommand(readCmd)
 }
 
@@ -43,18 +44,13 @@ func runRead(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("ref URI is required")
 	}
 
-	query := url.Values{"uri": []string{ref}}
-
-	data, status, _, err := serverDo(cmd.Context(), "GET", "/api/v1/resources/read", nil, query, nil)
+	response, err := readResource(commandContext(cmd), ref)
 	if err != nil {
-		return fmt.Errorf("reading %s: %w", ref, err)
+		return err
 	}
 
-	if status < 200 || status >= 300 {
-		return formatResourceReadError(ref, status, data)
-	}
+	fmt.Print(response.Content)
 
-	fmt.Print(string(data))
 	return nil
 }
 

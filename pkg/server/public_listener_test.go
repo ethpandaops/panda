@@ -19,6 +19,7 @@ import (
 
 	"github.com/ethpandaops/panda/pkg/hosted"
 	"github.com/ethpandaops/panda/pkg/hosted/hostedtest"
+	"github.com/ethpandaops/panda/pkg/operations"
 	"github.com/ethpandaops/panda/pkg/proxy"
 )
 
@@ -176,7 +177,7 @@ func TestThePublicListenerAcceptsEachRouteOnlyWithItsCredential(t *testing.T) {
 		rec := l.operation(bearer, "uploads.create", map[string]any{"name": "probe.txt"})
 		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 
-		var created uploadLinkResponse
+		var created operations.Upload
 		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &created))
 
 		return strings.TrimPrefix(created.UploadURL, l.svc.cfg.BaseURL)
@@ -247,7 +248,7 @@ func TestThePublicListenerAcceptsEachRouteOnlyWithItsCredential(t *testing.T) {
 		"PUT /upload/{token} upload link",
 	}, got)
 
-	for _, target := range []string{"/api/v1/datasources", "/api/v1/auth/status", "/sse", "/api/v1/resources"} {
+	for _, target := range []string{"/api/v1/infrastructure", "/api/v1/auth/status", "/sse", "/api/v1/search/runbooks"} {
 		assert.Equal(t, http.StatusNotFound, l.serve(httptest.NewRequest(http.MethodGet, target, nil)).Code, "the public listener served operator route %s", target)
 	}
 
@@ -308,7 +309,7 @@ func TestUploadsActForTheConnectionThatMadeThem(t *testing.T) {
 	created := l.operation(token, "uploads.create", map[string]any{"name": "report.txt", "content": "hello"})
 	require.Equal(t, http.StatusOK, created.Code, created.Body.String())
 
-	var stored uploadStoredResponse
+	var stored operations.Upload
 	require.NoError(t, json.Unmarshal(created.Body.Bytes(), &stored))
 
 	preview := func(session *http.Cookie, target string) int {
@@ -356,7 +357,7 @@ func TestUploadsActForTheConnectionThatMadeThem(t *testing.T) {
 		rec := l.operation(token, "uploads.create", map[string]any{"name": "big.bin"})
 		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 
-		var link uploadLinkResponse
+		var link operations.Upload
 		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &link))
 
 		u, err := url.Parse(link.UploadURL)

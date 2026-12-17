@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"net/http"
 	"sort"
 	"strings"
@@ -10,120 +11,37 @@ import (
 	"github.com/ethpandaops/panda/pkg/operations"
 )
 
-type networkListItem struct {
-	ID          string `json:"id"`
-	Name        string `json:"name"`
-	ChainID     uint64 `json:"chain_id,omitempty"`
-	Status      string `json:"status"`
-	IsDevnet    bool   `json:"is_devnet"`
-	DevnetGroup string `json:"devnet_group,omitempty"`
-}
-
-type networkListResponse struct {
-	Networks           []networkListItem   `json:"networks"`
-	Groups             []string            `json:"groups"`
-	ActiveDevnetGroups map[string][]string `json:"active_devnet_groups"`
-}
-
-type networkForkConsensus struct {
-	Epoch             uint64            `json:"epoch"`
-	Timestamp         uint64            `json:"timestamp,omitempty"`
-	MinClientVersions map[string]string `json:"min_client_versions,omitempty"`
-}
-
-type networkForkExecution struct {
-	Block     uint64 `json:"block"`
-	Timestamp uint64 `json:"timestamp,omitempty"`
-}
-
-type networkForks struct {
-	Consensus map[string]networkForkConsensus `json:"consensus,omitempty"`
-	Execution map[string]networkForkExecution `json:"execution,omitempty"`
-}
-
-type networkImage struct {
-	Name    string `json:"name"`
-	Version string `json:"version"`
-}
-
-type networkDetail struct {
-	ID               string                   `json:"id"`
-	Name             string                   `json:"name"`
-	ChainID          uint64                   `json:"chain_id,omitempty"`
-	Status           string                   `json:"status"`
-	IsDevnet         bool                     `json:"is_devnet"`
-	DevnetGroup      string                   `json:"devnet_group,omitempty"`
-	Description      string                   `json:"description,omitempty"`
-	Repository       string                   `json:"repository,omitempty"`
-	GenesisTime      uint64                   `json:"genesis_time,omitempty"`
-	GenesisDelay     uint64                   `json:"genesis_delay,omitempty"`
-	Forks            *networkForks            `json:"forks,omitempty"`
-	Clients          []networkImage           `json:"clients,omitempty"`
-	Tools            []networkImage           `json:"tools,omitempty"`
-	Endpoints        map[string]string        `json:"endpoints,omitempty"`
-	BlobSchedule     []discovery.BlobSchedule `json:"blob_schedule,omitempty"`
-	Links            []discovery.Link         `json:"links,omitempty"`
-	NodeInventoryURL string                   `json:"node_inventory_url,omitempty"`
-	HiveURL          string                   `json:"hive_url,omitempty"`
-}
-
-type networkGroupResponse struct {
-	Group    string            `json:"group"`
-	Networks []networkListItem `json:"networks"`
-}
+const networksUnavailable = "network inventory not available"
 
 func (s *service) networkBindings() []operations.Binding {
 	return []operations.Binding{
-		bindHandler(operations.NetworkList, s.handleNetworkList),
-		bindHandler(operations.NetworkGet, s.handleNetworkGet),
-		bindHandler(operations.NetworkGroup, s.handleNetworkGroup),
+		operations.Bind(operations.NetworkList, s.networkList),
+		operations.Bind(operations.NetworkGet, s.networkGet),
+		operations.Bind(operations.NetworkGroup, s.networkGroup),
 	}
 }
 
-func (s *service) handleNetworkList(w http.ResponseWriter, r *http.Request) {
+func (s *service) networkList(_ context.Context, args operations.NetworkListArgs) (operations.Networks, error) {
 	if s.cartographoorClient == nil {
-		writeAPIError(w, http.StatusServiceUnavailable, "network inventory not available")
-		return
+		return operations.Networks{}, operations.NewError(http.StatusServiceUnavailable, networksUnavailable)
 	}
 
-	req, err := decodeOperationRequest(r)
-	if err != nil {
-		writeAPIError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-
-	activeOnly := true
-	if value, boolErr := optionalBoolArg(req.Args, "active"); boolErr != nil {
-		writeAPIError(w, http.StatusBadRequest, boolErr.Error())
-		return
-	} else if value != nil {
-		activeOnly = *value
-	}
-
-	devnetsOnly := false
-	if value, boolErr := optionalBoolArg(req.Args, "devnets_only"); boolErr != nil {
-		writeAPIError(w, http.StatusBadRequest, boolErr.Error())
-		return
-	} else if value != nil {
-		devnetsOnly = *value
-	}
-
-	networks := s.cartographoorClient.GetAllNetworks()
-	if activeOnly {
-		networks = s.cartographoorClient.GetActiveNetworks()
+	networks := s.cartographoorClient.GetActiveNetworks()
+	if args.Active != nil && !*args.Active {
+		networks = s.cartographoorClient.GetAllNetworks()
 	}
 
 	groupIndex := s.networkGroupIndex()
 
-	items := make([]networkListItem, 0, len(networks))
+	items := make([]operations.NetworkSummary, 0, len(networks))
 
 	for id, network := range networks {
 		group := groupIndex[id]
-		if devnetsOnly && group == "" {
+		if args.DevnetsOnly && group == "" {
 			continue
 		}
 
-		items = append(items, networkListItem{
+		items = append(items, operations.NetworkSummary{
 			ID:          id,
 			Name:        network.Name,
 			ChainID:     network.ChainID,
@@ -137,83 +55,48 @@ func (s *service) handleNetworkList(w http.ResponseWriter, r *http.Request) {
 		return items[i].ID < items[j].ID
 	})
 
-	writeOperationResponse(s.log, w, http.StatusOK, operations.Response{
-		Kind: operations.ResultKindObject,
-		Data: networkListResponse{
-			Networks:           items,
-			Groups:             sortedDevnetGroups(s.cartographoorClient.GetActiveGroups()),
-			ActiveDevnetGroups: s.cartographoorClient.GetActiveGroups(),
-		},
-	})
+	return operations.Networks{
+		Networks:           items,
+		Groups:             sortedDevnetGroups(s.cartographoorClient.GetActiveGroups()),
+		ActiveDevnetGroups: s.cartographoorClient.GetActiveGroups(),
+	}, nil
 }
 
-func (s *service) handleNetworkGet(w http.ResponseWriter, r *http.Request) {
+func (s *service) networkGet(_ context.Context, args operations.NetworkGetArgs) (operations.Network, error) {
 	if s.cartographoorClient == nil {
-		writeAPIError(w, http.StatusServiceUnavailable, "network inventory not available")
-		return
+		return operations.Network{}, operations.NewError(http.StatusServiceUnavailable, networksUnavailable)
 	}
 
-	req, err := decodeOperationRequest(r)
-	if err != nil {
-		writeAPIError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-
-	id, err := requiredStringArg(req.Args, "network")
-	if err != nil {
-		writeAPIError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-
-	network, ok := s.cartographoorClient.GetNetwork(id)
+	network, ok := s.cartographoorClient.GetNetwork(args.Network)
 	if !ok {
-		writeAPIError(w, http.StatusNotFound, "network not found: "+id+". Use network.list to list current ids.")
-		return
+		return operations.Network{}, operations.NewError(http.StatusNotFound, "network not found: "+args.Network+". Use network.list to list current ids.")
 	}
 
-	group := s.networkGroupIndex()[id]
-
-	writeOperationResponse(s.log, w, http.StatusOK, operations.Response{
-		Kind: operations.ResultKindObject,
-		Data: buildNetworkDetail(id, group, network),
-	})
+	return buildNetworkDetail(args.Network, s.networkGroupIndex()[args.Network], network), nil
 }
 
-func (s *service) handleNetworkGroup(w http.ResponseWriter, r *http.Request) {
+func (s *service) networkGroup(_ context.Context, args operations.NetworkGroupArgs) (operations.DevnetGroup, error) {
 	if s.cartographoorClient == nil {
-		writeAPIError(w, http.StatusServiceUnavailable, "network inventory not available")
-		return
+		return operations.DevnetGroup{}, operations.NewError(http.StatusServiceUnavailable, networksUnavailable)
 	}
 
-	req, err := decodeOperationRequest(r)
-	if err != nil {
-		writeAPIError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-
-	name, err := requiredStringArg(req.Args, "group")
-	if err != nil {
-		writeAPIError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-
-	networks, ok := s.cartographoorClient.GetGroup(name)
+	networks, ok := s.cartographoorClient.GetGroup(args.Group)
 	if !ok {
 		groups := strings.Join(s.cartographoorClient.GetGroups(), ", ")
-		writeAPIError(w, http.StatusNotFound, "devnet group not found: "+name+". Available groups: "+groups)
-		return
+
+		return operations.DevnetGroup{}, operations.NewError(http.StatusNotFound, "devnet group not found: "+args.Group+". Available groups: "+groups)
 	}
 
-	items := make([]networkListItem, 0, len(networks))
+	items := make([]operations.NetworkSummary, 0, len(networks))
 
 	for id, network := range networks {
-		items = append(items, networkListItem{
+		items = append(items, operations.NetworkSummary{
 			ID:          id,
 			Name:        network.Name,
 			ChainID:     network.ChainID,
 			Status:      network.Status,
 			IsDevnet:    true,
-			DevnetGroup: name,
+			DevnetGroup: args.Group,
 		})
 	}
 
@@ -221,10 +104,7 @@ func (s *service) handleNetworkGroup(w http.ResponseWriter, r *http.Request) {
 		return items[i].ID < items[j].ID
 	})
 
-	writeOperationResponse(s.log, w, http.StatusOK, operations.Response{
-		Kind: operations.ResultKindObject,
-		Data: networkGroupResponse{Group: name, Networks: items},
-	})
+	return operations.DevnetGroup{Group: args.Group, Networks: items}, nil
 }
 
 func (s *service) networkGroupIndex() map[string]string {
@@ -244,8 +124,8 @@ func (s *service) networkGroupIndex() map[string]string {
 	return index
 }
 
-func buildNetworkDetail(id, group string, network discovery.Network) networkDetail {
-	detail := networkDetail{
+func buildNetworkDetail(id, group string, network discovery.Network) operations.Network {
+	detail := operations.Network{
 		ID:               id,
 		Name:             network.Name,
 		ChainID:          network.ChainID,
@@ -258,8 +138,8 @@ func buildNetworkDetail(id, group string, network discovery.Network) networkDeta
 		Clients:          networkImages(clientImages(network.Images)),
 		Tools:            networkImages(toolImages(network.Images)),
 		Endpoints:        networkEndpoints(network.ServiceURLs),
-		BlobSchedule:     network.BlobSchedule,
-		Links:            network.Links,
+		BlobSchedule:     networkBlobSchedule(network.BlobSchedule),
+		Links:            networkLinks(network.Links),
 		NodeInventoryURL: networkNodeInventoryURL(network),
 		HiveURL:          network.HiveURL,
 	}
@@ -272,17 +152,17 @@ func buildNetworkDetail(id, group string, network discovery.Network) networkDeta
 	return detail
 }
 
-func buildNetworkForks(forks *discovery.ForksConfig) *networkForks {
+func buildNetworkForks(forks *discovery.ForksConfig) *operations.NetworkForks {
 	if forks == nil || (len(forks.Consensus) == 0 && len(forks.Execution) == 0) {
 		return nil
 	}
 
-	result := &networkForks{}
+	result := &operations.NetworkForks{}
 
 	if len(forks.Consensus) > 0 {
-		result.Consensus = make(map[string]networkForkConsensus, len(forks.Consensus))
+		result.Consensus = make(map[string]operations.NetworkConsensusFork, len(forks.Consensus))
 		for name, fork := range forks.Consensus {
-			result.Consensus[name] = networkForkConsensus{
+			result.Consensus[name] = operations.NetworkConsensusFork{
 				Epoch:             fork.Epoch,
 				Timestamp:         fork.Timestamp,
 				MinClientVersions: fork.MinClientVersions,
@@ -291,13 +171,39 @@ func buildNetworkForks(forks *discovery.ForksConfig) *networkForks {
 	}
 
 	if len(forks.Execution) > 0 {
-		result.Execution = make(map[string]networkForkExecution, len(forks.Execution))
+		result.Execution = make(map[string]operations.NetworkExecutionFork, len(forks.Execution))
 		for name, fork := range forks.Execution {
-			result.Execution[name] = networkForkExecution{
+			result.Execution[name] = operations.NetworkExecutionFork{
 				Block:     fork.Block,
 				Timestamp: fork.Timestamp,
 			}
 		}
+	}
+
+	return result
+}
+
+func networkBlobSchedule(schedule []discovery.BlobSchedule) []operations.NetworkBlobSchedule {
+	if len(schedule) == 0 {
+		return nil
+	}
+
+	result := make([]operations.NetworkBlobSchedule, 0, len(schedule))
+	for _, entry := range schedule {
+		result = append(result, operations.NetworkBlobSchedule{Epoch: entry.Epoch, Timestamp: entry.Timestamp, MaxBlobsPerBlock: entry.MaxBlobsPerBlock})
+	}
+
+	return result
+}
+
+func networkLinks(links []discovery.Link) []operations.NetworkLink {
+	if len(links) == 0 {
+		return nil
+	}
+
+	result := make([]operations.NetworkLink, 0, len(links))
+	for _, link := range links {
+		result = append(result, operations.NetworkLink{Title: link.Title, URL: link.URL})
 	}
 
 	return result
@@ -319,19 +225,19 @@ func toolImages(images *discovery.Images) []discovery.ToolImage {
 	return images.Tools
 }
 
-func networkImages[T discovery.ClientImage | discovery.ToolImage](images []T) []networkImage {
+func networkImages[T discovery.ClientImage | discovery.ToolImage](images []T) []operations.NetworkImage {
 	if len(images) == 0 {
 		return nil
 	}
 
-	result := make([]networkImage, 0, len(images))
+	result := make([]operations.NetworkImage, 0, len(images))
 
 	for _, image := range images {
 		switch v := any(image).(type) {
 		case discovery.ClientImage:
-			result = append(result, networkImage{Name: v.Name, Version: v.Version})
+			result = append(result, operations.NetworkImage{Name: v.Name, Version: v.Version})
 		case discovery.ToolImage:
-			result = append(result, networkImage{Name: v.Name, Version: v.Version})
+			result = append(result, operations.NetworkImage{Name: v.Name, Version: v.Version})
 		}
 	}
 

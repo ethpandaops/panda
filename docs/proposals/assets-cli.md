@@ -45,7 +45,7 @@ http://localhost:2480/u/2b77e4
 | Layer | File | What |
 |-------|------|------|
 | CLI | `pkg/cli/upload.go` | `panda upload` (`groupDirect`); prints preview URL + opens browser, or `--public` to publish |
-| Server (private) | `pkg/server/uploads.go` | in-memory session store; `POST /api/v1/uploads`, preview page `GET /u/{id}`, raw `GET /u/{id}/raw` |
+| Server (private) | `pkg/server/uploads.go` | in-memory session store; the `uploads.create` operation, preview page `GET /u/{id}`, raw `GET /u/{id}/raw` |
 | Server (publish) | `pkg/server/uploads.go` | `POST /api/v1/uploads/publish` streams the stored bytes to the proxy |
 | Proxy | `pkg/proxy/handlers/uploads.go` + `/uploads` route | R2 `PutObject`; holds the creds |
 | Config | `proxy-config.yaml` | one R2 block (below) |

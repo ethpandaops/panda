@@ -57,19 +57,11 @@ func init() {
 	ethNodeExecRPCCmd.ValidArgsFunction = completeEthNodeArgs
 }
 
-var ethNodeListDatasourcesCmd = &cobra.Command{
+var ethNodeListDatasourcesCmd = listDatasourcesCommand(&cobra.Command{
 	Use:   "list-datasources",
 	Short: "List available ethnode datasources",
 	Args:  cobra.NoArgs,
-	RunE: func(cmd *cobra.Command, _ []string) error {
-		response, err := runServerOperation(cmd, "ethnode.list_datasources", map[string]any{})
-		if err != nil {
-			return err
-		}
-
-		return printDatasourceList(response)
-	},
-}
+}, new("ethnode"))
 
 var ethNodeNetworksCmd = &cobra.Command{
 	Use:   "networks",

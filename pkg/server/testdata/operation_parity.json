@@ -36,7 +36,6 @@
   "benchmarkoor.get_suite_stats",
   "benchmarkoor.link_run",
   "benchmarkoor.link_suite",
-  "benchmarkoor.list_datasources",
   "benchmarkoor.list_live_runs",
   "benchmarkoor.list_runs",
   "benchmarkoor.list_suites",
@@ -59,7 +58,6 @@
   "cbt.list_models",
   "cbt.list_networks",
   "cbt.list_transformations",
-  "clickhouse.list_datasources",
   "clickhouse.query",
   "clickhouse.query_raw",
   "datasources.list",
@@ -95,11 +93,9 @@
   "ethnode.get_node_version",
   "ethnode.get_peer_count",
   "ethnode.get_peers",
-  "ethnode.list_datasources",
   "ethnode.list_networks",
   "ethnode.net_peer_count",
   "ethnode.web3_client_version",
-  "evm.faucet",
   "evm.faucet_start",
   "evm.faucet_status",
   "forky.get_base_url",
@@ -119,7 +115,6 @@
   "network.list",
   "prometheus.get_label_values",
   "prometheus.get_labels",
-  "prometheus.list_datasources",
   "prometheus.query",
   "prometheus.query_range",
   "resources.list",
@@ -243,18 +238,14 @@
   "DELETE /sse/*",
   "GET /api/v1/auth/login",
   "GET /api/v1/auth/status",
-  "GET /api/v1/datasources",
   "GET /api/v1/infrastructure",
   "GET /api/v1/operations/{operationID}",
   "GET /api/v1/proxy/auth",
-  "GET /api/v1/resources",
-  "GET /api/v1/resources/read",
   "GET /api/v1/search/consensus-specs",
   "GET /api/v1/search/eips",
   "GET /api/v1/search/examples",
   "GET /api/v1/search/operations",
   "GET /api/v1/search/runbooks",
-  "GET /api/v1/workflows",
   "GET /health",
   "GET /mcp",
   "GET /mcp/*",
@@ -291,10 +282,7 @@
   "POST /api/v1/build/status",
   "POST /api/v1/build/trigger",
   "POST /api/v1/operations/{operationID}",
-  "POST /api/v1/uploads",
   "POST /api/v1/uploads/publish",
-  "POST /api/v1/workflows/dispatch",
-  "POST /api/v1/workflows/run-status",
   "POST /mcp",
   "POST /mcp/*",
   "POST /message",
@@ -3162,72 +3150,6 @@
     ]
    }
   },
-  "benchmarkoor.list_datasources empty": {
-   "http": {
-    "status": 200,
-    "content_type": "application/json",
-    "body": "{\"kind\":\"object\",\"data\":{\"datasources\":[{\"name\":\"bench\",\"description\":\"\",\"url\":\"\",\"type\":\"benchmarkoor\"}]}}\n"
-   },
-   "mcp": {
-    "error": true,
-    "body": ""
-   },
-   "agent_all": {
-    "error": true,
-    "body": "",
-    "usage": [
-     "unknown failed=true denied=false"
-    ]
-   },
-   "agent_none": {
-    "error": true,
-    "body": "",
-    "usage": [
-     "unknown failed=true denied=false"
-    ]
-   },
-   "hosted_http": {
-    "status": 404,
-    "content_type": "application/json",
-    "body": "",
-    "usage": [
-     "unknown failed=true denied=false"
-    ]
-   }
-  },
-  "benchmarkoor.list_datasources sample": {
-   "http": {
-    "status": 200,
-    "content_type": "application/json",
-    "body": "{\"kind\":\"object\",\"data\":{\"datasources\":[{\"name\":\"bench\",\"description\":\"\",\"url\":\"\",\"type\":\"benchmarkoor\"}]}}\n"
-   },
-   "mcp": {
-    "error": true,
-    "body": ""
-   },
-   "agent_all": {
-    "error": true,
-    "body": "",
-    "usage": [
-     "unknown failed=true denied=false"
-    ]
-   },
-   "agent_none": {
-    "error": true,
-    "body": "",
-    "usage": [
-     "unknown failed=true denied=false"
-    ]
-   },
-   "hosted_http": {
-    "status": 404,
-    "content_type": "application/json",
-    "body": "",
-    "usage": [
-     "unknown failed=true denied=false"
-    ]
-   }
-  },
   "benchmarkoor.list_live_runs empty": {
    "http": {
     "status": 200,
@@ -5035,72 +4957,6 @@
     ]
    }
   },
-  "clickhouse.list_datasources empty": {
-   "http": {
-    "status": 200,
-    "content_type": "application/json",
-    "body": "{\"kind\":\"object\",\"data\":{\"datasources\":[{\"name\":\"xatu\",\"description\":\"\",\"url\":\"\",\"type\":\"clickhouse\"}]}}\n"
-   },
-   "mcp": {
-    "error": true,
-    "body": ""
-   },
-   "agent_all": {
-    "error": true,
-    "body": "",
-    "usage": [
-     "unknown failed=true denied=false"
-    ]
-   },
-   "agent_none": {
-    "error": true,
-    "body": "",
-    "usage": [
-     "unknown failed=true denied=false"
-    ]
-   },
-   "hosted_http": {
-    "status": 404,
-    "content_type": "application/json",
-    "body": "",
-    "usage": [
-     "unknown failed=true denied=false"
-    ]
-   }
-  },
-  "clickhouse.list_datasources sample": {
-   "http": {
-    "status": 200,
-    "content_type": "application/json",
-    "body": "{\"kind\":\"object\",\"data\":{\"datasources\":[{\"name\":\"xatu\",\"description\":\"\",\"url\":\"\",\"type\":\"clickhouse\"}]}}\n"
-   },
-   "mcp": {
-    "error": true,
-    "body": ""
-   },
-   "agent_all": {
-    "error": true,
-    "body": "",
-    "usage": [
-     "unknown failed=true denied=false"
-    ]
-   },
-   "agent_none": {
-    "error": true,
-    "body": "",
-    "usage": [
-     "unknown failed=true denied=false"
-    ]
-   },
-   "hosted_http": {
-    "status": 404,
-    "content_type": "application/json",
-    "body": "",
-    "usage": [
-     "unknown failed=true denied=false"
-    ]
-   }
-  },
   "clickhouse.query empty": {
    "http": {
     "status": 400,
@@ -5252,21 +5108,21 @@
   },
   "datasources.list empty": {
    "http": {
-    "status": 404,
+    "status": 200,
     "content_type": "application/json",
-    "body": ""
+    "body": "{\"datasources\":[{\"type\":\"clickhouse\",\"name\":\"xatu\",\"proxy_name\":\"hosted\"},{\"type\":\"prometheus\",\"name\":\"metrics\",\"proxy_name\":\"hosted\"},{\"type\":\"benchmarkoor\",\"name\":\"bench\",\"proxy_name\":\"hosted\"},{\"type\":\"devnet\",\"name\":\"spamoor\",\"proxy_name\":\"hosted\",\"metadata\":{\"domain_suffix\":\"ethpandaops.io\"}},{\"type\":\"devnet\",\"name\":\"assertoor\",\"proxy_name\":\"hosted\",\"metadata\":{\"domain_suffix\":\"ethpandaops.io\"}},{\"type\":\"devnet\",\"name\":\"upgradoor\",\"proxy_name\":\"hosted\",\"metadata\":{\"domain_suffix\":\"ethpandaops.io\"}},{\"type\":\"devnet\",\"name\":\"token\",\"proxy_name\":\"hosted\",\"metadata\":{\"domain_suffix\":\"ethpandaops.io\"}},{\"type\":\"ethnode\",\"name\":\"ethnode\",\"proxy_name\":\"hosted\"}]}"
    },
    "mcp": {
-    "body": "{\"datasources\":[{\"type\":\"clickhouse\",\"name\":\"xatu\",\"proxy_name\":\"hosted\"},{\"type\":\"prometheus\",\"name\":\"metrics\",\"proxy_name\":\"hosted\"},{\"type\":\"benchmarkoor\",\"name\":\"bench\",\"proxy_name\":\"hosted\"},{\"type\":\"devnet\",\"name\":\"spamoor\",\"proxy_name\":\"hosted\",\"metadata\":{\"domain_suffix\":\"ethpandaops.io\"}},{\"type\":\"devnet\",\"name\":\"assertoor\",\"proxy_name\":\"hosted\",\"metadata\":{\"domain_suffix\":\"ethpandaops.io\"}},{\"type\":\"devnet\",\"name\":\"upgradoor\",\"proxy_name\":\"hosted\",\"metadata\":{\"domain_suffix\":\"ethpandaops.io\"}},{\"type\":\"devnet\",\"name\":\"token\",\"proxy_name\":\"hosted\",\"metadata\":{\"domain_suffix\":\"ethpandaops.io\"}},{\"type\":\"ethnode\",\"name\":\"ethnode\",\"proxy_name\":\"hosted\"}]}\n"
+    "body": "{\"datasources\":[{\"type\":\"clickhouse\",\"name\":\"xatu\",\"proxy_name\":\"hosted\"},{\"type\":\"prometheus\",\"name\":\"metrics\",\"proxy_name\":\"hosted\"},{\"type\":\"benchmarkoor\",\"name\":\"bench\",\"proxy_name\":\"hosted\"},{\"type\":\"devnet\",\"name\":\"spamoor\",\"proxy_name\":\"hosted\",\"metadata\":{\"domain_suffix\":\"ethpandaops.io\"}},{\"type\":\"devnet\",\"name\":\"assertoor\",\"proxy_name\":\"hosted\",\"metadata\":{\"domain_suffix\":\"ethpandaops.io\"}},{\"type\":\"devnet\",\"name\":\"upgradoor\",\"proxy_name\":\"hosted\",\"metadata\":{\"domain_suffix\":\"ethpandaops.io\"}},{\"type\":\"devnet\",\"name\":\"token\",\"proxy_name\":\"hosted\",\"metadata\":{\"domain_suffix\":\"ethpandaops.io\"}},{\"type\":\"ethnode\",\"name\":\"ethnode\",\"proxy_name\":\"hosted\"}]}"
    },
    "agent_all": {
-    "body": "{\"datasources\":[{\"type\":\"clickhouse\",\"name\":\"xatu\",\"proxy_name\":\"hosted\"},{\"type\":\"prometheus\",\"name\":\"metrics\",\"proxy_name\":\"hosted\"},{\"type\":\"benchmarkoor\",\"name\":\"bench\",\"proxy_name\":\"hosted\"},{\"type\":\"devnet\",\"name\":\"spamoor\",\"proxy_name\":\"hosted\",\"metadata\":{\"domain_suffix\":\"ethpandaops.io\"}},{\"type\":\"devnet\",\"name\":\"assertoor\",\"proxy_name\":\"hosted\",\"metadata\":{\"domain_suffix\":\"ethpandaops.io\"}},{\"type\":\"devnet\",\"name\":\"upgradoor\",\"proxy_name\":\"hosted\",\"metadata\":{\"domain_suffix\":\"ethpandaops.io\"}},{\"type\":\"devnet\",\"name\":\"token\",\"proxy_name\":\"hosted\",\"metadata\":{\"domain_suffix\":\"ethpandaops.io\"}},{\"type\":\"ethnode\",\"name\":\"ethnode\",\"proxy_name\":\"hosted\"}]}\n",
+    "body": "{\"datasources\":[{\"type\":\"clickhouse\",\"name\":\"xatu\",\"proxy_name\":\"hosted\"},{\"type\":\"prometheus\",\"name\":\"metrics\",\"proxy_name\":\"hosted\"},{\"type\":\"benchmarkoor\",\"name\":\"bench\",\"proxy_name\":\"hosted\"},{\"type\":\"devnet\",\"name\":\"spamoor\",\"proxy_name\":\"hosted\",\"metadata\":{\"domain_suffix\":\"ethpandaops.io\"}},{\"type\":\"devnet\",\"name\":\"assertoor\",\"proxy_name\":\"hosted\",\"metadata\":{\"domain_suffix\":\"ethpandaops.io\"}},{\"type\":\"devnet\",\"name\":\"upgradoor\",\"proxy_name\":\"hosted\",\"metadata\":{\"domain_suffix\":\"ethpandaops.io\"}},{\"type\":\"devnet\",\"name\":\"token\",\"proxy_name\":\"hosted\",\"metadata\":{\"domain_suffix\":\"ethpandaops.io\"}},{\"type\":\"ethnode\",\"name\":\"ethnode\",\"proxy_name\":\"hosted\"}]}",
     "usage": [
      "datasources.list failed=false denied=false"
     ]
    },
    "agent_none": {
-    "body": "{\"datasources\":[{\"type\":\"clickhouse\",\"name\":\"xatu\",\"proxy_name\":\"hosted\"},{\"type\":\"prometheus\",\"name\":\"metrics\",\"proxy_name\":\"hosted\"},{\"type\":\"benchmarkoor\",\"name\":\"bench\",\"proxy_name\":\"hosted\"},{\"type\":\"devnet\",\"name\":\"spamoor\",\"proxy_name\":\"hosted\",\"metadata\":{\"domain_suffix\":\"ethpandaops.io\"}},{\"type\":\"devnet\",\"name\":\"assertoor\",\"proxy_name\":\"hosted\",\"metadata\":{\"domain_suffix\":\"ethpandaops.io\"}},{\"type\":\"devnet\",\"name\":\"upgradoor\",\"proxy_name\":\"hosted\",\"metadata\":{\"domain_suffix\":\"ethpandaops.io\"}},{\"type\":\"devnet\",\"name\":\"token\",\"proxy_name\":\"hosted\",\"metadata\":{\"domain_suffix\":\"ethpandaops.io\"}},{\"type\":\"ethnode\",\"name\":\"ethnode\",\"proxy_name\":\"hosted\"}]}\n",
+    "body": "{\"datasources\":[{\"type\":\"clickhouse\",\"name\":\"xatu\",\"proxy_name\":\"hosted\"},{\"type\":\"prometheus\",\"name\":\"metrics\",\"proxy_name\":\"hosted\"},{\"type\":\"benchmarkoor\",\"name\":\"bench\",\"proxy_name\":\"hosted\"},{\"type\":\"devnet\",\"name\":\"spamoor\",\"proxy_name\":\"hosted\",\"metadata\":{\"domain_suffix\":\"ethpandaops.io\"}},{\"type\":\"devnet\",\"name\":\"assertoor\",\"proxy_name\":\"hosted\",\"metadata\":{\"domain_suffix\":\"ethpandaops.io\"}},{\"type\":\"devnet\",\"name\":\"upgradoor\",\"proxy_name\":\"hosted\",\"metadata\":{\"domain_suffix\":\"ethpandaops.io\"}},{\"type\":\"devnet\",\"name\":\"token\",\"proxy_name\":\"hosted\",\"metadata\":{\"domain_suffix\":\"ethpandaops.io\"}},{\"type\":\"ethnode\",\"name\":\"ethnode\",\"proxy_name\":\"hosted\"}]}",
     "usage": [
      "datasources.list failed=false denied=false"
     ]
@@ -5278,7 +5134,7 @@
      "Content-Security-Policy: sandbox",
      "X-Content-Type-Options: nosniff"
     ],
-    "body": "{\"datasources\":[{\"type\":\"clickhouse\",\"name\":\"xatu\",\"proxy_name\":\"hosted\"},{\"type\":\"prometheus\",\"name\":\"metrics\",\"proxy_name\":\"hosted\"},{\"type\":\"benchmarkoor\",\"name\":\"bench\",\"proxy_name\":\"hosted\"},{\"type\":\"devnet\",\"name\":\"spamoor\",\"proxy_name\":\"hosted\",\"metadata\":{\"domain_suffix\":\"ethpandaops.io\"}},{\"type\":\"devnet\",\"name\":\"assertoor\",\"proxy_name\":\"hosted\",\"metadata\":{\"domain_suffix\":\"ethpandaops.io\"}},{\"type\":\"devnet\",\"name\":\"upgradoor\",\"proxy_name\":\"hosted\",\"metadata\":{\"domain_suffix\":\"ethpandaops.io\"}},{\"type\":\"devnet\",\"name\":\"token\",\"proxy_name\":\"hosted\",\"metadata\":{\"domain_suffix\":\"ethpandaops.io\"}},{\"type\":\"ethnode\",\"name\":\"ethnode\",\"proxy_name\":\"hosted\"}]}\n",
+    "body": "{\"datasources\":[{\"type\":\"clickhouse\",\"name\":\"xatu\",\"proxy_name\":\"hosted\"},{\"type\":\"prometheus\",\"name\":\"metrics\",\"proxy_name\":\"hosted\"},{\"type\":\"benchmarkoor\",\"name\":\"bench\",\"proxy_name\":\"hosted\"},{\"type\":\"devnet\",\"name\":\"spamoor\",\"proxy_name\":\"hosted\",\"metadata\":{\"domain_suffix\":\"ethpandaops.io\"}},{\"type\":\"devnet\",\"name\":\"assertoor\",\"proxy_name\":\"hosted\",\"metadata\":{\"domain_suffix\":\"ethpandaops.io\"}},{\"type\":\"devnet\",\"name\":\"upgradoor\",\"proxy_name\":\"hosted\",\"metadata\":{\"domain_suffix\":\"ethpandaops.io\"}},{\"type\":\"devnet\",\"name\":\"token\",\"proxy_name\":\"hosted\",\"metadata\":{\"domain_suffix\":\"ethpandaops.io\"}},{\"type\":\"ethnode\",\"name\":\"ethnode\",\"proxy_name\":\"hosted\"}]}",
     "usage": [
      "datasources.list failed=false denied=false"
     ]
@@ -5286,21 +5142,21 @@
   },
   "datasources.list sample": {
    "http": {
-    "status": 404,
+    "status": 200,
     "content_type": "application/json",
-    "body": ""
+    "body": "{\"datasources\":[{\"type\":\"clickhouse\",\"name\":\"xatu\",\"proxy_name\":\"hosted\"},{\"type\":\"prometheus\",\"name\":\"metrics\",\"proxy_name\":\"hosted\"},{\"type\":\"benchmarkoor\",\"name\":\"bench\",\"proxy_name\":\"hosted\"},{\"type\":\"devnet\",\"name\":\"spamoor\",\"proxy_name\":\"hosted\",\"metadata\":{\"domain_suffix\":\"ethpandaops.io\"}},{\"type\":\"devnet\",\"name\":\"assertoor\",\"proxy_name\":\"hosted\",\"metadata\":{\"domain_suffix\":\"ethpandaops.io\"}},{\"type\":\"devnet\",\"name\":\"upgradoor\",\"proxy_name\":\"hosted\",\"metadata\":{\"domain_suffix\":\"ethpandaops.io\"}},{\"type\":\"devnet\",\"name\":\"token\",\"proxy_name\":\"hosted\",\"metadata\":{\"domain_suffix\":\"ethpandaops.io\"}},{\"type\":\"ethnode\",\"name\":\"ethnode\",\"proxy_name\":\"hosted\"}]}"
    },
    "mcp": {
-    "body": "{\"datasources\":[{\"type\":\"clickhouse\",\"name\":\"xatu\",\"proxy_name\":\"hosted\"},{\"type\":\"prometheus\",\"name\":\"metrics\",\"proxy_name\":\"hosted\"},{\"type\":\"benchmarkoor\",\"name\":\"bench\",\"proxy_name\":\"hosted\"},{\"type\":\"devnet\",\"name\":\"spamoor\",\"proxy_name\":\"hosted\",\"metadata\":{\"domain_suffix\":\"ethpandaops.io\"}},{\"type\":\"devnet\",\"name\":\"assertoor\",\"proxy_name\":\"hosted\",\"metadata\":{\"domain_suffix\":\"ethpandaops.io\"}},{\"type\":\"devnet\",\"name\":\"upgradoor\",\"proxy_name\":\"hosted\",\"metadata\":{\"domain_suffix\":\"ethpandaops.io\"}},{\"type\":\"devnet\",\"name\":\"token\",\"proxy_name\":\"hosted\",\"metadata\":{\"domain_suffix\":\"ethpandaops.io\"}},{\"type\":\"ethnode\",\"name\":\"ethnode\",\"proxy_name\":\"hosted\"}]}\n"
+    "body": "{\"datasources\":[{\"type\":\"clickhouse\",\"name\":\"xatu\",\"proxy_name\":\"hosted\"},{\"type\":\"prometheus\",\"name\":\"metrics\",\"proxy_name\":\"hosted\"},{\"type\":\"benchmarkoor\",\"name\":\"bench\",\"proxy_name\":\"hosted\"},{\"type\":\"devnet\",\"name\":\"spamoor\",\"proxy_name\":\"hosted\",\"metadata\":{\"domain_suffix\":\"ethpandaops.io\"}},{\"type\":\"devnet\",\"name\":\"assertoor\",\"proxy_name\":\"hosted\",\"metadata\":{\"domain_suffix\":\"ethpandaops.io\"}},{\"type\":\"devnet\",\"name\":\"upgradoor\",\"proxy_name\":\"hosted\",\"metadata\":{\"domain_suffix\":\"ethpandaops.io\"}},{\"type\":\"devnet\",\"name\":\"token\",\"proxy_name\":\"hosted\",\"metadata\":{\"domain_suffix\":\"ethpandaops.io\"}},{\"type\":\"ethnode\",\"name\":\"ethnode\",\"proxy_name\":\"hosted\"}]}"
    },
    "agent_all": {
-    "body": "{\"datasources\":[{\"type\":\"clickhouse\",\"name\":\"xatu\",\"proxy_name\":\"hosted\"},{\"type\":\"prometheus\",\"name\":\"metrics\",\"proxy_name\":\"hosted\"},{\"type\":\"benchmarkoor\",\"name\":\"bench\",\"proxy_name\":\"hosted\"},{\"type\":\"devnet\",\"name\":\"spamoor\",\"proxy_name\":\"hosted\",\"metadata\":{\"domain_suffix\":\"ethpandaops.io\"}},{\"type\":\"devnet\",\"name\":\"assertoor\",\"proxy_name\":\"hosted\",\"metadata\":{\"domain_suffix\":\"ethpandaops.io\"}},{\"type\":\"devnet\",\"name\":\"upgradoor\",\"proxy_name\":\"hosted\",\"metadata\":{\"domain_suffix\":\"ethpandaops.io\"}},{\"type\":\"devnet\",\"name\":\"token\",\"proxy_name\":\"hosted\",\"metadata\":{\"domain_suffix\":\"ethpandaops.io\"}},{\"type\":\"ethnode\",\"name\":\"ethnode\",\"proxy_name\":\"hosted\"}]}\n",
+    "body": "{\"datasources\":[{\"type\":\"clickhouse\",\"name\":\"xatu\",\"proxy_name\":\"hosted\"},{\"type\":\"prometheus\",\"name\":\"metrics\",\"proxy_name\":\"hosted\"},{\"type\":\"benchmarkoor\",\"name\":\"bench\",\"proxy_name\":\"hosted\"},{\"type\":\"devnet\",\"name\":\"spamoor\",\"proxy_name\":\"hosted\",\"metadata\":{\"domain_suffix\":\"ethpandaops.io\"}},{\"type\":\"devnet\",\"name\":\"assertoor\",\"proxy_name\":\"hosted\",\"metadata\":{\"domain_suffix\":\"ethpandaops.io\"}},{\"type\":\"devnet\",\"name\":\"upgradoor\",\"proxy_name\":\"hosted\",\"metadata\":{\"domain_suffix\":\"ethpandaops.io\"}},{\"type\":\"devnet\",\"name\":\"token\",\"proxy_name\":\"hosted\",\"metadata\":{\"domain_suffix\":\"ethpandaops.io\"}},{\"type\":\"ethnode\",\"name\":\"ethnode\",\"proxy_name\":\"hosted\"}]}",
     "usage": [
      "datasources.list failed=false denied=false"
     ]
    },
    "agent_none": {
-    "body": "{\"datasources\":[{\"type\":\"clickhouse\",\"name\":\"xatu\",\"proxy_name\":\"hosted\"},{\"type\":\"prometheus\",\"name\":\"metrics\",\"proxy_name\":\"hosted\"},{\"type\":\"benchmarkoor\",\"name\":\"bench\",\"proxy_name\":\"hosted\"},{\"type\":\"devnet\",\"name\":\"spamoor\",\"proxy_name\":\"hosted\",\"metadata\":{\"domain_suffix\":\"ethpandaops.io\"}},{\"type\":\"devnet\",\"name\":\"assertoor\",\"proxy_name\":\"hosted\",\"metadata\":{\"domain_suffix\":\"ethpandaops.io\"}},{\"type\":\"devnet\",\"name\":\"upgradoor\",\"proxy_name\":\"hosted\",\"metadata\":{\"domain_suffix\":\"ethpandaops.io\"}},{\"type\":\"devnet\",\"name\":\"token\",\"proxy_name\":\"hosted\",\"metadata\":{\"domain_suffix\":\"ethpandaops.io\"}},{\"type\":\"ethnode\",\"name\":\"ethnode\",\"proxy_name\":\"hosted\"}]}\n",
+    "body": "{\"datasources\":[{\"type\":\"clickhouse\",\"name\":\"xatu\",\"proxy_name\":\"hosted\"},{\"type\":\"prometheus\",\"name\":\"metrics\",\"proxy_name\":\"hosted\"},{\"type\":\"benchmarkoor\",\"name\":\"bench\",\"proxy_name\":\"hosted\"},{\"type\":\"devnet\",\"name\":\"spamoor\",\"proxy_name\":\"hosted\",\"metadata\":{\"domain_suffix\":\"ethpandaops.io\"}},{\"type\":\"devnet\",\"name\":\"assertoor\",\"proxy_name\":\"hosted\",\"metadata\":{\"domain_suffix\":\"ethpandaops.io\"}},{\"type\":\"devnet\",\"name\":\"upgradoor\",\"proxy_name\":\"hosted\",\"metadata\":{\"domain_suffix\":\"ethpandaops.io\"}},{\"type\":\"devnet\",\"name\":\"token\",\"proxy_name\":\"hosted\",\"metadata\":{\"domain_suffix\":\"ethpandaops.io\"}},{\"type\":\"ethnode\",\"name\":\"ethnode\",\"proxy_name\":\"hosted\"}]}",
     "usage": [
      "datasources.list failed=false denied=false"
     ]
@@ -5312,7 +5168,7 @@
      "Content-Security-Policy: sandbox",
      "X-Content-Type-Options: nosniff"
     ],
-    "body": "{\"datasources\":[{\"type\":\"clickhouse\",\"name\":\"xatu\",\"proxy_name\":\"hosted\"},{\"type\":\"prometheus\",\"name\":\"metrics\",\"proxy_name\":\"hosted\"},{\"type\":\"benchmarkoor\",\"name\":\"bench\",\"proxy_name\":\"hosted\"},{\"type\":\"devnet\",\"name\":\"spamoor\",\"proxy_name\":\"hosted\",\"metadata\":{\"domain_suffix\":\"ethpandaops.io\"}},{\"type\":\"devnet\",\"name\":\"assertoor\",\"proxy_name\":\"hosted\",\"metadata\":{\"domain_suffix\":\"ethpandaops.io\"}},{\"type\":\"devnet\",\"name\":\"upgradoor\",\"proxy_name\":\"hosted\",\"metadata\":{\"domain_suffix\":\"ethpandaops.io\"}},{\"type\":\"devnet\",\"name\":\"token\",\"proxy_name\":\"hosted\",\"metadata\":{\"domain_suffix\":\"ethpandaops.io\"}},{\"type\":\"ethnode\",\"name\":\"ethnode\",\"proxy_name\":\"hosted\"}]}\n",
+    "body": "{\"datasources\":[{\"type\":\"clickhouse\",\"name\":\"xatu\",\"proxy_name\":\"hosted\"},{\"type\":\"prometheus\",\"name\":\"metrics\",\"proxy_name\":\"hosted\"},{\"type\":\"benchmarkoor\",\"name\":\"bench\",\"proxy_name\":\"hosted\"},{\"type\":\"devnet\",\"name\":\"spamoor\",\"proxy_name\":\"hosted\",\"metadata\":{\"domain_suffix\":\"ethpandaops.io\"}},{\"type\":\"devnet\",\"name\":\"assertoor\",\"proxy_name\":\"hosted\",\"metadata\":{\"domain_suffix\":\"ethpandaops.io\"}},{\"type\":\"devnet\",\"name\":\"upgradoor\",\"proxy_name\":\"hosted\",\"metadata\":{\"domain_suffix\":\"ethpandaops.io\"}},{\"type\":\"devnet\",\"name\":\"token\",\"proxy_name\":\"hosted\",\"metadata\":{\"domain_suffix\":\"ethpandaops.io\"}},{\"type\":\"ethnode\",\"name\":\"ethnode\",\"proxy_name\":\"hosted\"}]}",
     "usage": [
      "datasources.list failed=false denied=false"
     ]
@@ -7755,72 +7611,6 @@
     ]
    }
   },
-  "ethnode.list_datasources empty": {
-   "http": {
-    "status": 200,
-    "content_type": "application/json",
-    "body": "{\"kind\":\"object\",\"data\":{\"datasources\":[{\"name\":\"ethnode\",\"description\":\"\",\"url\":\"\",\"type\":\"ethnode\"}]}}\n"
-   },
-   "mcp": {
-    "error": true,
-    "body": ""
-   },
-   "agent_all": {
-    "error": true,
-    "body": "",
-    "usage": [
-     "unknown failed=true denied=false"
-    ]
-   },
-   "agent_none": {
-    "error": true,
-    "body": "",
-    "usage": [
-     "unknown failed=true denied=false"
-    ]
-   },
-   "hosted_http": {
-    "status": 404,
-    "content_type": "application/json",
-    "body": "",
-    "usage": [
-     "unknown failed=true denied=false"
-    ]
-   }
-  },
-  "ethnode.list_datasources sample": {
-   "http": {
-    "status": 200,
-    "content_type": "application/json",
-    "body": "{\"kind\":\"object\",\"data\":{\"datasources\":[{\"name\":\"ethnode\",\"description\":\"\",\"url\":\"\",\"type\":\"ethnode\"}]}}\n"
-   },
-   "mcp": {
-    "error": true,
-    "body": ""
-   },
-   "agent_all": {
-    "error": true,
-    "body": "",
-    "usage": [
-     "unknown failed=true denied=false"
-    ]
-   },
-   "agent_none": {
-    "error": true,
-    "body": "",
-    "usage": [
-     "unknown failed=true denied=false"
-    ]
-   },
-   "hosted_http": {
-    "status": 404,
-    "content_type": "application/json",
-    "body": "",
-    "usage": [
-     "unknown failed=true denied=false"
-    ]
-   }
-  },
   "ethnode.list_networks empty": {
    "http": {
     "status": 200,
@@ -8012,72 +7802,6 @@
     "upstream": [
      "POST hosted.proxy/execution/testnet/node-1/? auth=\"Bearer server-token\" delegation=\"\" datasource=\"\" body=\"{\\\"id\\\":1,\\\"jsonrpc\\\":\\\"2.0\\\",\\\"method\\\":\\\"web3_clientVersion\\\",\\\"params\\\":null}\""
     ]
-   },
-   "mcp": {
-    "error": true,
-    "body": ""
-   },
-   "agent_all": {
-    "error": true,
-    "body": "",
-    "usage": [
-     "unknown failed=true denied=false"
-    ]
-   },
-   "agent_none": {
-    "error": true,
-    "body": "",
-    "usage": [
-     "unknown failed=true denied=false"
-    ]
-   },
-   "hosted_http": {
-    "status": 404,
-    "content_type": "application/json",
-    "body": "",
-    "usage": [
-     "unknown failed=true denied=false"
-    ]
-   }
-  },
-  "evm.faucet empty": {
-   "http": {
-    "status": 401,
-    "content_type": "application/json",
-    "body": ""
-   },
-   "mcp": {
-    "error": true,
-    "body": ""
-   },
-   "agent_all": {
-    "error": true,
-    "body": "",
-    "usage": [
-     "unknown failed=true denied=false"
-    ]
-   },
-   "agent_none": {
-    "error": true,
-    "body": "",
-    "usage": [
-     "unknown failed=true denied=false"
-    ]
-   },
-   "hosted_http": {
-    "status": 404,
-    "content_type": "application/json",
-    "body": "",
-    "usage": [
-     "unknown failed=true denied=false"
-    ]
-   }
-  },
-  "evm.faucet sample": {
-   "http": {
-    "status": 401,
-    "content_type": "application/json",
-    "body": ""
    },
    "mcp": {
     "error": true,
@@ -9193,19 +8917,19 @@
    "http": {
     "status": 200,
     "content_type": "application/json",
-    "body": "{\"kind\":\"object\",\"data\":{\"id\":\"testnet\",\"name\":\"\",\"status\":\"\",\"is_devnet\":false,\"endpoints\":{\"cbt\":\"https://cbt.testnet.example\",\"cbt_api\":\"https://cbt-api.testnet.example\",\"dora\":\"https://dora.testnet.example\",\"forky\":\"https://forky.testnet.example\",\"tracoor\":\"https://tracoor.testnet.example\"}}}\n"
+    "body": "{\"id\":\"testnet\",\"name\":\"\",\"status\":\"\",\"is_devnet\":false,\"endpoints\":{\"cbt\":\"https://cbt.testnet.example\",\"cbt_api\":\"https://cbt-api.testnet.example\",\"dora\":\"https://dora.testnet.example\",\"forky\":\"https://forky.testnet.example\",\"tracoor\":\"https://tracoor.testnet.example\"}}"
    },
    "mcp": {
-    "body": "{\"kind\":\"object\",\"data\":{\"id\":\"testnet\",\"name\":\"\",\"status\":\"\",\"is_devnet\":false,\"endpoints\":{\"cbt\":\"https://cbt.testnet.example\",\"cbt_api\":\"https://cbt-api.testnet.example\",\"dora\":\"https://dora.testnet.example\",\"forky\":\"https://forky.testnet.example\",\"tracoor\":\"https://tracoor.testnet.example\"}}}\n"
+    "body": "{\"id\":\"testnet\",\"name\":\"\",\"status\":\"\",\"is_devnet\":false,\"endpoints\":{\"cbt\":\"https://cbt.testnet.example\",\"cbt_api\":\"https://cbt-api.testnet.example\",\"dora\":\"https://dora.testnet.example\",\"forky\":\"https://forky.testnet.example\",\"tracoor\":\"https://tracoor.testnet.example\"}}"
    },
    "agent_all": {
-    "body": "{\"kind\":\"object\",\"data\":{\"id\":\"testnet\",\"name\":\"\",\"status\":\"\",\"is_devnet\":false,\"endpoints\":{\"cbt\":\"https://cbt.testnet.example\",\"cbt_api\":\"https://cbt-api.testnet.example\",\"dora\":\"https://dora.testnet.example\",\"forky\":\"https://forky.testnet.example\",\"tracoor\":\"https://tracoor.testnet.example\"}}}\n",
+    "body": "{\"id\":\"testnet\",\"name\":\"\",\"status\":\"\",\"is_devnet\":false,\"endpoints\":{\"cbt\":\"https://cbt.testnet.example\",\"cbt_api\":\"https://cbt-api.testnet.example\",\"dora\":\"https://dora.testnet.example\",\"forky\":\"https://forky.testnet.example\",\"tracoor\":\"https://tracoor.testnet.example\"}}",
     "usage": [
      "network.get failed=false denied=false"
     ]
    },
    "agent_none": {
-    "body": "{\"kind\":\"object\",\"data\":{\"id\":\"testnet\",\"name\":\"\",\"status\":\"\",\"is_devnet\":false,\"endpoints\":{\"cbt\":\"https://cbt.testnet.example\",\"cbt_api\":\"https://cbt-api.testnet.example\",\"dora\":\"https://dora.testnet.example\",\"forky\":\"https://forky.testnet.example\",\"tracoor\":\"https://tracoor.testnet.example\"}}}\n",
+    "body": "{\"id\":\"testnet\",\"name\":\"\",\"status\":\"\",\"is_devnet\":false,\"endpoints\":{\"cbt\":\"https://cbt.testnet.example\",\"cbt_api\":\"https://cbt-api.testnet.example\",\"dora\":\"https://dora.testnet.example\",\"forky\":\"https://forky.testnet.example\",\"tracoor\":\"https://tracoor.testnet.example\"}}",
     "usage": [
      "network.get failed=false denied=false"
     ]
@@ -9217,7 +8941,7 @@
      "Content-Security-Policy: sandbox",
      "X-Content-Type-Options: nosniff"
     ],
-    "body": "{\"kind\":\"object\",\"data\":{\"id\":\"testnet\",\"name\":\"\",\"status\":\"\",\"is_devnet\":false,\"endpoints\":{\"cbt\":\"https://cbt.testnet.example\",\"cbt_api\":\"https://cbt-api.testnet.example\",\"dora\":\"https://dora.testnet.example\",\"forky\":\"https://forky.testnet.example\",\"tracoor\":\"https://tracoor.testnet.example\"}}}\n",
+    "body": "{\"id\":\"testnet\",\"name\":\"\",\"status\":\"\",\"is_devnet\":false,\"endpoints\":{\"cbt\":\"https://cbt.testnet.example\",\"cbt_api\":\"https://cbt-api.testnet.example\",\"dora\":\"https://dora.testnet.example\",\"forky\":\"https://forky.testnet.example\",\"tracoor\":\"https://tracoor.testnet.example\"}}",
     "usage": [
      "network.get failed=false denied=false"
     ]
@@ -9293,19 +9017,19 @@
    "http": {
     "status": 200,
     "content_type": "application/json",
-    "body": "{\"kind\":\"object\",\"data\":{\"networks\":[{\"id\":\"devnet-a\",\"name\":\"\",\"status\":\"active\",\"is_devnet\":false},{\"id\":\"testnet\",\"name\":\"\",\"status\":\"\",\"is_devnet\":false}],\"groups\":[],\"active_devnet_groups\":null}}\n"
+    "body": "{\"networks\":[{\"id\":\"devnet-a\",\"name\":\"\",\"status\":\"active\",\"is_devnet\":false},{\"id\":\"testnet\",\"name\":\"\",\"status\":\"\",\"is_devnet\":false}],\"groups\":[],\"active_devnet_groups\":null}"
    },
    "mcp": {
-    "body": "{\"kind\":\"object\",\"data\":{\"networks\":[{\"id\":\"devnet-a\",\"name\":\"\",\"status\":\"active\",\"is_devnet\":false},{\"id\":\"testnet\",\"name\":\"\",\"status\":\"\",\"is_devnet\":false}],\"groups\":[],\"active_devnet_groups\":null}}\n"
+    "body": "{\"networks\":[{\"id\":\"devnet-a\",\"name\":\"\",\"status\":\"active\",\"is_devnet\":false},{\"id\":\"testnet\",\"name\":\"\",\"status\":\"\",\"is_devnet\":false}],\"groups\":[],\"active_devnet_groups\":null}"
    },
    "agent_all": {
-    "body": "{\"kind\":\"object\",\"data\":{\"networks\":[{\"id\":\"devnet-a\",\"name\":\"\",\"status\":\"active\",\"is_devnet\":false},{\"id\":\"testnet\",\"name\":\"\",\"status\":\"\",\"is_devnet\":false}],\"groups\":[],\"active_devnet_groups\":null}}\n",
+    "body": "{\"networks\":[{\"id\":\"devnet-a\",\"name\":\"\",\"status\":\"active\",\"is_devnet\":false},{\"id\":\"testnet\",\"name\":\"\",\"status\":\"\",\"is_devnet\":false}],\"groups\":[],\"active_devnet_groups\":null}",
     "usage": [
      "network.list failed=false denied=false"
     ]
    },
    "agent_none": {
-    "body": "{\"kind\":\"object\",\"data\":{\"networks\":[{\"id\":\"devnet-a\",\"name\":\"\",\"status\":\"active\",\"is_devnet\":false},{\"id\":\"testnet\",\"name\":\"\",\"status\":\"\",\"is_devnet\":false}],\"groups\":[],\"active_devnet_groups\":null}}\n",
+    "body": "{\"networks\":[{\"id\":\"devnet-a\",\"name\":\"\",\"status\":\"active\",\"is_devnet\":false},{\"id\":\"testnet\",\"name\":\"\",\"status\":\"\",\"is_devnet\":false}],\"groups\":[],\"active_devnet_groups\":null}",
     "usage": [
      "network.list failed=false denied=false"
     ]
@@ -9317,7 +9041,7 @@
      "Content-Security-Policy: sandbox",
      "X-Content-Type-Options: nosniff"
     ],
-    "body": "{\"kind\":\"object\",\"data\":{\"networks\":[{\"id\":\"devnet-a\",\"name\":\"\",\"status\":\"active\",\"is_devnet\":false},{\"id\":\"testnet\",\"name\":\"\",\"status\":\"\",\"is_devnet\":false}],\"groups\":[],\"active_devnet_groups\":null}}\n",
+    "body": "{\"networks\":[{\"id\":\"devnet-a\",\"name\":\"\",\"status\":\"active\",\"is_devnet\":false},{\"id\":\"testnet\",\"name\":\"\",\"status\":\"\",\"is_devnet\":false}],\"groups\":[],\"active_devnet_groups\":null}",
     "usage": [
      "network.list failed=false denied=false"
     ]
@@ -9327,19 +9051,19 @@
    "http": {
     "status": 200,
     "content_type": "application/json",
-    "body": "{\"kind\":\"object\",\"data\":{\"networks\":[{\"id\":\"devnet-a\",\"name\":\"\",\"status\":\"active\",\"is_devnet\":false},{\"id\":\"testnet\",\"name\":\"\",\"status\":\"\",\"is_devnet\":false}],\"groups\":[],\"active_devnet_groups\":null}}\n"
+    "body": "{\"networks\":[{\"id\":\"devnet-a\",\"name\":\"\",\"status\":\"active\",\"is_devnet\":false},{\"id\":\"testnet\",\"name\":\"\",\"status\":\"\",\"is_devnet\":false}],\"groups\":[],\"active_devnet_groups\":null}"
    },
    "mcp": {
-    "body": "{\"kind\":\"object\",\"data\":{\"networks\":[{\"id\":\"devnet-a\",\"name\":\"\",\"status\":\"active\",\"is_devnet\":false},{\"id\":\"testnet\",\"name\":\"\",\"status\":\"\",\"is_devnet\":false}],\"groups\":[],\"active_devnet_groups\":null}}\n"
+    "body": "{\"networks\":[{\"id\":\"devnet-a\",\"name\":\"\",\"status\":\"active\",\"is_devnet\":false},{\"id\":\"testnet\",\"name\":\"\",\"status\":\"\",\"is_devnet\":false}],\"groups\":[],\"active_devnet_groups\":null}"
    },
    "agent_all": {
-    "body": "{\"kind\":\"object\",\"data\":{\"networks\":[{\"id\":\"devnet-a\",\"name\":\"\",\"status\":\"active\",\"is_devnet\":false},{\"id\":\"testnet\",\"name\":\"\",\"status\":\"\",\"is_devnet\":false}],\"groups\":[],\"active_devnet_groups\":null}}\n",
+    "body": "{\"networks\":[{\"id\":\"devnet-a\",\"name\":\"\",\"status\":\"active\",\"is_devnet\":false},{\"id\":\"testnet\",\"name\":\"\",\"status\":\"\",\"is_devnet\":false}],\"groups\":[],\"active_devnet_groups\":null}",
     "usage": [
      "network.list failed=false denied=false"
     ]
    },
    "agent_none": {
-    "body": "{\"kind\":\"object\",\"data\":{\"networks\":[{\"id\":\"devnet-a\",\"name\":\"\",\"status\":\"active\",\"is_devnet\":false},{\"id\":\"testnet\",\"name\":\"\",\"status\":\"\",\"is_devnet\":false}],\"groups\":[],\"active_devnet_groups\":null}}\n",
+    "body": "{\"networks\":[{\"id\":\"devnet-a\",\"name\":\"\",\"status\":\"active\",\"is_devnet\":false},{\"id\":\"testnet\",\"name\":\"\",\"status\":\"\",\"is_devnet\":false}],\"groups\":[],\"active_devnet_groups\":null}",
     "usage": [
      "network.list failed=false denied=false"
     ]
@@ -9351,7 +9075,7 @@
      "Content-Security-Policy: sandbox",
      "X-Content-Type-Options: nosniff"
     ],
-    "body": "{\"kind\":\"object\",\"data\":{\"networks\":[{\"id\":\"devnet-a\",\"name\":\"\",\"status\":\"active\",\"is_devnet\":false},{\"id\":\"testnet\",\"name\":\"\",\"status\":\"\",\"is_devnet\":false}],\"groups\":[],\"active_devnet_groups\":null}}\n",
+    "body": "{\"networks\":[{\"id\":\"devnet-a\",\"name\":\"\",\"status\":\"active\",\"is_devnet\":false},{\"id\":\"testnet\",\"name\":\"\",\"status\":\"\",\"is_devnet\":false}],\"groups\":[],\"active_devnet_groups\":null}",
     "usage": [
      "network.list failed=false denied=false"
     ]
@@ -9517,72 +9241,6 @@
     ]
    }
   },
-  "prometheus.list_datasources empty": {
-   "http": {
-    "status": 200,
-    "content_type": "application/json",
-    "body": "{\"kind\":\"object\",\"data\":{\"datasources\":[{\"name\":\"metrics\",\"description\":\"\",\"url\":\"\",\"type\":\"prometheus\"}]}}\n"
-   },
-   "mcp": {
-    "error": true,
-    "body": ""
-   },
-   "agent_all": {
-    "error": true,
-    "body": "",
-    "usage": [
-     "unknown failed=true denied=false"
-    ]
-   },
-   "agent_none": {
-    "error": true,
-    "body": "",
-    "usage": [
-     "unknown failed=true denied=false"
-    ]
-   },
-   "hosted_http": {
-    "status": 404,
-    "content_type": "application/json",
-    "body": "",
-    "usage": [
-     "unknown failed=true denied=false"
-    ]
-   }
-  },
-  "prometheus.list_datasources sample": {
-   "http": {
-    "status": 200,
-    "content_type": "application/json",
-    "body": "{\"kind\":\"object\",\"data\":{\"datasources\":[{\"name\":\"metrics\",\"description\":\"\",\"url\":\"\",\"type\":\"prometheus\"}]}}\n"
-   },
-   "mcp": {
-    "error": true,
-    "body": ""
-   },
-   "agent_all": {
-    "error": true,
-    "body": "",
-    "usage": [
-     "unknown failed=true denied=false"
-    ]
-   },
-   "agent_none": {
-    "error": true,
-    "body": "",
-    "usage": [
-     "unknown failed=true denied=false"
-    ]
-   },
-   "hosted_http": {
-    "status": 404,
-    "content_type": "application/json",
-    "body": "",
-    "usage": [
-     "unknown failed=true denied=false"
-    ]
-   }
-  },
   "prometheus.query empty": {
    "http": {
     "status": 400,
@@ -9731,21 +9389,21 @@
   },
   "resources.list empty": {
    "http": {
-    "status": 404,
+    "status": 200,
     "content_type": "application/json",
-    "body": ""
+    "body": "{\"resources\":[]}"
    },
    "mcp": {
-    "body": "{\"resources\":[]}\n"
+    "body": "{\"resources\":[]}"
    },
    "agent_all": {
-    "body": "{\"resources\":[]}\n",
+    "body": "{\"resources\":[]}",
     "usage": [
      "resources.list failed=false denied=false"
     ]
    },
    "agent_none": {
-    "body": "{\"resources\":[]}\n",
+    "body": "{\"resources\":[]}",
     "usage": [
      "resources.list failed=false denied=false"
     ]
@@ -9757,7 +9415,7 @@
      "Content-Security-Policy: sandbox",
      "X-Content-Type-Options: nosniff"
     ],
-    "body": "{\"resources\":[]}\n",
+    "body": "{\"resources\":[]}",
     "usage": [
      "resources.list failed=false denied=false"
     ]
@@ -9765,21 +9423,21 @@
   },
   "resources.list sample": {
    "http": {
-    "status": 404,
+    "status": 200,
     "content_type": "application/json",
-    "body": ""
+    "body": "{\"resources\":[]}"
    },
    "mcp": {
-    "body": "{\"resources\":[]}\n"
+    "body": "{\"resources\":[]}"
    },
    "agent_all": {
-    "body": "{\"resources\":[]}\n",
+    "body": "{\"resources\":[]}",
     "usage": [
      "resources.list failed=false denied=false"
     ]
    },
    "agent_none": {
-    "body": "{\"resources\":[]}\n",
+    "body": "{\"resources\":[]}",
     "usage": [
      "resources.list failed=false denied=false"
     ]
@@ -9791,7 +9449,7 @@
      "Content-Security-Policy: sandbox",
      "X-Content-Type-Options: nosniff"
     ],
-    "body": "{\"resources\":[]}\n",
+    "body": "{\"resources\":[]}",
     "usage": [
      "resources.list failed=false denied=false"
     ]
@@ -9799,7 +9457,7 @@
   },
   "resources.read empty": {
    "http": {
-    "status": 404,
+    "status": 400,
     "content_type": "application/json",
     "body": ""
    },
@@ -9832,7 +9490,7 @@
   },
   "resources.read sample": {
    "http": {
-    "status": 404,
+    "status": 400,
     "content_type": "application/json",
     "body": ""
    },
@@ -12705,7 +12363,7 @@
   },
   "specs.get_constant empty": {
    "http": {
-    "status": 503,
+    "status": 400,
     "content_type": "application/json",
     "body": ""
    },
@@ -12728,7 +12386,7 @@
     ]
    },
    "hosted_http": {
-    "status": 503,
+    "status": 400,
     "content_type": "application/json",
     "body": "",
     "usage": [
@@ -12771,7 +12429,7 @@
   },
   "specs.get_spec empty": {
    "http": {
-    "status": 503,
+    "status": 400,
     "content_type": "application/json",
     "body": ""
    },
@@ -12794,7 +12452,7 @@
     ]
    },
    "hosted_http": {
-    "status": 503,
+    "status": 400,
     "content_type": "application/json",
     "body": "",
     "usage": [
@@ -17227,7 +16885,7 @@
   },
   "uploads.create empty": {
    "http": {
-    "status": 404,
+    "status": 400,
     "content_type": "application/json",
     "body": ""
    },
@@ -17257,15 +16915,15 @@
   },
   "uploads.create sample": {
    "http": {
-    "status": 404,
+    "status": 200,
     "content_type": "application/json",
-    "body": ""
+    "body": "{\"upload_url\":\"https://panda.test\u003cvolatile\u003e\",\"method\":\"PUT\",\"max_bytes\":100000000,\u003cvolatile\u003e,\"next\":\"Send the file as the body of one HTTP PUT to upload_url before expires_at, e.g. curl -sS -T SLOTS_PER_EPOCH UPLOAD_URL. The link works once. Its response has preview_url: send that to your person, who makes the file public from it.\"}"
    },
    "mcp": {
-    "body": "{\"upload_url\":\"https://panda.test\u003cvolatile\u003e\",\"method\":\"PUT\",\"max_bytes\":100000000,\u003cvolatile\u003e,\"next\":\"Send the file as the body of one HTTP PUT to upload_url before expires_at, e.g. curl -sS -T SLOTS_PER_EPOCH UPLOAD_URL. The link works once. Its response has preview_url: send that to your person, who makes the file public from it.\"}\n"
+    "body": "{\"upload_url\":\"https://panda.test\u003cvolatile\u003e\",\"method\":\"PUT\",\"max_bytes\":100000000,\u003cvolatile\u003e,\"next\":\"Send the file as the body of one HTTP PUT to upload_url before expires_at, e.g. curl -sS -T SLOTS_PER_EPOCH UPLOAD_URL. The link works once. Its response has preview_url: send that to your person, who makes the file public from it.\"}"
    },
    "agent_all": {
-    "body": "{\"upload_url\":\"https://panda.test\u003cvolatile\u003e\",\"method\":\"PUT\",\"max_bytes\":100000000,\u003cvolatile\u003e,\"next\":\"Send the file as the body of one HTTP PUT to upload_url before expires_at, e.g. curl -sS -T SLOTS_PER_EPOCH UPLOAD_URL. The link works once. Its response has preview_url: send that to your person, who makes the file public from it.\"}\n",
+    "body": "{\"upload_url\":\"https://panda.test\u003cvolatile\u003e\",\"method\":\"PUT\",\"max_bytes\":100000000,\u003cvolatile\u003e,\"next\":\"Send the file as the body of one HTTP PUT to upload_url before expires_at, e.g. curl -sS -T SLOTS_PER_EPOCH UPLOAD_URL. The link works once. Its response has preview_url: send that to your person, who makes the file public from it.\"}",
     "usage": [
      "uploads.create failed=false denied=false"
     ]
@@ -17281,7 +16939,7 @@
      "Content-Security-Policy: sandbox",
      "X-Content-Type-Options: nosniff"
     ],
-    "body": "{\"upload_url\":\"https://panda.test\u003cvolatile\u003e\",\"method\":\"PUT\",\"max_bytes\":100000000,\u003cvolatile\u003e,\"next\":\"Send the file as the body of one HTTP PUT to upload_url before expires_at, e.g. curl -sS -T SLOTS_PER_EPOCH UPLOAD_URL. The link works once. Its response has preview_url: send that to your person, who makes the file public from it.\"}\n",
+    "body": "{\"upload_url\":\"https://panda.test\u003cvolatile\u003e\",\"method\":\"PUT\",\"max_bytes\":100000000,\u003cvolatile\u003e,\"next\":\"Send the file as the body of one HTTP PUT to upload_url before expires_at, e.g. curl -sS -T SLOTS_PER_EPOCH UPLOAD_URL. The link works once. Its response has preview_url: send that to your person, who makes the file public from it.\"}",
     "usage": [
      "uploads.create failed=false denied=false"
     ]
@@ -17289,23 +16947,19 @@
   },
   "workflows.dispatch empty": {
    "http": {
-    "status": 404,
+    "status": 400,
     "content_type": "application/json",
     "body": ""
    },
    "mcp": {
-    "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"POST /workflows/dispatch\"}}",
-    "upstream": [
-     "POST hosted.proxy/workflows/dispatch? auth=\"Bearer server-token\" delegation=\"\" datasource=\"\" body=\"{\\\"workflow\\\":\\\"\\\"}\""
-    ]
+    "error": true,
+    "body": ""
    },
    "agent_all": {
-    "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"POST /workflows/dispatch\"}}",
-    "upstream": [
-     "POST hosted.proxy/workflows/dispatch? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"\" body=\"{\\\"workflow\\\":\\\"\\\"}\""
-    ],
+    "error": true,
+    "body": "",
     "usage": [
-     "workflows.dispatch failed=false denied=false"
+     "workflows.dispatch failed=true denied=false"
     ]
    },
    "agent_none": {
@@ -17313,35 +16967,31 @@
     "body": ""
    },
    "hosted_http": {
-    "status": 200,
+    "status": 400,
     "content_type": "application/json",
-    "header": [
-     "Content-Security-Policy: sandbox",
-     "X-Content-Type-Options: nosniff"
-    ],
-    "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"POST /workflows/dispatch\"}}",
-    "upstream": [
-     "POST hosted.proxy/workflows/dispatch? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"\" body=\"{\\\"workflow\\\":\\\"\\\"}\""
-    ],
+    "body": "",
     "usage": [
-     "workflows.dispatch failed=false denied=false"
+     "workflows.dispatch failed=true denied=false"
     ]
    }
   },
   "workflows.dispatch sample": {
    "http": {
-    "status": 404,
+    "status": 200,
     "content_type": "application/json",
-    "body": ""
+    "body": "{\"workflow_url\":\"https://github.com/example/app/actions/workflows/deploy.yml\",\"run_id\":1,\"run_url\":\"https://github.com/example/app/actions/runs/1\"}",
+    "upstream": [
+     "POST hosted.proxy/workflows/dispatch? auth=\"Bearer server-token\" delegation=\"\" datasource=\"\" body=\"{\\\"workflow\\\":\\\"deploy\\\"}\""
+    ]
    },
    "mcp": {
-    "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"POST /workflows/dispatch\"}}",
+    "body": "{\"workflow_url\":\"https://github.com/example/app/actions/workflows/deploy.yml\",\"run_id\":1,\"run_url\":\"https://github.com/example/app/actions/runs/1\"}",
     "upstream": [
      "POST hosted.proxy/workflows/dispatch? auth=\"Bearer server-token\" delegation=\"\" datasource=\"\" body=\"{\\\"workflow\\\":\\\"deploy\\\"}\""
     ]
    },
    "agent_all": {
-    "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"POST /workflows/dispatch\"}}",
+    "body": "{\"workflow_url\":\"https://github.com/example/app/actions/workflows/deploy.yml\",\"run_id\":1,\"run_url\":\"https://github.com/example/app/actions/runs/1\"}",
     "upstream": [
      "POST hosted.proxy/workflows/dispatch? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"\" body=\"{\\\"workflow\\\":\\\"deploy\\\"}\""
     ],
@@ -17360,7 +17010,7 @@
      "Content-Security-Policy: sandbox",
      "X-Content-Type-Options: nosniff"
     ],
-    "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"POST /workflows/dispatch\"}}",
+    "body": "{\"workflow_url\":\"https://github.com/example/app/actions/workflows/deploy.yml\",\"run_id\":1,\"run_url\":\"https://github.com/example/app/actions/runs/1\"}",
     "upstream": [
      "POST hosted.proxy/workflows/dispatch? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"\" body=\"{\\\"workflow\\\":\\\"deploy\\\"}\""
     ],
@@ -17371,18 +17021,21 @@
   },
   "workflows.list empty": {
    "http": {
-    "status": 404,
+    "status": 200,
     "content_type": "application/json",
-    "body": ""
+    "body": "{\"workflows\":[{\"id\":\"deploy\",\"repository\":\"example/app\",\"workflow\":\"deploy.yml\",\"ref\":\"main\",\"inputs\":[{\"name\":\"mode\",\"enum\":[\"fast\",\"full\"],\"max_length\":0}]}]}",
+    "upstream": [
+     "GET hosted.proxy/workflows? auth=\"Bearer server-token\" delegation=\"\" datasource=\"\" body=\"\""
+    ]
    },
    "mcp": {
-    "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /workflows\"}}",
+    "body": "{\"workflows\":[{\"id\":\"deploy\",\"repository\":\"example/app\",\"workflow\":\"deploy.yml\",\"ref\":\"main\",\"inputs\":[{\"name\":\"mode\",\"enum\":[\"fast\",\"full\"],\"max_length\":0}]}]}",
     "upstream": [
      "GET hosted.proxy/workflows? auth=\"Bearer server-token\" delegation=\"\" datasource=\"\" body=\"\""
     ]
    },
    "agent_all": {
-    "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /workflows\"}}",
+    "body": "{\"workflows\":[{\"id\":\"deploy\",\"repository\":\"example/app\",\"workflow\":\"deploy.yml\",\"ref\":\"main\",\"inputs\":[{\"name\":\"mode\",\"enum\":[\"fast\",\"full\"],\"max_length\":0}]}]}",
     "upstream": [
      "GET hosted.proxy/workflows? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"\" body=\"\""
     ],
@@ -17404,7 +17057,7 @@
      "Content-Security-Policy: sandbox",
      "X-Content-Type-Options: nosniff"
     ],
-    "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /workflows\"}}",
+    "body": "{\"workflows\":[{\"id\":\"deploy\",\"repository\":\"example/app\",\"workflow\":\"deploy.yml\",\"ref\":\"main\",\"inputs\":[{\"name\":\"mode\",\"enum\":[\"fast\",\"full\"],\"max_length\":0}]}]}",
     "upstream": [
      "GET hosted.proxy/workflows? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"\" body=\"\""
     ],
@@ -17415,18 +17068,21 @@
   },
   "workflows.list sample": {
    "http": {
-    "status": 404,
+    "status": 200,
     "content_type": "application/json",
-    "body": ""
+    "body": "{\"workflows\":[{\"id\":\"deploy\",\"repository\":\"example/app\",\"workflow\":\"deploy.yml\",\"ref\":\"main\",\"inputs\":[{\"name\":\"mode\",\"enum\":[\"fast\",\"full\"],\"max_length\":0}]}]}",
+    "upstream": [
+     "GET hosted.proxy/workflows? auth=\"Bearer server-token\" delegation=\"\" datasource=\"\" body=\"\""
+    ]
    },
    "mcp": {
-    "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /workflows\"}}",
+    "body": "{\"workflows\":[{\"id\":\"deploy\",\"repository\":\"example/app\",\"workflow\":\"deploy.yml\",\"ref\":\"main\",\"inputs\":[{\"name\":\"mode\",\"enum\":[\"fast\",\"full\"],\"max_length\":0}]}]}",
     "upstream": [
      "GET hosted.proxy/workflows? auth=\"Bearer server-token\" delegation=\"\" datasource=\"\" body=\"\""
     ]
    },
    "agent_all": {
-    "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /workflows\"}}",
+    "body": "{\"workflows\":[{\"id\":\"deploy\",\"repository\":\"example/app\",\"workflow\":\"deploy.yml\",\"ref\":\"main\",\"inputs\":[{\"name\":\"mode\",\"enum\":[\"fast\",\"full\"],\"max_length\":0}]}]}",
     "upstream": [
      "GET hosted.proxy/workflows? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"\" body=\"\""
     ],
@@ -17448,7 +17104,7 @@
      "Content-Security-Policy: sandbox",
      "X-Content-Type-Options: nosniff"
     ],
-    "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /workflows\"}}",
+    "body": "{\"workflows\":[{\"id\":\"deploy\",\"repository\":\"example/app\",\"workflow\":\"deploy.yml\",\"ref\":\"main\",\"inputs\":[{\"name\":\"mode\",\"enum\":[\"fast\",\"full\"],\"max_length\":0}]}]}",
     "upstream": [
      "GET hosted.proxy/workflows? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"\" body=\"\""
     ],
@@ -17459,23 +17115,19 @@
   },
   "workflows.run_status empty": {
    "http": {
-    "status": 404,
+    "status": 400,
     "content_type": "application/json",
     "body": ""
    },
    "mcp": {
-    "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"POST /workflows/run-status\"}}",
-    "upstream": [
-     "POST hosted.proxy/workflows/run-status? auth=\"Bearer server-token\" delegation=\"\" datasource=\"\" body=\"{\\\"workflow\\\":\\\"\\\",\\\"run_id\\\":0}\""
-    ]
+    "error": true,
+    "body": ""
    },
    "agent_all": {
-    "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"POST /workflows/run-status\"}}",
-    "upstream": [
-     "POST hosted.proxy/workflows/run-status? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"\" body=\"{\\\"workflow\\\":\\\"\\\",\\\"run_id\\\":0}\""
-    ],
+    "error": true,
+    "body": "",
     "usage": [
-     "workflows.run_status failed=false denied=false"
+     "workflows.run_status failed=true denied=false"
     ]
    },
    "agent_none": {
@@ -17486,24 +17138,17 @@
     ]
    },
    "hosted_http": {
-    "status": 200,
+    "status": 400,
     "content_type": "application/json",
-    "header": [
-     "Content-Security-Policy: sandbox",
-     "X-Content-Type-Options: nosniff"
-    ],
-    "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"POST /workflows/run-status\"}}",
-    "upstream": [
-     "POST hosted.proxy/workflows/run-status? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"\" body=\"{\\\"workflow\\\":\\\"\\\",\\\"run_id\\\":0}\""
-    ],
+    "body": "",
     "usage": [
-     "workflows.run_status failed=false denied=false"
+     "workflows.run_status failed=true denied=false"
     ]
    }
   },
   "workflows.run_status sample": {
    "http": {
-    "status": 404,
+    "status": 400,
     "content_type": "application/json",
     "body": ""
    },
@@ -17543,7 +17188,6 @@
    "benchmarkoor.get_suite_stats",
    "benchmarkoor.link_run",
    "benchmarkoor.link_suite",
-   "benchmarkoor.list_datasources",
    "benchmarkoor.list_live_runs",
    "benchmarkoor.list_runs",
    "benchmarkoor.list_suites",
@@ -17566,7 +17210,6 @@
    "cbt.list_models",
    "cbt.list_networks",
    "cbt.list_transformations",
-   "clickhouse.list_datasources",
    "clickhouse.query_raw",
    "datasources.list",
    "devnet.list_networks",
@@ -17585,9 +17228,7 @@
    "dora.link_validator",
    "dora.list_networks",
    "ethnode.beacon_post",
-   "ethnode.list_datasources",
    "ethnode.web3_client_version",
-   "evm.faucet",
    "forky.get_base_url",
    "forky.get_frame",
    "forky.get_now",
@@ -17603,7 +17244,6 @@
    "network.get",
    "network.group",
    "network.list",
-   "prometheus.list_datasources",
    "resources.list",
    "resources.read",
    "specs.get_constant",
@@ -17619,7 +17259,6 @@
    "tracoor.list_unique_values"
   ],
   "datasource clickhouse": [
-   "benchmarkoor.list_datasources",
    "block_archive.download_ssz",
    "block_archive.get_base_url",
    "block_archive.get_block_json",
@@ -17637,7 +17276,6 @@
    "cbt.list_models",
    "cbt.list_networks",
    "cbt.list_transformations",
-   "clickhouse.list_datasources",
    "clickhouse.query",
    "clickhouse.query_raw",
    "datasources.list",
@@ -17657,9 +17295,7 @@
    "dora.link_validator",
    "dora.list_networks",
    "ethnode.beacon_post",
-   "ethnode.list_datasources",
    "ethnode.web3_client_version",
-   "evm.faucet",
    "forky.get_base_url",
    "forky.get_frame",
    "forky.get_now",
@@ -17675,7 +17311,6 @@
    "network.get",
    "network.group",
    "network.list",
-   "prometheus.list_datasources",
    "resources.list",
    "resources.read",
    "specs.get_constant",
@@ -17691,7 +17326,6 @@
    "tracoor.list_unique_values"
   ],
   "datasource prometheus": [
-   "benchmarkoor.list_datasources",
    "block_archive.download_ssz",
    "block_archive.get_base_url",
    "block_archive.get_block_json",
@@ -17709,7 +17343,6 @@
    "cbt.list_models",
    "cbt.list_networks",
    "cbt.list_transformations",
-   "clickhouse.list_datasources",
    "clickhouse.query_raw",
    "datasources.list",
    "devnet.list_networks",
@@ -17728,9 +17361,7 @@
    "dora.link_validator",
    "dora.list_networks",
    "ethnode.beacon_post",
-   "ethnode.list_datasources",
    "ethnode.web3_client_version",
-   "evm.faucet",
    "forky.get_base_url",
    "forky.get_frame",
    "forky.get_now",
@@ -17748,7 +17379,6 @@
    "network.list",
    "prometheus.get_label_values",
    "prometheus.get_labels",
-   "prometheus.list_datasources",
    "prometheus.query",
    "prometheus.query_range",
    "resources.list",
@@ -17788,7 +17418,6 @@
    "assertoor.get_test_yaml",
    "assertoor.get_tests",
    "assertoor.get_version",
-   "benchmarkoor.list_datasources",
    "block_archive.download_ssz",
    "block_archive.get_base_url",
    "block_archive.get_block_json",
@@ -17806,7 +17435,6 @@
    "cbt.list_models",
    "cbt.list_networks",
    "cbt.list_transformations",
-   "clickhouse.list_datasources",
    "clickhouse.query_raw",
    "datasources.list",
    "devnet.list_networks",
@@ -17825,9 +17453,7 @@
    "dora.link_validator",
    "dora.list_networks",
    "ethnode.beacon_post",
-   "ethnode.list_datasources",
    "ethnode.web3_client_version",
-   "evm.faucet",
    "forky.get_base_url",
    "forky.get_frame",
    "forky.get_now",
@@ -17843,7 +17469,6 @@
    "network.get",
    "network.group",
    "network.list",
-   "prometheus.list_datasources",
    "resources.list",
    "resources.read",
    "specs.get_constant",
@@ -17859,7 +17484,6 @@
    "tracoor.list_unique_values"
   ],
   "feature faucet": [
-   "benchmarkoor.list_datasources",
    "block_archive.download_ssz",
    "block_archive.get_base_url",
    "block_archive.get_block_json",
@@ -17877,7 +17501,6 @@
    "cbt.list_models",
    "cbt.list_networks",
    "cbt.list_transformations",
-   "clickhouse.list_datasources",
    "clickhouse.query_raw",
    "datasources.list",
    "devnet.list_networks",
@@ -17896,9 +17519,7 @@
    "dora.link_validator",
    "dora.list_networks",
    "ethnode.beacon_post",
-   "ethnode.list_datasources",
    "ethnode.web3_client_version",
-   "evm.faucet",
    "evm.faucet_start",
    "evm.faucet_status",
    "forky.get_base_url",
@@ -17916,7 +17537,6 @@
    "network.get",
    "network.group",
    "network.list",
-   "prometheus.list_datasources",
    "resources.list",
    "resources.read",
    "specs.get_constant",
@@ -17932,7 +17552,6 @@
    "tracoor.list_unique_values"
   ],
   "feature spamoor": [
-   "benchmarkoor.list_datasources",
    "block_archive.download_ssz",
    "block_archive.get_base_url",
    "block_archive.get_block_json",
@@ -17950,7 +17569,6 @@
    "cbt.list_models",
    "cbt.list_networks",
    "cbt.list_transformations",
-   "clickhouse.list_datasources",
    "clickhouse.query_raw",
    "datasources.list",
    "devnet.list_networks",
@@ -17969,9 +17587,7 @@
    "dora.link_validator",
    "dora.list_networks",
    "ethnode.beacon_post",
-   "ethnode.list_datasources",
    "ethnode.web3_client_version",
-   "evm.faucet",
    "forky.get_base_url",
    "forky.get_frame",
    "forky.get_now",
@@ -17987,7 +17603,6 @@
    "network.get",
    "network.group",
    "network.list",
-   "prometheus.list_datasources",
    "resources.list",
    "resources.read",
    "spamoor.get_audit_log",
@@ -18020,7 +17635,6 @@
    "tracoor.list_unique_values"
   ],
   "feature upgradoor": [
-   "benchmarkoor.list_datasources",
    "block_archive.download_ssz",
    "block_archive.get_base_url",
    "block_archive.get_block_json",
@@ -18038,7 +17652,6 @@
    "cbt.list_models",
    "cbt.list_networks",
    "cbt.list_transformations",
-   "clickhouse.list_datasources",
    "clickhouse.query_raw",
    "datasources.list",
    "devnet.list_networks",
@@ -18057,9 +17670,7 @@
    "dora.link_validator",
    "dora.list_networks",
    "ethnode.beacon_post",
-   "ethnode.list_datasources",
    "ethnode.web3_client_version",
-   "evm.faucet",
    "forky.get_base_url",
    "forky.get_frame",
    "forky.get_now",
@@ -18075,7 +17686,6 @@
    "network.get",
    "network.group",
    "network.list",
-   "prometheus.list_datasources",
    "resources.list",
    "resources.read",
    "specs.get_constant",
@@ -18112,7 +17722,6 @@
    "upgradoor.list_ssh_logins"
   ],
   "feature uploads": [
-   "benchmarkoor.list_datasources",
    "block_archive.download_ssz",
    "block_archive.get_base_url",
    "block_archive.get_block_json",
@@ -18130,7 +17739,6 @@
    "cbt.list_models",
    "cbt.list_networks",
    "cbt.list_transformations",
-   "clickhouse.list_datasources",
    "clickhouse.query_raw",
    "datasources.list",
    "devnet.list_networks",
@@ -18149,9 +17757,7 @@
    "dora.link_validator",
    "dora.list_networks",
    "ethnode.beacon_post",
-   "ethnode.list_datasources",
    "ethnode.web3_client_version",
-   "evm.faucet",
    "forky.get_base_url",
    "forky.get_frame",
    "forky.get_now",
@@ -18167,7 +17773,6 @@
    "network.get",
    "network.group",
    "network.list",
-   "prometheus.list_datasources",
    "resources.list",
    "resources.read",
    "specs.get_constant",
@@ -18184,7 +17789,6 @@
    "uploads.create"
   ],
   "nodes": [
-   "benchmarkoor.list_datasources",
    "block_archive.download_ssz",
    "block_archive.get_base_url",
    "block_archive.get_block_json",
@@ -18202,7 +17806,6 @@
    "cbt.list_models",
    "cbt.list_networks",
    "cbt.list_transformations",
-   "clickhouse.list_datasources",
    "clickhouse.query_raw",
    "datasources.list",
    "devnet.list_networks",
@@ -18237,11 +17840,9 @@
    "ethnode.get_node_version",
    "ethnode.get_peer_count",
    "ethnode.get_peers",
-   "ethnode.list_datasources",
    "ethnode.list_networks",
    "ethnode.net_peer_count",
    "ethnode.web3_client_version",
-   "evm.faucet",
    "forky.get_base_url",
    "forky.get_frame",
    "forky.get_now",
@@ -18257,7 +17858,6 @@
    "network.get",
    "network.group",
    "network.list",
-   "prometheus.list_datasources",
    "resources.list",
    "resources.read",
    "specs.get_constant",
@@ -18273,7 +17873,6 @@
    "tracoor.list_unique_values"
   ],
   "other datasource benchmarkoor": [
-   "benchmarkoor.list_datasources",
    "block_archive.download_ssz",
    "block_archive.get_base_url",
    "block_archive.get_block_json",
@@ -18291,7 +17890,6 @@
    "cbt.list_models",
    "cbt.list_networks",
    "cbt.list_transformations",
-   "clickhouse.list_datasources",
    "clickhouse.query_raw",
    "datasources.list",
    "devnet.list_networks",
@@ -18310,9 +17908,7 @@
    "dora.link_validator",
    "dora.list_networks",
    "ethnode.beacon_post",
-   "ethnode.list_datasources",
    "ethnode.web3_client_version",
-   "evm.faucet",
    "forky.get_base_url",
    "forky.get_frame",
    "forky.get_now",
@@ -18328,7 +17924,6 @@
    "network.get",
    "network.group",
    "network.list",
-   "prometheus.list_datasources",
    "resources.list",
    "resources.read",
    "specs.get_constant",
@@ -18344,7 +17939,6 @@
    "tracoor.list_unique_values"
   ],
   "other datasource clickhouse": [
-   "benchmarkoor.list_datasources",
    "block_archive.download_ssz",
    "block_archive.get_base_url",
    "block_archive.get_block_json",
@@ -18362,7 +17956,6 @@
    "cbt.list_models",
    "cbt.list_networks",
    "cbt.list_transformations",
-   "clickhouse.list_datasources",
    "clickhouse.query_raw",
    "datasources.list",
    "devnet.list_networks",
@@ -18381,9 +17974,7 @@
    "dora.link_validator",
    "dora.list_networks",
    "ethnode.beacon_post",
-   "ethnode.list_datasources",
    "ethnode.web3_client_version",
-   "evm.faucet",
    "forky.get_base_url",
    "forky.get_frame",
    "forky.get_now",
@@ -18399,7 +17990,6 @@
    "network.get",
    "network.group",
    "network.list",
-   "prometheus.list_datasources",
    "resources.list",
    "resources.read",
    "specs.get_constant",
@@ -18415,7 +18005,6 @@
    "tracoor.list_unique_values"
   ],
   "other datasource prometheus": [
-   "benchmarkoor.list_datasources",
    "block_archive.download_ssz",
    "block_archive.get_base_url",
    "block_archive.get_block_json",
@@ -18433,7 +18022,6 @@
    "cbt.list_models",
    "cbt.list_networks",
    "cbt.list_transformations",
-   "clickhouse.list_datasources",
    "clickhouse.query_raw",
    "datasources.list",
    "devnet.list_networks",
@@ -18452,9 +18040,7 @@
    "dora.link_validator",
    "dora.list_networks",
    "ethnode.beacon_post",
-   "ethnode.list_datasources",
    "ethnode.web3_client_version",
-   "evm.faucet",
    "forky.get_base_url",
    "forky.get_frame",
    "forky.get_now",
@@ -18470,7 +18056,6 @@
    "network.get",
    "network.group",
    "network.list",
-   "prometheus.list_datasources",
    "resources.list",
    "resources.read",
    "specs.get_constant",
@@ -18486,7 +18071,6 @@
    "tracoor.list_unique_values"
   ],
   "other workflow": [
-   "benchmarkoor.list_datasources",
    "block_archive.download_ssz",
    "block_archive.get_base_url",
    "block_archive.get_block_json",
@@ -18504,7 +18088,6 @@
    "cbt.list_models",
    "cbt.list_networks",
    "cbt.list_transformations",
-   "clickhouse.list_datasources",
    "clickhouse.query_raw",
    "datasources.list",
    "devnet.list_networks",
@@ -18523,9 +18106,7 @@
    "dora.link_validator",
    "dora.list_networks",
    "ethnode.beacon_post",
-   "ethnode.list_datasources",
    "ethnode.web3_client_version",
-   "evm.faucet",
    "forky.get_base_url",
    "forky.get_frame",
    "forky.get_now",
@@ -18541,7 +18122,6 @@
    "network.get",
    "network.group",
    "network.list",
-   "prometheus.list_datasources",
    "resources.list",
    "resources.read",
    "specs.get_constant",
@@ -18558,7 +18138,6 @@
    "workflows.list"
   ],
   "workflow": [
-   "benchmarkoor.list_datasources",
    "block_archive.download_ssz",
    "block_archive.get_base_url",
    "block_archive.get_block_json",
@@ -18576,7 +18155,6 @@
    "cbt.list_models",
    "cbt.list_networks",
    "cbt.list_transformations",
-   "clickhouse.list_datasources",
    "clickhouse.query_raw",
    "datasources.list",
    "devnet.list_networks",
@@ -18595,9 +18173,7 @@
    "dora.link_validator",
    "dora.list_networks",
    "ethnode.beacon_post",
-   "ethnode.list_datasources",
    "ethnode.web3_client_version",
-   "evm.faucet",
    "forky.get_base_url",
    "forky.get_frame",
    "forky.get_now",
@@ -18613,7 +18189,6 @@
    "network.get",
    "network.group",
    "network.list",
-   "prometheus.list_datasources",
    "resources.list",
    "resources.read",
    "specs.get_constant",

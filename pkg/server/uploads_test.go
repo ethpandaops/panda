@@ -1,6 +1,7 @@
 package server
 
 import (
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -10,6 +11,8 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/sirupsen/logrus"
+
+	"github.com/ethpandaops/panda/pkg/operations"
 )
 
 func testUploadService() *service {
@@ -99,18 +102,16 @@ func TestUploadStoreGetRefreshesTTL(t *testing.T) {
 	}
 }
 
-func TestHandleUploadStoresPrivately(t *testing.T) {
+func TestUploadsCreateStoresContentPrivately(t *testing.T) {
 	svc := testUploadService()
 
-	rec := httptest.NewRecorder()
-	svc.handleUpload(rec, httptest.NewRequest(http.MethodPost, "/api/v1/uploads?name=report.html", strings.NewReader("<h1>hi</h1>")))
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200 (%s)", rec.Code, rec.Body.String())
+	stored, err := svc.uploadsCreate(operatorContext(), operations.UploadsCreateArgs{Name: "report.html", Content: "<h1>hi</h1>"})
+	if err != nil {
+		t.Fatalf("uploads.create: %v", err)
 	}
 
-	if !strings.Contains(rec.Body.String(), `"preview_path":"/u/`) {
-		t.Fatalf("response missing preview_path: %s", rec.Body.String())
+	if !strings.HasPrefix(stored.PreviewPath, "/u/") || stored.Next == "" {
+		t.Fatalf("uploads.create = %+v, want a preview path and what to do next", stored)
 	}
 
 	if len(svc.uploads.items) != 1 {
@@ -118,14 +119,14 @@ func TestHandleUploadStoresPrivately(t *testing.T) {
 	}
 }
 
-func TestHandleUploadRejectsEmpty(t *testing.T) {
+func TestUploadsCreateRejectsEmptyContent(t *testing.T) {
 	svc := testUploadService()
 
-	rec := httptest.NewRecorder()
-	svc.handleUpload(rec, httptest.NewRequest(http.MethodPost, "/api/v1/uploads?name=x.txt", strings.NewReader("")))
+	_, err := svc.uploadsCreate(operatorContext(), operations.UploadsCreateArgs{Name: "x.txt", Encoding: "base64"})
 
-	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("status = %d, want 400", rec.Code)
+	var failed *operations.Error
+	if !errors.As(err, &failed) || failed.Status != http.StatusBadRequest {
+		t.Fatalf("uploads.create with empty content = %v, want 400", err)
 	}
 }
 
@@ -198,7 +199,6 @@ func TestDisableUploadsGatesAllRoutes(t *testing.T) {
 	}
 
 	for _, req := range []*http.Request{
-		httptest.NewRequest(http.MethodPost, "/api/v1/uploads?name=x.txt", strings.NewReader("hi")),
 		httptest.NewRequest(http.MethodPost, "/api/v1/uploads/publish", strings.NewReader(`{"id":"x"}`)),
 		httptest.NewRequest(http.MethodDelete, "/api/v1/uploads/published?key=panda/uploads/x", nil),
 	} {
@@ -212,5 +212,12 @@ func TestDisableUploadsGatesAllRoutes(t *testing.T) {
 		if !strings.Contains(rec.Body.String(), "server.uploads") {
 			t.Errorf("%s: body should name the config knob: %s", req.URL.Path, rec.Body.String())
 		}
+	}
+
+	_, err = svc.uploadsCreate(operatorContext(), operations.UploadsCreateArgs{Name: "x.txt", Content: "hi"})
+
+	var failed *operations.Error
+	if !errors.As(err, &failed) || failed.Status != http.StatusForbidden || !strings.Contains(failed.Error(), "server.uploads") {
+		t.Errorf("uploads.create with uploads off = %v, want 403 naming the config knob", err)
 	}
 }
