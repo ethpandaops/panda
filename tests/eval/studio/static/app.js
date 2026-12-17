@@ -1,31 +1,27 @@
-/* panda case studio — frontend */
-
 const S = {
   meta: null,
   questions: [],
   selected: null,
   detail: null,
   tab: "all",
-  open: new Set(),          // expanded tool-call keys
-  collapsedRuns: new Set(), // explicitly collapsed run bodies
-  expandedRuns: new Set(),  // explicitly re-opened verdict-ed runs
-  forms: {},                // per-question review form state
+  open: new Set(),
+  collapsedRuns: new Set(),
+  expandedRuns: new Set(),
+  forms: {},
   models: new Set(),
   allModels: [],
   exporting: false,
-  reviewMode: {},           // per-question: "mint" | "fix"
-  fixForms: {},             // per-question fix-dispatch form state
-  fixLog: {},               // per-fix accumulated log text
-  fixLogOffset: {},         // per-fix byte offset
-  diffOpen: {},             // per-fix diff <details> open state
-  selRound: {},             // per-fix selected round idx
-  logOpen: {},              // per-fix pipeline-log <details> open state
-  vrunOpen: new Set(),      // expanded verify-timeline cards
+  reviewMode: {},
+  fixForms: {},
+  fixLog: {},
+  fixLogOffset: {},
+  diffOpen: {},
+  selRound: {},
+  logOpen: {},
+  vrunOpen: new Set(),
   dispatching: false,
 };
 
-/* ------------------------------------------------ url routing
-   /q/<qid>?tab=<list-tab>&mode=mint|fix&round=N — refresh-safe. */
 
 function parseUrl() {
   const m = location.pathname.match(/^\/q\/(q_[a-z0-9]+)/);
@@ -54,7 +50,6 @@ function syncUrl() {
   }
   const url = path + (p.toString() ? `?${p}` : "");
   if (url === location.pathname + location.search) return;
-  // New question = a history entry; everything else replaces in place.
   const samePath = path === location.pathname;
   history[samePath ? "replaceState" : "pushState"]({}, "", url);
 }
@@ -73,7 +68,6 @@ function applyUrlFixState(u) {
   if (u.round) S.selRound[fix.id] = u.round;
 }
 
-/* ------------------------------------------------ prefs (localStorage) */
 
 function savePrefs() {
   localStorage.setItem(
@@ -134,7 +128,6 @@ function toast(msg, isErr = false) {
   t._h = setTimeout(() => (t.className = "toast"), 4200);
 }
 
-/* ------------------------------------------------ composer */
 
 function renderModels() {
   const box = $("#q-models");
@@ -215,7 +208,6 @@ async function submitQuestion() {
   }
 }
 
-/* ------------------------------------------------ queue */
 
 function tabMatch(q) {
   switch (S.tab) {
@@ -227,9 +219,6 @@ function tabMatch(q) {
   }
 }
 
-/* Re-rendering on every poll tick makes the UI flash (entry animations replay,
-   innerHTML rebuilds) — so every render function is keyed on its payload and
-   skipped when nothing changed. */
 const RENDER_KEYS = {};
 function unchanged(slot, key) {
   if (RENDER_KEYS[slot] === key) return true;
@@ -281,7 +270,6 @@ function renderQueue() {
   });
 }
 
-/* ------------------------------------------------ detail */
 
 async function selectQuestion(qid) {
   S.selected = qid;
@@ -313,7 +301,7 @@ async function initForm(q) {
   if (S.forms[q.id]?.touched) return;
   try {
     const d = await api(`/api/questions/${q.id}/draft`);
-    if (S.forms[q.id]?.touched) return; // user edited while the draft was in flight
+    if (S.forms[q.id]?.touched) return;
     S.forms[q.id] = {
       case_id: d.case_id,
       description: q.review?.description || "",
@@ -365,7 +353,6 @@ function toolCallHtml(qid, runIdx, tc, ci) {
 
 function runCardHtml(q, r) {
   const key = `${q.id}:${r.idx}`;
-  // Verdict-ed runs fold away (the review is done) unless explicitly re-opened.
   const collapsed =
     S.collapsedRuns.has(key) || (!!r.verdict && !S.expandedRuns.has(key));
   const verdictCls = r.verdict ? ` v-${r.verdict}` : "";
@@ -405,7 +392,6 @@ function runCardHtml(q, r) {
   </div>`;
 }
 
-/* ------------------------------------------------ fix pipeline panel */
 
 const FIX_STAGES = ["worktree", "codex", "audit", "build", "verify", "awaiting_review", "pr_open"];
 const FIX_STAGE_ALIAS = { queued: "worktree", amend: "audit", opening_pr: "pr_open", failed: null, discarded: null };
@@ -703,9 +689,6 @@ function renderDetail(force = false) {
     : "empty";
   if (!force && unchanged("detail", key)) return;
   if (force) RENDER_KEYS.detail = key;
-  // A re-render destroys every inner scrollable — capture their positions (and
-  // the page scroll) by stable key and restore after the swap, so reading a
-  // long tool output isn't yanked back to the top when live data lands.
   const scrolls = {};
   const atBottom = {};
   box.querySelectorAll("[data-sk]").forEach((el) => {
@@ -745,8 +728,6 @@ function renderDetail(force = false) {
   bindDetail(q);
   box.querySelectorAll("[data-sk]").forEach((el) => {
     const sk = el.dataset.sk;
-    // Live feeds (streaming trace/answer) follow the tail — unless the reader
-    // scrolled away from the bottom, in which case their position wins.
     if (el.matches(".trace-live, .answer.live") && atBottom[sk] !== false) {
       el.scrollTop = el.scrollHeight;
     } else if (scrolls[sk]) {
@@ -807,7 +788,7 @@ function bindDetail(q) {
       const verdict = run.verdict === el.dataset.v ? null : el.dataset.v;
       run.verdict = verdict;
       run.verdict_auto = false;
-      if (verdict) S.expandedRuns.delete(`${q.id}:${idx}`); // fold the reviewed card
+      if (verdict) S.expandedRuns.delete(`${q.id}:${idx}`);
       try {
         await api(`/api/questions/${q.id}/runs/${idx}/verdict`, {
           method: "POST",
@@ -816,7 +797,6 @@ function bindDetail(q) {
       } catch (e) {
         toast(`verdict failed: ${e.message}`, true);
       }
-      // ticks change the approved set — re-draft the rubric unless hand-edited
       if (!S.forms[q.id]?.touched) {
         delete S.forms[q.id];
         await initForm(q);
@@ -856,9 +836,6 @@ function bindDetail(q) {
       syncUrl();
     };
 
-  // review form bindings — keep edits in S.forms so re-renders don't eat them.
-  // Resolve the form at EVENT time: redraft swaps the object in S.forms, and a
-  // captured reference would silently write into the orphaned one.
   const form = () =>
     S.forms[q.id] || (S.forms[q.id] = { case_id: "", description: "", tags: "", rubric: "", touched: false });
   const bindField = (sel, key) => {
@@ -914,7 +891,6 @@ function bindDetail(q) {
       renderDetail(true);
     };
 
-  // review-mode tabs
   box.querySelectorAll(".mode-tabs button").forEach((b) => {
     b.onclick = () => {
       S.reviewMode[q.id] = b.dataset.mode;
@@ -923,7 +899,6 @@ function bindDetail(q) {
     };
   });
 
-  // fix-dispatch form
   const ff = fixForm(q.id);
   const bindFix = (sel, key, isNum = false) => {
     const el = $(sel, box);
@@ -970,7 +945,6 @@ function bindDetail(q) {
   const latestFix = (q.fixes || []).filter((x) => x.status !== "discarded").slice(-1)[0];
   const selRound = latestFix ? (S.selRound[latestFix.id] ?? latestFix.current_round) : null;
 
-  // round tree: click a node to inspect that round
   box.querySelectorAll(".round-pill").forEach((el) => {
     el.onclick = () => {
       S.selRound[latestFix.id] = parseInt(el.dataset.round, 10);
@@ -979,7 +953,6 @@ function bindDetail(q) {
     };
   });
 
-  // verification timeline: collapsed cards, one per verify run
   box.querySelectorAll("[data-vrun]").forEach((el) => {
     el.onclick = (ev) => {
       if (ev.target.closest(".tc")) return;
@@ -989,7 +962,6 @@ function bindDetail(q) {
     };
   });
 
-  // retry dead runs (interrupted / error / cancelled)
   box.querySelectorAll("[data-retry]").forEach((el) => {
     el.onclick = async (ev) => {
       ev.stopPropagation();
@@ -1017,7 +989,6 @@ function bindDetail(q) {
       }
     };
 
-  // cancel a running agent (flags it as a failure)
   box.querySelectorAll(".cancel-btn").forEach((el) => {
     el.onclick = async (ev) => {
       ev.stopPropagation();
@@ -1131,7 +1102,6 @@ function bindDetail(q) {
   if (exportPrBtn) exportPrBtn.onclick = () => doExport(true);
 }
 
-/* ------------------------------------------------ polling */
 
 async function refreshList() {
   try {
@@ -1172,7 +1142,6 @@ async function tick() {
   if (shown) await pollFixLog(shown);
 }
 
-/* ------------------------------------------------ boot */
 
 (async function boot() {
   S.meta = await api("/api/meta");
@@ -1210,7 +1179,6 @@ async function tick() {
     };
   });
 
-  // restore from URL (refresh-safe deep link), and handle back/forward
   const u = parseUrl();
   applyUrl(u);
   await refreshList();
@@ -1230,7 +1198,6 @@ async function tick() {
     renderDetail(true);
   });
 
-  // pre-init review forms for anything already awaiting review
   for (const q of S.questions) if (q.status === "needs_review") initForm(q);
   setInterval(tick, 1800);
 })();

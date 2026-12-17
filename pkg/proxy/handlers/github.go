@@ -20,63 +20,43 @@ import (
 const (
 	githubAPIBase = "https://api.github.com"
 
-	// defaultAllowedRepository is the only repository allowed by default.
 	defaultAllowedRepository = "ethpandaops/eth-client-docker-image-builder"
 
-	// runFindTimeout is how long to poll for the triggered run after dispatch.
-	runFindTimeout = 20 * time.Second
-	// runFindInterval is how often to poll.
+	runFindTimeout  = 20 * time.Second
 	runFindInterval = 2 * time.Second
 
-	// workflowCooldown is the minimum time between triggers for the same workflow.
 	workflowCooldown = 2 * time.Minute
 
-	// globalTriggerKey is the single bucket key used for the cross-workflow
-	// trigger budget enforced by the injected rate limiter.
 	globalTriggerKey = "github-trigger"
 )
 
-// GlobalTriggerRateLimiter enforces the cross-workflow trigger budget. It is
-// satisfied by the proxy's generic rate limiter; Allow consumes one unit from
-// the bucket identified by key and reports whether the trigger may proceed.
 type GlobalTriggerRateLimiter interface {
 	Allow(key string) bool
 }
 
-// GitHubConfig holds GitHub API proxy configuration. Token, when set, is
-// sent as-is on every request. Otherwise App is used to mint installation
-// access tokens limited to defaultAllowedRepository with actions:write.
 type GitHubConfig struct {
 	Token string
 	App   *GitHubAppConfig
 }
 
-// GitHubTriggerRequest is the request body for triggering a workflow.
 type GitHubTriggerRequest struct {
-	// Repository is the target GitHub repository (e.g. "ethpandaops/eth-client-docker-image-builder").
-	Repository string `json:"repository"`
-	// Workflow is the workflow filename (e.g. "build-push-geth.yml").
-	Workflow string `json:"workflow"`
-	// Ref is the git ref to run the workflow on (typically "master").
-	Ref string `json:"ref"`
-	// Inputs are the workflow_dispatch inputs.
-	Inputs map[string]string `json:"inputs,omitempty"`
+	Repository string            `json:"repository"`
+	Workflow   string            `json:"workflow"`
+	Ref        string            `json:"ref"`
+	Inputs     map[string]string `json:"inputs,omitempty"`
 }
 
-// GitHubTriggerResponse is the response from a successful workflow trigger.
 type GitHubTriggerResponse struct {
 	WorkflowURL string `json:"workflow_url"`
 	RunID       int64  `json:"run_id,omitempty"`
 	RunURL      string `json:"run_url,omitempty"`
 }
 
-// GitHubRunStatusRequest is the request for checking a run's status.
 type GitHubRunStatusRequest struct {
 	Repository string `json:"repository"`
 	RunID      int64  `json:"run_id"`
 }
 
-// GitHubRunStatusResponse is the response from a run status check.
 type GitHubRunStatusResponse struct {
 	RunID      int64  `json:"run_id"`
 	Status     string `json:"status"`
@@ -84,7 +64,6 @@ type GitHubRunStatusResponse struct {
 	HTMLURL    string `json:"html_url"`
 }
 
-// gitHubWorkflowRun is a subset of the GitHub Actions run object.
 type gitHubWorkflowRun struct {
 	ID         int64  `json:"id"`
 	Status     string `json:"status"`
@@ -94,21 +73,18 @@ type gitHubWorkflowRun struct {
 	Path       string `json:"path"`
 }
 
-// GitHubHandler handles GitHub API requests.
 type GitHubHandler struct {
-	log           logrus.FieldLogger
-	apiBase       string
-	token         string
-	appTokens     *githubAppTokenSource
-	httpClient    *http.Client
-	globalLimiter GlobalTriggerRateLimiter
-	repositories  map[string]struct{}
-	// guessRunByTime keeps the pre-run-details behaviour of matching the run
-	// by creation time when GitHub returns no run.
+	log            logrus.FieldLogger
+	apiBase        string
+	token          string
+	appTokens      *githubAppTokenSource
+	httpClient     *http.Client
+	globalLimiter  GlobalTriggerRateLimiter
+	repositories   map[string]struct{}
 	guessRunByTime bool
 
 	mu          sync.Mutex
-	lastTrigger map[string]time.Time // workflow -> last trigger time
+	lastTrigger map[string]time.Time
 }
 
 // NewGitHubHandler creates a new GitHub handler. globalLimiter enforces the
@@ -120,8 +96,6 @@ func NewGitHubHandler(log logrus.FieldLogger, cfg GitHubConfig, globalLimiter Gl
 	return h
 }
 
-// newGitHubHandler builds a handler that dispatches only to repositories, all
-// of which must belong to the App installation's owner.
 func newGitHubHandler(log logrus.FieldLogger, cfg GitHubConfig, repositories []string, globalLimiter GlobalTriggerRateLimiter) *GitHubHandler {
 	h := &GitHubHandler{
 		log:           log,
@@ -165,8 +139,6 @@ func (h *GitHubHandler) repositoryAllowed(repository string) bool {
 	return ok
 }
 
-// authorize sets the Authorization header on a GitHub API request, using the
-// static token or a GitHub App installation token.
 func (h *GitHubHandler) authorize(ctx context.Context, req *http.Request) error {
 	token := h.token
 
@@ -184,9 +156,6 @@ func (h *GitHubHandler) authorize(ctx context.Context, req *http.Request) error 
 	return nil
 }
 
-// reserveWorkflowCooldown atomically checks the cooldown and, when it has
-// passed, starts a new one. release undoes the reservation after a failed
-// dispatch.
 func (h *GitHubHandler) reserveWorkflowCooldown(workflow string) (release func(), reason string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -215,8 +184,6 @@ func (h *GitHubHandler) reserveWorkflowCooldown(workflow string) (release func()
 	}, ""
 }
 
-// cooldownReason returns why workflow is still cooling down, or "" when it
-// may be triggered. The caller holds h.mu.
 func (h *GitHubHandler) cooldownReason(workflow string) string {
 	now := time.Now()
 
@@ -236,7 +203,6 @@ func (h *GitHubHandler) cooldownReason(workflow string) string {
 	)
 }
 
-// recordTrigger records a successful trigger for the per-workflow cooldown.
 func (h *GitHubHandler) recordTrigger(workflow string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -244,7 +210,6 @@ func (h *GitHubHandler) recordTrigger(workflow string) {
 	h.lastTrigger[workflow] = time.Now()
 }
 
-// ServeHTTP routes GitHub API requests.
 func (h *GitHubHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	path := strings.TrimPrefix(r.URL.Path, "/github")
 
@@ -295,10 +260,7 @@ func (h *GitHubHandler) handleTriggerWorkflow(w http.ResponseWriter, r *http.Req
 	_ = json.NewEncoder(w).Encode(triggerResp)
 }
 
-// trigger dispatches req, enforcing the per-workflow cooldown and the global
-// trigger budget. On failure it returns the HTTP status to report.
 func (h *GitHubHandler) trigger(ctx context.Context, req GitHubTriggerRequest) (GitHubTriggerResponse, int, error) {
-	// Per-workflow cooldown.
 	release, reason := h.reserveWorkflowCooldown(req.Workflow)
 	if reason != "" {
 		h.log.WithFields(logrus.Fields{
@@ -316,17 +278,14 @@ func (h *GitHubHandler) trigger(ctx context.Context, req GitHubTriggerRequest) (
 		}
 	}()
 
-	// Cross-workflow trigger budget.
 	if h.globalLimiter != nil && !h.globalLimiter.Allow(globalTriggerKey) {
 		h.log.WithField("workflow", req.Workflow).Warn("Build trigger rate limited: global trigger budget exhausted")
 
 		return GitHubTriggerResponse{}, http.StatusTooManyRequests, errors.New("global trigger limit reached, try again later")
 	}
 
-	// Record time before dispatch so we can find the run.
 	dispatchTime := time.Now().UTC()
 
-	// Build GitHub API request.
 	body := map[string]any{
 		"ref":                req.Ref,
 		"inputs":             req.Inputs,
@@ -388,8 +347,6 @@ func (h *GitHubHandler) trigger(ctx context.Context, req GitHubTriggerRequest) (
 		triggerResp.RunID = details.WorkflowRunID
 		triggerResp.RunURL = details.HTMLURL
 	} else if h.guessRunByTime {
-		// GitHub did not return the run, so fall back to the newest run
-		// created after the dispatch, which a concurrent dispatch can win.
 		if run := h.findTriggeredRun(ctx, req.Repository, req.Workflow, dispatchTime); run != nil {
 			triggerResp.RunID = run.ID
 			triggerResp.RunURL = run.HTMLURL
@@ -448,9 +405,6 @@ func (h *GitHubHandler) handleRunStatus(w http.ResponseWriter, r *http.Request) 
 	})
 }
 
-// findTriggeredRun polls GitHub to find the workflow run created after dispatchTime.
-// It lists recent runs and compares timestamps client-side rather than relying on
-// the GitHub API's created filter syntax.
 func (h *GitHubHandler) findTriggeredRun(ctx context.Context, repo, workflow string, after time.Time) *gitHubWorkflowRun {
 	deadline := time.After(runFindTimeout)
 	listURL := fmt.Sprintf(
@@ -496,7 +450,6 @@ func (h *GitHubHandler) findTriggeredRun(ctx context.Context, repo, workflow str
 			return nil
 		}
 
-		// Find the most recent run created after our dispatch time.
 		for i := range result.WorkflowRuns {
 			run := &result.WorkflowRuns[i]
 
@@ -520,7 +473,6 @@ func (h *GitHubHandler) findTriggeredRun(ctx context.Context, repo, workflow str
 	}
 }
 
-// getRun fetches a specific workflow run by ID.
 func (h *GitHubHandler) getRun(ctx context.Context, repo string, runID int64) (*gitHubWorkflowRun, error) {
 	url := fmt.Sprintf("%s/repos/%s/actions/runs/%d", h.apiBase, repo, runID)
 

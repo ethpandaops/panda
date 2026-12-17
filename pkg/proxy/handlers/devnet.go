@@ -22,26 +22,15 @@ import (
 )
 
 const (
-	// devnetTokenSkew retires a cached token this long before its expiry so
-	// an in-flight request never carries an expiring token.
 	devnetTokenSkew = 60 * time.Second
 
-	// devnetRefusalTTL caches a refusal (caller not authorized, devnet
-	// without oidc.bearer) so anonymous traffic doesn't re-ask the
-	// IdP and the authenticatoor on every request.
 	devnetRefusalTTL = time.Minute
 
-	// defaultDevnetDomainSuffix is the DNS zone devnet services live under.
 	defaultDevnetDomainSuffix = "ethpandaops.io"
 
-	// DefaultDevnetAuthenticatoorProvider names the authenticatoor bearer
-	// provider instance: its machine token alias is /<name>/token.
 	DefaultDevnetAuthenticatoorProvider = "authentik"
 
-	// DevnetIdentityHeader reports on every relayed response who the
-	// request ran as upstream: the authenticatoor user, or "anonymous".
-	DevnetIdentityHeader = "X-Panda-Devnet-Identity"
-	// DevnetIdentityReasonHeader explains an anonymous identity.
+	DevnetIdentityHeader       = "X-Panda-Devnet-Identity"
 	DevnetIdentityReasonHeader = "X-Panda-Devnet-Identity-Reason"
 
 	devnetAnonymous = "anonymous"
@@ -70,11 +59,8 @@ type DevnetToken struct {
 // JWT minted by the devnet's authenticatoor.
 var DevnetServiceNames = []string{"assertoor", "spamoor", "upgradoor"}
 
-// DefaultDevnetIdentityScopes are requested in the token exchange so the
-// devnet token carries the caller's email (audit identity) and groups.
 var DefaultDevnetIdentityScopes = []string{"openid", "email", "profile", "groups"}
 
-// oauthErrorCode bounds the IdP's error code before it is echoed in a header.
 var oauthErrorCode = regexp.MustCompile(`^[a-z_]{1,64}$`)
 
 // bearerToken is RFC 6750's b64token, the syntax of a bearer credential.
@@ -86,30 +72,12 @@ func IsBearerToken(token string) bool {
 	return bearerToken.MatchString(token)
 }
 
-// DevnetConfig holds devnet service API access configuration.
 type DevnetConfig struct {
 	Services     []string
 	DomainSuffix string
-	// Identity enables acting as the caller on the devnet. Nil relays every
-	// request anonymously.
-	Identity *DevnetIdentityConfig
+	Identity     *DevnetIdentityConfig
 }
 
-// DevnetIdentityConfig turns the caller's IdP token into a devnet identity
-// without the proxy holding any credential of its own:
-//
-//  1. Token exchange at the IdP (Authentik JWT federation): a
-//     client_credentials grant for ClientID with the caller's token as
-//     client_assertion. The IdP evaluates ClientID's access policy for the
-//     caller and returns a short-lived token for that audience — the IdP
-//     decides who may get a devnet token at all.
-//  2. That token buys an authenticatoor JWT at
-//     https://auth.{label}.{suffix}/{AuthenticatoorProvider}/token, whose
-//     oidc provider trusts ClientID's audience (oidc.bearer). The devnet's
-//     grants decide which services and features the JWT unlocks.
-//
-// Devnets therefore only ever see tokens scoped to devnet access, never the
-// caller's proxy token.
 type DevnetIdentityConfig struct {
 	TokenURL               string
 	ClientID               string
@@ -117,7 +85,6 @@ type DevnetIdentityConfig struct {
 	AuthenticatoorProvider string
 }
 
-// ResolvedSuffix returns the configured domain suffix or the default.
 func (c DevnetConfig) ResolvedSuffix() string {
 	if s := strings.TrimSpace(c.DomainSuffix); s != "" {
 		return s
@@ -126,9 +93,6 @@ func (c DevnetConfig) ResolvedSuffix() string {
 	return defaultDevnetDomainSuffix
 }
 
-// devnetCred is the cached outcome of acquiring a token: a token (with the
-// identity it carries) or the reason the caller was refused. Either is
-// reused until expires.
 type devnetCred struct {
 	token   string
 	user    string
@@ -136,9 +100,6 @@ type devnetCred struct {
 	expires time.Time
 }
 
-// devnetCredCache caches devnetCreds per key, deduplicating concurrent
-// acquisitions. Acquisitions run outside the lock and detached from the
-// first caller's cancellation, since their result is shared.
 type devnetCredCache struct {
 	mu      sync.Mutex
 	entries map[string]devnetCred
@@ -185,7 +146,7 @@ func (c *devnetCredCache) get(
 		return devnetCred{}, err
 	}
 
-	return v.(devnetCred), nil //nolint:forcetypeassert // the Do closure only returns devnetCred
+	return v.(devnetCred), nil
 }
 
 func (c *devnetCredCache) forget(key string) {
@@ -194,8 +155,6 @@ func (c *devnetCredCache) forget(key string) {
 	c.mu.Unlock()
 }
 
-// devnetRequestKey carries the acquired credential from ServeHTTP (where
-// acquisition can fail cleanly) into the reverse proxy's hooks.
 type devnetRequestKey struct{}
 
 type devnetRequest struct {
@@ -215,14 +174,13 @@ type DevnetHandler struct {
 	transport  http.RoundTripper
 	authClient *http.Client
 
-	exchanged devnetCredCache // keyed by caller token
-	minted    devnetCredCache // keyed by caller token + devnet label
+	exchanged devnetCredCache
+	minted    devnetCredCache
 
 	proxyMu sync.RWMutex
 	proxies map[string]*httputil.ReverseProxy
 }
 
-// NewDevnetHandler creates a new devnet service handler.
 func NewDevnetHandler(log logrus.FieldLogger, cfg DevnetConfig) *DevnetHandler {
 	return newDevnetHandler(log, cfg, newProxyTransport(false))
 }
@@ -239,19 +197,14 @@ func newDevnetHandler(log logrus.FieldLogger, cfg DevnetConfig, transport http.R
 		services:  services,
 		transport: transport,
 		authClient: &http.Client{
-			Transport: transport,
-			Timeout:   15 * time.Second,
-			// A redirect from a token endpoint means an edge login wall or a
-			// misrouted URL; following it would turn that into an opaque
-			// HTML-instead-of-JSON error.
+			Transport:     transport,
+			Timeout:       15 * time.Second,
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		},
 		proxies: make(map[string]*httputil.ReverseProxy, 8),
 	}
 }
 
-// ParseDevnetPath splits /devnet/{service}/{label}/{rest} into its parts. ok
-// is false when the path has fewer than three segments after the mount.
 func ParseDevnetPath(path string) (service, label, rest string, ok bool) {
 	parts := strings.SplitN(strings.TrimPrefix(strings.TrimPrefix(path, "/devnet"), "/"), "/", 3)
 	if len(parts) < 3 {
@@ -274,7 +227,6 @@ func ParseDevnetTokenPath(path string) (string, bool) {
 	return strings.CutPrefix(path, "/devnet/"+DevnetTokenRoute+"/")
 }
 
-// ServeHTTP handles devnet service API requests.
 func (h *DevnetHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if label, ok := ParseDevnetTokenPath(r.URL.Path); ok {
 		h.serveToken(w, r, label)
@@ -301,9 +253,6 @@ func (h *DevnetHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Only the service HTTP API is exposed — never the web UI or metrics. A
-	// non-canonical path (dot segments, //) could normalize upstream to
-	// something outside /api/.
 	if !strings.HasPrefix(rest, "/api/") || strings.TrimSuffix(rest, "/") != path.Clean(rest) {
 		http.Error(w, "invalid path: only /api/ endpoints are proxied", http.StatusBadRequest)
 
@@ -394,10 +343,6 @@ func (h *DevnetHandler) serveToken(w http.ResponseWriter, r *http.Request, label
 	}
 }
 
-// identityFor resolves the credential the request runs with upstream.
-// Refusals (caller not authorized, devnet without oidc.bearer) yield
-// an anonymous request — the service then serves what it serves publicly —
-// while infrastructure failures are returned as errors.
 func (h *DevnetHandler) identityFor(ctx context.Context, caller, label string) (devnetRequest, error) {
 	if h.cfg.Identity == nil {
 		return devnetRequest{cred: devnetCred{refused: "this proxy has no devnet identity exchange configured"}}, nil
@@ -422,15 +367,12 @@ func (h *DevnetHandler) identityFor(ctx context.Context, caller, label string) (
 		return h.mint(ctx, exchanged.token, label)
 	})
 	if err != nil || minted.token == "" {
-		// A cached refusal must outlive an upstream 401: there is no token to forget.
 		return devnetRequest{cred: minted}, err
 	}
 
 	return devnetRequest{cred: minted, mintKey: mintKey}, nil
 }
 
-// exchange trades the caller's IdP token for a devnet-access token via a
-// client_credentials grant with the caller's token as JWT client assertion.
 func (h *DevnetHandler) exchange(ctx context.Context, caller string) (devnetCred, error) {
 	id := h.cfg.Identity
 	scopes := id.Scopes
@@ -495,7 +437,6 @@ func (h *DevnetHandler) exchange(ctx context.Context, caller string) (devnetCred
 	}, nil
 }
 
-// mint buys an authenticatoor JWT for the devnet with the exchanged token.
 func (h *DevnetHandler) mint(ctx context.Context, exchanged, label string) (devnetCred, error) {
 	provider := h.cfg.Identity.AuthenticatoorProvider
 	if provider == "" {
@@ -571,7 +512,6 @@ func (h *DevnetHandler) do(req *http.Request) (int, []byte, error) {
 	return resp.StatusCode, body, nil
 }
 
-// proxyFor returns a cached reverse proxy for the upstream host.
 func (h *DevnetHandler) proxyFor(host string) *httputil.ReverseProxy {
 	h.proxyMu.RLock()
 	rp, ok := h.proxies[host]
@@ -595,8 +535,6 @@ func (h *DevnetHandler) proxyFor(host string) *httputil.ReverseProxy {
 		pr.SetURL(target)
 		pr.SetXForwarded()
 
-		// The inbound Authorization is the caller's proxy bearer and cookies
-		// could carry a browser session; neither may reach the service.
 		pr.Out.Header.Del("Authorization")
 		pr.Out.Header.Del("Cookie")
 
@@ -604,16 +542,12 @@ func (h *DevnetHandler) proxyFor(host string) *httputil.ReverseProxy {
 			pr.Out.Header.Set("Authorization", "Bearer "+req.cred.token)
 		}
 
-		// Services bind tokens to the request host, so Host must be the
-		// upstream's own name.
 		pr.Out.Host = host
 	}
 
 	rp.ModifyResponse = func(resp *http.Response) error {
 		req, _ := resp.Request.Context().Value(devnetRequestKey{}).(devnetRequest)
 
-		// Both headers are the relay's own: an upstream must not be able to
-		// plant one.
 		resp.Header.Set(DevnetIdentityHeader, req.identity())
 		resp.Header.Del(DevnetIdentityReasonHeader)
 
@@ -621,8 +555,6 @@ func (h *DevnetHandler) proxyFor(host string) *httputil.ReverseProxy {
 			resp.Header.Set(DevnetIdentityReasonHeader, req.cred.refused)
 		}
 
-		// A rejected token is re-minted next time, covering a devnet whose
-		// signing key rotated under a still-unexpired token.
 		if resp.StatusCode == http.StatusUnauthorized && req.mintKey != "" {
 			h.minted.forget(req.mintKey)
 		}
@@ -658,15 +590,10 @@ func refusal(reason string) devnetCred {
 
 type callerTokenKey struct{}
 
-// WithCallerToken carries the caller's verified bearer token to the devnet
-// handler. The proxy strips the Authorization header before any handler runs,
-// so the token travels in the request context, and only for /devnet requests.
 func WithCallerToken(ctx context.Context, token string) context.Context {
 	return context.WithValue(ctx, callerTokenKey{}, token)
 }
 
-// CallerTokenFromHeader returns the bearer token of an Authorization header
-// value, or "" when it is not a bearer credential.
 func CallerTokenFromHeader(value string) string {
 	scheme, token, ok := strings.Cut(value, " ")
 	if !ok || !strings.EqualFold(scheme, "Bearer") {
@@ -676,23 +603,18 @@ func CallerTokenFromHeader(value string) string {
 	return strings.TrimSpace(token)
 }
 
-// CallerTokenInContext reports whether ctx carries a caller token for the
-// relay.
 func CallerTokenInContext(ctx context.Context) bool {
 	token, _ := ctx.Value(callerTokenKey{}).(string)
 
 	return token != ""
 }
 
-// callerToken returns the caller's bearer token, already verified by the
-// proxy's authenticator.
 func callerToken(r *http.Request) string {
 	token, _ := r.Context().Value(callerTokenKey{}).(string)
 
 	return token
 }
 
-// tokenKey keys caches by a digest so raw caller tokens are not map keys.
 func tokenKey(token string) string {
 	sum := sha256.Sum256([]byte(token))
 

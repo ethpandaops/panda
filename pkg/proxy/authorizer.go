@@ -18,30 +18,16 @@ import (
 	ptypes "github.com/ethpandaops/panda/pkg/types"
 )
 
-// AllowAllAuthenticated is the allowed_orgs entry that grants access to every
-// authenticated user, including identities that carry no org group (e.g. Dex
-// tokens with only org:team groups, or CI service accounts).
 const AllowAllAuthenticated = "*"
 
-// Authorizer decides every request with Cedar policies: the policies compiled
-// from each datasource's and feature's allowed_orgs, plus the policies in
-// authorization.policies.
-//
-// Authorization is default-deny for authenticated users: a datasource, variant
-// or feature that no policy permits is unreachable, and a route type without a
-// resource is denied. Requests without an authenticated user (auth mode
-// "none") are not restricted.
 type Authorizer struct {
-	log logrus.FieldLogger
-	// authRequired is true when the proxy runs with authentication. A request
-	// without a user in its context is then denied rather than treated as
-	// auth mode "none", so a missing or group-less identity never fails open.
+	log          logrus.FieldLogger
 	authRequired bool
 	policies     *cedar.PolicySet
 	entities     types.EntityMap
 	resourceKeys map[types.EntityUID]string
 	duplicates   []string
-	rules        map[string][]datasourceVariantRule // "type:name" -> variants; "type" for type-level rules (ethnode, github, uploads, faucet)
+	rules        map[string][]datasourceVariantRule
 	githubDenied http.Handler
 }
 
@@ -51,13 +37,11 @@ type datasourceVariantRule struct {
 	resource    types.EntityUID
 	allowedOrgs []string
 	metadata    map[string]string
-	isVariant   bool // built from a variants[] entry (for startup warnings)
+	isVariant   bool
 	variantName string
 	policyOnly  bool
 }
 
-// AuthzDecision is the authorization outcome of one request, recorded in its
-// audit entry.
 type AuthzDecision struct {
 	Principal string
 	Action    string
@@ -74,7 +58,6 @@ func withAuthzDecision(ctx context.Context) (context.Context, *AuthzDecision) {
 	return context.WithValue(ctx, authzDecisionKey{}, decision), decision
 }
 
-// NewAuthorizer creates an Authorizer from the server config.
 func NewAuthorizer(log logrus.FieldLogger, cfg ServerConfig) (*Authorizer, error) {
 	a := &Authorizer{
 		log:          log.WithField("component", "authorizer"),
@@ -118,8 +101,6 @@ func NewAuthorizer(log logrus.FieldLogger, cfg ServerConfig) (*Authorizer, error
 		}})
 	}
 
-	// Type-level feature rules. Built whenever the feature is configured so an
-	// empty allowed_orgs denies rather than leaving the route without a rule.
 	if cfg.EthNode != nil {
 		a.addFeatureRule("ethnode", cfg.EthNode.AllowedOrgs)
 	}
@@ -132,9 +113,6 @@ func NewAuthorizer(log logrus.FieldLogger, cfg ServerConfig) (*Authorizer, error
 		a.addFeatureRule("uploads", cfg.Uploads.AllowedOrgs)
 	}
 
-	// Each relayed devnet service is a feature (Feature::"spamoor"): the relay
-	// writes as the caller, so it is not a read-only datasource, and it is not
-	// delegable to agents.
 	if cfg.DevnetServices != nil {
 		for _, svc := range cfg.DevnetServices.Services {
 			a.addRule(ruleKey("devnet", svc.Name), featureEntity(svc.Name), datasourceVariantRule{
@@ -158,8 +136,6 @@ func NewAuthorizer(log logrus.FieldLogger, cfg ServerConfig) (*Authorizer, error
 		}
 	}
 
-	// The faucet route is also served on the ethnode credential when the faucet
-	// block is omitted; it still needs faucet.allowed_orgs to be reachable.
 	if cfg.ToFaucetHandlerConfig() != nil {
 		var allowedOrgs []string
 		if cfg.Faucet != nil {
@@ -173,9 +149,6 @@ func NewAuthorizer(log logrus.FieldLogger, cfg ServerConfig) (*Authorizer, error
 		return nil, fmt.Errorf("authorization resources are not unique (rename the datasource or variant): %s", strings.Join(a.duplicates, ", "))
 	}
 
-	// Without authentication there is no user to authorize, so empty
-	// allowed_orgs only makes something unreachable in authenticated modes.
-	// With authorization.policies set, access is expected to come from them.
 	if a.authRequired && strings.TrimSpace(cfg.Authorization.Policies) == "" {
 		a.warnUnreachable()
 	}
@@ -184,7 +157,6 @@ func NewAuthorizer(log logrus.FieldLogger, cfg ServerConfig) (*Authorizer, error
 }
 
 func (a *Authorizer) addDatasourceRules(kind, name string, variants []datasourceVariantRule) {
-	// A later definition of the same datasource replaces the earlier one.
 	for _, previous := range a.rules[ruleKey(kind, name)] {
 		delete(a.entities, previous.resource)
 		delete(a.resourceKeys, previous.resource)
@@ -231,8 +203,6 @@ func (a *Authorizer) addRule(key string, resource types.Entity, rule datasourceV
 	addAllowedOrgsPolicies(a.policies, rule.action, rule.resource, rule.allowedOrgs)
 }
 
-// warnUnreachable logs every rule (datasource, variant or feature) whose
-// allowed_orgs list is empty, since only authorization.policies can reach it.
 func (a *Authorizer) warnUnreachable() {
 	keys := make([]string, 0, len(a.rules))
 	for key := range a.rules {
@@ -258,16 +228,12 @@ func (a *Authorizer) warnUnreachable() {
 	}
 }
 
-// Middleware returns an HTTP middleware that checks datasource access.
 func (a *Authorizer) Middleware() func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			dsType := extractDatasourceType(r.URL.Path)
 			dsName := r.Header.Get(handlers.DatasourceHeader)
 
-			// The devnet handler routes on the first path segment (a service,
-			// or the token route), so the rule keys on the same value: a
-			// header naming an allowed service must not unlock another one.
 			if dsType == "devnet" {
 				dsName = handlers.DevnetRoute(r.URL.Path)
 			}
@@ -301,8 +267,6 @@ func (a *Authorizer) Middleware() func(http.Handler) http.Handler {
 	}
 }
 
-// FilterDatasources returns a copy of the response with only the datasources
-// the authenticated user is allowed to access.
 func (a *Authorizer) FilterDatasources(ctx context.Context, resp DatasourcesResponse) DatasourcesResponse {
 	caller, hasUser := a.requestCaller(ctx)
 	if !hasUser {
@@ -314,7 +278,7 @@ func (a *Authorizer) FilterDatasources(ctx context.Context, resp DatasourcesResp
 			return info.Name == handlers.DevnetTokenRoute
 		})
 
-		return resp // no auth → return everything else
+		return resp
 	}
 
 	nodeReader, _ := a.requestCaller(withNodeRead(ctx))
@@ -369,7 +333,6 @@ func (a *Authorizer) featureAllowed(ctx context.Context, feature string) bool {
 	return ok
 }
 
-// isAllowed checks if the request context is authorized to access the datasource.
 func (a *Authorizer) isAllowed(ctx context.Context, dsType, dsName string) bool {
 	_, ok := a.routeName(ctx, dsType, dsName)
 
@@ -386,18 +349,12 @@ func (a *Authorizer) routeName(ctx context.Context, dsType, dsName string) (stri
 
 	switch dsType {
 	case "datasources", "access", "infrastructure", "embed", "workflows":
-		// No datasource data: the listings are filtered in their handlers,
-		// the infrastructure access list holds no credentials, and embeddings
-		// are infrastructure. Open to any authenticated user. The workflows
-		// handler authorizes each workflow itself.
 		return "", true
 	case "ethnode", "github", "uploads", "faucet":
-		// Type-level rules (no per-name granularity).
 		_, ok := a.matchingVariant(caller, ruleKey(dsType, ""), decision)
 
 		return "", ok
 	case "devnet":
-		// Per-route feature rules, keyed on the first path segment.
 		if dsName == handlers.DevnetTokenRoute && !hasUser {
 			return "", false
 		}
@@ -417,20 +374,14 @@ func (a *Authorizer) routeName(ctx context.Context, dsType, dsName string) (stri
 
 		return variant.routeName, true
 	default:
-		// Unrecognised route type: deny authenticated users. Without auth
-		// (mode "none") nothing is restricted.
 		return "", !hasUser
 	}
 }
 
-// A nil caller is auth mode "none". decision, when set, receives the
-// outcome of the last evaluation.
 func (a *Authorizer) matchingVariant(caller *cedarCaller, key string, decision *AuthzDecision) (datasourceVariantRule, bool) {
 	variants, exists := a.rules[key]
 
 	if caller == nil {
-		// No auth user in context (none mode): no restriction; select the
-		// first configured backend when there is one.
 		if !exists {
 			return datasourceVariantRule{}, true
 		}
@@ -442,7 +393,6 @@ func (a *Authorizer) matchingVariant(caller *cedarCaller, key string, decision *
 		return variants[0], true
 	}
 
-	// Default deny: an unknown datasource or unconfigured feature has no rule.
 	for _, variant := range variants {
 		if a.authorize(*caller, variant, decision) {
 			return variant, true
@@ -468,8 +418,6 @@ func (a *Authorizer) authorize(caller cedarCaller, rule datasourceVariantRule, d
 			"resource":  rule.resource.String(),
 		}).Warn("Authorization policy failed to evaluate: " + evalErr.Message)
 
-		// Cedar skips a policy that errors, so a broken forbid would let a
-		// matching permit through.
 		if policy := a.policies.Get(evalErr.PolicyID); policy != nil && policy.Effect() == cedar.Forbid {
 			result = cedar.Deny
 			diag.Reasons = append(diag.Reasons[:0], types.DiagnosticReason{PolicyID: evalErr.PolicyID})
@@ -492,9 +440,6 @@ func (a *Authorizer) authorize(caller cedarCaller, rule datasourceVariantRule, d
 	return result == cedar.Allow
 }
 
-// AuthorizeWorkflow reports whether the caller in ctx may perform action
-// (dispatch or read) on the workflow with the given id. With audit set, the
-// decision is recorded in the request's audit entry.
 func (a *Authorizer) AuthorizeWorkflow(ctx context.Context, action, id string, audit bool) bool {
 	caller, hasUser := a.requestCaller(ctx)
 	if !hasUser {
@@ -517,19 +462,11 @@ func (a *Authorizer) AuthorizeWorkflow(ctx context.Context, action, id string, a
 	}, decision)
 }
 
-// cedarCaller is the Cedar principal and request context of the caller.
 type cedarCaller struct {
 	principal types.Entity
 	context   types.Record
 }
 
-// requestCaller builds the Cedar principal and context for the authenticated
-// user in the request context, resolving a delegation's permissions to the
-// configured resources. Works across both auth modes:
-//   - OIDC mode: proxy.AuthUser
-//   - OAuth mode: auth.AuthUser, whose orgs are its groups and whose
-//     principal is User::"github:<GitHub user id>"
-//   - None mode: returns false (no restriction)
 func (a *Authorizer) requestCaller(ctx context.Context) (*cedarCaller, bool) {
 	if user := GetAuthUser(ctx); user != nil {
 		return &cedarCaller{principal: principalEntity(user), context: requestContext(a.delegationContext(user.Delegation), isNodeRead(ctx))}, true
@@ -596,7 +533,6 @@ var (
 	delegableFeatures = []string{FeatureEthNode, FeatureFaucet, FeatureUploads}
 )
 
-// ruleKey builds the map key for an authorization rule.
 func ruleKey(dsType, dsName string) string {
 	if dsName == "" {
 		return dsType

@@ -25,15 +25,12 @@ type cacheData struct {
 	Constants []types.SpecConstant  `json:"constants"`
 }
 
-// Registry manages a collection of parsed consensus specs with disk caching.
 type Registry struct {
 	specs     []types.ConsensusSpec
 	constants []types.SpecConstant
 	mu        sync.RWMutex
 }
 
-// NewRegistry creates a consensus specs registry, fetching from GitHub if the
-// cache is stale.
 func NewRegistry(
 	ctx context.Context,
 	log logrus.FieldLogger,
@@ -119,7 +116,6 @@ func NewRegistry(
 	return buildRegistry(newCache), nil
 }
 
-// AllSpecs returns a copy of all specs.
 func (r *Registry) AllSpecs() []types.ConsensusSpec {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
@@ -130,7 +126,6 @@ func (r *Registry) AllSpecs() []types.ConsensusSpec {
 	return out
 }
 
-// AllConstants returns a copy of all constants.
 func (r *Registry) AllConstants() []types.SpecConstant {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
@@ -141,7 +136,6 @@ func (r *Registry) AllConstants() []types.SpecConstant {
 	return out
 }
 
-// SpecCount returns the number of spec documents.
 func (r *Registry) SpecCount() int {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
@@ -149,7 +143,6 @@ func (r *Registry) SpecCount() int {
 	return len(r.specs)
 }
 
-// ConstantCount returns the number of constants.
 func (r *Registry) ConstantCount() int {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
@@ -157,7 +150,6 @@ func (r *Registry) ConstantCount() int {
 	return len(r.constants)
 }
 
-// Forks returns sorted unique fork names across all specs.
 func (r *Registry) Forks() []string {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
@@ -177,8 +169,6 @@ func (r *Registry) Forks() []string {
 	return out
 }
 
-// GetConstant finds a constant by name, optionally filtered to a specific fork.
-// When fork is empty, returns the constant from the latest fork that defines it.
 func (r *Registry) GetConstant(name string, fork string) (types.SpecConstant, bool) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
@@ -198,7 +188,6 @@ func (r *Registry) GetConstant(name string, fork string) (types.SpecConstant, bo
 			continue
 		}
 
-		// Take the last match (constants are sorted; later forks override).
 		best = c
 		found = true
 	}
@@ -206,7 +195,6 @@ func (r *Registry) GetConstant(name string, fork string) (types.SpecConstant, bo
 	return best, found
 }
 
-// GetSpec finds a spec by fork and topic.
 func (r *Registry) GetSpec(fork, topic string) (types.ConsensusSpec, bool) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
@@ -262,7 +250,6 @@ func writeCache(cacheDir string, cache *cacheData) error {
 	return githubapi.WriteCache(cachePath(cacheDir), cache)
 }
 
-// sortSpecs sorts specs by fork then topic.
 func sortSpecs(specs []types.ConsensusSpec) {
 	sort.Slice(specs, func(i, j int) bool {
 		if specs[i].Fork != specs[j].Fork {
@@ -273,7 +260,6 @@ func sortSpecs(specs []types.ConsensusSpec) {
 	})
 }
 
-// sortConstants sorts constants by fork order then name.
 func sortConstants(constants []types.SpecConstant) {
 	sort.Slice(constants, func(i, j int) bool {
 		if constants[i].Fork != constants[j].Fork {
@@ -284,9 +270,6 @@ func sortConstants(constants []types.SpecConstant) {
 	})
 }
 
-// forkOrderMap is a static lookup table for consensus fork ordering.
-// Declared at package level to avoid allocating a new map on every sort
-// comparison.
 var forkOrderMap = map[string]int{
 	"_config":   0,
 	"phase0":    1,
@@ -298,7 +281,6 @@ var forkOrderMap = map[string]int{
 	"fulu":      7,
 }
 
-// forkOrder returns a numeric sort key for consensus layer fork names.
 func forkOrder(fork string) int {
 	if v, ok := forkOrderMap[fork]; ok {
 		return v

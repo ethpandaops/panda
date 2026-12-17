@@ -79,10 +79,6 @@ func TestResourcesScopeToDeclaredDatasets(t *testing.T) {
 }
 
 func TestUnknownDatasetsShowNothing(t *testing.T) {
-	// The deployment declares only a dataset this release has no pack for
-	// (typo, or a dataset newer than this release). The declaration is
-	// authoritative: surfacing other packs would be guidance known to be wrong
-	// for this deployment.
 	m := newWithDatasources(t, types.DatasourceInfo{
 		Type:     "clickhouse",
 		Name:     "clickhouse-raw",
@@ -99,7 +95,6 @@ func TestUnknownDatasetsShowNothing(t *testing.T) {
 }
 
 func TestNoBindingsShowsAll(t *testing.T) {
-	// Datasources without `contains` declarations (legacy) show all packs.
 	m := newWithDatasources(t, types.DatasourceInfo{Type: "clickhouse", Name: "clickhouse-raw"})
 
 	datasets := listDatasets(t, m, context.Background())

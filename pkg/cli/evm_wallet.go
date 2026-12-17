@@ -29,8 +29,6 @@ func newEVMWalletCommand() *cobra.Command {
 	return cmd
 }
 
-// evmAddress follows Ethereum's Keccak-256 public key derivation. Addresses
-// are lowercase hex; signing libraries may render the same address checksummed.
 func evmAddress(key *secp256k1.PrivateKey) string {
 	hash := sha3.NewLegacyKeccak256()
 	_, _ = hash.Write(key.PubKey().SerializeUncompressed()[1:])
@@ -38,7 +36,6 @@ func evmAddress(key *secp256k1.PrivateKey) string {
 	return "0x" + hex.EncodeToString(digest[12:])
 }
 
-// createEVMWallet keeps the key on the CLI host, out of server execution output.
 func createEVMWallet(path string) (string, error) {
 	key, err := secp256k1.GeneratePrivateKey()
 	if err != nil {

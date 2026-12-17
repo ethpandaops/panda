@@ -26,7 +26,6 @@ import (
 	"github.com/ethpandaops/panda/web"
 )
 
-// Dependencies contains all the services required to run the MCP server.
 type Dependencies struct {
 	Logger           logrus.FieldLogger
 	Config           *config.Config
@@ -34,13 +33,11 @@ type Dependencies struct {
 	ProxyAuth        *serverapi.ProxyAuthMetadataResponse
 }
 
-// Builder constructs and wires all dependencies for the MCP server.
 type Builder struct {
 	log logrus.FieldLogger
 	cfg *config.Config
 }
 
-// NewBuilder creates a new server builder.
 func NewBuilder(log logrus.FieldLogger, cfg *config.Config) *Builder {
 	return &Builder{
 		log: log.WithField("component", "builder"),
@@ -48,11 +45,9 @@ func NewBuilder(log logrus.FieldLogger, cfg *config.Config) *Builder {
 	}
 }
 
-// Build constructs all dependencies and returns the server service.
 func (b *Builder) Build(ctx context.Context) (Service, error) {
 	b.log.Info("Building MCP server dependencies")
 
-	// Build shared application components (modules, proxy, search indices).
 	application := app.New(b.log, b.cfg)
 	if err := application.Build(ctx); err != nil {
 		return nil, err
@@ -64,10 +59,6 @@ func (b *Builder) Build(ctx context.Context) (Service, error) {
 		return nil, fmt.Errorf("building search runtime: %w", err)
 	}
 
-	// searchruntime returns concrete typed pointers that are nil when semantic
-	// search is disabled (e.g. the proxy's embedding service is unavailable).
-	// Pass true nil interfaces so searchsvc's nil-guards return a clean
-	// "not available" error instead of panicking on a typed-nil receiver.
 	var exampleIdx searchsvc.ExampleSearcher
 	if searchRuntime.ExampleIndex != nil {
 		exampleIdx = searchRuntime.ExampleIndex
@@ -96,8 +87,6 @@ func (b *Builder) Build(ctx context.Context) (Service, error) {
 		searchRuntime.SpecsRegistry,
 	)
 
-	// Modules and resources act as each request's caller through the service,
-	// which is built below and serves no request before Build returns.
 	var built *service
 
 	caller := module.Caller{
@@ -111,7 +100,6 @@ func (b *Builder) Build(ctx context.Context) (Service, error) {
 
 	application.ModuleRegistry.SetCaller(caller)
 
-	// Create resource registry and register resources (MCP-server-specific).
 	resourceReg := b.buildResourceRegistry(
 		application.Cartographoor,
 		application.ModuleRegistry,
@@ -121,10 +109,6 @@ func (b *Builder) Build(ctx context.Context) (Service, error) {
 		searchRuntime.SpecsRegistry,
 	)
 
-	// Activate semantic search on the next discovery once the proxy advertises
-	// embedding — e.g. the server started before `panda auth login` completed, so
-	// embedding was unavailable at build time. Without this, search stays disabled
-	// until a manual restart.
 	application.AddDiscoveryObserver(searchRuntime.OnDiscover)
 
 	cleanup := func(stopCtx context.Context) error {
@@ -141,9 +125,6 @@ func (b *Builder) Build(ctx context.Context) (Service, error) {
 		return errors.Join(errs...)
 	}
 
-	// Resolve proxy auth metadata once so the server's credential controller
-	// uses the exact same issuer/client/resource — and therefore the exact same
-	// on-disk credential file — as the proxy client's token source.
 	proxyAuthMeta := buildProxyAuthMetadata(b.cfg)
 	credentials := newCredentialController(b.log, proxyAuthMeta)
 	if credentials != nil && application.ProxyClient != nil {
@@ -221,13 +202,8 @@ func buildProxyAuthMetadata(cfg *config.Config) *serverapi.ProxyAuthMetadataResp
 		mode = "oauth"
 	}
 
-	// Resolve issuer/resource via the shared helpers so the metadata (and the
-	// credential controller built from it) keys on the exact same credential
-	// file as the proxy client's token source.
 	issuerURL := cfg.Proxy.ResolvedAuthIssuerURL()
 
-	// client_credentials is a server-side service-account flow; there is no
-	// human auth flow for `panda auth login` to drive against it.
 	if mode == "client_credentials" {
 		return &serverapi.ProxyAuthMetadataResponse{Mode: mode}
 	}
@@ -241,7 +217,6 @@ func buildProxyAuthMetadata(cfg *config.Config) *serverapi.ProxyAuthMetadataResp
 	}
 }
 
-// buildResourceRegistry creates and populates the resource registry.
 func (b *Builder) buildResourceRegistry(
 	cartographoorClient cartographoor.CartographoorClient,
 	moduleReg *module.Registry,
@@ -254,13 +229,10 @@ func (b *Builder) buildResourceRegistry(
 
 	resource.RegisterDatasourcesResources(b.log, reg, caller.Datasources)
 
-	// Register networks resources.
 	resource.RegisterNetworksResources(b.log, reg, cartographoorClient)
 
-	// Register getting-started resource.
 	resource.RegisterGettingStartedResources(b.log, reg)
 
-	// Register module-specific resources (e.g., clickhouse://tables/{cluster}).
 	for _, ext := range moduleReg.Initialized() {
 		provider, ok := ext.(module.ResourceProvider)
 		if !ok {
@@ -272,7 +244,6 @@ func (b *Builder) buildResourceRegistry(
 		}
 	}
 
-	// Register ref-based content readers for search results.
 	if runbookReg != nil || eipReg != nil || specsReg != nil {
 		resource.RegisterRefResources(b.log, reg, runbookReg, eipReg, specsReg)
 	}

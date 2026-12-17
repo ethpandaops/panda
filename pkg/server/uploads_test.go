@@ -37,11 +37,10 @@ func TestUploadStoreEvictsOldest(t *testing.T) {
 }
 
 func TestUploadStoreEvictsOnTotalBytes(t *testing.T) {
-	// High item cap, low byte cap → only the byte bound can trigger eviction.
 	store := &uploadStore{items: make(map[string]*uploadItem), maxItems: 100, maxTotalBytes: 10}
 
 	first := store.put("a.bin", "application/octet-stream", make([]byte, 6))
-	store.put("b.bin", "application/octet-stream", make([]byte, 6)) // total 12 > 10
+	store.put("b.bin", "application/octet-stream", make([]byte, 6))
 
 	if _, ok := store.get(first); ok {
 		t.Fatal("oldest item should have been evicted on the total-bytes bound")
@@ -53,7 +52,6 @@ func TestUploadStoreEvictsOnTotalBytes(t *testing.T) {
 }
 
 func TestUploadStoreKeepsItemLargerThanTotalCap(t *testing.T) {
-	// A single item over the byte cap is kept, not evicted into an empty store.
 	store := &uploadStore{items: make(map[string]*uploadItem), maxItems: 100, maxTotalBytes: 5}
 
 	id := store.put("big.bin", "application/octet-stream", make([]byte, 9))
@@ -90,7 +88,6 @@ func TestUploadStoreGetRefreshesTTL(t *testing.T) {
 	id := store.put("kept.txt", "text/plain", make([]byte, 4))
 	store.items[id].lastAccess = time.Now().Add(-2 * uploadTTL)
 
-	// An access (e.g. the preview page being reloaded) resets the idle clock.
 	if _, ok := store.get(id); !ok {
 		t.Fatal("item should still be present before the sweep")
 	}

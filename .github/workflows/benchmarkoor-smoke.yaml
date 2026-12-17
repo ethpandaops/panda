@@ -1,13 +1,5 @@
 name: Benchmarkoor smoke
 
-# End-to-end test of the benchmarkoor integration: CLI -> server -> proxy
-# (API-key injection) -> a real benchmarkoor API over fixture results. Also
-# asserts the vendored contract-test OpenAPI spec matches the pinned
-# benchmarkoor image, covering the routes the offline contract test can't.
-#
-# Path-filtered (NOT a required status check — required checks must run on
-# every PR, see ci.yml): only the surfaces the e2e actually exercises
-# trigger it.
 on:
   workflow_dispatch:
   pull_request:

@@ -13,18 +13,6 @@ import (
 	"github.com/cedar-policy/cedar-go/x/exp/schema/validate"
 )
 
-// PolicySchema is the Cedar schema that authorization policies are validated
-// against. The principal is the identity the token's issuer asserted: a User
-// or ServiceAccount keyed by its principal_id, or, when the issuer asserts
-// none, a User keyed by "<issuer>#<subject>". Either is a member of a Group
-// per entry in the token's groups claim. Datasources
-// with variants expose one resource per variant, with id
-// "<kind>/<name>#<variant name, or index when unnamed>". Workflows are keyed
-// by their github.workflows id. The context says whether the request is
-// delegated to an agent, what the person granted it (allData, datasources,
-// workflows and features; empty when not delegated), and whether it is an
-// Ethereum node request that only reads (nodeRead). A granted datasource
-// covers all of its variants.
 const PolicySchema = `
 entity Group;
 entity User in [Group] { username: String };
@@ -48,7 +36,6 @@ action dispatch appliesTo { principal: [User, ServiceAccount], resource: [Workfl
 action read appliesTo { principal: [User, ServiceAccount], resource: [Workflow], context: RequestContext };
 `
 
-// Features a person can grant an agent in DelegatedPermissions.Features.
 const (
 	FeatureEthNode = "ethnode"
 	FeatureFaucet  = "faucet"
@@ -110,9 +97,6 @@ var policyValidator = func() *validate.Validator {
 	return validate.New(resolved)
 }()
 
-// ParsePolicies parses Cedar policy text and validates it against
-// PolicySchema. A policy's ID is its @id annotation when present, otherwise
-// "policy<N>" by position.
 func ParsePolicies(text string) (*cedar.PolicySet, error) {
 	parsed, err := cedar.NewPolicySetFromBytes("authorization.policies", []byte(text))
 	if err != nil {

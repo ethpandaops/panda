@@ -53,10 +53,6 @@ APPROVED_DIR.mkdir(parents=True, exist_ok=True)
 RUN_TIMEOUT = float(os.environ.get("STUDIO_RUN_TIMEOUT", "240"))
 MAX_CONCURRENT_RUNS = int(os.environ.get("STUDIO_MAX_CONCURRENT", "5"))
 LIVE_POLL_SECS = 1.5
-# Containerized agents by default: opencode (and its shell) run inside the
-# panda-opencode-eval image with NO host filesystem — only a cross-built linux
-# panda binary + a config pointing at host.docker.internal. Same isolation the
-# harden loop / eval CI use. STUDIO_SANDBOX=0 reverts to host mode.
 SANDBOX_DEFAULT = os.environ.get("STUDIO_SANDBOX", "1").lower() not in ("0", "false")
 SANDBOX_BIN_DIR = DATA_DIR / "sandbox-bin"
 SANDBOX_SERVER_URL = os.environ.get(
@@ -101,9 +97,6 @@ def atomic_write(path: Path, text: str) -> None:
     tmp.replace(path)
 
 
-# ---------------------------------------------------------------------------
-# state
-# ---------------------------------------------------------------------------
 
 QUESTIONS: dict[str, dict[str, Any]] = {}
 AGENTS: dict[tuple[str, str, bool], OpenCodeAgent] = {}
@@ -124,7 +117,6 @@ def load_questions() -> None:
             q = json.loads(f.read_text())
         except Exception:
             continue
-        # Anything mid-flight when the previous server died is dead now.
         for run in q.get("runs", []):
             if run.get("status") in ("queued", "running"):
                 run["status"] = "interrupted"
@@ -179,9 +171,6 @@ def question_summary(q: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-# ---------------------------------------------------------------------------
-# agent plumbing
-# ---------------------------------------------------------------------------
 
 
 _SANDBOX_READY = False
@@ -301,11 +290,9 @@ async def live_poll(client: Any, sid: str, q: dict[str, Any], run: dict[str, Any
         except asyncio.CancelledError:
             raise
         except Exception:
-            pass  # transient poll failures never kill the run
+            pass
 
 
-# The judge rides the same opencode zen gateway (OpenAI-compatible) and key as the
-# agent subjects — qwen3.7-plus per the eval harness's #195 benching; no OpenRouter.
 JUDGE_MODEL = os.environ.get("STUDIO_JUDGE_MODEL", "qwen3.7-plus")
 OPENCODE_ZEN_BASE_URL = "https://opencode.ai/zen/go/v1"
 
@@ -411,8 +398,6 @@ async def execute_run(q: dict[str, Any], run: dict[str, Any]) -> None:
             result = await agent.execute(q["question"], session_id=sid, test_id=q["id"])
 
             if result.is_error and not result.tool_calls:
-                # Timeout/abort paths return an empty transcript — harvest the
-                # session's real message state so the steps still render.
                 try:
                     msgs = await client.session.messages(id=sid)
                     tool_calls, text = parse_live_messages(msgs)
@@ -421,7 +406,7 @@ async def execute_run(q: dict[str, Any], run: dict[str, Any]) -> None:
                     if text and not run.get("answer"):
                         run["answer"] = text
                 except Exception:
-                    pass  # keep whatever the live poller captured
+                    pass
                 _finalize_trace(run)
             else:
                 run["tool_calls"] = [
@@ -446,8 +431,6 @@ async def execute_run(q: dict[str, Any], run: dict[str, Any]) -> None:
                 if q.get("expectation"):
                     await auto_review(q, run)
         except asyncio.CancelledError:
-            # Human pulled the plug: keep the partial trace, flag the run as a
-            # failure so it counts as evidence for the fix pipeline.
             run["status"] = "cancelled"
             run["error"] = "cancelled by reviewer (flagged as failure)"
             run["verdict"] = "incorrect"
@@ -466,9 +449,6 @@ async def execute_run(q: dict[str, Any], run: dict[str, Any]) -> None:
             RUN_TASKS.pop((q["id"], run["idx"]), None)
 
 
-# ---------------------------------------------------------------------------
-# api
-# ---------------------------------------------------------------------------
 
 app = FastAPI(title="panda case studio")
 
@@ -648,8 +628,6 @@ def draft_rubric(q: dict[str, Any]) -> str:
         header = "TODO: refine into a real rubric. Approved answers for reference:"
         pool = approved
     else:
-        # Nothing ticked yet — seed from every completed answer so the reviewer
-        # has raw material either way; ticking ✓ re-drafts from approved only.
         pool = [r for r in q["runs"] if r.get("status") == "complete" and r.get("answer")]
         if not pool:
             return ""
@@ -840,9 +818,6 @@ async def export_case(qid: str, body: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
-# ---------------------------------------------------------------------------
-# model discovery + fix pipeline api
-# ---------------------------------------------------------------------------
 
 _MODELS_CACHE: dict[str, Any] = {"at": 0.0, "models": []}
 
@@ -874,8 +849,6 @@ async def dispatch_fix(qid: str, body: dict[str, Any]) -> dict[str, Any]:
         raise HTTPException(400, "wait for the runs to finish first")
     if not (body.get("problem") or "").strip():
         raise HTTPException(400, "describe the problem first")
-    # One active fix per QUESTION (the UI shows the latest fix per question);
-    # fixes on different questions run concurrently up to STUDIO_MAX_FIXES.
     mine = [
         f for f in fixmod.FIXES.values()
         if f["question_id"] == qid and f["status"] in fixmod.ACTIVE_FIX
@@ -963,9 +936,6 @@ async def fix_discard(fid: str) -> dict[str, Any]:
     return {"ok": True}
 
 
-# ---------------------------------------------------------------------------
-# pr merge watcher — a merged PR archives its question
-# ---------------------------------------------------------------------------
 
 PR_POLL_SECS = float(os.environ.get("STUDIO_PR_POLL_SECS", "180"))
 

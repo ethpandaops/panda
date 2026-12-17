@@ -20,8 +20,6 @@ index 1111111..2222222 100644
  	use(a)
 """
 
-# The same logical change after the surrounding file drifted: different blob hashes
-# and hunk offsets, identical content lines.
 PATCH_A_DRIFTED = """diff --git a/x.go b/x.go
 index 3333333..4444444 100644
 --- a/x.go
@@ -52,7 +50,6 @@ def test_append_and_rejected_fingerprints_round_trip(tmp_path):
              summary="good idea", score_before=0.2, score_after=0.4,
              fingerprint=patch_fingerprint(PATCH_B))
 
-    # A fresh Journal over the same file sees the same state (cross-run persistence).
     j2 = _journal(tmp_path)
     assert j2.rejected_fingerprints() == {patch_fingerprint(PATCH_A)}
     entries = j2.entries()
@@ -80,6 +77,6 @@ def test_backfill_imports_history_with_patch_fingerprints(tmp_path):
     )
     (run_dir / "round1.patch").write_text(PATCH_A)
     j = _journal(tmp_path, context="smoke.yaml")
-    assert backfill(run_dir, j) == 1  # the baseline is not a proposal
+    assert backfill(run_dir, j) == 1
     assert j.rejected_fingerprints() == {patch_fingerprint(PATCH_A)}
     assert j.entries()[0]["run"] == "2026-06-11T00-00-00"

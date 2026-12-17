@@ -30,7 +30,7 @@ from harness.logsetup import get_logger
 
 _log = get_logger("env")
 
-HARDEN_HOME = Path.home() / ".panda" / "harden"  # outside any repo -> survives git clean
+HARDEN_HOME = Path.home() / ".panda" / "harden"
 
 
 def write_scratch_config(port: int, *, source: Path | None = None) -> Path:
@@ -85,7 +85,7 @@ class ScratchServer:
         self._proc = subprocess.Popen(
             [binary, "serve", "--config", str(self.config_path)],
             cwd=self.repo_dir,
-            stdout=open(self._log, "ab"),  # append so restarts keep history, not truncate
+            stdout=open(self._log, "ab"),
             stderr=subprocess.STDOUT,
         )
         self._wait_ready()
@@ -136,10 +136,9 @@ def make_apply(server: ScratchServer, *, sandbox: bool = False):
     return apply
 
 
-# --- sandboxed subject (opencode in a container, no repo access) ---
 
 OPENCODE_IMAGE = "panda-opencode-eval:latest"
-_SANDBOX_BIN = HARDEN_HOME / "sandbox-bin"  # holds only `panda` (mounted as a dir)
+_SANDBOX_BIN = HARDEN_HOME / "sandbox-bin"
 
 
 def _docker_arch() -> str:

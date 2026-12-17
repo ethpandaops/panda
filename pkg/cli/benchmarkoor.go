@@ -412,8 +412,6 @@ var benchmarkoorLinkCmd = &cobra.Command{
 	},
 }
 
-// benchmarkoorQueryArgs assembles the shared query args: datasource,
-// pagination, ordering, and --filter flags.
 func benchmarkoorQueryArgs() (map[string]any, error) {
 	opArgs := map[string]any{}
 	setIfNotEmpty(opArgs, "datasource", benchmarkoorDatasource)
@@ -445,9 +443,6 @@ func benchmarkoorQueryArgs() (map[string]any, error) {
 	return opArgs, nil
 }
 
-// runBenchmarkoorQuery runs a PostgREST-style query operation and returns the
-// rows for human rendering. In JSON output mode it prints the raw body and
-// returns (nil, nil) so callers skip rendering.
 func runBenchmarkoorQuery(cmd *cobra.Command, operationID string, args map[string]any) ([]any, error) {
 	response, err := runServerOperationRaw(cmd, operationID, args)
 	if err != nil {
@@ -482,7 +477,6 @@ func cutFilterFlag(raw string) (string, string, bool) {
 	return "", "", false
 }
 
-// benchmarkoorTimestamp renders a unix-seconds timestamp as UTC RFC3339.
 func benchmarkoorTimestamp(value any) string {
 	number, ok := value.(float64)
 	if !ok || number <= 0 {

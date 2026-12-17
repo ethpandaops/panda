@@ -19,7 +19,6 @@ func TestDevnetRelayCommandsLiveUnderDevnets(t *testing.T) {
 		assert.Equal(t, name, cmd.Name())
 	}
 
-	// `devnet` is an alias of `devnets`, so it must keep reaching that command.
 	cmd, _, err := rootCmd.Find([]string{"devnet", "list"})
 	require.NoError(t, err)
 	assert.Equal(t, "list", cmd.Name())

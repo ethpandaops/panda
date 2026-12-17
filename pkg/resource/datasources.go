@@ -11,13 +11,10 @@ import (
 	"github.com/ethpandaops/panda/pkg/types"
 )
 
-// DatasourcesJSONResponse is the JSON response for datasources resources.
 type DatasourcesJSONResponse struct {
 	Datasources []types.DatasourceInfo `json:"datasources"`
 }
 
-// RegisterDatasourcesResources registers the datasources:// resources
-// with the registry.
 func RegisterDatasourcesResources(
 	log logrus.FieldLogger,
 	reg Registry,
@@ -25,7 +22,6 @@ func RegisterDatasourcesResources(
 ) {
 	log = log.WithField("resource", "datasources")
 
-	// datasources://list - all datasources
 	reg.RegisterStatic(StaticResource{
 		Resource: mcp.NewResource(
 			"datasources://list",
@@ -37,7 +33,6 @@ func RegisterDatasourcesResources(
 		Handler: createDatasourcesHandler(datasources, ""),
 	})
 
-	// datasources://clickhouse
 	reg.RegisterStatic(StaticResource{
 		Resource: mcp.NewResource(
 			"datasources://clickhouse",
@@ -49,7 +44,6 @@ func RegisterDatasourcesResources(
 		Handler: createDatasourcesHandler(datasources, "clickhouse"),
 	})
 
-	// datasources://prometheus
 	reg.RegisterStatic(StaticResource{
 		Resource: mcp.NewResource(
 			"datasources://prometheus",

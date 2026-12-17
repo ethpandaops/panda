@@ -559,7 +559,7 @@ func TestLegacyCFBTokensAreRejected(t *testing.T) {
 	key := make([]byte, 32)
 	copy(key, decodedEncryptionKey(t, env.svc.cfg.EncryptionKey))
 
-	legacy, err := crypto.EncryptAES(plain, string(key)) //nolint:staticcheck // the legacy format under test
+	legacy, err := crypto.EncryptAES(plain, string(key)) //nolint:staticcheck
 	require.NoError(t, err)
 
 	assert.Equal(t, http.StatusOK, env.whoami(tokens.AccessToken).Code)

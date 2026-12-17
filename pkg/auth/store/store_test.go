@@ -21,7 +21,6 @@ func TestSaveRefusesCredentialDowngrade(t *testing.T) {
 		Path: filepath.Join(t.TempDir(), "creds.json"),
 	}).(*store)
 
-	// Seed a refreshable credential.
 	if err := st.Save(&authclient.Tokens{
 		AccessToken:  "access",
 		RefreshToken: "refresh",
@@ -30,7 +29,6 @@ func TestSaveRefusesCredentialDowngrade(t *testing.T) {
 		t.Fatalf("seeding refreshable credential: %v", err)
 	}
 
-	// A login that returns no refresh token must be refused, not silently saved.
 	err := st.Save(&authclient.Tokens{
 		AccessToken: "access-2",
 		ExpiresAt:   time.Now().Add(time.Hour),
@@ -39,7 +37,6 @@ func TestSaveRefusesCredentialDowngrade(t *testing.T) {
 		t.Fatalf("expected ErrCredentialDowngrade, got %v", err)
 	}
 
-	// The refreshable credential must be left intact.
 	got, err := st.Load()
 	if err != nil {
 		t.Fatalf("Load: %v", err)
@@ -49,8 +46,6 @@ func TestSaveRefusesCredentialDowngrade(t *testing.T) {
 		t.Fatalf("refreshable credential was overwritten: %+v", got)
 	}
 
-	// A refreshable login is allowed; after logout a tokenless login is allowed
-	// because there is no refreshable credential to protect.
 	if err := st.Save(&authclient.Tokens{
 		AccessToken: "a", RefreshToken: "r2", ExpiresAt: time.Now().Add(time.Hour),
 	}); err != nil {
@@ -145,7 +140,6 @@ func TestGetAccessTokenStopsRefreshingAfterInvalidGrant(t *testing.T) {
 		t.Fatalf("Save: %v", err)
 	}
 
-	// Mirror refreshSource.Token: reload from disk, then fetch the access token.
 	for range 5 {
 		if _, err := store.Load(); err != nil {
 			t.Fatalf("Load: %v", err)
@@ -167,7 +161,6 @@ func TestGetAccessTokenStopsRefreshingAfterInvalidGrant(t *testing.T) {
 		t.Fatalf("expected the rejected refresh token to be dropped, got %+v", got)
 	}
 
-	// A fresh login must still be able to store a refreshable credential.
 	if err := store.Save(&authclient.Tokens{
 		AccessToken: "new", RefreshToken: "new-refresh", ExpiresAt: time.Now().Add(time.Hour),
 	}); err != nil {
@@ -183,13 +176,13 @@ func TestGetAccessTokenRefreshesAtRefreshTokenHalfLife(t *testing.T) {
 		Path:            filepath.Join(t.TempDir(), "creds.json"),
 		AuthClient:      client,
 		RefreshBuffer:   5 * time.Minute,
-		RefreshTokenTTL: 30 * 24 * time.Hour, // 30 days
+		RefreshTokenTTL: 30 * 24 * time.Hour,
 	}).(*store)
 	store.tokens = &authclient.Tokens{
 		AccessToken:          "still-valid",
 		RefreshToken:         "refresh-token",
-		ExpiresAt:            time.Now().Add(time.Hour),            // access token is fresh
-		RefreshTokenIssuedAt: time.Now().Add(-16 * 24 * time.Hour), // issued 16 days ago (past 50%)
+		ExpiresAt:            time.Now().Add(time.Hour),
+		RefreshTokenIssuedAt: time.Now().Add(-16 * 24 * time.Hour),
 	}
 
 	token, err := store.GetAccessToken()
@@ -214,13 +207,13 @@ func TestGetAccessTokenDoesNotRefreshBeforeRefreshTokenHalfLife(t *testing.T) {
 		Path:            filepath.Join(t.TempDir(), "creds.json"),
 		AuthClient:      client,
 		RefreshBuffer:   5 * time.Minute,
-		RefreshTokenTTL: 30 * 24 * time.Hour, // 30 days
+		RefreshTokenTTL: 30 * 24 * time.Hour,
 	}).(*store)
 	store.tokens = &authclient.Tokens{
 		AccessToken:          "still-valid",
 		RefreshToken:         "refresh-token",
-		ExpiresAt:            time.Now().Add(time.Hour),            // access token is fresh
-		RefreshTokenIssuedAt: time.Now().Add(-10 * 24 * time.Hour), // issued 10 days ago (before 50%)
+		ExpiresAt:            time.Now().Add(time.Hour),
+		RefreshTokenIssuedAt: time.Now().Add(-10 * 24 * time.Hour),
 	}
 
 	token, err := store.GetAccessToken()
@@ -249,7 +242,7 @@ func TestGetAccessTokenSerializesConcurrentRefreshes(t *testing.T) {
 	store.tokens = &authclient.Tokens{
 		AccessToken:  "expiring",
 		RefreshToken: "refresh-token",
-		ExpiresAt:    time.Now().Add(time.Minute), // within the refresh buffer
+		ExpiresAt:    time.Now().Add(time.Minute),
 	}
 
 	const goroutines = 16
@@ -284,8 +277,6 @@ func TestGetAccessTokenRefreshesAtAccessTokenHalfLife(t *testing.T) {
 		AuthClient:    client,
 		RefreshBuffer: 5 * time.Minute,
 	}).(*store)
-	// 1h token with 20m left = 66% elapsed: past the 50% refresh point, but
-	// well outside the 5m expiry buffer.
 	store.tokens = &authclient.Tokens{
 		AccessToken:  "aging",
 		RefreshToken: "refresh-token",
@@ -316,7 +307,6 @@ func TestGetAccessTokenDoesNotRefreshBeforeAccessTokenHalfLife(t *testing.T) {
 		AuthClient:    client,
 		RefreshBuffer: 5 * time.Minute,
 	}).(*store)
-	// 1h token with 40m left = 33% elapsed: before the 50% refresh point.
 	store.tokens = &authclient.Tokens{
 		AccessToken:  "fresh",
 		RefreshToken: "refresh-token",
@@ -347,7 +337,6 @@ func TestInvalidateForcesRefreshThenClears(t *testing.T) {
 		AuthClient:    client,
 		RefreshBuffer: 5 * time.Minute,
 	}).(*store)
-	// A fresh token that would not otherwise refresh (0% elapsed).
 	store.tokens = &authclient.Tokens{
 		AccessToken:  "fresh",
 		RefreshToken: "refresh-token",
@@ -370,8 +359,6 @@ func TestInvalidateForcesRefreshThenClears(t *testing.T) {
 		t.Fatalf("expected 1 refresh call after Invalidate, got %d", client.refreshCalls)
 	}
 
-	// The forced-refresh flag must clear: the now-fresh token should not
-	// refresh again on the next call.
 	if _, err := store.GetAccessToken(); err != nil {
 		t.Fatalf("second GetAccessToken returned error: %v", err)
 	}

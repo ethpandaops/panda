@@ -42,7 +42,6 @@ func (s *service) mountAPIRoutes(r chi.Router) {
 		r.Post("/workflows/run-status", s.handleAPIWorkflowRunStatus)
 		r.HandleFunc("/operations/{operationID}", s.handleAPIOperation)
 		if !s.cfg.UploadsEnabled() {
-			// Explicit refusal (not a bare 404) so `panda upload` explains itself.
 			r.HandleFunc("/uploads", s.handleUploadsDisabled)
 			r.HandleFunc("/uploads/*", s.handleUploadsDisabled)
 		} else {
@@ -53,8 +52,6 @@ func (s *service) mountAPIRoutes(r chi.Router) {
 	})
 }
 
-// attributionMiddleware lifts the caller attribution header into the
-// request context; proxy-bound requests forward it for audit.
 func attributionMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if v := r.Header.Get(attribution.Header); v != "" {
@@ -74,11 +71,6 @@ func (s *service) handleAPIProxyAuthMetadata(w http.ResponseWriter, _ *http.Requ
 	writeJSON(w, http.StatusOK, s.proxyAuthMetadata)
 }
 
-// handleAPIInfrastructure joins every proxy's GET /infrastructure, asked as
-// the caller. A proxy without the route is skipped; any other failure fails
-// the request, so the client never mistakes part of the list for all of it.
-// A proxy's list that isn't valid is left out, and entries that more than one
-// proxy lists are dropped.
 func (s *service) handleAPIInfrastructure(w http.ResponseWriter, r *http.Request) {
 	var (
 		lists [][]access.Entry
@@ -304,8 +296,6 @@ func (s *service) handleAPIReadResource(w http.ResponseWriter, r *http.Request) 
 
 	content, mimeType, err := s.resourceRegistry.Read(r.Context(), uri)
 	if err != nil {
-		// On a miss, attach ranked path candidates so the caller can resolve the
-		// right path instead of dead-ending on "unknown resource URI".
 		writeJSON(w, http.StatusBadRequest, serverapi.ReadResourceError{
 			Error:      err.Error(),
 			Candidates: s.resolveResources(uri, defaultResolveLimit),
@@ -355,8 +345,6 @@ func (s *service) handleAPIOperation(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// imageBuildWorkflow is the github.workflows id `panda build` dispatches
-// through. Proxies without it are served by the legacy /github route.
 const imageBuildWorkflow = "client-image-build"
 
 func (s *service) handleAPIBuildTrigger(w http.ResponseWriter, r *http.Request) {
@@ -568,7 +556,6 @@ func (s *service) proxyRequestWithService(
 
 	targetURL := baseURL + requestPath
 
-	// Buffer the body so the request can be replayed on an auth retry.
 	var bodyBytes []byte
 	if body != nil {
 		buffered, err := io.ReadAll(body)
@@ -655,8 +642,6 @@ func (s *service) proxyRequestWithService(
 		return data, status, header, err
 	}
 
-	// One invalidate-and-retry on auth rejection covers a token revoked
-	// server-side before the local refresh buffer kicks in.
 	if !delegated && proxyRejectedCredentials(requestPath, status, header, data) {
 		proxySvc.Invalidate()
 
@@ -666,12 +651,6 @@ func (s *service) proxyRequestWithService(
 	return data, status, header, nil
 }
 
-// proxyRejectedCredentials reports a rejection of the caller's credentials. On
-// the /devnet relay a 401 or 403 is usually the devnet service's own answer
-// relayed through the proxy (an anonymous write, say), which a fresh proxy
-// token does not change: there only the proxy's authenticators (401 with an
-// RFC 6750 invalid_token challenge) and its authorizer (403 "forbidden: ...")
-// count.
 func proxyRejectedCredentials(requestPath string, status int, header http.Header, body []byte) bool {
 	if !strings.HasPrefix(requestPath, "/devnet/") {
 		return status == http.StatusUnauthorized || status == http.StatusForbidden

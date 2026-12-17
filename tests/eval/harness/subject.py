@@ -69,8 +69,6 @@ def _stringify_args(tool_call: object) -> str:
 
 
 def _tool_calls(results) -> list[ToolCall]:
-    # Store the FULL raw output — capture-fidelity principle. The proposer prompt is
-    # bounded downstream by report.py; we don't lose data here.
     return [
         ToolCall(
             name=tc.name,
@@ -116,11 +114,6 @@ class OpencodeSubject:
 
     async def run(self, prompts: list[str]) -> RunTrace:
         question = " ⟶ ".join(prompts)
-        # Gate on the panda server actually answering /health before the agent
-        # launches: a run must measure the agent, not the harness's server coming
-        # and going underneath it. If the server never turns up, the run records a
-        # crash with an unambiguous harness-side reason (instead of the agent
-        # burning tokens against connection-refused errors).
         if not await _wait_server_healthy():
             return RunTrace(
                 question=question,
@@ -130,16 +123,11 @@ class OpencodeSubject:
                 error=f"harness: panda server at {_server_health_url()} not healthy "
                 "before run start",
             )
-        # The Langfuse trace name. Every harness entry point (harden loop, scripts.eval,
-        # CI smoke, release qualification) shares this measurement core, so the label
-        # comes from the environment — historically it was hardcoded to "harden", which
-        # made release-qualification traces show up in Langfuse as harden runs.
         label = os.environ.get("MCP_EVAL_RUN_LABEL", "harden")
         try:
             if len(prompts) == 1:
                 results = [await self._agent.execute(prompts[0], test_id=label)]
             else:
-                # Reuse one session across turns so later prompts see earlier state.
                 results = await self._agent.execute_multi_turn(prompts, test_id=label)
         except Exception as exc:  # noqa: BLE001 - a crashed run is a 0-score datum, not a loop failure
             return RunTrace(
@@ -149,13 +137,6 @@ class OpencodeSubject:
                 crashed=True,
                 error=f"{type(exc).__name__}: {exc}",
             )
-        # Aggregate the turns. The grader only sees ``output``, so for a multi-turn run we
-        # make it a TRANSCRIPT of every turn — otherwise a rubric that checks something
-        # produced in turn 2 can't see it (only the last turn would survive). Each turn is
-        # tagged with its session id so a rubric can verify session reuse (a stable id across
-        # turns) directly from the text. Single-turn keeps the bare answer. Tool calls from
-        # all turns are concatenated onto the on-disk trace; tokens/duration summed; trace
-        # identity is the final turn's so a later record() lands on the right Langfuse trace.
         final = results[-1]
         output = (
             "\n\n".join(

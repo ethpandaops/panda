@@ -280,7 +280,6 @@ func toParam(wire, in string, ref *openapi3.SchemaRef, description string) servi
 	return param
 }
 
-// swag wraps a $ref that has its own description in a one-element allOf.
 func resolve(ref *openapi3.SchemaRef) *openapi3.Schema {
 	if ref == nil || ref.Value == nil {
 		return nil
@@ -472,8 +471,6 @@ func defaultColumns(scalars []string) []string {
 	return columns
 }
 
-// Content.Get falls back to wildcard media types, which would take any
-// response for an event stream.
 func successContent(op *openapi3.Operation, mediaType string) *openapi3.MediaType {
 	if op.Responses == nil {
 		return nil
@@ -488,7 +485,6 @@ func successContent(op *openapi3.Operation, mediaType string) *openapi3.MediaTyp
 	return nil
 }
 
-// swag writes "*/*" for an API that declares no consumes; those APIs take JSON.
 func jsonContent(content openapi3.Content) *openapi3.MediaType {
 	if media := content["application/json"]; media != nil {
 		return media

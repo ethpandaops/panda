@@ -242,9 +242,6 @@ func TestOIDCAuthenticatorAcceptsMultipleIssuers(t *testing.T) {
 	}
 }
 
-// A token from one trusted issuer must never trigger a JWKS fetch from another:
-// go-oidc refetches JWKS on every unknown kid, which once made each request
-// carrying a fallback-issuer token cost a fetch from the primary IdP.
 func TestOIDCAuthenticatorDoesNotFetchOtherIssuersJWKS(t *testing.T) {
 	t.Parallel()
 
@@ -293,8 +290,6 @@ func TestOIDCAuthenticatorDoesNotFetchOtherIssuersJWKS(t *testing.T) {
 	}
 }
 
-// Two entries may share an issuer URL with different client IDs (e.g. several
-// Dex static clients); tokens for either audience must verify, from one JWKS.
 func TestOIDCAuthenticatorAcceptsSameIssuerWithMultipleClientIDs(t *testing.T) {
 	t.Parallel()
 
@@ -387,9 +382,6 @@ func TestOIDCAuthenticatorAcceptsTrailingSlashIssuer(t *testing.T) {
 	server := httptest.NewServer(mux)
 	t.Cleanup(server.Close)
 
-	// Issuer with a path and a trailing slash, like Authentik's
-	// ".../application/o/<app>/". go-oidc requires the configured issuer to
-	// match the advertised issuer exactly, so the trailing slash must survive.
 	issuer := server.URL + "/application/o/panda-proxy/"
 
 	mux.HandleFunc("/application/o/panda-proxy/.well-known/openid-configuration", func(w http.ResponseWriter, _ *http.Request) {
@@ -533,9 +525,6 @@ func TestOIDCAuthenticatorPrincipalClaims(t *testing.T) {
 	}
 }
 
-// TestOIDCAuthenticatorAcceptsAuthentikAccessToken pins that the CLI's bearer,
-// the IdP access token, authenticates like the ID token did: Authentik issues
-// it as a JWT with the ID token's claims plus azp, scope and uid.
 func TestOIDCAuthenticatorAcceptsAuthentikAccessToken(t *testing.T) {
 	t.Parallel()
 

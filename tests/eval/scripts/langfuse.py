@@ -106,21 +106,16 @@ Examples:
 
     subparsers = parser.add_subparsers(dest="command", required=True)
 
-    # up command
     subparsers.add_parser("up", help="Start Langfuse services")
 
-    # down command
     subparsers.add_parser("down", help="Stop Langfuse services")
 
-    # logs command
     logs_parser = subparsers.add_parser("logs", help="View Langfuse logs")
     logs_parser.add_argument("-f", "--follow", action="store_true", help="Follow log output")
     logs_parser.add_argument("service", nargs="?", help="Specific service to view logs for")
 
-    # status command
     subparsers.add_parser("status", help="Show service status")
 
-    # reset command
     subparsers.add_parser("reset", help="Reset Langfuse (delete all data)")
 
     args = parser.parse_args()

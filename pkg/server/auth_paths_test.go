@@ -14,11 +14,6 @@ import (
 	"github.com/ethpandaops/panda/pkg/serverapi"
 )
 
-// TestCredentialPathMatchesProxyTokenSource guards the highest-risk invariant:
-// the server's credential controller must resolve the exact same credential
-// file as the proxy client's token source, for every auth mode — otherwise a
-// login writes a file the proxy never reads. Both sides now go through the
-// shared ProxyConfig resolvers, so this asserts they stay in lockstep.
 func TestCredentialPathMatchesProxyTokenSource(t *testing.T) {
 	t.Parallel()
 
@@ -50,14 +45,12 @@ func TestCredentialPathMatchesProxyTokenSource(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			// The credential file the proxy client's token source keys on.
 			proxyPath := authstore.New(logrus.New(), authstore.Config{
 				IssuerURL: tt.pc.ResolvedAuthIssuerURL(),
 				ClientID:  tt.pc.Auth.ClientID,
 				Resource:  tt.pc.ResolvedAuthResource(),
 			}).Path()
 
-			// The credential file the server's controller operates on.
 			ctrl := newCredentialController(logrus.New(), buildProxyAuthMetadata(&config.Config{Proxy: tt.pc}))
 			require.NotNil(t, ctrl)
 			require.Equal(t, proxyPath, ctrl.Status().CredentialsPath)
@@ -65,9 +58,6 @@ func TestCredentialPathMatchesProxyTokenSource(t *testing.T) {
 	}
 }
 
-// TestRunLoginDropsSupersededAttempt verifies a poll that returns after its
-// login was superseded (or logged out) neither persists tokens nor mutates the
-// current login state.
 func TestRunLoginDropsSupersededAttempt(t *testing.T) {
 	t.Parallel()
 
@@ -76,7 +66,6 @@ func TestRunLoginDropsSupersededAttempt(t *testing.T) {
 	}
 	ctrl, path := newTestController(t, fake)
 
-	// A newer login is already current; the old attempt below must be dropped.
 	current := &pendingLogin{state: serverapi.AuthLoginPending, cancel: func() {}}
 	ctrl.pending = current
 

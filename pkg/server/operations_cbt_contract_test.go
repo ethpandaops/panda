@@ -11,12 +11,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// cbtSpecRoutes lists every CBT API route the cbt.* operations in
-// operations_cbt.go invoke — spec-style templates without the /api/v1
-// prefix — with the query parameters panda forwards on each. The runtime
-// path stays loosely typed on purpose (drift tolerance across mixed CBT
-// versions); these tests catch panda drifting from the spec when the cbt
-// dependency is bumped.
 var cbtSpecRoutes = []struct {
 	operation string
 	path      string
@@ -86,8 +80,6 @@ func TestCBTRoutesMatchSpec(t *testing.T) {
 	}
 }
 
-// TestCBTSpecServesAPIV1 anchors the /api/v1 prefix panda hardcodes in front
-// of every spec path.
 func TestCBTSpecServesAPIV1(t *testing.T) {
 	t.Parallel()
 

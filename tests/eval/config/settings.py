@@ -9,17 +9,9 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _JUDGE_PROVIDER = str(Path(__file__).resolve().parents[1] / "promptfoo" / "judge.py")
 
-# Reasoning effort for the direct-Codex judge. Grading is a short rubric verdict, so a
-# light effort keeps it fast and cheap without hurting reliability.
 CODEX_JUDGE_REASONING_EFFORT = "low"
 
-# Default values - single source of truth. Everything else references these; don't
-# re-hardcode the strings at call sites.
 DEFAULT_AGENT_ROUTE = "cli"
-# A subject spec is "<provider>/<model>:<route>". Runs without --subject use EVAL_SUBJECT:
-# the model is whatever the deployment's gateway serves, so there is no built-in one.
-# The harden loop optimizes across every subject it is given, so pass more than one
-# --subject to keep a harness change from passing by suiting one vendor.
 SUBJECT_ENVAR = "EVAL_SUBJECT"
 
 
@@ -33,34 +25,17 @@ def default_subjects() -> list[str]:
     return [subject]
 
 
-# Judge quality matters more than judge cost: a flaky judge contaminates the harden
-# gates, so the judge must be a reliable rubric-follower AND family-distinct from the
-# subjects (a judge scoring its own family is a self-preference risk — that rules out the
-# subjects' own families here). The DeepSeek judge rides EF inference rather than the
-# subjects' proxy, which keeps judge and subject on separate gateways as well as separate
-# families.
 DEFAULT_EVALUATOR_MODEL = "ef/deepseek-v4.1-flash"
-# The zen gateway is OpenAI-compatible; promptfoo grades through its generic
-# openai:chat driver pointed at this base URL.
 OPENCODE_ZEN_BASE_URL = "https://opencode.ai/zen/go/v1"
-# Keep the judge's gateway route stable for the lifetime of one eval process.
-# OpenCode Go requires a session header on OpenAI-compatible grader calls.
 OPENCODE_JUDGE_SESSION = uuid.uuid4().hex
-# A LiteLLM proxy is OpenAI-compatible the same way, so both the subject and the
-# judge can ride one when the zen gateway drops a model (or to bench a model zen
-# does not carry). LITELLM_PROXY_URL is the proxy root, without /v1.
 LITELLM_PREFIX = "litellm/"
 LITELLM_URL_ENVAR = "LITELLM_PROXY_URL"
 LITELLM_KEY_ENVAR = "LITELLM_PROXY_API_KEY"
-# EF inference (inference.ethereum.foundation) is a LiteLLM proxy in front of vLLM.
 EF_PREFIX = "ef/"
 EF_INFERENCE_BASE_URL = "https://inference.ethereum.foundation/v1"
 EF_KEY_ENVAR = "EF_INFERENCE_API_KEY"
 EF_JUDGE_REASONING_EFFORT = "high"
-# promptfoo caps non-OpenAI models at 1024 output tokens, which reasoning exhausts before the verdict.
 EF_JUDGE_MAX_TOKENS = 16384
-# promptfoo retries a judge request that times out 4 times by default, so one stalled
-# request costs five full REQUEST_TIMEOUT_MS windows; one retry is enough.
 JUDGE_MAX_RETRIES = 1
 
 
@@ -101,7 +76,6 @@ def grader_for(model: str) -> dict:
                 "apiKeyEnvar": EF_KEY_ENVAR,
                 "max_tokens": EF_JUDGE_MAX_TOKENS,
                 "maxRetries": JUDGE_MAX_RETRIES,
-                # promptfoo only sends its own reasoning_effort for OpenAI reasoning models.
                 "passthrough": {"reasoning_effort": EF_JUDGE_REASONING_EFFORT},
             },
         }
@@ -159,7 +133,6 @@ class EvalSettings(BaseSettings):
         extra="ignore",
     )
 
-    # Model under test
     model: str = Field(
         default="",
         description="Model under test as an opencode '<provider>/<model>' "
@@ -186,13 +159,11 @@ class EvalSettings(BaseSettings):
         "(none, low, medium, high). Maps to the agent's thinking-token budget.",
     )
 
-    # ethpandaops-panda connection (external server, auth disabled)
     mcp_url: str = Field(
         default="http://localhost:2480",
         description="URL of the ethpandaops-panda server",
     )
 
-    # Evaluation settings
     max_turns: int = Field(
         default=15,
         description="Maximum number of conversation turns per test",
@@ -202,15 +173,12 @@ class EvalSettings(BaseSettings):
         description="Permission mode for the agent",
     )
 
-    # Metric thresholds
 
-    # Cost tracking
     track_costs: bool = Field(
         default=True,
         description="Whether to track and report costs",
     )
 
-    # Logging
     verbose: bool = Field(
         default=False,
         description="Enable verbose output",
@@ -220,7 +188,6 @@ class EvalSettings(BaseSettings):
         description="Log tool calls during execution",
     )
 
-    # Local traces
     save_traces: bool = Field(
         default=True,
         description="Save detailed traces to local traces/ directory",
@@ -230,21 +197,17 @@ class EvalSettings(BaseSettings):
         description="Directory for saving trace files",
     )
 
-    # Grader / evaluator LLM settings (the promptfoo llm-rubric judge default)
     evaluator_model: str = Field(
         default=DEFAULT_EVALUATOR_MODEL,
         description="Default model for grading llm-rubric asserts. "
         "Supports OpenRouter models, OpenAI models, or Claude models.",
     )
 
-    # Test data
     cases_dir: Path = Field(
         default=Path("cases"),
         description="Directory containing test case YAML files",
     )
 
-    # Agent behavior restriction
-    # Langfuse tracing (self-hosted, pre-configured keys work out of the box)
     langfuse_enabled: bool = Field(
         default=False,
         description="Enable Langfuse tracing for eval runs",
@@ -263,7 +226,6 @@ class EvalSettings(BaseSettings):
     )
 
 
-# Pricing per million tokens (as of 2025)
 MODEL_PRICING = {
     "claude-sonnet-4-5": {"input": 3.00, "output": 15.00},
     "claude-opus-4-5": {"input": 15.00, "output": 75.00},

@@ -28,8 +28,6 @@ type loginMigrationStub struct {
 	logouts atomic.Int32
 }
 
-// newLoginMigrationStub serves both the proxy's /auth/metadata and the local
-// server's auth API, which still signs in through serverIssuer.
 func newLoginMigrationStub(t *testing.T, serverIssuer string) *loginMigrationStub {
 	t.Helper()
 

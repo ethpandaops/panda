@@ -6,7 +6,6 @@
 <meta name="color-scheme" content="light dark">
 <title>Panda · Release qualification</title>
 <style>
-  /* ── tokens ──────────────────────────────────────────────────────────── */
   :root {
     --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
     --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
@@ -31,7 +30,6 @@
     color-scheme: light;
   }
 
-  /* dark theme — keep token-for-token in sync with the light block above */
   @media (prefers-color-scheme: dark) {
     :root:not([data-theme="light"]) {
     --bg: #1c1a16;
@@ -129,7 +127,6 @@
   .note { margin: 10px 2px 0; font: 12.5px/1.65 var(--sans); color: var(--mut); max-width: 90ch; }
   .num { font-variant-numeric: tabular-nums; }
 
-  /* ── topbar ──────────────────────────────────────────────────────────── */
   #topbar {
     position: sticky;
     top: 0;
@@ -171,7 +168,6 @@
   }
   #theme-toggle:hover { color: var(--accent); border-color: var(--accent); }
 
-  /* ── run switcher (fetch-mode viewer only) ───────────────────────────── */
   #run-switcher { display: flex; align-items: center; gap: 6px; }
   #run-switcher select {
     max-width: 280px;
@@ -194,7 +190,6 @@
   #run-switcher button:hover:not(:disabled) { color: var(--accent); border-color: var(--accent); }
   #run-switcher button:disabled { opacity: .35; cursor: default; }
 
-  /* ── document head ───────────────────────────────────────────────────── */
   #doc-head { margin-top: 44px; }
   .eyebrow {
     margin: 0 0 14px;
@@ -226,7 +221,6 @@
   }
   #meta b { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
 
-  /* ── headline figures ────────────────────────────────────────────────── */
   #headline { margin-top: 30px; }
   .cards {
     display: grid;
@@ -271,7 +265,6 @@
   .delta.badd { color: var(--bad); }
   .delta.flat { color: var(--faint); }
 
-  /* ── charts ──────────────────────────────────────────────────────────── */
   .chart-wrap { padding: 18px 14px 10px; position: relative; }
   svg { display: block; max-width: 100%; height: auto; }
   svg text { font-family: var(--sans); font-size: 11.5px; fill: var(--mut); }
@@ -297,7 +290,6 @@
   .dot-run.selected { stroke: var(--sel); stroke-width: 2.2; }
   .pct-rule { stroke: var(--mut); stroke-dasharray: 2 4; opacity: .7; }
 
-  /* run history chart grid */
   .chart-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
   .chart-grid .wide { grid-column: 1 / -1; }
   @media (max-width: 920px) { .chart-grid { grid-template-columns: 1fr; } }
@@ -306,7 +298,6 @@
   .chart-controls { margin-left: auto; display: flex; gap: 8px; }
   .seg.mini button { padding: 5px 9px; font-size: 10px; }
 
-  /* run-details expander (doc head) */
   #run-details { margin-top: 16px; max-width: 620px; }
   #run-details summary { cursor: pointer; padding: 9px 14px; font: 600 10.5px/1 var(--sans); letter-spacing: .14em; text-transform: uppercase; color: var(--mut); user-select: none; }
   #run-details summary:hover { color: var(--accent); }
@@ -322,7 +313,6 @@
     margin-top: 2px;
   }
 
-  /* matrix history cells */
   td.mxh, th.mxh-lbl { text-align: center; }
   td.mxh { font: 700 11.5px/1.6 var(--mono); white-space: nowrap; }
   td.mxh.ok { color: var(--ok); background: var(--ok-dim); }
@@ -330,7 +320,6 @@
   td.mxh.mid { color: var(--amber); background: var(--amber-dim); }
   td.mxh.none { color: var(--faint); }
 
-  /* categories */
   .cat-row { cursor: pointer; }
   .cat-track { fill: var(--panel2); }
   .cat-fill { fill-opacity: .82; }
@@ -342,7 +331,6 @@
   .cat-row.active .cat-track { stroke: var(--sel); stroke-width: 1.2; }
   .cat-row.active text.lbl { fill: var(--accent); }
 
-  /* ── tables ──────────────────────────────────────────────────────────── */
   table { border-collapse: collapse; width: 100%; font-size: 13.5px; }
   th, td { text-align: left; padding: 8px 12px; border-bottom: 1px solid var(--line2); vertical-align: top; }
   th {
@@ -385,7 +373,6 @@
     margin-left: 3px;
   }
 
-  /* matrix run cells */
   .mx-cells { display: flex; gap: 4px; flex-wrap: wrap; }
   .mx-cell {
     width: 26px; height: 21px;
@@ -406,7 +393,6 @@
   .verdict.flat, .verdict.na { color: var(--faint); }
   .verdict.new { color: var(--blue); }
 
-  /* ── explorer ────────────────────────────────────────────────────────── */
   #filters { padding: 14px 14px 12px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; border-bottom: 1px solid var(--line2); }
   #filters input[type=search], #filters select {
     background: var(--bg);
@@ -489,7 +475,6 @@
   .tagset span { font: 10.5px var(--sans); color: var(--mut); border: 1px solid var(--line2); border-radius: 999px; padding: 1px 8px; white-space: nowrap; }
   td.subj { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: 11px; color: var(--mut); }
 
-  /* ── drawer ──────────────────────────────────────────────────────────── */
   #drawer {
     position: fixed;
     top: 0; right: 0;
@@ -576,7 +561,6 @@
   .toolcalls .tc.is-err .tc-name { color: var(--bad); }
   .sibs { display: flex; gap: 5px; flex-wrap: wrap; }
 
-  /* ── tooltip ─────────────────────────────────────────────────────────── */
   #tip {
     --ink: #f3f0e6;
     --mut: #c8c2b1;
@@ -611,30 +595,25 @@
   footer code { font: 11.5px var(--mono); font-style: normal; }
   .err { max-width: 700px; margin: 80px auto; font: 13px var(--mono); color: var(--bad); padding: 0 28px; }
 
-  /* ── mobile ──────────────────────────────────────────────────────────── */
   @media (max-width: 640px) {
     main { padding: 0 14px 40px; }
     section { margin-top: 36px; }
     h2 { font: 600 17px/1.3 var(--sans); }
 
-    /* topbar: brand + toggle on row 1, nav wraps onto its own row */
     #topbar .bar { padding: 11px 14px; gap: 8px 12px; }
     #theme-toggle { order: 2; margin-left: auto; }
     #nav { order: 3; flex-basis: 100%; margin-left: 0; gap: 12px 16px; flex-wrap: wrap; }
 
-    /* document head + headline figures */
     #doc-head { margin-top: 30px; }
     h1#tag { font-size: 28px; }
     #run-details { max-width: none; }
     .card { padding: 16px 16px 14px; }
     .card .v { font-size: 23px; }
 
-    /* charts */
     .chart-wrap { padding: 16px 8px 8px; }
     .chart-head { padding: 12px 14px 0; }
     .legend { gap: 10px 16px; padding: 4px 8px 12px; }
 
-    /* explorer filters: stack to full width */
     #filters { gap: 8px; padding: 12px; }
     #filters input[type=search] { flex: 1 1 100%; min-width: 0; }
     #filters select { flex: 1 1 100%; max-width: 100%; }
@@ -643,10 +622,8 @@
     #chips, #agg { padding: 10px 12px; }
     #agg { gap: 6px 16px; }
 
-    /* run detail drawer: full width */
     #drawer { width: 100vw; }
 
-    /* ── run + matrix tables → stacked cards ── */
     #run-table thead, #mx-table thead { display: none; }
     #matrix .panel.tbl-scroll { border: 0; background: none; }
     #mx-table td.mxh { display: none; }
@@ -680,9 +657,7 @@
       text-align: left;
       flex: none;
     }
-    /* empty value cells (no tools) drop out */
     #run-table td:empty { display: none; }
-    /* title cells span the card width with no label */
     #run-table td.qcell, #mx-table td.mxq {
       display: block;
       max-width: none;
@@ -692,7 +667,6 @@
     }
     td.subj { max-width: none; }
     .qtext { white-space: normal; }
-    /* grader reason: full-width block that wraps */
     #run-table td.reason-cell {
       display: block;
       max-width: none;
@@ -700,7 +674,6 @@
       white-space: normal;
     }
     #run-table td.reason-cell::before { display: block; margin-bottom: 3px; }
-    /* matrix run cells: label above, larger tap targets below */
     #mx-table td[data-label="this run"] { display: block; text-align: left; }
     #mx-table td[data-label="this run"]::before { display: block; margin-bottom: 6px; }
     .mx-cells { justify-content: flex-start; }
@@ -846,14 +819,7 @@
 <script>
 "use strict";
 (async () => {
-  /* Two ways onto this page: a payload baked in at build time (release reports,
-     CI artifacts — fully offline), or fetch mode (the gh-pages CI viewer): one
-     shared copy of this page plus a manifest of runs, each commit a small JSON
-     fetched on demand — walking commits never re-ships the UI. */
   async function fetchMode() {
-    /* Pages serves this shell; the DATA comes straight off the gh-pages branch
-       via raw.githubusercontent — fresh seconds after a publish, no Pages deploy
-       in the path. Same-origin fallback covers local serving; ?src= overrides. */
     const dataBase = (() => {
       const override = new URLSearchParams(location.search).get("src");
       if (override) return new URL(override.endsWith("/") ? override : override + "/", location.href);
@@ -869,14 +835,10 @@
       if (!res.ok) throw new Error(`${name}: HTTP ${res.status}`);
       return res.json();
     };
-    /* the manifest is the one mutable file — bust CDN caches for it; payloads
-       are sha-addressed and can cache forever */
     const manifest = await get("manifest.json?cb=" + Date.now());
     const all = (manifest.runs || []).filter(r => r.id && r.created_at);
     if (!all.length) throw new Error("manifest has no runs");
     const want = new URLSearchParams(location.search).get("run");
-    /* bare page: the newest qualified release is the canonical state of the
-       world; fall back to master, then anything */
     const sel = all.find(r => r.id === want) ||
       all.find(r => r.branch === "releases") ||
       all.find(r => r.branch === "master") || all[0];
@@ -894,7 +856,6 @@
     const rank = b => b === "releases" ? 0 : b === "master" ? 1 : 2;
     const branches = [...new Set(all.map(r => r.branch))]
       .sort((a, b) => rank(a) - rank(b) || (a < b ? -1 : 1));
-    /* newest first within the selected branch */
     const sibs = all.filter(r => r.branch === sel.branch)
       .sort((a, b) => (a.created_at < b.created_at ? 1 : -1));
     const at = sibs.findIndex(r => r.id === sel.id);
@@ -934,7 +895,6 @@
     return;
   }
 
-  /* ── data ─────────────────────────────────────────────────────────────── */
   const record = RAW.record;
   const runs = RAW.runs.map((r, i) => ({
     ...r,
@@ -945,15 +905,11 @@
   const prev = history.length ? history[history.length - 1] : null;
   const releases = [...history, record];
 
-  /* previous release's per-question token references (median, mean for older
-     schemas) — the anchor for every efficiency number on this page */
   const prevRefs = new Map();
   if (prev) for (const [qid, q] of Object.entries(prev.questions || {})) {
     const ref = q.median_tokens_correct || q.mean_tokens_correct || 0;
     if (ref > 0) prevRefs.set(qid, ref);
   }
-  /* harden-loop score vs prev ref: wrong = 0, correct = (ref/(ref+tokens))²;
-     null when the previous release has no reference for this question */
   const runEff = r => {
     const ref = prevRefs.get(r.id);
     if (ref == null) return null;
@@ -984,7 +940,6 @@
       .sort((a, b) => a.rate - b.rate || (a.tag < b.tag ? -1 : 1));
   })();
 
-  /* ── helpers ──────────────────────────────────────────────────────────── */
   function median(xs) {
     if (!xs.length) return 0;
     const o = [...xs].sort((a, b) => a - b), m = o.length >> 1;
@@ -1024,7 +979,6 @@
     return t;
   }
 
-  /* shared tooltip */
   const tip = $("#tip");
   function showTip(html, cx, cy) {
     tip.innerHTML = html;
@@ -1047,7 +1001,6 @@
   const CANON_TIP = "exact per-run phrasing unavailable for this record; canonical wording shown";
   const canonMark = r => r.question_canonical ? `<span class="canon" title="${CANON_TIP}">°</span>` : "";
 
-  /* ── topbar + doc head ────────────────────────────────────────────────── */
   const CI = record.kind === "ci";
   const UNIT = CI ? "run" : "release";
   document.title = CI ? `Panda CI eval — ${record.tag}` : `Panda release qualification — ${record.tag}`;
@@ -1062,7 +1015,6 @@
   $("#tag").textContent = record.tag;
   $("#prerelease-badge").hidden = !record.prerelease;
 
-  /* one quiet line; everything deeper lives in the run-details expander */
   const commitHtml = record.repo && record.commit
     ? `<a href="https://github.com/${esc(record.repo)}/commit/${esc(record.commit)}"><b>${esc(record.commit.slice(0, 9))}</b></a>`
     : `<b>${esc((record.commit || "").slice(0, 9) || "—")}</b>`;
@@ -1094,7 +1046,6 @@
     $("#run-details-kv").innerHTML = rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("");
   })();
 
-  /* ── headline cards: four numbers, one row ────────────────────────────── */
   function deltaChip(cur, prv, { fmt, goodWhen = "up", neutral = false } = {}) {
     if (prv == null || !isFinite(prv)) return "";
     const d = cur - prv;
@@ -1135,10 +1086,6 @@
     ].join("");
   })();
 
-  /* ── run history: two timelines + cost-vs-correctness scatter ─────────── */
-  /* Short name for an entry on the x-axis and scatter: the current commit gets
-     its sha, prior commits on the same branch count back ("-1", "-2", …),
-     other-branch CI baselines show their branch, releases keep their tag. */
   const entryLabel = i => {
     const e = releases[i];
     if (i === releases.length - 1) return CI ? ((e.commit || "").slice(0, 7) || e.tag) : e.tag;
@@ -1150,7 +1097,6 @@
     }
     return e.tag;
   };
-  /* ── view state: every tweak lives in the URL so views are linkable ───── */
   const VIEW_DEFAULTS = { agg: "p95", scale: "log" };
   const view = (() => {
     const sp = new URLSearchParams(location.search);
@@ -1166,12 +1112,9 @@
       else sp.set(k, v);
     }
     const qs = sp.toString();
-    /* `history` is shadowed by the payload's comparison records — go via window */
     window.history.replaceState(null, "", location.pathname + (qs ? "?" + qs : "") + location.hash);
   }
 
-  /* token aggregation shared by the timeline and the scatter; older records
-     predate p95 and fall back (p90, then mean), marked approximate */
   const AGG_LABEL = { p50: "p50", p90: "p90", p95: "p95", solve: "per solve" };
   const aggOf = e => {
     if (view.agg === "solve") {
@@ -1285,12 +1228,10 @@
     });
   }
 
-  /* scatter: X = pass rate, Y = tokens spent (up = costlier) */
   const KIND = e => e.kind === "ci"
     ? (e.branch === record.branch ? "branch" : "baseline")
     : "release";
 
-  /* 1-2-5 tick series covering [lo, hi] — consistent ticks on linear AND log */
   function niceTicks(lo, hi) {
     const out = [];
     let mag = 10 ** Math.floor(Math.log10(Math.max(1, lo)));
@@ -1311,9 +1252,6 @@
       host.innerHTML = '<p class="note" style="padding:4px 4px 12px">no token data to place</p>';
       return;
     }
-    /* pass rate is discrete (n-of-5 smoke runs), so it gets lanes, and the
-       continuous axis goes to cost: an all-pass history reads as one clean
-       cost ladder; failures open lower lanes and regressions drop down */
     const laneKeys = [...new Set(pts.map(pt => Math.round(pt.e.pass_rate * 1000)))]
       .sort((a, b) => b - a);
     const laneH = laneKeys.length === 1 ? 96 : 64;
@@ -1324,7 +1262,6 @@
     const svg = sv("svg", { width: W, height: H, viewBox: `0 0 ${W} ${H}` });
     const laneMid = k => top + laneKeys.indexOf(k) * laneH + laneH / 2;
 
-    /* x = tokens */
     const vals = pts.map(pt => pt.v);
     const vMax = Math.max(...vals), vMin = Math.min(...vals);
     let xOf, domLo, domHi;
@@ -1355,7 +1292,6 @@
     }
     svg.appendChild(svText(W - mr, bot + 34, "tokens →", { "text-anchor": "end", "font-size": 11 }));
 
-    /* lanes: separators + pass-rate labels */
     laneKeys.forEach((k, li) => {
       if (li > 0) {
         svg.appendChild(sv("line", {
@@ -1380,11 +1316,7 @@
       return sv("circle", { cx: px, cy: py, r: 5, ...common });
     };
 
-    /* within a lane, dots spread by cost; labels go above/below alternating
-       when neighbours crowd, anchors (current/release/baseline) win slots */
     const placedLbl = [];
-    /* beeswarm-lite: dots sharing a lane displace vertically when they would
-       overlap, so dense cost clusters stay individually clickable */
     const placedDot = [];
     const dotY = (px, base) => {
       for (const off of [0, -12, 12, -24, 24]) {
@@ -1404,7 +1336,6 @@
       m.addEventListener("mouseleave", hideTip);
       svg.appendChild(m);
       const anchor = cur || KIND(pt.e) !== "branch";
-      /* candidate label slots around the dot, nearest first */
       const slots = [py - 15, py + 23, py - 27, py + 35, py - 39, py + 47];
       const fits = ly => !placedLbl.some(b => Math.abs(b.y - ly) < 12 && Math.abs(b.x - px) < 64)
         && !placedDot.some(d => Math.abs(d.y - ly + 4) < 10 && Math.abs(d.x - px) < 28);
@@ -1434,7 +1365,6 @@
       (anyApprox ? `<span><span class="sw dotc" style="border:1.5px solid var(--ok)"></span>hollow = approximate (record predates ${AGG_LABEL[view.agg]})</span>` : "");
   }
 
-  /* control wiring: both agg segments mirror each other; everything syncs to the URL */
   function syncControls() {
     document.querySelectorAll(".agg-seg button").forEach(b =>
       b.classList.toggle("on", b.dataset.v === view.agg));
@@ -1469,7 +1399,6 @@
       + " Mean score and efficiency live in the table; hover any point for full detail.";
   }
 
-  /* releases table */
   (() => {
     const repoOf = e => e.repo || record.repo || "";
     const rows = [...releases].reverse().map((e, i) => {
@@ -1501,7 +1430,6 @@
       `<tbody>${rows}</tbody>`;
   })();
 
-  /* ── token beeswarm ───────────────────────────────────────────────────── */
   function renderSwarm() {
     const host = $("#swarm-chart");
     host.innerHTML = "";
@@ -1510,7 +1438,6 @@
     const tokMax = Math.max(1, ...runs.map(r => r.tokens || 0)) * 1.04;
     const x = v => ml + (W - ml - mr) * (v / tokMax);
 
-    /* greedy beeswarm placement */
     const pts = [...runs].sort((a, b) => (a.tokens || 0) - (b.tokens || 0)).map(r => ({ r, px: x(r.tokens || 0), py: 0 }));
     const placed = [];
     for (const p of pts) {
@@ -1534,7 +1461,6 @@
     const cy0 = ext + 44;
     const svg = sv("svg", { width: W, height: H, viewBox: `0 0 ${W} ${H}` });
 
-    /* axis + ticks */
     const ax = sv("g", { class: "axis-strong" });
     ax.appendChild(sv("line", { x1: ml, x2: W - mr, y1: axisY, y2: axisY }));
     svg.appendChild(ax);
@@ -1545,10 +1471,8 @@
       svg.appendChild(sv("line", { x1: x(v), x2: x(v), y1: axisY, y2: axisY + 4, class: "axis-strong", stroke: "var(--line)" }));
       svg.appendChild(svText(x(v), axisY + 17, fTok(v), { "text-anchor": "middle" }));
     }
-    /* the true max is always on the scale */
     svg.appendChild(sv("line", { x1: x(dataMax), x2: x(dataMax), y1: axisY, y2: axisY + 5, class: "axis-strong", stroke: "var(--line)" }));
     svg.appendChild(svText(x(dataMax), axisY + 17, fTok(dataMax), { "text-anchor": "middle", "font-weight": 700, fill: "var(--ink)" }));
-    /* percentile rules (correct runs, matches the record) */
     const tp = record.token_percentiles || {};
     for (const [k, lift] of [["p50", 0], ["p90", 15], ["p99", 30]]) {
       if (!tp[k]) continue;
@@ -1582,7 +1506,6 @@
       `<span>percentile rules computed over correct runs</span>`;
   }
 
-  /* ── categories: token box plots, color = pass rate ──────────────────── */
   function renderCats() {
     const host = $("#cat-chart");
     host.innerHTML = "";
@@ -1598,7 +1521,6 @@
     const svg = sv("svg", { width: W, height: H, viewBox: `0 0 ${W} ${H}` });
     const maxTok = Math.max(1, ...runs.filter(r => r.correct).map(r => r.tokens || 0));
     const x = v => barX + barW * (v / (maxTok * 1.06));
-    /* pass rate as a 3-stop color ramp: green ≥ all pass, through amber, to red */
     const colorOf = rate => rate >= .999 ? "var(--ok)" :
       rate >= .5 ? `color-mix(in srgb, var(--ok) ${Math.round((rate - .5) * 160)}%, var(--amber))`
                  : `color-mix(in srgb, var(--amber) ${Math.round(rate * 160)}%, var(--bad))`;
@@ -1641,7 +1563,6 @@
       svg.appendChild(g);
     });
 
-    /* shared token axis */
     const axisY = cats.length * rowH + 10;
     svg.appendChild(sv("line", { x1: barX, x2: barX + barW, y1: axisY, y2: axisY, class: "axis-strong", stroke: "var(--line)" }));
     for (const v of [0, maxTok / 2, maxTok]) {
@@ -1659,7 +1580,6 @@
       g.classList.toggle("active", state.tags.has(g.dataset.tag)));
   }
 
-  /* ── question matrix: each question across the comparison history ────── */
   function renderMatrix() {
     const histIdx = releases.slice(0, -1).map((_, i) => i).slice(-7);
     const histCell = (entry, qid) => {
@@ -1721,7 +1641,6 @@
       }));
   }
 
-  /* ── run explorer ─────────────────────────────────────────────────────── */
   const state = (() => {
     const sp = new URLSearchParams(location.search);
     return {
@@ -1763,17 +1682,14 @@
   }
 
   function renderFilters() {
-    /* question select */
     const sel = $("#f-question");
     sel.innerHTML = `<option value="">all questions (${byQ.size})</option>` +
       questionIds.map(q => {
         const rs = byQ.get(q), nOk = rs.filter(r => r.correct).length;
         return `<option value="${esc(q)}"${state.q === q ? " selected" : ""}>${esc(q)} · ${nOk}/${rs.length}</option>`;
       }).join("");
-    /* status segmented */
     $("#f-status").querySelectorAll("button").forEach(b =>
       b.classList.toggle("on", b.dataset.v === state.status));
-    /* tag chips */
     $("#chips").innerHTML = cats.map(c =>
       `<button class="chip${state.tags.has(c.tag) ? " on" : ""}" data-tag="${esc(c.tag)}">` +
       `${esc(c.tag)}<span class="n">${c.runs}</span></button>`).join("");
@@ -1871,7 +1787,6 @@
     renderExplorer();
   });
 
-  /* ── selection + drawer ───────────────────────────────────────────────── */
   let selectedIdx = -1;
   function syncSelectionDots() {
     document.querySelectorAll(".dot-run").forEach(c =>
@@ -1883,7 +1798,6 @@
   function selectRun(i, { scroll } = {}) {
     selectedIdx = i;
     const r = runs[i];
-    /* make sure the run is visible in the explorer */
     if (!filteredRuns().some(x => x._i === i)) {
       state.q = ""; state.status = "all"; state.tags.clear(); state.search = "";
       $("#f-search").value = "";
@@ -1902,8 +1816,6 @@
   }
 
   const drawer = $("#drawer");
-  /* compact tool-call log: name + the head of its arguments. Older payloads
-     predate per-run tool capture and simply have no section. */
   function toolCallsHtml(r) {
     const calls = r.tool_calls || [];
     if (!calls.length) {
@@ -1970,7 +1882,6 @@
   $("#drawer-close").addEventListener("click", closeDrawer);
   document.addEventListener("keydown", ev => { if (ev.key === "Escape") closeDrawer(); });
 
-  /* ── footer ───────────────────────────────────────────────────────────── */
   $("#foot").innerHTML = CI
     ? `Single-pass smoke run of <b>${esc(record.tag)}</b> — small headline-score moves are noise; ` +
       `per-question flips are the signal. History comes from this branch's published smoke runs, ` +
@@ -1980,7 +1891,6 @@
       `per-question flips are the signal. History comes from prior releases' ` +
       `<code>eval-qualification.json</code> assets. This page is fully self-contained: no external fetches.`;
 
-  /* ── theme toggle ─────────────────────────────────────────────────────── */
   (() => {
     const KEY = "panda-eval-theme", MODES = ["auto", "light", "dark"];
     const btn = $("#theme-toggle");
@@ -1996,7 +1906,6 @@
     });
   })();
 
-  /* ── boot + resize ────────────────────────────────────────────────────── */
   renderTrend();
   renderSwarm();
   renderCats();

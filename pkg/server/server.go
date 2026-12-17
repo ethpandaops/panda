@@ -1,4 +1,3 @@
-// Package server provides the MCP server implementation for ethpandaops-panda.
 package server
 
 import (
@@ -31,15 +30,11 @@ import (
 	"github.com/ethpandaops/panda/runbooks"
 )
 
-// Service is the main MCP server service.
 type Service interface {
-	// Start initializes and starts the MCP server.
 	Start(ctx context.Context) error
-	// Stop gracefully shuts down the server.
 	Stop() error
 }
 
-// service implements the Service interface.
 type service struct {
 	log                  logrus.FieldLogger
 	cfg                  config.ServerConfig
@@ -69,10 +64,8 @@ type service struct {
 	blockArchiveCacheOnce         sync.Once
 	blockArchiveNetworksCacheInst *blockArchiveNetworksCache
 
-	hosted           *hosted.Service
-	delegatedHeaders func(ctx context.Context, audience string) (http.Header, error)
-	// delegationAudiences maps the URL of each proxy that accepts agents to
-	// the audience its delegation assertions carry.
+	hosted              *hosted.Service
+	delegatedHeaders    func(ctx context.Context, audience string) (http.Header, error)
 	delegationAudiences map[string]string
 
 	views callerViews
@@ -80,7 +73,6 @@ type service struct {
 	operationIndex operationSimilarity
 }
 
-// NewService creates a new MCP server service.
 func NewService(
 	log logrus.FieldLogger,
 	cfg config.ServerConfig,
@@ -114,7 +106,6 @@ func NewService(
 	}
 }
 
-// Start initializes and starts the MCP server.
 func (s *service) Start(ctx context.Context) error {
 	s.mu.Lock()
 	if s.running {
@@ -130,13 +121,11 @@ func (s *service) Start(ctx context.Context) error {
 
 	s.buildLocalMCP()
 
-	// Free idle upload previews for the server's lifetime.
 	go s.uploads.sweeper(s.done)
 
 	return s.runHTTP(ctx)
 }
 
-// Stop gracefully shuts down the server.
 func (s *service) Stop() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -196,9 +185,7 @@ func (s *service) buildLocalMCP() {
 	s.registerResources()
 }
 
-// registerResources registers all resources with the MCP server.
 func (s *service) registerResources() {
-	// Register static resources
 	for _, res := range s.resourceRegistry.ListStatic() {
 		s.log.WithField("uri", res.URI).Debug("Registering static resource with MCP server")
 
@@ -206,7 +193,6 @@ func (s *service) registerResources() {
 		s.mcpServer.AddResource(res, s.createResourceHandler(uri))
 	}
 
-	// Register template resources
 	for _, tmpl := range s.resourceRegistry.ListTemplates() {
 		templateURI := ""
 		if tmpl.URITemplate != nil {
@@ -219,14 +205,12 @@ func (s *service) registerResources() {
 	}
 }
 
-// wrapToolHandler wraps a tool handler with metrics.
 func (s *service) wrapToolHandler(toolName string, handler mcpserver.ToolHandlerFunc) mcpserver.ToolHandlerFunc {
 	return func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		startTime := time.Now()
 
 		result, err := handler(ctx, req)
 
-		// Record duration.
 		duration := time.Since(startTime).Seconds()
 		observability.ToolCallDuration.WithLabelValues(toolName).Observe(duration)
 
@@ -242,7 +226,6 @@ func (s *service) wrapToolHandler(toolName string, handler mcpserver.ToolHandler
 	}
 }
 
-// createResourceHandler creates a resource handler for a static resource.
 func (s *service) createResourceHandler(uri string) mcpserver.ResourceHandlerFunc {
 	return func(ctx context.Context, req mcp.ReadResourceRequest) ([]mcp.ResourceContents, error) {
 		content, mimeType, err := s.resourceRegistry.Read(ctx, uri)
@@ -260,7 +243,6 @@ func (s *service) createResourceHandler(uri string) mcpserver.ResourceHandlerFun
 	}
 }
 
-// createResourceTemplateHandler creates a handler for template resources.
 func (s *service) createResourceTemplateHandler() mcpserver.ResourceTemplateHandlerFunc {
 	return func(ctx context.Context, req mcp.ReadResourceRequest) ([]mcp.ResourceContents, error) {
 		content, mimeType, err := s.resourceRegistry.Read(ctx, req.Params.URI)
@@ -278,8 +260,6 @@ func (s *service) createResourceTemplateHandler() mcpserver.ResourceTemplateHand
 	}
 }
 
-// resourceReadError enriches a resource-read miss with path suggestions so an
-// MCP client that guessed the wrong URI can self-correct to a valid path.
 func (s *service) resourceReadError(uri string, readErr error) error {
 	candidates := s.resolveResources(uri, 5)
 	if len(candidates) == 0 {
@@ -294,7 +274,6 @@ func (s *service) resourceReadError(uri string, readErr error) error {
 	return fmt.Errorf("%w; did you mean: %s", readErr, strings.Join(suggestions, ", "))
 }
 
-// runHTTP runs the server with both SSE and streamable-http MCP transports.
 func (s *service) runHTTP(ctx context.Context) error {
 	addr := fmt.Sprintf("%s:%d", s.cfg.Host, s.cfg.Port)
 
@@ -352,12 +331,10 @@ func (s *service) buildLocalHandler() http.Handler {
 
 	s.sseServer = mcpserver.NewSSEServer(s.mcpServer, sseOpts...)
 
-	// Create streamable-http server.
 	s.streamableHTTPServer = mcpserver.NewStreamableHTTPServer(s.mcpServer)
 
 	streamable := serveSkills(agentSkills, s.streamableHTTPServer)
 
-	// Mount both transports on the same handler.
 	return s.refuseWebPages(s.buildHTTPHandler(map[string]http.Handler{
 		"/sse":       s.sseServer,
 		"/sse/*":     s.sseServer,
@@ -405,24 +382,16 @@ func (s *service) refuseWebPages(next http.Handler) http.Handler {
 	})
 }
 
-// buildHTTPHandler creates an HTTP handler with health, API, and MCP routes.
 func (s *service) buildHTTPHandler(routes map[string]http.Handler) http.Handler {
 	r := chi.NewRouter()
 
-	// Lift caller attribution into the request context so proxy-bound
-	// requests can forward it for audit.
 	r.Use(attributionMiddleware)
 
-	// Health endpoints.
 	r.Get("/health", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte("ok"))
 	})
 	r.Get("/ready", func(w http.ResponseWriter, _ *http.Request) {
-		// Gate readiness on the proxy layer having completed initial datasource
-		// discovery (or being blocked on user auth). Until then /api/v1/datasources
-		// would return an empty list, so reporting "ready" too early makes
-		// 'panda datasources' look empty while the server is still bootstrapping.
 		if s.proxyService == nil || !s.proxyService.Ready() {
 			w.WriteHeader(http.StatusServiceUnavailable)
 			_, _ = w.Write([]byte("not ready"))
@@ -434,7 +403,6 @@ func (s *service) buildHTTPHandler(routes map[string]http.Handler) http.Handler 
 		_, _ = w.Write([]byte("ready"))
 	})
 
-	// Private upload preview page (in-memory, session-only) with a publish button.
 	if s.cfg.UploadsEnabled() {
 		r.Get("/u/{id}", s.handleUploadPreviewPage)
 		r.Get("/u/{id}/raw", s.handleUploadServeRaw)
@@ -443,7 +411,6 @@ func (s *service) buildHTTPHandler(routes map[string]http.Handler) http.Handler 
 
 	s.mountAPIRoutes(r)
 
-	// Mount MCP handler at specified routes.
 	for pattern, handler := range routes {
 		r.Handle(pattern, handler)
 	}
@@ -451,5 +418,4 @@ func (s *service) buildHTTPHandler(routes map[string]http.Handler) http.Handler 
 	return r
 }
 
-// Compile-time interface compliance check.
 var _ Service = (*service)(nil)

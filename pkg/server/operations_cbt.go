@@ -73,7 +73,6 @@ func (s *service) handleCBTListNetworks(w http.ResponseWriter) {
 	})
 }
 
-// handleCBTPassthrough forwards a GET request to the CBT API with optional query params.
 func (s *service) handleCBTPassthrough(
 	w http.ResponseWriter,
 	r *http.Request,
@@ -108,7 +107,6 @@ func (s *service) handleCBTPassthrough(
 	writePassthroughResponse(w, http.StatusOK, contentType, body)
 }
 
-// handleCBTIDPassthrough forwards a GET request with a required ID path parameter.
 func (s *service) handleCBTIDPassthrough(
 	w http.ResponseWriter,
 	r *http.Request,
@@ -141,10 +139,6 @@ func (s *service) handleCBTIDPassthrough(
 	writePassthroughResponse(w, http.StatusOK, contentType, body)
 }
 
-// handleCBTOptionalIDPassthrough forwards to allPath when no ID is given,
-// or to idPathTemplate (with ID substituted) when an ID is provided. The
-// listParams query parameters apply only to the collection path; the CBT
-// spec declares no query parameters on the per-model paths.
 func (s *service) handleCBTOptionalIDPassthrough(
 	w http.ResponseWriter,
 	r *http.Request,
@@ -185,9 +179,6 @@ func (s *service) handleCBTOptionalIDPassthrough(
 	writePassthroughResponse(w, http.StatusOK, contentType, body)
 }
 
-// handleCBTCoverageDebug forwards to the coverage debug endpoint, which
-// explains whether a transformation can process a given position and which
-// dependency bounds or gaps block it.
 func (s *service) handleCBTCoverageDebug(w http.ResponseWriter, r *http.Request) {
 	req, err := decodeOperationRequest(r)
 	if err != nil {
@@ -243,8 +234,6 @@ func (s *service) handleCBTLinkModel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// CBT UI link: {base_url}/models/{database}/{table}
-	// ID format is "database.table".
 	parts := strings.SplitN(id, ".", 2)
 
 	var linkPath string

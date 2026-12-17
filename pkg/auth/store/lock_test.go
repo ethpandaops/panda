@@ -19,9 +19,6 @@ import (
 	authclient "github.com/ethpandaops/panda/pkg/auth/client"
 )
 
-// TestSaveAndClearFailClosedWhileLockHeld verifies that an interactive write
-// refuses to proceed (rather than clobber a rotation) while another process
-// holds the credentials lock, and succeeds once it is released.
 func TestSaveAndClearFailClosedWhileLockHeld(t *testing.T) {
 	t.Parallel()
 
@@ -31,7 +28,6 @@ func TestSaveAndClearFailClosedWhileLockHeld(t *testing.T) {
 		WriteLockWait: 100 * time.Millisecond,
 	}).(*store)
 
-	// Simulate a refresh in another process holding the lock.
 	release, ok, err := tryFileLock(path)
 	if err != nil || !ok {
 		t.Fatalf("failed to take lock: ok=%v err=%v", ok, err)
@@ -58,10 +54,6 @@ func TestSaveAndClearFailClosedWhileLockHeld(t *testing.T) {
 	}
 }
 
-// TestRefreshReusesTokenRotatedByAnotherProcess verifies the reload-recheck
-// step: if another process rotated the on-disk token after we decided to
-// refresh but before we acquired the lock, we reuse that token instead of
-// refreshing again (which would present a token the other process revoked).
 func TestRefreshReusesTokenRotatedByAnotherProcess(t *testing.T) {
 	t.Parallel()
 
@@ -73,14 +65,12 @@ func TestRefreshReusesTokenRotatedByAnotherProcess(t *testing.T) {
 		RefreshBuffer: 5 * time.Minute,
 	}).(*store)
 
-	// In-memory token is due for refresh (inside the buffer).
 	store.tokens = &authclient.Tokens{
 		AccessToken:  "stale",
 		RefreshToken: "stale-rt",
 		ExpiresAt:    time.Now().Add(time.Minute),
 	}
 
-	// Another process has already written a fresh token to the shared file.
 	writeTokens(t, path, &authclient.Tokens{
 		AccessToken:  "fresh",
 		RefreshToken: "fresh-rt",
@@ -102,10 +92,6 @@ func TestRefreshReusesTokenRotatedByAnotherProcess(t *testing.T) {
 	}
 }
 
-// TestSharedCredentialRefreshNeverReusesRevokedToken hammers several stores
-// that share one credentials file against a provider that rotates and revokes
-// like authentik. The file lock must ensure no store ever presents a
-// rotated-away token (which would return invalid_grant).
 func TestSharedCredentialRefreshNeverReusesRevokedToken(t *testing.T) {
 	t.Parallel()
 
@@ -129,7 +115,7 @@ func TestSharedCredentialRefreshNeverReusesRevokedToken(t *testing.T) {
 			Path:            path,
 			AuthClient:      client,
 			RefreshBuffer:   5 * time.Minute,
-			RefreshTokenTTL: time.Nanosecond, // always past half-life: forces a refresh every call
+			RefreshTokenTTL: time.Nanosecond,
 		}).(*store)
 	}
 
@@ -145,7 +131,7 @@ func TestSharedCredentialRefreshNeverReusesRevokedToken(t *testing.T) {
 		go func() {
 			defer wg.Done()
 
-			<-start // release all goroutines together to maximise contention
+			<-start
 
 			for range iterations {
 				token, err := s.GetAccessToken()
@@ -175,7 +161,6 @@ func TestSharedCredentialRefreshNeverReusesRevokedToken(t *testing.T) {
 		t.Fatal("expected at least one provider refresh")
 	}
 
-	// The shared credential must end in a usable, authenticated state.
 	final := New(logrus.New(), Config{Path: path, AuthClient: client}).(*store)
 	if !final.IsAuthenticated() {
 		t.Fatal("shared credential is not authenticated after concurrent refreshes")
@@ -195,9 +180,6 @@ func writeTokens(t *testing.T, path string, tokens *authclient.Tokens) {
 	}
 }
 
-// rotatingAuthClient models authentik: each refresh issues a new refresh token
-// and revokes the presented one. Presenting a revoked token returns
-// invalid_grant.
 type rotatingAuthClient struct {
 	mu            sync.Mutex
 	counter       int

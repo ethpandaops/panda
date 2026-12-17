@@ -11,31 +11,28 @@ import (
 	"github.com/ethpandaops/panda/pkg/configpath"
 )
 
-// paramType describes how a config parameter is edited.
 type paramType int
 
 const (
-	paramString         paramType = iota // free-text input
-	paramOptionalString                  // free-text input (empty allowed)
-	paramBool                            // toggle
-	paramPort                            // port number (1-65535)
+	paramString paramType = iota
+	paramOptionalString
+	paramBool
+	paramPort
 )
 
-// configParam describes a single configurable setting.
 type configParam struct {
 	Name        string
 	Description string
-	Path        string // dot-separated YAML path for the override map
+	Path        string
 	Type        paramType
-	Value       string // current value as a string (editable)
-	Original    string // value at load time (for change detection)
-	Default     any    // base default for override map (omit if unchanged)
+	Value       string
+	Original    string
+	Default     any
 }
 
-// configCategory groups related config parameters under a named group.
 type configCategory struct {
-	Group       string // top-level group (e.g. "Sandbox", "Server", "Modules")
-	Name        string // category name within the group (e.g. "Execution", "Sessions")
+	Group       string
+	Name        string
 	Description string
 	Params      []*configParam
 }
@@ -96,7 +93,6 @@ func runConfigTUI(cmd *cobra.Command, _ []string) error {
 
 	fmt.Printf("\nConfiguration saved to %s\n", userPath)
 
-	// Offer to restart the server.
 	compose := resolveComposeFile()
 	if _, err := os.Stat(compose); os.IsNotExist(err) {
 		fmt.Println("Run 'panda server restart' to apply changes.")
@@ -119,7 +115,6 @@ func runConfigTUI(cmd *cobra.Command, _ []string) error {
 	return nil
 }
 
-// buildCategories creates the configurable parameter categories from the current config.
 func buildCategories(cfg *config.Config, proxyURLPath string) []configCategory {
 	return []configCategory{
 		{
@@ -179,7 +174,6 @@ func buildCategories(cfg *config.Config, proxyURLPath string) []configCategory {
 	}
 }
 
-// snapshotOriginals saves the current Value as Original for all params (for change detection).
 func snapshotOriginals(categories []configCategory) {
 	for i := range categories {
 		for j := range categories[i].Params {
@@ -188,7 +182,6 @@ func snapshotOriginals(categories []configCategory) {
 	}
 }
 
-// buildOverrideMap creates the override map from current param values.
 func buildOverrideMap(categories []configCategory, existing map[string]any) (map[string]any, error) {
 	var fields []config.OverrideField
 
@@ -201,10 +194,6 @@ func buildOverrideMap(categories []configCategory, existing map[string]any) (map
 
 			defaultVal := p.Default
 
-			// If the user actively changed this param, always include it in the
-			// override map — even if the new value matches the base default.
-			// This ensures "reset to default" correctly overrides a previously
-			// saved user value in config.user.yaml.
 			if p.Value != p.Original {
 				defaultVal = nil
 			}
@@ -219,11 +208,9 @@ func buildOverrideMap(categories []configCategory, existing map[string]any) (map
 
 	overrides := config.BuildOverrideMap(fields)
 
-	// Deep-merge onto a copy of existing overrides to preserve fields not in the TUI.
 	return config.DeepMerge(existing, overrides), nil
 }
 
-// parseParamValue converts a param's string Value to its typed form.
 func parseParamValue(p *configParam) (any, error) {
 	switch p.Type {
 	case paramBool:
@@ -244,8 +231,6 @@ func parseParamValue(p *configParam) (any, error) {
 	}
 }
 
-// validateParamValue returns an error message if the value is invalid for the
-// given param type, or empty string if valid.
 func validateParamValue(pt paramType, value string) string {
 	switch pt {
 	case paramPort:
@@ -262,7 +247,6 @@ func validateParamValue(pt paramType, value string) string {
 	return ""
 }
 
-// changedParams returns all params whose Value differs from Original.
 func changedParams(categories []configCategory) []*configParam {
 	var changed []*configParam
 

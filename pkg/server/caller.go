@@ -25,10 +25,6 @@ const (
 	callerViewMaxEntries = 10_000
 )
 
-// callerView is what one caller can reach: every datasource the proxies list
-// for them, and which proxy owns it. A datasource that more than one proxy
-// lists is left out, so a new or changed proxy can never take over a name
-// another proxy serves.
 type callerView struct {
 	datasources []types.DatasourceInfo
 	owners      map[string]proxy.Service
@@ -63,8 +59,6 @@ type callerViews struct {
 	fetches singleflight.Group
 }
 
-// callerKey identifies whose view a request needs. An agent's view depends on
-// what its person granted, so a change of grant is a different view.
 func callerKey(ctx context.Context) string {
 	if c, ok := hosted.CallerFrom(ctx); ok && c != nil {
 		perm, _ := json.Marshal(c.Permissions)
@@ -75,8 +69,6 @@ func callerKey(ctx context.Context) string {
 	return "local"
 }
 
-// view returns what the caller of ctx can reach, asking each proxy as the
-// caller at most once per callerViewTTL.
 func (s *service) view(ctx context.Context) (*callerView, error) {
 	key := callerKey(ctx)
 	now := time.Now()
@@ -165,8 +157,6 @@ func (s *service) fetchView(ctx context.Context) (*callerView, error) {
 	return view, nil
 }
 
-// listDatasources asks one proxy what the caller of ctx can see. A failure
-// names only the proxy; its response body stays in the server log.
 func (s *service) listDatasources(ctx context.Context, route proxy.ClientRoute) ([]types.DatasourceInfo, error) {
 	data, status, _, err := s.proxyRequestWithService(ctx, route.Client, http.MethodGet, "/datasources", nil, nil)
 	if err == nil && status != http.StatusOK {
@@ -202,7 +192,6 @@ func (s *service) proxyRoutes() []proxy.ClientRoute {
 	return nil
 }
 
-// callerDatasources lists every datasource the caller of ctx can reach.
 func (s *service) callerDatasources(ctx context.Context) ([]types.DatasourceInfo, error) {
 	view, err := s.view(ctx)
 	if err != nil {
@@ -212,8 +201,6 @@ func (s *service) callerDatasources(ctx context.Context) ([]types.DatasourceInfo
 	return view.datasources, nil
 }
 
-// callerClickHouseQuery runs SQL on a ClickHouse datasource as the caller of
-// ctx.
 func (s *service) callerClickHouseQuery(ctx context.Context, datasource, sql string, params url.Values) ([]byte, error) {
 	body, status, _, err := s.proxyDatasourceRequest(
 		ctx,

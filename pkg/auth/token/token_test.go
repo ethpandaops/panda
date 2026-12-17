@@ -27,8 +27,6 @@ type discardWriter struct{}
 
 func (discardWriter) Write(p []byte) (int, error) { return len(p), nil }
 
-// fakeAuthClient is a client.Client whose ClientCredentials mints
-// "svc-token-<n>" with the configured lifetime and can be made to fail.
 type fakeAuthClient struct {
 	mu        sync.Mutex
 	mints     int
@@ -120,7 +118,6 @@ func TestClientCredentialsSourceCachesUntilRefreshFraction(t *testing.T) {
 func TestClientCredentialsSourceReMintsWithinBuffer(t *testing.T) {
 	t.Parallel()
 
-	// A 1s lifetime is inside the refresh buffer, so each call re-mints.
 	auth := &fakeAuthClient{expiresIn: 1}
 	src := NewClientCredentialsSource(discardLog(), auth, time.Second)
 
@@ -163,8 +160,6 @@ func TestClientCredentialsSourceInvalidateForcesReMint(t *testing.T) {
 func TestClientCredentialsSourceServesCachedTokenAcrossMintOutage(t *testing.T) {
 	t.Parallel()
 
-	// 60s lifetime sits inside the 5m buffer, so the next call attempts a
-	// re-mint — but the cached token is still valid.
 	auth := &fakeAuthClient{expiresIn: 60}
 	src := NewClientCredentialsSource(discardLog(), auth, time.Second)
 
@@ -187,7 +182,6 @@ func TestClientCredentialsSourceServesCachedTokenAcrossMintOutage(t *testing.T) 
 	}
 }
 
-// fakeStore is a minimal store.Store for exercising the refresh source.
 type fakeStore struct {
 	token string
 }
@@ -218,7 +212,6 @@ func TestRefreshSourceDetectsLogoutOnReload(t *testing.T) {
 		t.Fatalf("Token before logout = %q, %v", tok, err)
 	}
 
-	// Simulate a logout (credentials file cleared) under a running server.
 	fs.token = ""
 
 	_, err := src.Token(context.Background())

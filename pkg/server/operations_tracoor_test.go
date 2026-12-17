@@ -66,8 +66,6 @@ func TestTracoorListArtifactsRejectsUnknownArtifact(t *testing.T) {
 	assert.Nil(t, transport.last)
 }
 
-// TestTracoorListArtifactsIgnoresUndeclaredFilters pins that a filter
-// belonging to a different artifact type is not forwarded upstream.
 func TestTracoorListArtifactsIgnoresUndeclaredFilters(t *testing.T) {
 	t.Parallel()
 
@@ -115,7 +113,6 @@ func TestTracoorCountArtifactsParsesStringCount(t *testing.T) {
 	assert.Equal(t, float64(301406), data["count"])
 	assert.Equal(t, "beacon_block", data["artifact"])
 
-	// Count requests carry no pagination or id.
 	var payload map[string]any
 	require.NoError(t, json.Unmarshal(transport.lastBody, &payload))
 	assert.NotContains(t, payload, "pagination")

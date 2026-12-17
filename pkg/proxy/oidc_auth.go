@@ -15,50 +15,31 @@ import (
 	"github.com/ethpandaops/panda/internal/version"
 )
 
-// OIDCIssuerConfig identifies a trusted OIDC issuer and the audience (client ID)
-// expected in the tokens it issues.
 type OIDCIssuerConfig struct {
-	IssuerURL string `yaml:"issuer_url"`
-	ClientID  string `yaml:"client_id"`
-	// PrincipalClaims sets whether this issuer asserts identities with the
-	// principal_type ("user" or "service") and principal_id claims, which
-	// become the authorization principal. "" ignores them, so the principal
-	// is the issuer-qualified subject. "optional" uses them when present and
-	// falls back to the subject. "required" rejects tokens without them.
-	PrincipalClaims string `yaml:"principal_claims,omitempty"`
-	// Delegation, when set, makes this issuer and client an agent-delegation
-	// profile: its tokens are accepted only together with a delegation
-	// assertion in the X-Panda-Delegation header, and the assertion's
-	// permissions cap what the request may do.
-	Delegation *DelegationConfig `yaml:"delegation,omitempty"`
+	IssuerURL       string            `yaml:"issuer_url"`
+	ClientID        string            `yaml:"client_id"`
+	PrincipalClaims string            `yaml:"principal_claims,omitempty"`
+	Delegation      *DelegationConfig `yaml:"delegation,omitempty"`
 }
 
-// DelegationConfig identifies the service that signs delegation assertions.
 type DelegationConfig struct {
 	// Issuer is the iss the assertions must carry.
-	Issuer string `yaml:"issuer"`
-	// JWKSURL serves the keys that sign the assertions.
+	Issuer  string `yaml:"issuer"`
 	JWKSURL string `yaml:"jwks_url"`
 	// Audience is the aud the assertions must carry.
 	Audience string `yaml:"audience"`
 }
 
-// Values of OIDCIssuerConfig.PrincipalClaims.
 const (
 	PrincipalClaimsOptional = "optional"
 	PrincipalClaimsRequired = "required"
 )
 
-// Values of the principal_type claim.
 const (
 	PrincipalTypeUser    = "user"
 	PrincipalTypeService = "service"
 )
 
-// OIDCAuthenticatorConfig configures the external OIDC authenticator. A token is
-// accepted if it verifies against ANY configured issuer, which lets the proxy
-// trust (for example) humans on one IdP and machine identities on another
-// simultaneously. At least one issuer is required.
 type OIDCAuthenticatorConfig struct {
 	Issuers []OIDCIssuerConfig
 }
@@ -157,15 +138,11 @@ func NewOIDCAuthenticator(log logrus.FieldLogger, cfg OIDCAuthenticatorConfig) (
 func (a *oidcAuthenticator) Start(ctx context.Context) error {
 	ctx = oidc.ClientContext(ctx, a.httpClient)
 
-	// Entries may share an issuer URL with different client IDs. Discover each
-	// issuer once so its verifiers share one cached JWKS.
 	providers := make(map[string]*oidc.Provider, len(a.issuers))
 	verifiers := make(map[string][]oidcVerifier, len(a.issuers))
 	for _, issuer := range a.issuers {
 		provider, ok := providers[issuer.issuerURL]
 		if !ok {
-			// NewProvider fails unless the advertised issuer equals issuerURL, so
-			// it is the exact value a token's iss claim must carry.
 			var err error
 			provider, err = oidc.NewProvider(ctx, issuer.issuerURL)
 			if err != nil {
@@ -240,8 +217,6 @@ func (a *oidcAuthenticator) Middleware() func(http.Handler) http.Handler {
 				return
 			}
 
-			// Same-issuer verifiers share one key set, so trying each client ID
-			// costs no extra JWKS fetch.
 			verifyCtx := oidc.ClientContext(r.Context(), a.httpClient)
 			var token *oidc.IDToken
 			var verifyErr error
@@ -350,7 +325,6 @@ func (v *oidcVerifier) sameProfile(other *oidcVerifier) bool {
 	return v.delegation == nil || v.delegation.cfg == other.delegation.cfg
 }
 
-// OpenID Connect Core 3.1.3.7 (azp) and RFC 9068 (client_id).
 func checkIssuingClient(token *oidc.IDToken, clientID string) error {
 	var claims struct {
 		AuthorizedParty *string `json:"azp"`

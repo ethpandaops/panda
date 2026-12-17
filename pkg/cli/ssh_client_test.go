@@ -26,11 +26,6 @@ import (
 	"github.com/ethpandaops/panda/pkg/access"
 )
 
-// fakeSSHNetwork is a jump host in front of hosts. Like the real one, the
-// jump host logs in only user "jump" with a CA certificate and forwards only
-// to the host the certificate names; hosts log in USER when the certificate
-// names USER@HOST. Hosts also hold an ECDSA key and a certificate from a host
-// CA panda doesn't know, as real hosts may.
 type fakeSSHNetwork struct {
 	ca      ssh.PublicKey
 	jumpKey ssh.Signer

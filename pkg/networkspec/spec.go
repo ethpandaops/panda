@@ -14,26 +14,18 @@ import (
 )
 
 const (
-	// BaseURL is the ethpandaops devnet spec namespace on
-	// notes.ethereum.org. The network id is appended to form the page URL.
 	BaseURL = "https://notes.ethereum.org/@ethpandaops/"
 
 	HTTPTimeout = 15 * time.Second
 
-	// MaxBytes caps the markdown download size.
-	MaxBytes = 2 << 20 // 2 MiB
+	MaxBytes = 2 << 20
 )
 
-// AllowedHosts restricts spec fetches to the notes.ethereum.org /
-// HackMD surfaces, both as an SSRF guard on caller-supplied urls and to keep
-// the operation focused on devnet spec documents.
 var AllowedHosts = map[string]bool{
 	"notes.ethereum.org": true,
 	"hackmd.io":          true,
 }
 
-// Section is a level-2 (##) section of a spec page. Content is the
-// verbatim markdown under the heading.
 type Section struct {
 	Heading string `json:"heading"`
 	Content string `json:"content,omitempty"`
@@ -78,8 +70,6 @@ type localTesting struct {
 	ConfigYAML         string         `json:"config_yaml,omitempty"`
 }
 
-// Response is the compact, LLM-oriented spec digest embedded in
-// networks://{id} resources.
 type Response struct {
 	Network           string           `json:"network"`
 	URL               string           `json:"url"`
@@ -120,8 +110,6 @@ func ResolveURL(id, override string) (string, error) {
 	return strings.TrimRight(parsed.String(), "/"), nil
 }
 
-// Fetch downloads the raw markdown for a spec page via HackMD's
-// /download endpoint.
 func Fetch(ctx context.Context, client *http.Client, pageURL string) (string, int, error) {
 	downloadURL := pageURL
 	if !strings.HasSuffix(downloadURL, "/download") {
@@ -166,9 +154,6 @@ func Fetch(ctx context.Context, client *http.Client, pageURL string) (string, in
 	return string(body), http.StatusOK, nil
 }
 
-// FetchAndParse downloads the conventional or overridden spec page and returns
-// the compact digest. Missing pages are returned as HTTP 404 errors so callers
-// can decide whether that is fatal for their surface.
 func FetchAndParse(ctx context.Context, client *http.Client, id, override string) (*Response, int, error) {
 	pageURL, err := ResolveURL(id, override)
 	if err != nil {
@@ -185,8 +170,6 @@ func FetchAndParse(ctx context.Context, client *http.Client, id, override string
 	return &response, http.StatusOK, nil
 }
 
-// Parse digests a spec page into a compact, structured shape for
-// LLM callers.
 func Parse(id, pageURL, markdown string) Response {
 	lines := strings.Split(markdown, "\n")
 	sections := parseSpecSections(lines)
@@ -219,8 +202,6 @@ func parseSpecTitle(lines []string) string {
 	return ""
 }
 
-// parseSpecSections splits the document into ordered level-2 (##) sections,
-// keeping each section's content as verbatim markdown.
 func parseSpecSections(lines []string) []Section {
 	var (
 		sections []Section

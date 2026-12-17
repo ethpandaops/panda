@@ -11,8 +11,6 @@ import (
 	authclient "github.com/ethpandaops/panda/pkg/auth/client"
 )
 
-// authedService returns a network-operation service whose credential controller
-// holds a valid (unexpired) token, so the auth gate lets the request through.
 func authedService(t *testing.T) *service {
 	t.Helper()
 
@@ -29,7 +27,7 @@ func TestFaucetRequiresAuth(t *testing.T) {
 	args := map[string]any{"network": "fusaka-devnet-3", "address": "0x1111111111111111111111111111111111111111"}
 
 	t.Run("no credential controller", func(t *testing.T) {
-		svc := newNetworkOperationService() // credentials is nil
+		svc := newNetworkOperationService()
 		rec := httptest.NewRecorder()
 
 		require.True(t, svc.handleEVMOperation("evm.faucet", rec, newNetworkOpRequest(t, args)))
@@ -38,7 +36,7 @@ func TestFaucetRequiresAuth(t *testing.T) {
 
 	t.Run("controller present but not logged in", func(t *testing.T) {
 		svc := newNetworkOperationService()
-		ctrl, _ := newTestController(t, &fakeAuthClient{}) // no tokens seeded
+		ctrl, _ := newTestController(t, &fakeAuthClient{})
 		svc.credentials = ctrl
 		require.False(t, ctrl.Status().Authenticated)
 

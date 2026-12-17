@@ -35,7 +35,6 @@ func devnetTestService(t *testing.T, transport http.RoundTripper, relayed ...typ
 		Client: &routingProxyClient{url: "https://hosted.proxy", token: "hosted-token", devnet: relayed},
 	}})
 	svc.cartographoorClient = tracoorOperationCartographoor{networks: map[string]discovery.Network{
-		// Cartographoor names need not match the DNS label.
 		"focil-devnet-2": {ServiceURLs: &discovery.ServiceURLs{
 			Spamoor:   "https://spamoor.heze-devnet-2.ethpandaops.io",
 			Assertoor: "https://assertoor.heze-devnet-2.ethpandaops.io",
@@ -416,10 +415,6 @@ func TestDevnetTokenReportsAnUnreachableProxyAsSuch(t *testing.T) {
 	assert.Equal(t, "/datasources", transport.last.URL.Path, "nothing is minted")
 }
 
-// TestDevnetTokenIsNotAnAgentOperation pins that agents, local or hosted,
-// cannot mint a raw devnet token: devnet.token is a CLI operation on the
-// local server only, outside the catalog the search, query and trigger tools
-// and the hosted operations route serve.
 func TestDevnetTokenIsNotAnAgentOperation(t *testing.T) {
 	_, inCatalog := catalogOperationByID("devnet.token")
 	assert.False(t, inCatalog)

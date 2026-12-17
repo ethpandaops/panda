@@ -25,11 +25,8 @@ import (
 const (
 	defaultProxyURL = "https://panda-proxy.ethpandaops.io"
 
-	// imageRepo is the Docker repository for all published panda images.
 	imageRepo = "ethpandaops/panda"
 
-	// defaultServerImage is the floating tag used as a fallback when the
-	// running binary has no concrete release version (e.g. local dev builds).
 	defaultServerImage = imageRepo + ":server-latest"
 )
 
@@ -77,7 +74,6 @@ func init() {
 func runInit(cmd *cobra.Command, _ []string) error {
 	ctx := commandContext(cmd)
 
-	// 1. Docker check and image pulls.
 	if !initSkipDocker {
 		if err := checkDockerAndPullImages(ctx); err != nil {
 			return err
@@ -86,7 +82,6 @@ func runInit(cmd *cobra.Command, _ []string) error {
 		fmt.Println("Skipping Docker check and image pulls (--skip-docker)")
 	}
 
-	// 2. Write config files.
 	if err := ensureConfigDirs(initDir); err != nil {
 		return err
 	}
@@ -96,7 +91,6 @@ func runInit(cmd *cobra.Command, _ []string) error {
 		return fmt.Errorf("resolving absolute path for %s: %w", initDir, err)
 	}
 
-	// Discover auth settings from the proxy (best-effort, falls back to defaults).
 	fmt.Println("Discovering proxy auth settings...")
 
 	discoverCtx, discoverCancel := context.WithTimeout(ctx, 15*time.Second)
@@ -115,7 +109,6 @@ func runInit(cmd *cobra.Command, _ []string) error {
 		return err
 	}
 
-	// Write user config placeholder (never overwritten, even with --force).
 	userConfigPath := filepath.Join(initDir, config.UserConfigFilename)
 
 	userConfigCreated, err := writeConfigFile(userConfigPath, config.UserConfigPlaceholder(), false)
@@ -131,7 +124,6 @@ func runInit(cmd *cobra.Command, _ []string) error {
 		return err
 	}
 
-	// 3. Print config summary.
 	fmt.Println()
 
 	if configCreated > 0 {
@@ -150,8 +142,6 @@ func runInit(cmd *cobra.Command, _ []string) error {
 		fmt.Printf("Docker Compose already exists: %s (use --force to overwrite)\n", composePath)
 	}
 
-	// 4. Start the server. Auth is driven through the running server (it owns
-	// the credentials), so the server must come up before authentication.
 	serverStarted := false
 
 	switch {
@@ -181,7 +171,6 @@ func runInit(cmd *cobra.Command, _ []string) error {
 		fmt.Println("Run 'panda datasources' to list available datasources")
 	}
 
-	// 5. Authenticate against the proxy through the running server.
 	switch {
 	case initSkipAuth:
 		fmt.Println("\nSkipping authentication (--skip-auth)")
@@ -200,11 +189,6 @@ func runInit(cmd *cobra.Command, _ []string) error {
 	return nil
 }
 
-// ensureConfigDirs creates the panda config directory and the credentials
-// subdirectory that the compose file bind-mounts into the server container.
-// Pre-creating the credentials directory as the host user prevents the Docker
-// daemon from creating the bind-mount source owned by root, which would block
-// 'panda auth login' (run as the host user) from writing the token file.
 func ensureConfigDirs(dir string) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return fmt.Errorf("creating config directory %s: %w", dir, err)
@@ -230,23 +214,16 @@ func writeConfigFile(path, content string, force bool) (int, error) {
 	return 1, nil
 }
 
-// initAuthConfig holds the auth settings discovered from the proxy or defaults.
 type initAuthConfig struct {
 	Mode      string
 	IssuerURL string
 	ClientID  string
 }
 
-// serverImageForVersion returns the published server image reference pinned to
-// the given release version, falling back to server-latest for dev/unknown
-// builds that have no corresponding published image.
 func serverImageForVersion(v string) string {
 	return pinnedImage("server", v, defaultServerImage)
 }
 
-// pinnedImage builds a "<repo>:<component>-<version>" reference using the
-// published tag convention (semver without a leading "v"). It returns the
-// supplied fallback when v is not a concrete release version.
 func pinnedImage(component, v, fallback string) string {
 	tag := version.Clean(v)
 	if !isReleaseVersion(tag) {
@@ -256,9 +233,6 @@ func pinnedImage(component, v, fallback string) string {
 	return fmt.Sprintf("%s:%s-%s", imageRepo, component, tag)
 }
 
-// isReleaseVersion reports whether v is a concrete published release version
-// (e.g. "0.31.0") rather than a "dev"/"unknown" placeholder. Published release
-// tags are semver and start with a digit.
 func isReleaseVersion(v string) bool {
 	return v != "" && v[0] >= '0' && v[0] <= '9'
 }
@@ -288,8 +262,6 @@ proxy:
 `, proxyURL, modeField, auth.IssuerURL, auth.ClientID)
 }
 
-// discoverProxyAuth fetches auth metadata from the proxy's /auth/metadata
-// endpoint. Falls back to using the proxy URL as the issuer if discovery fails.
 func discoverProxyAuth(ctx context.Context, proxyURL string) initAuthConfig {
 	auth, err := fetchProxyAuth(ctx, proxyURL)
 	if err != nil {
@@ -302,8 +274,6 @@ func discoverProxyAuth(ctx context.Context, proxyURL string) initAuthConfig {
 	return auth
 }
 
-// fetchProxyAuth reads the interactive login the proxy advertises at its
-// /auth/metadata endpoint.
 func fetchProxyAuth(ctx context.Context, proxyURL string) (initAuthConfig, error) {
 	metadataURL := strings.TrimRight(proxyURL, "/") + "/auth/metadata"
 
@@ -369,8 +339,6 @@ volumes:
 `, serverImage, configDir, configDir, configDir)
 }
 
-// newDockerClient constructs a Docker client from the environment with API
-// version negotiation enabled.
 func newDockerClient() (*dockerclient.Client, error) {
 	cli, err := dockerclient.New(dockerclient.FromEnv)
 	if err != nil {
@@ -398,12 +366,10 @@ func checkDockerAndPullImages(ctx context.Context) error {
 
 	fmt.Println("Docker is available")
 
-	// Check docker compose CLI.
 	if err := checkDockerCompose(); err != nil {
 		return err
 	}
 
-	// Pull server image.
 	if err := pullImage(ctx, cli, initServerImage); err != nil {
 		return err
 	}
@@ -436,7 +402,6 @@ func pullImage(ctx context.Context, cli *dockerclient.Client, image string) erro
 		return fmt.Errorf("pulling image %s: %w", image, err)
 	}
 
-	// Drain the pull output (progress JSON).
 	_, _ = io.Copy(io.Discard, reader)
 	_ = reader.Close()
 
@@ -445,10 +410,6 @@ func pullImage(ctx context.Context, cli *dockerclient.Client, image string) erro
 	return nil
 }
 
-// initEnsureAuth asks the running server for its credential status and drives a
-// login only when needed. Returns (true, nil) if auth was skipped because the
-// server is already authenticated (or auth is disabled), (false, nil) on a
-// successful fresh login, or (false, err) on failure.
 func initEnsureAuth(cmd *cobra.Command) (bool, error) {
 	var st serverapi.AuthStatusResponse
 	if err := serverGetJSON(commandContext(cmd), "/api/v1/auth/status", nil, &st); err != nil {

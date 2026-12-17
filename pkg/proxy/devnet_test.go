@@ -189,9 +189,6 @@ func TestAuthorizerDeniesDevnetServiceWithoutAllowedOrgs(t *testing.T) {
 	assert.Equal(t, http.StatusForbidden, rec.Code)
 }
 
-// TestDevnetServiceIsAFeatureForPolicies pins that a relayed service is the
-// Cedar resource Feature::"<service>" (action use), so operators can grant it
-// with authorization.policies instead of allowed_orgs.
 func TestDevnetServiceIsAFeatureForPolicies(t *testing.T) {
 	cfg := devnetTestConfig()
 	cfg.DevnetServices.Services = []BaseDatasourceConfig{{Name: "spamoor"}}
@@ -208,9 +205,6 @@ func TestDevnetServiceIsAFeatureForPolicies(t *testing.T) {
 	}
 }
 
-// TestDevnetRelayIsNotDelegable pins that an agent acting for a person cannot
-// use the relay, whatever it was granted: the relay writes on devnets as the
-// person.
 func TestDevnetRelayIsNotDelegable(t *testing.T) {
 	cfg := devnetTestConfig()
 	cfg.DevnetServices.Services = []BaseDatasourceConfig{{Name: "spamoor", AllowedOrgs: []string{AllowAllAuthenticated}}}
@@ -240,9 +234,6 @@ func TestDevnetRelayIsNotDelegable(t *testing.T) {
 	assert.Equal(t, http.StatusTeapot, rec.Code, "the person themselves may use it")
 }
 
-// TestStripCallerCredentialsHandsTheTokenOnlyToTheRelay pins that the caller's
-// verified bearer reaches the devnet handler in the request context, and no
-// other route, while the Authorization header is stripped everywhere.
 func TestStripCallerCredentialsHandsTheTokenOnlyToTheRelay(t *testing.T) {
 	var seenHeader string
 
@@ -286,9 +277,6 @@ permit (principal in Group::"example:Core", action == Action::"use", resource ==
 permit (principal in Group::"example:Core", action == Action::"use", resource == Feature::"devnet-token");`
 )
 
-// TestDevnetTokenIsItsOwnFeature pins that minting a raw devnet token is
-// Feature::"devnet-token", which only a policy on it grants: access to a
-// relayed service, by policy or allowed_orgs, does not.
 func TestDevnetTokenIsItsOwnFeature(t *testing.T) {
 	tests := []struct {
 		name     string
@@ -393,9 +381,6 @@ func TestDevnetTokenIsAdvertisedOnlyToThoseWhoMayMint(t *testing.T) {
 	assert.Len(t, srv.DevnetDatasourceInfo(), 1, "without an identity exchange nothing can be minted")
 }
 
-// TestDevnetTokenAuditEntryCarriesNoToken pins that every mint attempt is
-// audited with its authorization decision, and that the minted token stays
-// out of the entry even with response bodies logged.
 func TestDevnetTokenAuditEntryCarriesNoToken(t *testing.T) {
 	const minted = `{"token":"eyJ.minted.jwt","user":"alice@example.com","expires_at":"2026-12-17T13:00:00Z"}`
 
@@ -452,9 +437,6 @@ func TestDevnetTokenAuditEntryCarriesNoToken(t *testing.T) {
 	assert.Equal(t, `{"rollouts":[]}`, lastAuditEntry(t, hook).Data["response_body"], "relayed responses are still logged")
 }
 
-// TestDevnetTokenNeedsAVerifiedCaller pins that a proxy without
-// authentication, which restricts nothing else, still mints no token: the
-// bearer it would exchange was never verified.
 func TestDevnetTokenNeedsAVerifiedCaller(t *testing.T) {
 	cfg := devnetTokenTestConfig("")
 	cfg.Auth = AuthConfig{Mode: AuthModeNone}

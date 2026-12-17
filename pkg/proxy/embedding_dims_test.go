@@ -16,9 +16,6 @@ import (
 	"github.com/ethpandaops/panda/pkg/cache"
 )
 
-// newRecordingOpenRouterServer mimics the OpenRouter /v1/embeddings endpoint and
-// records the dimensions field from the most recent request, so tests can assert
-// what the embedding service sent upstream.
 func newRecordingOpenRouterServer(t *testing.T, lastDims *int, mu *sync.Mutex) *httptest.Server {
 	t.Helper()
 
@@ -74,7 +71,6 @@ func TestEmbeddingServiceV2_SendsDimensions(t *testing.T) {
 	assert.Equal(t, 1536, lastDims, "v2 service must request dimensions=1536 upstream")
 	mu.Unlock()
 
-	// Vector is L2-normalized.
 	var norm float64
 	for _, v := range resp.Results[0].Vector {
 		norm += float64(v) * float64(v)
@@ -99,12 +95,10 @@ func TestEmbeddingServiceV2_CheckCachedDimensions(t *testing.T) {
 		"test-api-key", "google/gemini-embedding-2", mockAPI.URL+"/v1", 0.01, 1536,
 	)
 
-	// Nothing cached yet.
 	results, err := svc.CheckCached(context.Background(), []string{"aaa"}, "")
 	require.NoError(t, err)
 	assert.Empty(t, results)
 
-	// Embed populates the cache, then the same hash is a hit.
 	_, err = svc.Embed(context.Background(), []EmbedItem{{Hash: "aaa", Text: "hello"}}, "")
 	require.NoError(t, err)
 
