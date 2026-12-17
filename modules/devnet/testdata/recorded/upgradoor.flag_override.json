@@ -1,0 +1,32 @@
+{
+  "source": "upgradoor 359bae0 userapi handlers over its in-memory store and scheduler (test harness), 2026-12-17",
+  "args": {
+    "network": "hegota-devnet-0",
+    "host": "teku-nethermind-1",
+    "container": "teku",
+    "add_flags": [
+      "--logging=DEBUG"
+    ],
+    "reason": "more logs"
+  },
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/actions/flag-override",
+    "body": {
+      "addFlags": [
+        "--logging=DEBUG"
+      ],
+      "container": "teku",
+      "host": "teku-nethermind-1",
+      "reason": "more logs"
+    }
+  },
+  "status": 200,
+  "content_type": "application/json; charset=utf-8",
+  "body": {
+    "message": "sent to teku-nethermind-1: its agent decides, and the container follows under the host's next lease",
+    "hosts": [
+      "teku-nethermind-1"
+    ]
+  }
+}

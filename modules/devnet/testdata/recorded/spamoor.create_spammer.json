@@ -1,0 +1,25 @@
+{
+  "source": "spamoor e6bc9fb run locally against geth --dev 1.17.11, 2026-12-17",
+  "args": {
+    "network": "local",
+    "name": "contract fixture eoatx",
+    "description": "low-rate EOA transfers for the panda contract fixtures",
+    "scenario": "eoatx",
+    "config": "seed: panda-fixture\nthroughput: 2\nmax_pending: 4\nmax_wallets: 3\nrefill_amount: 1000000000000000000\nrefill_balance: 500000000000000000\namount: 1\n",
+    "start_immediately": true
+  },
+  "request": {
+    "method": "POST",
+    "path": "/api/spammer",
+    "body": {
+      "config": "seed: panda-fixture\nthroughput: 2\nmax_pending: 4\nmax_wallets: 3\nrefill_amount: 1000000000000000000\nrefill_balance: 500000000000000000\namount: 1\n",
+      "description": "low-rate EOA transfers for the panda contract fixtures",
+      "name": "contract fixture eoatx",
+      "scenario": "eoatx",
+      "startImmediately": true
+    }
+  },
+  "status": 200,
+  "content_type": "application/json",
+  "body": 100
+}

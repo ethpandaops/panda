@@ -22,6 +22,7 @@ var (
 	errStale       = errors.New("stale services.yaml key")
 	errTable       = errors.New("table does not fit the response")
 	errSameCommand = errors.New("duplicate operation id")
+	errUntyped     = errors.New("operation not typed")
 )
 
 var (
@@ -85,14 +86,17 @@ func loadService(specPath string, cfg serviceConfig) (service, error) {
 				return service{}, fmt.Errorf("%w: %s and %s both become %s; name one under commands in services.yaml", errSameCommand, other, key, operation.ID)
 			}
 
-			if typedCfg, ok := cfg.Typed[key]; ok {
-				typed, err := buildTyped(&svc, typedCfg, operation, op)
-				if err != nil {
-					return service{}, fmt.Errorf("%s: %w", key, err)
-				}
-
-				svc.typed = append(svc.typed, typed)
+			typedCfg, ok := cfg.Typed[key]
+			if !ok {
+				return service{}, fmt.Errorf("%w: %s has no entry under typed in services.yaml; declare its effect and grant", errUntyped, key)
 			}
+
+			typed, err := buildTyped(&svc, typedCfg, operation, op)
+			if err != nil {
+				return service{}, fmt.Errorf("%s: %w", key, err)
+			}
+
+			svc.typed = append(svc.typed, typed)
 
 			used[key] = true
 			seen[operation.ID] = key

@@ -91,11 +91,23 @@ func (u *parityUpstream) RoundTrip(req *http.Request) (*http.Response, error) {
 		payload = `{"status":"OK","data":{"validatorindex":1,"pubkey":"0x` + strings.Repeat("ab", 48) + `","name":"","status":"active_ongoing","isonline":true,"slashed":false,` +
 			`"balance":32000000000,"effectivebalance":32000000000,"activationeligibilityepoch":0,"activationepoch":0,` +
 			`"exitepoch":18446744073709551615,"withdrawableepoch":18446744073709551615,"withdrawalcredentials":"0x01"}}`
-	case strings.HasSuffix(req.URL.Path, "/api/spammers"):
-		payload = `[{"id":1,"name":"parity","scenario":"eoatx","status":1,"created_at":"2026-01-01T00:00:00Z","is_group":false,"group_id":0}]`
 	}
 
-	return &http.Response{StatusCode: http.StatusOK, Header: header, Body: io.NopCloser(strings.NewReader(payload)), Request: req}, nil
+	status := http.StatusOK
+
+	if strings.HasPrefix(req.URL.Path, "/devnet/") {
+		answer, ok, err := recordedDevnetAnswer(req.Method, req.URL.Path)
+		if err != nil {
+			return nil, err
+		}
+
+		if ok {
+			status, payload = answer.status, answer.body
+			header.Set("Content-Type", answer.contentType)
+		}
+	}
+
+	return &http.Response{StatusCode: status, Header: header, Body: io.NopCloser(strings.NewReader(payload)), Request: req}, nil
 }
 
 func (u *parityUpstream) take() []string {

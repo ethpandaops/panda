@@ -18,7 +18,7 @@ import (
 	"github.com/ethpandaops/panda/pkg/operations"
 )
 
-const pendingCLICoverageCeiling = 103
+const pendingCLICoverageCeiling = 100
 
 var pendingCLICoverage = strings.Fields(`
 	benchmarkoor.get_file
@@ -51,9 +51,6 @@ var pendingCLICoverage = strings.Fields(`
 	cbt.list_transformations
 	clickhouse.list_datasources
 	datasources.list
-	devnet.list_networks
-	devnet.request
-	devnet.token
 	dora.get_base_url
 	dora.get_epoch
 	dora.get_network_overview
@@ -210,6 +207,9 @@ var coverageSamples = map[string][]string{
 	"panda block-archive download": {"hoodi", "1", "0x" + strings.Repeat("ab", 32)},
 	"panda clickhouse query":       {"xatu", "SELECT 1"},
 	"panda clickhouse query-raw":   {"xatu", "SELECT 1"},
+	"panda devnets request":        {"devnet-a", "spamoor", "GET", "/api/spammers"},
+	"panda devnets services":       {},
+	"panda devnets token":          {"devnet-a"},
 	"panda dora validator":         {"hoodi", "1"},
 	"panda evm faucet":             {"hoodi", "0x" + strings.Repeat("ab", 20)},
 	"panda evm faucet-status":      {"job-1"},

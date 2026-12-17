@@ -1,0 +1,47 @@
+{
+  "source": "upgradoor 359bae0 userapi handlers over its in-memory store and scheduler (test harness), 2026-12-17",
+  "args": {
+    "network": "hegota-devnet-0",
+    "id": "lease-nethermind"
+  },
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/public/leases/lease-nethermind"
+  },
+  "status": 200,
+  "content_type": "application/json; charset=utf-8",
+  "body": {
+    "host": "teku-nethermind-1",
+    "validators": [
+      {
+        "start": 100,
+        "end": 200
+      }
+    ],
+    "state": "running",
+    "work": "image",
+    "phase": "pulling",
+    "grantedAt": "2026-11-14T11:40:00Z",
+    "expiresAt": "2026-11-14T13:00:00Z",
+    "startedAt": "2026-11-14T11:41:00Z",
+    "grantedSlot": 7100,
+    "steps": [
+      {
+        "kind": "image",
+        "containerKind": "el",
+        "image": "nethermindeth/nethermind:1.33.0",
+        "fromDigest": "sha256:4e11",
+        "toDigest": "sha256:4e12",
+        "status": "running"
+      }
+    ],
+    "pull": {
+      "attempt": 1,
+      "bytesDone": 125829120,
+      "bytesTotal": 429916160,
+      "layersDone": 3,
+      "layersTotal": 9
+    },
+    "now": "2026-11-14T12:00:06Z"
+  }
+}

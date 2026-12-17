@@ -1,0 +1,20 @@
+{
+  "source": "assertoor 9c7cca5 run locally against geth --dev 1.17.11 (no beacon node), 2026-12-17",
+  "args": {
+    "network": "local",
+    "test_id": "long-sleep"
+  },
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/test/long-sleep/yaml"
+  },
+  "status": 200,
+  "content_type": "application/json",
+  "body": {
+    "status": "OK",
+    "data": {
+      "yaml": "id: long-sleep\nname: \"Long sleep test\"\ntimeout: 1h\nconfig:\n  sleepTime: \"60s\"\ntasks:\n- name: run_shell\n  title: \"Write the test result\"\n  config:\n    shell: bash\n    command: |\n      echo \"## Panda fixture result\" >> \"$ASSERTOOR_TEST_RESULT\"\n      echo \"\" >> \"$ASSERTOOR_TEST_RESULT\"\n      echo \"The execution client answered and the run slept.\" >> \"$ASSERTOOR_TEST_RESULT\"\n      echo \"::set-output-json sleptFor \\\"60s\\\"\"\n- name: check_clients_are_healthy\n  title: \"Check the execution client is healthy\"\n  timeout: 20s\n  config:\n    minClientCount: 1\n    skipConsensusCheck: true\n- name: sleep\n  title: \"Sleep for sleepTime\"\n  configVars:\n    duration: \"sleepTime\"\ncleanupTasks:\n- name: sleep\n  title: \"Cleanup sleep\"\n  config:\n    duration: 1s\n",
+      "source": "database"
+    }
+  }
+}

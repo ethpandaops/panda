@@ -1,0 +1,238 @@
+{
+  "source": "upgradoor 359bae0 userapi handlers over its in-memory store and scheduler (test harness), 2026-12-17",
+  "args": {
+    "network": "hegota-devnet-0"
+  },
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/clients"
+  },
+  "status": 200,
+  "content_type": "application/json; charset=utf-8",
+  "body": {
+    "clients": [
+      {
+        "name": "lighthouse",
+        "layer": "consensus",
+        "policies": {},
+        "defaultPolicies": {
+          "cl": "auto",
+          "vc": "auto"
+        },
+        "images": [
+          {
+            "kind": "cl",
+            "image": "sigp/lighthouse:v8.0.0",
+            "digest": "sha256:7c02",
+            "revision": "f00dfeed",
+            "hosts": 1,
+            "behind": 1,
+            "command": [
+              "--http",
+              "--metrics"
+            ],
+            "commandHosts": 1,
+            "commonArgs": [
+              "--http",
+              "--metrics"
+            ]
+          },
+          {
+            "kind": "vc",
+            "image": "sigp/lighthouse:v8.0.0",
+            "hosts": 1,
+            "behind": 0,
+            "commandHosts": 0
+          }
+        ],
+        "hosts": 1,
+        "current": 0,
+        "pending": 0,
+        "rolling": 1,
+        "overridden": 0,
+        "held": 0,
+        "failed": 0,
+        "imageOverrides": 1,
+        "flagOverrides": 1,
+        "version": "90c29a669d6aecee"
+      },
+      {
+        "name": "prysm",
+        "layer": "consensus",
+        "policies": {},
+        "defaultPolicies": {
+          "cl": "auto"
+        },
+        "images": [
+          {
+            "kind": "cl",
+            "image": "prysm/beacon-chain:v6.0.4",
+            "digest": "sha256:9a01",
+            "revision": "f00dfeed",
+            "hosts": 1,
+            "behind": 0,
+            "command": [
+              "--http",
+              "--metrics"
+            ],
+            "commandHosts": 1,
+            "commonArgs": [
+              "--http",
+              "--metrics"
+            ]
+          }
+        ],
+        "hosts": 1,
+        "current": 1,
+        "pending": 0,
+        "rolling": 0,
+        "overridden": 0,
+        "held": 0,
+        "failed": 0,
+        "imageOverrides": 0,
+        "flagOverrides": 0,
+        "version": "0886b3ac1809b807"
+      },
+      {
+        "name": "teku",
+        "layer": "consensus",
+        "policies": {},
+        "defaultPolicies": {
+          "cl": "auto"
+        },
+        "images": [
+          {
+            "kind": "cl",
+            "image": "consensys/teku:25.10.0",
+            "digest": "sha256:3a01",
+            "revision": "f00dfeed",
+            "hosts": 1,
+            "behind": 0,
+            "commandHosts": 0
+          }
+        ],
+        "hosts": 1,
+        "current": 0,
+        "pending": 0,
+        "rolling": 1,
+        "overridden": 0,
+        "held": 0,
+        "failed": 0,
+        "imageOverrides": 0,
+        "flagOverrides": 1,
+        "version": "4d47d974caab6fff"
+      },
+      {
+        "name": "besu",
+        "layer": "execution",
+        "policies": {},
+        "defaultPolicies": {
+          "el": "auto"
+        },
+        "images": [
+          {
+            "kind": "el",
+            "image": "hyperledger/besu:25.10.0",
+            "digest": "sha256:be50",
+            "revision": "a1b2c3d",
+            "hosts": 1,
+            "behind": 0,
+            "command": [
+              "--http",
+              "--metrics"
+            ],
+            "commandHosts": 1,
+            "commonArgs": [
+              "--http",
+              "--metrics"
+            ]
+          }
+        ],
+        "hosts": 1,
+        "current": 1,
+        "pending": 0,
+        "rolling": 0,
+        "overridden": 0,
+        "held": 0,
+        "failed": 0,
+        "imageOverrides": 0,
+        "flagOverrides": 0,
+        "version": "f14fe183eb782591"
+      },
+      {
+        "name": "geth",
+        "layer": "execution",
+        "policies": {},
+        "defaultPolicies": {
+          "el": "auto"
+        },
+        "images": [
+          {
+            "kind": "el",
+            "image": "ethereum/client-go:stable",
+            "digest": "sha256:9e1a",
+            "revision": "a1b2c3d",
+            "hosts": 1,
+            "behind": 0,
+            "command": [
+              "--http",
+              "--metrics"
+            ],
+            "commandHosts": 1,
+            "commonArgs": [
+              "--http",
+              "--metrics"
+            ]
+          }
+        ],
+        "hosts": 1,
+        "current": 0,
+        "pending": 0,
+        "rolling": 1,
+        "overridden": 0,
+        "held": 0,
+        "failed": 0,
+        "imageOverrides": 0,
+        "flagOverrides": 0,
+        "version": "c18453f93e9ae162"
+      },
+      {
+        "name": "nethermind",
+        "layer": "execution",
+        "policies": {},
+        "defaultPolicies": {
+          "el": "auto"
+        },
+        "images": [
+          {
+            "kind": "el",
+            "image": "nethermindeth/nethermind:1.33.0",
+            "digest": "sha256:4e11",
+            "revision": "a1b2c3d",
+            "hosts": 1,
+            "behind": 0,
+            "command": [
+              "--http",
+              "--metrics"
+            ],
+            "commandHosts": 1,
+            "commonArgs": [
+              "--http",
+              "--metrics"
+            ]
+          }
+        ],
+        "hosts": 1,
+        "current": 0,
+        "pending": 0,
+        "rolling": 1,
+        "overridden": 0,
+        "held": 0,
+        "failed": 0,
+        "imageOverrides": 0,
+        "flagOverrides": 0,
+        "version": "b038203cb3de1a46"
+      }
+    ]
+  }
+}

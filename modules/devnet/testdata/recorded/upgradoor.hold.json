@@ -1,0 +1,28 @@
+{
+  "source": "upgradoor 359bae0 userapi handlers over its in-memory store and scheduler (test harness), 2026-12-17",
+  "args": {
+    "network": "hegota-devnet-0",
+    "hosts": [
+      "prysm-besu-1"
+    ],
+    "reason": "debugging a besu sync stall"
+  },
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/actions/hold",
+    "body": {
+      "hosts": [
+        "prysm-besu-1"
+      ],
+      "reason": "debugging a besu sync stall"
+    }
+  },
+  "status": 200,
+  "content_type": "application/json; charset=utf-8",
+  "body": {
+    "message": "hold requested on 1 host(s), waiting for the hosts",
+    "hosts": [
+      "prysm-besu-1"
+    ]
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "source": "spamoor e6bc9fb run locally against geth --dev 1.17.11, 2026-12-17",
+  "args": {
+    "network": "local",
+    "id": 100
+  },
+  "request": {
+    "method": "GET",
+    "path": "/api/spammer/100/effective-config"
+  },
+  "status": 200,
+  "content_type": "application/x-yaml",
+  "text": "amount: 2\nmax_pending: 8\nmax_wallets: 20\nrefill_amount: 1000000000000000000\nrefill_balance: 500000000000000000\nseed: panda-fixture\nthroughput: 4\n"
+}

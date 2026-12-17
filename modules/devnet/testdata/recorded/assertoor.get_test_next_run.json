@@ -1,0 +1,29 @@
+{
+  "source": "assertoor 9c7cca5 run locally against geth --dev 1.17.11 (no beacon node), 2026-12-17",
+  "args": {
+    "network": "local",
+    "test_id": "panda-sleep"
+  },
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/test/panda-sleep/next_run"
+  },
+  "status": 200,
+  "content_type": "application/json",
+  "body": {
+    "status": "OK",
+    "data": {
+      "test_id": "panda-sleep",
+      "entries": [
+        {
+          "expression": "15 2 * * *",
+          "next": 1797560100
+        }
+      ],
+      "earliest": {
+        "expression": "15 2 * * *",
+        "next": 1797560100
+      }
+    }
+  }
+}

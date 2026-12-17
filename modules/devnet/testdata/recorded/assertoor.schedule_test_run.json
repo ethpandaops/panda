@@ -1,0 +1,46 @@
+{
+  "source": "assertoor 9c7cca5 run locally against geth --dev 1.17.11 (no beacon node), 2026-12-17",
+  "args": {
+    "network": "local",
+    "test_id": "long-sleep",
+    "config": {
+      "sleepTime": "45s"
+    },
+    "allow_duplicate": true,
+    "queue": {
+      "mode": "end"
+    }
+  },
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/test_runs/schedule",
+    "body": {
+      "allow_duplicate": true,
+      "config": {
+        "sleepTime": "45s"
+      },
+      "queue": {
+        "mode": "end"
+      },
+      "test_id": "long-sleep"
+    }
+  },
+  "status": 200,
+  "content_type": "application/json",
+  "body": {
+    "status": "OK",
+    "data": {
+      "test_id": "long-sleep",
+      "run_id": 4,
+      "name": "Long sleep test",
+      "config": {
+        "fixtureLabel": "panda contract fixtures",
+        "sleepDuration": "2s",
+        "sleepTime": "45s",
+        "taskBasePath": "/tmp/assertoordata",
+        "testBasePath": "/tmp/assertoordata",
+        "walletPrivkey": ""
+      }
+    }
+  }
+}

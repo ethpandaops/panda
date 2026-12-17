@@ -1,0 +1,247 @@
+{
+  "source": "spamoor e6bc9fb on hegota-devnet-0, 2026-12-17",
+  "args": {
+    "network": "hegota-devnet-0",
+    "window": "short"
+  },
+  "request": {
+    "method": "GET",
+    "path": "/api/graphs/dashboard",
+    "query": {
+      "window": [
+        "short"
+      ]
+    }
+  },
+  "status": 200,
+  "content_type": "application/json",
+  "body": {
+    "range": {
+      "start": "2026-12-17T20:22:13.629225381Z",
+      "end": "2026-12-17T20:52:01.338587743Z"
+    },
+    "spammers": [
+      {
+        "id": 104,
+        "name": "Frame Transaction Fuzzer",
+        "pending": 60,
+        "confirmed": 5935,
+        "submitted": 8553,
+        "gasUsed": 0,
+        "updated": "2026-12-17T20:52:01Z",
+        "status": 1,
+        "scenario": "frametx-fuzz",
+        "groupId": 0,
+        "groupName": ""
+      },
+      {
+        "id": 103,
+        "name": "Frame Transactions (leanSPHINCS)",
+        "pending": 1,
+        "confirmed": 231121,
+        "submitted": 231122,
+        "gasUsed": 577622944,
+        "updated": "2026-12-17T20:52:01Z",
+        "status": 1,
+        "scenario": "frametx-lean",
+        "groupId": 0,
+        "groupName": ""
+      },
+      {
+        "id": 102,
+        "name": "Frame Transactions",
+        "pending": 2,
+        "confirmed": 461933,
+        "submitted": 461934,
+        "gasUsed": 84406120,
+        "updated": "2026-12-17T20:52:01Z",
+        "status": 1,
+        "scenario": "frametx",
+        "groupId": 0,
+        "groupName": ""
+      }
+    ],
+    "totals": {
+      "pending": 64,
+      "confirmed": 814552,
+      "submitted": 817173,
+      "gasUsed": 950646472
+    },
+    "others": {
+      "gasUsed": 194459938
+    },
+    "data": [
+      {
+        "ts": "2026-12-17T20:22:13.629225381Z",
+        "startBlock": 24250,
+        "endBlock": 24250,
+        "blocks": 1,
+        "totalGas": 15541759,
+        "othersGas": 8793152,
+        "spammers": {
+          "102": {
+            "gas": 591551,
+            "confirmed": 21,
+            "pending": 4,
+            "submitted": 458955,
+            "sent": 22,
+            "failed": 0,
+            "delayP50": 8414,
+            "delayP95": 13814
+          },
+          "103": {
+            "gas": 4232864,
+            "confirmed": 11,
+            "pending": 2,
+            "submitted": 229632,
+            "sent": 11,
+            "failed": 0,
+            "delayP50": 8523,
+            "delayP95": 14499
+          },
+          "104": {
+            "gas": 0,
+            "confirmed": 0,
+            "pending": 60,
+            "submitted": 8553,
+            "sent": 0,
+            "failed": 0,
+            "delayP50": 0,
+            "delayP95": 0
+          },
+          "105": {
+            "gas": 1924192,
+            "confirmed": 5,
+            "pending": 1,
+            "submitted": 114819,
+            "sent": 6,
+            "failed": 0,
+            "delayP50": 8338,
+            "delayP95": 13193
+          }
+        },
+        "gasLimit": 199804307,
+        "baseFee": 7,
+        "txCount": 39,
+        "reorgs": 0,
+        "reorgedTxs": 0,
+        "rebroadcasts": 0,
+        "gapFills": 0
+      },
+      {
+        "ts": "2026-12-17T20:22:26.645474258Z",
+        "startBlock": 24251,
+        "endBlock": 24251,
+        "blocks": 1,
+        "totalGas": 8479108,
+        "othersGas": 2148544,
+        "spammers": {
+          "102": {
+            "gas": 558308,
+            "confirmed": 20,
+            "pending": 5,
+            "submitted": 458977,
+            "sent": 22,
+            "failed": 0,
+            "delayP50": 9431,
+            "delayP95": 14830
+          },
+          "103": {
+            "gas": 3848256,
+            "confirmed": 10,
+            "pending": 2,
+            "submitted": 229643,
+            "sent": 11,
+            "failed": 0,
+            "delayP50": 9617,
+            "delayP95": 14245
+          },
+          "104": {
+            "gas": 0,
+            "confirmed": 0,
+            "pending": 60,
+            "submitted": 8553,
+            "sent": 0,
+            "failed": 0,
+            "delayP50": 0,
+            "delayP95": 0
+          },
+          "105": {
+            "gas": 1924000,
+            "confirmed": 5,
+            "pending": 1,
+            "submitted": 114824,
+            "sent": 5,
+            "failed": 0,
+            "delayP50": 9325,
+            "delayP95": 14071
+          }
+        },
+        "gasLimit": 199609187,
+        "baseFee": 7,
+        "txCount": 37,
+        "reorgs": 0,
+        "reorgedTxs": 0,
+        "rebroadcasts": 0,
+        "gapFills": 0
+      },
+      {
+        "ts": "2026-12-17T20:22:39.61835689Z",
+        "startBlock": 24252,
+        "endBlock": 24252,
+        "blocks": 1,
+        "totalGas": 7261547,
+        "othersGas": 894016,
+        "spammers": {
+          "102": {
+            "gas": 595019,
+            "confirmed": 21,
+            "pending": 6,
+            "submitted": 458998,
+            "sent": 21,
+            "failed": 0,
+            "delayP50": 9803,
+            "delayP95": 15203
+          },
+          "103": {
+            "gas": 3848256,
+            "confirmed": 10,
+            "pending": 3,
+            "submitted": 229654,
+            "sent": 11,
+            "failed": 0,
+            "delayP50": 10511,
+            "delayP95": 15225
+          },
+          "104": {
+            "gas": 0,
+            "confirmed": 0,
+            "pending": 60,
+            "submitted": 8553,
+            "sent": 0,
+            "failed": 0,
+            "delayP50": 0,
+            "delayP95": 0
+          },
+          "105": {
+            "gas": 1924256,
+            "confirmed": 5,
+            "pending": 2,
+            "submitted": 114830,
+            "sent": 6,
+            "failed": 0,
+            "delayP50": 10382,
+            "delayP95": 15023
+          }
+        },
+        "gasLimit": 199804116,
+        "baseFee": 7,
+        "txCount": 38,
+        "reorgs": 0,
+        "reorgedTxs": 0,
+        "rebroadcasts": 0,
+        "gapFills": 0
+      }
+    ]
+  }
+}
