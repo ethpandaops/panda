@@ -1,11 +1,12 @@
 package cli
 
 import (
-	"encoding/json"
 	"fmt"
 	"time"
 
 	"github.com/spf13/cobra"
+
+	"github.com/ethpandaops/panda/pkg/operations"
 )
 
 var cbtCmd = &cobra.Command{
@@ -86,52 +87,74 @@ func init() {
 
 	cbtCoverageCmd.Flags().Int64Var(&cbtCoverageAt, "at", -1,
 		"Debug a specific position: explain coverage, dependency bounds, and blocking gaps (requires a model ID)")
+
+	covers(cbtExternalCmd, operations.CBTListExternalModels.Definition, operations.CBTGetExternalModel.Definition)
+	covers(cbtBoundsCmd, operations.CBTGetExternalBounds.Definition)
+	covers(cbtCoverageCmd, operations.CBTGetTransformationCoverage.Definition, operations.CBTDebugCoverage.Definition)
 }
 
-var cbtNetworksCmd = &cobra.Command{
+func completeCBTNetworkNames(cmd *cobra.Command, args []string, _ string) ([]string, cobra.ShellCompDirective) {
+	if len(args) > 0 {
+		return nil, cobra.ShellCompDirectiveNoFileComp
+	}
+
+	res, err := call(commandContext(cmd), operations.CBTListNetworks, operations.CBTListNetworksArgs{})
+	if err != nil {
+		return nil, cobra.ShellCompDirectiveNoFileComp
+	}
+
+	names := make([]string, 0, len(res.value.Networks))
+	for _, network := range res.value.Networks {
+		names = append(names, network.Name)
+	}
+
+	return names, cobra.ShellCompDirectiveNoFileComp
+}
+
+var cbtNetworksCmd = adapt(&cobra.Command{
 	Use:   "networks",
 	Short: "List networks with CBT instances",
 	Args:  cobra.NoArgs,
-	RunE: func(cmd *cobra.Command, _ []string) error {
-		response, err := runServerOperation(cmd, "cbt.list_networks", map[string]any{})
-		if err != nil {
-			return err
-		}
+}, operations.CBTListNetworks, func([]string) (operations.CBTListNetworksArgs, error) {
+	return operations.CBTListNetworksArgs{}, nil
+}, func(networks operations.CBTNetworks) error {
+	if len(networks.Networks) == 0 {
+		fmt.Println("No networks with CBT instances found.")
 
-		return printListing(response, "networks", "No networks with CBT instances found.")
-	},
-}
+		return nil
+	}
 
-var cbtModelsCmd = &cobra.Command{
+	rows := make([][]string, 0, len(networks.Networks))
+	for _, network := range networks.Networks {
+		rows = append(rows, []string{network.Name, network.URL})
+	}
+
+	printTable([]string{"NETWORK", "URL"}, rows)
+
+	return nil
+})
+
+var cbtModelsCmd = adapt(&cobra.Command{
 	Use:   "models <network>",
 	Short: "List data models (external sources and transformations)",
 	Args:  cobra.ExactArgs(1),
-	RunE: func(cmd *cobra.Command, args []string) error {
-		opArgs := map[string]any{"network": args[0]}
-		setIfNotEmpty(opArgs, "type", cbtModelsType)
-		setIfNotEmpty(opArgs, "database", cbtModelsDatabase)
-		setIfNotEmpty(opArgs, "search", cbtModelsSearch)
-
-		body, err := runCBTPassthrough(cmd, "cbt.list_models", opArgs)
-		if err != nil || body == nil {
-			return err
-		}
-
-		models, _ := body["models"].([]any)
-		if len(models) == 0 {
-			fmt.Println("No models found.")
-			return nil
-		}
-
-		fmt.Printf("Models (%v total):\n", formatJSONNumber(body["total"]))
-		for _, item := range models {
-			model, _ := item.(map[string]any)
-			fmt.Printf("  %v  (%v)\n", model["id"], model["type"])
-		}
+}, operations.CBTListModels, func(args []string) (operations.CBTListModelsArgs, error) {
+	return operations.CBTListModelsArgs{Network: args[0], Type: cbtModelsType, Database: cbtModelsDatabase, Search: cbtModelsSearch}, nil
+}, func(models operations.CBTModels) error {
+	if len(models.Models) == 0 {
+		fmt.Println("No models found.")
 
 		return nil
-	},
-}
+	}
+
+	fmt.Printf("Models (%d total):\n", models.Total)
+
+	for _, model := range models.Models {
+		fmt.Printf("  %s  (%s)\n", model.ID, model.Type)
+	}
+
+	return nil
+})
 
 var cbtExternalCmd = &cobra.Command{
 	Use:   "external <network> [id]",
@@ -139,38 +162,36 @@ var cbtExternalCmd = &cobra.Command{
 	Args:  cobra.RangeArgs(1, 2),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if len(args) == 2 {
-			response, err := runServerOperationRaw(cmd, "cbt.get_external_model", map[string]any{
-				"network": args[0],
-				"id":      args[1],
-			})
+			res, err := call(commandContext(cmd), operations.CBTGetExternalModel, operations.CBTModelArgs{Network: args[0], ID: args[1]})
 			if err != nil {
 				return err
 			}
 
-			return printJSONBytes(response.Body)
+			return printJSON(res.value)
 		}
 
-		opArgs := map[string]any{"network": args[0]}
-		setIfNotEmpty(opArgs, "database", cbtExternalDatabase)
-
-		body, err := runCBTPassthrough(cmd, "cbt.list_external_models", opArgs)
-		if err != nil || body == nil {
+		res, err := call(commandContext(cmd), operations.CBTListExternalModels, operations.CBTListExternalModelsArgs{
+			Network: args[0], Database: cbtExternalDatabase,
+		})
+		if err != nil {
 			return err
 		}
 
-		models, _ := body["models"].([]any)
-		if len(models) == 0 {
-			fmt.Println("No external models found.")
+		return present(res, func(models operations.CBTExternalModels) error {
+			if len(models.Models) == 0 {
+				fmt.Println("No external models found.")
+
+				return nil
+			}
+
+			fmt.Printf("External models (%d total):\n", models.Total)
+
+			for _, model := range models.Models {
+				fmt.Printf("  %s\n", model.ID)
+			}
+
 			return nil
-		}
-
-		fmt.Printf("External models (%v total):\n", formatJSONNumber(body["total"]))
-		for _, item := range models {
-			model, _ := item.(map[string]any)
-			fmt.Printf("  %v\n", model["id"])
-		}
-
-		return nil
+		})
 	},
 }
 
@@ -179,14 +200,14 @@ var cbtBoundsCmd = &cobra.Command{
 	Short: "Show min/max available positions for external source models",
 	Args:  cobra.RangeArgs(1, 2),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		opArgs := map[string]any{"network": args[0]}
+		opArgs := operations.CBTExternalBoundsArgs{Network: args[0]}
 		if len(args) == 2 {
-			opArgs["id"] = args[1]
+			opArgs.ID = args[1]
 		}
 
-		body, err := runCBTPassthrough(cmd, "cbt.get_external_bounds", opArgs)
+		res, err := call(commandContext(cmd), operations.CBTGetExternalBounds, opArgs)
 		if err != nil {
-			if len(args) == 2 {
+			if opArgs.ID != "" {
 				return fmt.Errorf(
 					"%w\n\n  hint: 'bounds' covers external source models; for transformations (fct_*/int_*/dim_*) use 'panda cbt coverage %s %s'",
 					err, args[0], args[1])
@@ -195,83 +216,56 @@ var cbtBoundsCmd = &cobra.Command{
 			return err
 		}
 
-		if body == nil {
+		return present(res, func(bounds operations.CBTExternalBoundsList) error {
+			if len(bounds.Bounds) == 0 {
+				fmt.Println("No external bounds found.")
+
+				return nil
+			}
+
+			for _, entry := range bounds.Bounds {
+				fmt.Printf("  %s  %d..%d%s  last_scan=%s\n",
+					entry.ID, entry.Min, entry.Max, formatCBTRangeTime(entry.Min, entry.Max), formatCBTTime(entry.LastIncrementalScan))
+			}
+
 			return nil
-		}
-
-		bounds, ok := body["bounds"].([]any)
-		if !ok {
-			bounds = []any{body}
-		}
-
-		if len(bounds) == 0 {
-			fmt.Println("No external bounds found.")
-			return nil
-		}
-
-		for _, item := range bounds {
-			entry, _ := item.(map[string]any)
-			fmt.Printf(
-				"  %v  %v..%v%s  last_scan=%v\n",
-				entry["id"],
-				formatJSONNumber(entry["min"]),
-				formatJSONNumber(entry["max"]),
-				formatCBTRangeTime(entry["min"], entry["max"]),
-				entry["last_incremental_scan"],
-			)
-		}
-
-		return nil
+		})
 	},
 }
 
-var cbtTransformationsCmd = &cobra.Command{
+var cbtTransformationsCmd = adapt(&cobra.Command{
 	Use:   "transformations <network>",
 	Short: "List transformations",
 	Args:  cobra.ExactArgs(1),
-	RunE: func(cmd *cobra.Command, args []string) error {
-		opArgs := map[string]any{"network": args[0]}
-		setIfNotEmpty(opArgs, "type", cbtTransformsType)
-		setIfNotEmpty(opArgs, "database", cbtTransformsDB)
-		setIfNotEmpty(opArgs, "status", cbtTransformsState)
-
-		body, err := runCBTPassthrough(cmd, "cbt.list_transformations", opArgs)
-		if err != nil || body == nil {
-			return err
-		}
-
-		models, _ := body["models"].([]any)
-		if len(models) == 0 {
-			fmt.Println("No transformations found.")
-			return nil
-		}
-
-		fmt.Printf("Transformations (%v total):\n", formatJSONNumber(body["total"]))
-		for _, item := range models {
-			model, _ := item.(map[string]any)
-			fmt.Printf("  %v  (%v)\n", model["id"], model["type"])
-		}
+}, operations.CBTListTransformations, func(args []string) (operations.CBTListTransformationsArgs, error) {
+	return operations.CBTListTransformationsArgs{
+		Network: args[0], Type: cbtTransformsType, Database: cbtTransformsDB, Status: cbtTransformsState,
+	}, nil
+}, func(transformations operations.CBTTransformations) error {
+	if len(transformations.Models) == 0 {
+		fmt.Println("No transformations found.")
 
 		return nil
-	},
-}
+	}
 
-var cbtTransformationCmd = &cobra.Command{
+	fmt.Printf("Transformations (%d total):\n", transformations.Total)
+
+	for _, model := range transformations.Models {
+		fmt.Printf("  %s  (%s)\n", model.ID, model.Type)
+	}
+
+	return nil
+})
+
+var cbtTransformationCmd = adapt(&cobra.Command{
 	Use:   "transformation <network> <id>",
 	Short: "Get a transformation's definition: SQL, schedules, dependencies (always JSON)",
 	Args:  cobra.ExactArgs(2),
-	RunE: func(cmd *cobra.Command, args []string) error {
-		response, err := runServerOperationRaw(cmd, "cbt.get_transformation", map[string]any{
-			"network": args[0],
-			"id":      args[1],
-		})
-		if err != nil {
-			return err
-		}
-
-		return printJSONBytes(response.Body)
-	},
-}
+}, operations.CBTGetTransformation, func(args []string) (operations.CBTModelArgs, error) {
+	return operations.CBTModelArgs{Network: args[0], ID: args[1]}, nil
+}, func(transformation operations.CBTTransformation) error {
+	return printJSON(transformation)
+})
 
 var cbtCoverageCmd = &cobra.Command{
 	Use:   "coverage <network> [id]",
@@ -283,26 +277,24 @@ var cbtCoverageCmd = &cobra.Command{
 				return fmt.Errorf("--at requires a model ID")
 			}
 
-			response, err := runServerOperationRaw(cmd, "cbt.debug_coverage", map[string]any{
-				"network":  args[0],
-				"id":       args[1],
-				"position": cbtCoverageAt,
+			res, err := call(commandContext(cmd), operations.CBTDebugCoverage, operations.CBTDebugCoverageArgs{
+				Network: args[0], ID: args[1], Position: uint64(cbtCoverageAt),
 			})
 			if err != nil {
 				return err
 			}
 
-			return printJSONBytes(response.Body)
+			return printJSON(res.value)
 		}
 
-		opArgs := map[string]any{"network": args[0]}
+		opArgs := operations.CBTTransformationsArgs{Network: args[0]}
 		if len(args) == 2 {
-			opArgs["id"] = args[1]
+			opArgs.ID = args[1]
 		}
 
-		body, err := runCBTPassthrough(cmd, "cbt.get_transformation_coverage", opArgs)
+		res, err := call(commandContext(cmd), operations.CBTGetTransformationCoverage, opArgs)
 		if err != nil {
-			if len(args) == 2 {
+			if opArgs.ID != "" {
 				return fmt.Errorf(
 					"%w\n\n  hint: 'coverage' covers transformations; for external source tables use 'panda cbt bounds %s %s'",
 					err, args[0], args[1])
@@ -311,137 +303,76 @@ var cbtCoverageCmd = &cobra.Command{
 			return err
 		}
 
-		if body == nil {
-			return nil
-		}
+		return present(res, func(coverage operations.CBTCoverageList) error {
+			if len(coverage.Coverage) == 0 {
+				fmt.Println("No coverage found.")
 
-		coverage, ok := body["coverage"].([]any)
-		if !ok {
-			coverage = []any{body}
-		}
-
-		if len(coverage) == 0 {
-			fmt.Println("No coverage found.")
-			return nil
-		}
-
-		for _, item := range coverage {
-			entry, _ := item.(map[string]any)
-			fmt.Printf("  %v\n", entry["id"])
-
-			ranges, _ := entry["ranges"].([]any)
-			if len(ranges) > 1 {
-				fmt.Printf("    (%d ranges — gaps between them are unprocessed)\n", len(ranges))
+				return nil
 			}
 
-			for _, r := range ranges {
-				coverageRange, _ := r.(map[string]any)
-				position, _ := coverageRange["position"].(float64)
-				interval, _ := coverageRange["interval"].(float64)
-				fmt.Printf(
-					"    position=%v interval=%v%s\n",
-					formatJSONNumber(coverageRange["position"]),
-					formatJSONNumber(coverageRange["interval"]),
-					formatCBTRangeTime(position, position+interval),
-				)
-			}
-		}
+			for _, entry := range coverage.Coverage {
+				fmt.Printf("  %s\n", entry.ID)
 
-		return nil
+				if len(entry.Ranges) > 1 {
+					fmt.Printf("    (%d ranges — gaps between them are unprocessed)\n", len(entry.Ranges))
+				}
+
+				for _, r := range entry.Ranges {
+					fmt.Printf("    position=%d interval=%d%s\n", r.Position, r.Interval, formatCBTRangeTime(r.Position, r.Position+r.Interval))
+				}
+			}
+
+			return nil
+		})
 	},
 }
 
-var cbtRunsCmd = &cobra.Command{
+var cbtRunsCmd = adapt(&cobra.Command{
 	Use:   "runs <network> [id]",
 	Short: "Show last-run times for scheduled transformations",
 	Args:  cobra.RangeArgs(1, 2),
-	RunE: func(cmd *cobra.Command, args []string) error {
-		opArgs := map[string]any{"network": args[0]}
-		if len(args) == 2 {
-			opArgs["id"] = args[1]
-		}
+}, operations.CBTGetScheduledRuns, func(args []string) (operations.CBTTransformationsArgs, error) {
+	opArgs := operations.CBTTransformationsArgs{Network: args[0]}
+	if len(args) == 2 {
+		opArgs.ID = args[1]
+	}
 
-		body, err := runCBTPassthrough(cmd, "cbt.get_scheduled_runs", opArgs)
-		if err != nil || body == nil {
-			return err
-		}
-
-		runs, ok := body["runs"].([]any)
-		if !ok {
-			runs = []any{body}
-		}
-
-		if len(runs) == 0 {
-			fmt.Println("No scheduled runs found.")
-			return nil
-		}
-
-		for _, item := range runs {
-			run, _ := item.(map[string]any)
-			fmt.Printf("  %v  last_run=%v\n", run["id"], run["last_run"])
-		}
+	return opArgs, nil
+}, func(runs operations.CBTScheduledRuns) error {
+	if len(runs.Runs) == 0 {
+		fmt.Println("No scheduled runs found.")
 
 		return nil
-	},
-}
+	}
 
-var cbtIntervalsCmd = &cobra.Command{
+	for _, run := range runs.Runs {
+		fmt.Printf("  %s  last_run=%s\n", run.ID, formatCBTTime(run.LastRun))
+	}
+
+	return nil
+})
+
+var cbtIntervalsCmd = adapt(&cobra.Command{
 	Use:   "intervals <network>",
 	Short: "Show interval type definitions mapping positions to human units (always JSON)",
 	Args:  cobra.ExactArgs(1),
-	RunE: func(cmd *cobra.Command, args []string) error {
-		response, err := runServerOperationRaw(cmd, "cbt.get_interval_types", map[string]any{
-			"network": args[0],
-		})
-		if err != nil {
-			return err
-		}
+}, operations.CBTGetIntervalTypes, func(args []string) (operations.CBTNetworkArgs, error) {
+	return operations.CBTNetworkArgs{Network: args[0]}, nil
+}, func(intervals operations.CBTIntervalTypes) error {
+	return printJSON(intervals)
+})
 
-		return printJSONBytes(response.Body)
-	},
-}
-
-var cbtLinkCmd = &cobra.Command{
+var cbtLinkCmd = adapt(&cobra.Command{
 	Use:   "link <network> <id>",
 	Short: "Print a deep link to a model in the CBT web UI",
 	Args:  cobra.ExactArgs(2),
-	RunE: func(cmd *cobra.Command, args []string) error {
-		response, err := runServerOperation(cmd, "cbt.link_model", map[string]any{
-			"network": args[0],
-			"id":      args[1],
-		})
-		if err != nil {
-			return err
-		}
+}, operations.CBTLinkModel, func(args []string) (operations.CBTModelArgs, error) {
+	return operations.CBTModelArgs{Network: args[0], ID: args[1]}, nil
+}, func(link operations.CBTLink) error {
+	fmt.Println(link.URL)
 
-		if isJSON() {
-			return printJSON(response)
-		}
-
-		data, _ := response.Data.(map[string]any)
-		fmt.Printf("%v\n", data["url"])
-
-		return nil
-	},
-}
-
-func runCBTPassthrough(cmd *cobra.Command, operationID string, args map[string]any) (map[string]any, error) {
-	response, err := runServerOperationRaw(cmd, operationID, args)
-	if err != nil {
-		return nil, err
-	}
-
-	if isJSON() {
-		return nil, printJSONBytes(response.Body)
-	}
-
-	var body map[string]any
-	if err := json.Unmarshal(response.Body, &body); err != nil {
-		return nil, fmt.Errorf("decoding CBT response: %w", err)
-	}
-
-	return body, nil
-}
+	return nil
+})
 
 func setIfNotEmpty(args map[string]any, key, value string) {
 	if value != "" {
@@ -449,22 +380,29 @@ func setIfNotEmpty(args map[string]any, key, value string) {
 	}
 }
 
-func formatCBTRangeTime(minValue, maxValue any) string {
-	start, okStart := cbtPositionTime(minValue)
-	end, okEnd := cbtPositionTime(maxValue)
+func formatCBTTime(t *time.Time) string {
+	if t == nil {
+		return "-"
+	}
+
+	return t.UTC().Format(time.RFC3339)
+}
+
+func formatCBTRangeTime(start, end int64) string {
+	from, okStart := cbtPositionTime(start)
+	to, okEnd := cbtPositionTime(end)
 
 	if !okStart || !okEnd {
 		return ""
 	}
 
-	return fmt.Sprintf("  (%s → %s)", start, end)
+	return fmt.Sprintf("  (%s → %s)", from, to)
 }
 
-func cbtPositionTime(value any) (string, bool) {
-	number, ok := value.(float64)
-	if !ok || number < 1.26e9 || number > 4e9 {
+func cbtPositionTime(position int64) (string, bool) {
+	if position < 1_260_000_000 || position > 4_000_000_000 {
 		return "", false
 	}
 
-	return time.Unix(int64(number), 0).UTC().Format(time.RFC3339), true
+	return time.Unix(position, 0).UTC().Format(time.RFC3339), true
 }

@@ -20,7 +20,7 @@ import (
 func TestCBTIDPassthroughEscapesIdentifier(t *testing.T) {
 	t.Parallel()
 
-	transport := &recordingTransport{body: `{"ok":true}`, contentType: "application/json"}
+	transport := &recordingTransport{body: string(recorded(t, "cbt_mainnet_external_model.json")), contentType: "application/json"}
 	svc := newCBTOperationService(transport)
 	rec := httptest.NewRecorder()
 
@@ -39,7 +39,7 @@ func TestCBTIDPassthroughEscapesIdentifier(t *testing.T) {
 func TestCBTDebugCoverageBuildsPositionPath(t *testing.T) {
 	t.Parallel()
 
-	transport := &recordingTransport{body: `{"can_process":true}`, contentType: "application/json"}
+	transport := &recordingTransport{body: string(recorded(t, "cbt_mainnet_debug_coverage.json")), contentType: "application/json"}
 	svc := newCBTOperationService(transport)
 	rec := httptest.NewRecorder()
 
@@ -74,10 +74,10 @@ func TestCBTDebugCoverageRequiresPosition(t *testing.T) {
 	assert.Nil(t, transport.last)
 }
 
-func TestCBTExternalBoundsIgnoresDatabaseArg(t *testing.T) {
+func TestCBTExternalBoundsTakesNoDatabase(t *testing.T) {
 	t.Parallel()
 
-	transport := &recordingTransport{body: `{"bounds":[]}`, contentType: "application/json"}
+	transport := &recordingTransport{body: string(recorded(t, "cbt_mainnet_external_bounds.json")), contentType: "application/json"}
 	svc := newCBTOperationService(transport)
 	rec := httptest.NewRecorder()
 
@@ -87,7 +87,12 @@ func TestCBTExternalBoundsIgnoresDatabaseArg(t *testing.T) {
 	}))
 
 	require.True(t, handled)
-	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, http.StatusBadRequest, rec.Code)
+	assert.Nil(t, transport.last, "an argument CBT's bounds route does not take never reaches it")
+
+	rec = httptest.NewRecorder()
+	require.True(t, serveAsOperator(svc, "cbt.get_external_bounds", rec, newCBTOpRequest(t, map[string]any{"network": "testnet"})))
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	require.NotNil(t, transport.last)
 	assert.Equal(t, "/api/v1/models/external/bounds", transport.last.URL.EscapedPath())
 	assert.Empty(t, transport.last.URL.RawQuery)
@@ -96,7 +101,7 @@ func TestCBTExternalBoundsIgnoresDatabaseArg(t *testing.T) {
 func TestCBTScheduledRunsForwardsDatabaseArg(t *testing.T) {
 	t.Parallel()
 
-	transport := &recordingTransport{body: `{"runs":[]}`, contentType: "application/json"}
+	transport := &recordingTransport{body: string(recorded(t, "cbt_mainnet_scheduled_runs.json")), contentType: "application/json"}
 	svc := newCBTOperationService(transport)
 	rec := httptest.NewRecorder()
 
@@ -126,11 +131,9 @@ func TestCBTLinkModelEscapesPathSegments(t *testing.T) {
 	require.True(t, handled)
 	require.Equal(t, http.StatusOK, rec.Code)
 
-	var response operations.Response
-	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &response))
-	data, ok := response.Data.(map[string]any)
-	require.True(t, ok)
-	assert.Equal(t, "https://cbt.testnet.ethpandaops.io/models/db%2Fname/table%2Fname%3Fx=1", data["url"])
+	var link operations.CBTLink
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &link))
+	assert.Equal(t, "https://cbt.testnet.ethpandaops.io/models/db%2Fname/table%2Fname%3Fx=1", link.URL)
 }
 
 func newCBTOperationService(transport http.RoundTripper) *service {

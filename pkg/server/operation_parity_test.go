@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -93,9 +94,30 @@ func (u *parityUpstream) RoundTrip(req *http.Request) (*http.Response, error) {
 			`"exitepoch":18446744073709551615,"withdrawableepoch":18446744073709551615,"withdrawalcredentials":"0x01"}}`
 	case strings.HasSuffix(req.URL.Path, "/api/spammers"):
 		payload = `[{"id":1,"name":"parity","scenario":"eoatx","status":1,"created_at":"2026-01-01T00:00:00Z","is_group":false,"group_id":0}]`
+	case parityRecordedAnswers[req.URL.Host+req.URL.Path] != "":
+		recording, _ := os.ReadFile(filepath.Join("testdata", "contracts", parityRecordedAnswers[req.URL.Host+req.URL.Path]))
+		payload = string(recording)
 	}
 
 	return &http.Response{StatusCode: http.StatusOK, Header: header, Body: io.NopCloser(strings.NewReader(payload)), Request: req}, nil
+}
+
+var parityRecordedAnswers = map[string]string{
+	"cbt.testnet.ethpandaops.io/api/v1/models":                              "cbt_mainnet_models.json",
+	"cbt.testnet.ethpandaops.io/api/v1/models/external":                     "cbt_mainnet_external_models.json",
+	"cbt.testnet.ethpandaops.io/api/v1/models/external/x":                   "cbt_mainnet_external_model.json",
+	"cbt.testnet.ethpandaops.io/api/v1/models/external/bounds":              "cbt_mainnet_external_bounds.json",
+	"cbt.testnet.ethpandaops.io/api/v1/models/transformations":              "cbt_mainnet_transformations.json",
+	"cbt.testnet.ethpandaops.io/api/v1/models/transformations/x":            "cbt_mainnet_transformation.json",
+	"cbt.testnet.ethpandaops.io/api/v1/models/transformations/x/coverage/1": "cbt_mainnet_debug_coverage.json",
+	"cbt.testnet.ethpandaops.io/api/v1/models/transformations/coverage":     "cbt_mainnet_coverage.json",
+	"cbt.testnet.ethpandaops.io/api/v1/models/transformations/runs":         "cbt_mainnet_scheduled_runs.json",
+	"cbt.testnet.ethpandaops.io/api/v1/interval/types":                      "cbt_mainnet_interval_types.json",
+	"hosted.proxy/benchmarkoor/api/v1/index/":                               "benchmarkoor_index.json",
+	"hosted.proxy/benchmarkoor/api/v1/index/query/runs":                     "benchmarkoor_run.json",
+	"hosted.proxy/benchmarkoor/api/v1/index/suites/abc/stats":               "benchmarkoor_suite_stats.json",
+	"hosted.proxy/benchmarkoor/api/v1/index/live_runs":                      "benchmarkoor_live_runs.json",
+	blockarchive.DefaultURL[len("https://"):] + "/api/v1/networks":          "block_archive_networks.json",
 }
 
 func (u *parityUpstream) take() []string {
@@ -223,7 +245,6 @@ var parityFixedArgs = map[string]any{
 var parityUncataloguedArgs = map[string]map[string]any{
 	"benchmarkoor.list_datasources": {},
 	"block_archive.download_ssz":    {"network": "testnet", "slot": 1, "block_root": "0x" + strings.Repeat("ab", 32)},
-	"block_archive.get_base_url":    {},
 	"clickhouse.list_datasources":   {},
 	"clickhouse.query_raw":          {"datasource": "xatu", "sql": "SELECT 1"},
 	"devnet.list_networks":          {},

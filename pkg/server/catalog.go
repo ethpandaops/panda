@@ -85,26 +85,6 @@ var (
 		arg("block_hash", "string", "execution_* artifacts only: block hash"),
 		arg("block_extra_data", "string", "execution_bad_block only: block extra-data string"),
 	}
-
-	argArchiveSlot      = required("slot", "integer", "Slot number, non-negative")
-	argArchiveBlockRoot = required("block_root", "string", "Block root: 0x followed by 64 hex characters, e.g. from ClickHouse canonical_beacon_block")
-
-	argCBTDatabase = arg("database", "string", "Only models in this database")
-
-	argBenchRunID     = required("run_id", "string", "Run id from benchmarkoor.list_runs")
-	argBenchSuiteHash = required("suite_hash", "string", "Suite hash from benchmarkoor.list_suites or a run's suite_hash")
-	argsBenchQuery    = []operations.Arg{
-		argDatasource,
-		arg("limit", "integer", "Maximum rows; the server defaults to 100, max 10000"),
-		arg("offset", "integer", "Rows to skip"),
-		arg("select", "string", "Comma-separated columns to return"),
-		arg("order", "string", "Comma-separated sort directives, column.asc or column.desc, e.g. timestamp.desc"),
-		arg("filters", "object", "Column filters as {column: \"operator.value\"}, PostgREST style, e.g. {\"tests_failed\": \"gt.0\"} or {\"client\": \"eq.geth\"}; columns are lowercase snake_case and cannot be limit, offset, select or order"),
-	}
-	argBenchClientFilter   = arg("client", "string", "Only rows for this execution client, e.g. geth, reth, nethermind, besu, erigon")
-	argBenchRunFilter      = arg("run_id", "string", "Only rows for this run id")
-	argBenchSuiteFilter    = arg("suite_hash", "string", "Only rows for this suite hash")
-	argBenchTestNameFilter = arg("test_name", "string", "Only rows for this test name")
 )
 
 var operationCatalog = slices.Concat([]catalogOperation{
@@ -148,9 +128,9 @@ var operationCatalog = slices.Concat([]catalogOperation{
 	catalogEntry(operations.TracoorListUniqueValues.Definition, argNetwork, argTracoorArtifact, required("fields", "array", "Field names. beacon_state: node, slot, epoch, state_root, node_version, network, beacon_implementation. beacon_block and beacon_bad_block: the same with block_root instead of state_root. beacon_bad_blob: as beacon_block plus index. execution_block_trace: node, block_hash, block_number, network, node_version, execution_implementation. execution_bad_block: as execution_block_trace plus block_extra_data")),
 	catalogEntry(operations.TracoorDownloadURL.Definition, argNetwork, argTracoorArtifact, required("id", "string", "Capture id from tracoor.list_artifacts")),
 	catalogEntry(operations.TracoorLinkArtifact.Definition, argNetwork, argTracoorArtifact, arg("id", "string", "Capture id from tracoor.list_artifacts; omit to link the listing")),
-	catalogEntry(operations.BlockArchiveListNetworks.Definition, arg("active", "boolean", "true for only networks the archiver is polling, false for only those it is not; omit for all")),
-	catalogEntry(operations.BlockArchiveGetBlockJSON.Definition, required("network", "string", "Network name from block_archive.list_networks"), argArchiveSlot, argArchiveBlockRoot),
-	catalogEntry(operations.BlockArchiveLink.Definition, required("network", "string", "Network name from block_archive.list_networks"), argArchiveSlot, argArchiveBlockRoot),
+	typedEntry(operations.BlockArchiveListNetworks),
+	typedEntry(operations.BlockArchiveGetBlockJSON),
+	typedEntry(operations.BlockArchiveLink),
 	catalogEntry(operations.SpecsGetConstant.Definition, required("name", "string", "Constant name, e.g. SLOTS_PER_EPOCH"), argFork),
 	catalogEntry(operations.SpecsListConstants.Definition, arg("prefix", "string", "Name prefix filter"), argFork),
 	catalogEntry(operations.SpecsGetSpec.Definition, required("topic", "string", "Spec topic, e.g. beacon-chain or fork-choice"), argFork),
@@ -172,29 +152,29 @@ var operationCatalog = slices.Concat([]catalogOperation{
 	catalogEntry(operations.EthNodeNetPeerCount.Definition, argNodeNet, argInstance),
 	catalogEntry(operations.EthNodeBeaconGet.Definition, argNodeNet, argInstance, required("path", "string", "Beacon API path, e.g. /eth/v1/beacon/states/head/validators/0"), arg("params", "object", "Query parameters as {name: value}; each value is sent as a single string")),
 	catalogEntry(operations.EthNodeExecutionRPC.Definition, argNodeNet, argInstance, required("method", "string", "Read-only JSON-RPC method, e.g. eth_getBalance, eth_call, eth_getTransactionReceipt, debug_traceTransaction"), arg("params", "array", "JSON-RPC params in order, e.g. [\"0xabc...\", \"latest\"]")),
-	catalogEntry(operations.CBTListNetworks.Definition),
-	catalogEntry(operations.CBTListModels.Definition, argNetwork),
-	catalogEntry(operations.CBTListExternalModels.Definition, argNetwork, argCBTDatabase),
-	catalogEntry(operations.CBTGetExternalModel.Definition, argNetwork, required("id", "string", "Model id as database.table, e.g. default.canonical_beacon_block")),
-	catalogEntry(operations.CBTGetExternalBounds.Definition, argNetwork, arg("id", "string", "Model id as database.table; omit for every external model")),
-	catalogEntry(operations.CBTListTransformations.Definition, argNetwork, argCBTDatabase, arg("type", "string", "Only this type: scheduled or incremental"), arg("status", "string", "Only this status: success, failed, running or pending")),
-	catalogEntry(operations.CBTGetTransformation.Definition, argNetwork, required("id", "string", "Transformation id as database.table, e.g. mainnet.fct_block")),
-	catalogEntry(operations.CBTGetTransformationCoverage.Definition, argNetwork, arg("id", "string", "Transformation id as database.table; omit for every transformation"), arg("database", "string", "Only transformations in this database; ignored when id is set")),
-	catalogEntry(operations.CBTDebugCoverage.Definition, argNetwork, required("id", "string", "Transformation id as database.table"), required("position", "integer", "Position in the model's interval unit: unix seconds for slot-based models, block number for block-based ones")),
-	catalogEntry(operations.CBTGetScheduledRuns.Definition, argNetwork, arg("id", "string", "Transformation id as database.table; omit for every scheduled transformation"), arg("database", "string", "Only transformations in this database; ignored when id is set")),
-	catalogEntry(operations.CBTGetIntervalTypes.Definition, argNetwork),
-	catalogEntry(operations.CBTLinkModel.Definition, argNetwork, required("id", "string", "Model id as database.table")),
-	catalogEntry(operations.BenchmarkoorGetIndex.Definition, argDatasource),
-	catalogEntry(operations.BenchmarkoorListRuns.Definition, slices.Concat(argsBenchQuery, []operations.Arg{argBenchRunFilter, argBenchClientFilter, arg("status", "string", "Only runs with this status: running, completed, failed, container_died, cancelled or timeout"), argBenchSuiteFilter})...),
-	catalogEntry(operations.BenchmarkoorGetRun.Definition, argDatasource, argBenchRunID),
-	catalogEntry(operations.BenchmarkoorListLiveRuns.Definition, argDatasource),
-	catalogEntry(operations.BenchmarkoorListSuites.Definition, slices.Concat(argsBenchQuery, []operations.Arg{argBenchSuiteFilter})...),
-	catalogEntry(operations.BenchmarkoorGetSuiteStats.Definition, argDatasource, argBenchSuiteHash, arg("max_runs_per_client", "integer", "Only each client's most recent N runs; omit or 0 for all")),
-	catalogEntry(operations.BenchmarkoorQueryTestStats.Definition, slices.Concat(argsBenchQuery, []operations.Arg{argBenchRunFilter, argBenchClientFilter, argBenchTestNameFilter, argBenchSuiteFilter})...),
-	catalogEntry(operations.BenchmarkoorQueryBlockLogs.Definition, slices.Concat(argsBenchQuery, []operations.Arg{argBenchRunFilter, argBenchClientFilter, argBenchTestNameFilter, argBenchSuiteFilter})...),
-	catalogEntry(operations.BenchmarkoorGetFile.Definition, argDatasource, required("path", "string", "Storage path relative to a discovery path, e.g. <discovery_path>/runs/<run_id>/result.json; must not contain ..")),
-	catalogEntry(operations.BenchmarkoorLinkRun.Definition, argDatasource, argBenchRunID),
-	catalogEntry(operations.BenchmarkoorLinkSuite.Definition, argDatasource, argBenchSuiteHash),
+	typedEntry(operations.CBTListNetworks),
+	typedEntry(operations.CBTListModels),
+	typedEntry(operations.CBTListExternalModels),
+	typedEntry(operations.CBTGetExternalModel),
+	typedEntry(operations.CBTGetExternalBounds),
+	typedEntry(operations.CBTListTransformations),
+	typedEntry(operations.CBTGetTransformation),
+	typedEntry(operations.CBTGetTransformationCoverage),
+	typedEntry(operations.CBTDebugCoverage),
+	typedEntry(operations.CBTGetScheduledRuns),
+	typedEntry(operations.CBTGetIntervalTypes),
+	typedEntry(operations.CBTLinkModel),
+	typedEntry(operations.BenchmarkoorGetIndex),
+	typedEntry(operations.BenchmarkoorListRuns),
+	typedEntry(operations.BenchmarkoorGetRun),
+	typedEntry(operations.BenchmarkoorListLiveRuns),
+	typedEntry(operations.BenchmarkoorListSuites),
+	typedEntry(operations.BenchmarkoorGetSuiteStats),
+	typedEntry(operations.BenchmarkoorQueryTestStats),
+	typedEntry(operations.BenchmarkoorQueryBlockLogs),
+	typedEntry(operations.BenchmarkoorGetFile),
+	typedEntry(operations.BenchmarkoorLinkRun),
+	typedEntry(operations.BenchmarkoorLinkSuite),
 	catalogEntry(operations.WorkflowsList.Definition),
 	catalogEntry(operations.WorkflowsRunStatus.Definition, argWorkflow, required("run_id", "integer", "Run id from workflows.dispatch")),
 	catalogEntry(operations.WorkflowsDispatch.Definition, argWorkflow, arg("inputs", "object", "Workflow inputs as listed by workflows.list")),
