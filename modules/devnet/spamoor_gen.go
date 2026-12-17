@@ -488,7 +488,7 @@ type SpamoorAuditLogEntry struct {
 }
 
 type SpamoorAuditLogResponse struct {
-	Logs       []SpamoorAuditLogEntry `json:"logs,omitempty"`
+	Logs       []SpamoorAuditLogEntry `json:"logs,omitzero"`
 	Page       *int64                 `json:"page,omitempty"`
 	PageSize   *int64                 `json:"page_size,omitempty"`
 	TotalCount *int64                 `json:"total_count,omitempty"`
@@ -508,11 +508,11 @@ type SpamoorGetAuditLogsArgs struct {
 }
 
 type SpamoorAuditLogStatsResponse struct {
-	LogsByActionType map[string]int64       `json:"logs_by_action_type,omitempty"`
-	LogsByEntityType map[string]int64       `json:"logs_by_entity_type,omitempty"`
-	LogsByUser       map[string]int64       `json:"logs_by_user,omitempty"`
-	RecentActivity   []SpamoorAuditLogEntry `json:"recent_activity,omitempty"`
-	TimeRange        map[string]string      `json:"time_range,omitempty"`
+	LogsByActionType map[string]int64       `json:"logs_by_action_type,omitzero"`
+	LogsByEntityType map[string]int64       `json:"logs_by_entity_type,omitzero"`
+	LogsByUser       map[string]int64       `json:"logs_by_user,omitzero"`
+	RecentActivity   []SpamoorAuditLogEntry `json:"recent_activity,omitzero"`
+	TimeRange        map[string]string      `json:"time_range,omitzero"`
 	TotalLogs        *int64                 `json:"total_logs,omitempty"`
 }
 
@@ -536,7 +536,7 @@ type SpamoorUpdateClientGroupArgs struct {
 	Network string   `json:"network" required:"true" description:"Devnet that runs spamoor; network.list with devnets_only lists devnets"`
 	Index   int64    `json:"index" required:"true" description:"Client index"`
 	Group   *string  `json:"group,omitempty" description:"Single group for backward compatibility"`
-	Groups  []string `json:"groups,omitempty" description:"Multiple groups"`
+	Groups  []string `json:"groups,omitzero" description:"Multiple groups"`
 }
 
 type SpamoorUpdateClientNameArgs struct {
@@ -555,7 +555,7 @@ type SpamoorClientEntry struct {
 	BlockHeight  *int64   `json:"block_height,omitempty"`
 	Enabled      *bool    `json:"enabled,omitempty"`
 	Group        *string  `json:"group,omitempty"`
-	Groups       []string `json:"groups,omitempty"`
+	Groups       []string `json:"groups,omitzero"`
 	Index        *int64   `json:"index,omitempty"`
 	Name         *string  `json:"name,omitempty"`
 	NameOverride *string  `json:"name_override,omitempty"`
@@ -590,7 +590,7 @@ type SpamoorGraphsDataPoint struct {
 	Rebroadcasts *int64                             `json:"rebroadcasts,omitempty"`
 	ReorgedTxs   *int64                             `json:"reorgedTxs,omitempty"`
 	Reorgs       *int64                             `json:"reorgs,omitempty"`
-	Spammers     map[string]SpamoorSpammerBlockData `json:"spammers,omitempty"`
+	Spammers     map[string]SpamoorSpammerBlockData `json:"spammers,omitzero"`
 	StartBlock   *int64                             `json:"startBlock,omitempty"`
 	TotalGas     *int64                             `json:"totalGas,omitempty"`
 	Ts           *string                            `json:"ts,omitempty"`
@@ -628,10 +628,10 @@ type SpamoorTotalMetricsData struct {
 }
 
 type SpamoorGraphsDashboardResponse struct {
-	Data     []SpamoorGraphsDataPoint    `json:"data,omitempty"`
+	Data     []SpamoorGraphsDataPoint    `json:"data,omitzero"`
 	Others   *SpamoorOthersMetricsData   `json:"others,omitempty"`
 	Range    *SpamoorTimeRange           `json:"range,omitempty"`
-	Spammers []SpamoorSpammerMetricsData `json:"spammers,omitempty"`
+	Spammers []SpamoorSpammerMetricsData `json:"spammers,omitzero"`
 	Totals   *SpamoorTotalMetricsData    `json:"totals,omitempty"`
 }
 
@@ -649,7 +649,7 @@ type SpamoorSpammerTimeSeriesPoint struct {
 }
 
 type SpamoorSpammerTimeSeriesResponse struct {
-	DataPoints  []SpamoorSpammerTimeSeriesPoint `json:"dataPoints,omitempty"`
+	DataPoints  []SpamoorSpammerTimeSeriesPoint `json:"dataPoints,omitzero"`
 	SpammerID   *int64                          `json:"spammerId,omitempty"`
 	SpammerName *string                         `json:"spammerName,omitempty"`
 	TimeRange   *SpamoorTimeRange               `json:"timeRange,omitempty"`
@@ -695,7 +695,7 @@ type SpamoorPluginEntry struct {
 	MetadataName       *string  `json:"metadata_name,omitempty"`
 	Name               *string  `json:"name,omitempty"`
 	RunningCount       *int64   `json:"running_count,omitempty"`
-	Scenarios          []string `json:"scenarios,omitempty"`
+	Scenarios          []string `json:"scenarios,omitzero"`
 	SourcePath         *string  `json:"source_path,omitempty"`
 	SourceType         *string  `json:"source_type,omitempty"`
 	UpdatedAt          *int64   `json:"updated_at,omitempty"`
@@ -717,7 +717,7 @@ type SpamoorDeletePluginArgs struct {
 
 type SpamoorRegisterPluginResponse struct {
 	Name      *string  `json:"name,omitempty"`
-	Scenarios []string `json:"scenarios,omitempty"`
+	Scenarios []string `json:"scenarios,omitzero"`
 }
 
 type SpamoorReloadPluginArgs struct {
@@ -748,10 +748,10 @@ type SpamoorScenarioEntry struct {
 }
 
 type SpamoorScenarioCategory struct {
-	Children    []SpamoorScenarioCategory `json:"children,omitempty"`
+	Children    []SpamoorScenarioCategory `json:"children,omitzero"`
 	Description *string                   `json:"description,omitempty"`
 	Name        *string                   `json:"name,omitempty"`
-	Scenarios   []SpamoorScenarioEntry    `json:"scenarios,omitempty"`
+	Scenarios   []SpamoorScenarioEntry    `json:"scenarios,omitzero"`
 }
 
 type SpamoorGetScenariosArgs struct {
@@ -802,7 +802,7 @@ type SpamoorUpdateSpammerGroupArgs struct {
 type SpamoorReorderGroupMembersArgs struct {
 	Network string  `json:"network" required:"true" description:"Devnet that runs spamoor; network.list with devnets_only lists devnets"`
 	ID      int64   `json:"id" required:"true" description:"Group ID"`
-	Order   []int64 `json:"order,omitempty"`
+	Order   []int64 `json:"order,omitzero"`
 }
 
 type SpamoorSpammerLibraryEntry struct {
@@ -810,15 +810,15 @@ type SpamoorSpammerLibraryEntry struct {
 	File         *string  `json:"file,omitempty"`
 	MinVersion   *string  `json:"min_version,omitempty"`
 	Name         *string  `json:"name,omitempty"`
-	Scenarios    []string `json:"scenarios,omitempty"`
+	Scenarios    []string `json:"scenarios,omitzero"`
 	SpammerCount *int64   `json:"spammer_count,omitempty"`
-	Tags         []string `json:"tags,omitempty"`
+	Tags         []string `json:"tags,omitzero"`
 }
 
 type SpamoorSpammerLibraryIndex struct {
 	BaseURL   *string                      `json:"base_url,omitempty"`
 	CachedAt  *string                      `json:"cached_at,omitempty"`
-	Configs   []SpamoorSpammerLibraryEntry `json:"configs,omitempty"`
+	Configs   []SpamoorSpammerLibraryEntry `json:"configs,omitzero"`
 	Generated *string                      `json:"generated,omitempty"`
 }
 
@@ -865,7 +865,7 @@ type SpamoorRemoveSpammerGroupArgs struct {
 }
 
 type SpamoorLogEntry struct {
-	Fields  map[string]string `json:"fields,omitempty"`
+	Fields  map[string]string `json:"fields,omitzero"`
 	Level   *string           `json:"level,omitempty"`
 	Message *string           `json:"message,omitempty"`
 	Time    *string           `json:"time,omitempty"`
@@ -925,7 +925,7 @@ type SpamoorGetSpammerListArgs struct {
 
 type SpamoorExportSpammersArgs struct {
 	Network    string  `json:"network" required:"true" description:"Devnet that runs spamoor; network.list with devnets_only lists devnets"`
-	SpammerIDs []int64 `json:"spammer_ids,omitempty" description:"If empty, exports all spammers"`
+	SpammerIDs []int64 `json:"spammer_ids,omitzero" description:"If empty, exports all spammers"`
 }
 
 type SpamoorImportedSpammerInfo struct {
@@ -938,27 +938,27 @@ type SpamoorImportedSpammerInfo struct {
 
 type SpamoorSpammerValidationInfo struct {
 	Description *string  `json:"description,omitempty"`
-	Issues      []string `json:"issues,omitempty"`
+	Issues      []string `json:"issues,omitzero"`
 	Name        *string  `json:"name,omitempty"`
 	Scenario    *string  `json:"scenario,omitempty"`
 	Valid       *bool    `json:"valid,omitempty"`
 }
 
 type SpamoorImportValidationResult struct {
-	Duplicates       []string                       `json:"duplicates,omitempty"`
-	InvalidScenarios []string                       `json:"invalid_scenarios,omitempty"`
-	Spammers         []SpamoorSpammerValidationInfo `json:"spammers,omitempty"`
+	Duplicates       []string                       `json:"duplicates,omitzero"`
+	InvalidScenarios []string                       `json:"invalid_scenarios,omitzero"`
+	Spammers         []SpamoorSpammerValidationInfo `json:"spammers,omitzero"`
 	TotalSpammers    *int64                         `json:"total_spammers,omitempty"`
 	ValidSpammers    *int64                         `json:"valid_spammers,omitempty"`
 }
 
 type SpamoorImportResult struct {
-	Errors        []string                       `json:"errors,omitempty"`
-	Imported      []SpamoorImportedSpammerInfo   `json:"imported,omitempty"`
+	Errors        []string                       `json:"errors,omitzero"`
+	Imported      []SpamoorImportedSpammerInfo   `json:"imported,omitzero"`
 	ImportedCount *int64                         `json:"imported_count,omitempty"`
 	Message       *string                        `json:"message,omitempty"`
 	Validation    *SpamoorImportValidationResult `json:"validation,omitempty"`
-	Warnings      []string                       `json:"warnings,omitempty"`
+	Warnings      []string                       `json:"warnings,omitzero"`
 }
 
 type SpamoorImportSpammersArgs struct {

@@ -121,13 +121,13 @@ func TestEveryGeneratedOperationKeepsItsRecordedAnswer(t *testing.T) {
 				return
 			}
 
-			assert.JSONEq(t, string(withoutEmpty(t, rec.Body)), string(withoutEmpty(t, result)),
+			assert.JSONEq(t, string(withoutNulls(t, rec.Body)), string(withoutNulls(t, result)),
 				"every field %s answered survives in the result", op.Service.Name)
 		})
 	}
 }
 
-func withoutEmpty(t *testing.T, data []byte) []byte {
+func withoutNulls(t *testing.T, data []byte) []byte {
 	t.Helper()
 
 	decoder := json.NewDecoder(bytes.NewReader(data))
@@ -136,33 +136,25 @@ func withoutEmpty(t *testing.T, data []byte) []byte {
 	var value any
 	require.NoError(t, decoder.Decode(&value))
 
-	encoded, err := json.Marshal(pruneEmpty(value))
+	encoded, err := json.Marshal(pruneNulls(value))
 	require.NoError(t, err)
 
 	return encoded
 }
 
-func pruneEmpty(value any) any {
+func pruneNulls(value any) any {
 	switch v := value.(type) {
 	case map[string]any:
 		for key, item := range v {
-			if item = pruneEmpty(item); item == nil {
+			if item == nil {
 				delete(v, key)
 			} else {
-				v[key] = item
+				v[key] = pruneNulls(item)
 			}
-		}
-
-		if len(v) == 0 {
-			return nil
 		}
 	case []any:
 		for i, item := range v {
-			v[i] = pruneEmpty(item)
-		}
-
-		if len(v) == 0 {
-			return nil
+			v[i] = pruneNulls(item)
 		}
 	}
 
