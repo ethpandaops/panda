@@ -299,7 +299,14 @@ func checkDocumentedCommand(line string, reference bool) error {
 		})
 	}
 
-	flags.BoolP("help", "h", false, "")
+	if flags.Lookup("help") == nil {
+		shorthand := "h"
+		if flags.ShorthandLookup("h") != nil {
+			shorthand = ""
+		}
+
+		flags.BoolP("help", shorthand, false, "")
+	}
 
 	if err := flags.Parse(rest); err != nil {
 		return err
