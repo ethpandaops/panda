@@ -16,7 +16,10 @@ import (
 	"github.com/ethpandaops/panda/pkg/server"
 )
 
-var port int
+var (
+	host string
+	port int
+)
 
 var serveCmd = &cobra.Command{
 	Use:   "serve",
@@ -28,6 +31,7 @@ var serveCmd = &cobra.Command{
 func init() {
 	rootCmd.AddCommand(serveCmd)
 
+	serveCmd.Flags().StringVar(&host, "host", "", "Address to listen on. Overrides config.")
 	serveCmd.Flags().IntVarP(&port, "port", "p", 0, "Port number. Overrides config.")
 }
 
@@ -44,6 +48,10 @@ func runServe(_ *cobra.Command, _ []string) error {
 
 	if ignored := cfg.IgnoredKeys(); len(ignored) > 0 {
 		log.WithField("keys", strings.Join(ignored, ", ")).Warn("Ignoring config keys that panda-server does not use; remove them from your config")
+	}
+
+	if host != "" {
+		cfg.Server.Host = host
 	}
 
 	if port != 0 {

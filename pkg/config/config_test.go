@@ -163,6 +163,31 @@ proxies:
 	require.Error(t, err)
 }
 
+func TestLoadBindsServerToLoopbackUnlessHostIsSet(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name   string
+		server string
+		want   string
+	}{
+		{name: "no host", server: `base_url: "http://localhost:2480"`, want: "127.0.0.1"},
+		{name: "explicit host", server: `host: "0.0.0.0"`, want: "0.0.0.0"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			cfg, err := Load(writeConfig(t, "server:\n  "+tt.server+"\n"))
+			require.NoError(t, err)
+
+			assert.Equal(t, tt.want, cfg.Server.Host)
+			assert.Equal(t, 2480, cfg.Server.Port)
+		})
+	}
+}
+
 func TestLoadLocalProxyDefaults(t *testing.T) {
 	t.Parallel()
 
