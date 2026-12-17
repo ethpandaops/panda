@@ -87,8 +87,9 @@ var devnetTokenCmd = &cobra.Command{
 	Short: "Print your short-lived devnet token, to call the devnet's APIs directly",
 	Long: `Print a bearer token the devnet's authenticatoor minted for you, to call any
 service it protects (upgradoor, spamoor, assertoor and other devnet tooling)
-directly, as Authorization: Bearer <token>. It works on that devnet only,
-expires after about 30 minutes, and unlocks what the devnet's grants give you.
+directly, as Authorization: Bearer <token>. It works on that devnet only, is
+short-lived (the devnet sets how long; -o json shows when it expires), and
+unlocks what the devnet's grants give you.
 
 Text output is the token alone, so it can be captured; errors go to stderr.
 -o json adds the network, the user it was minted for and its expiry.
@@ -101,7 +102,7 @@ Examples:
   curl -H "Authorization: Bearer $TOKEN" https://upgradoor.glamsterdam-devnet-8.ethpandaops.io/api/v1/rollouts
   panda devnets token glamsterdam-devnet-8 -o json`,
 	Args:              cobra.ExactArgs(1),
-	ValidArgsFunction: noCompletions,
+	ValidArgsFunction: completeOperationNetworkNames("devnet.list_networks"),
 	RunE:              runDevnetToken,
 }
 
