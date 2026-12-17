@@ -42,6 +42,10 @@ func fits(data json.RawMessage, t reflect.Type, where string) error {
 		t = t.Elem()
 	}
 
+	if t == reflect.TypeFor[json.RawMessage]() {
+		return nil
+	}
+
 	if bytes.Equal(bytes.TrimSpace(data), []byte("null")) {
 		return fmt.Errorf("%s is null", where)
 	}

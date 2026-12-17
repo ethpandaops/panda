@@ -133,6 +133,36 @@ func TestForkyOperationsDecodeRecordedForkyAnswers(t *testing.T) {
 	assert.JSONEq(t, `"0xfd0990486082bc1f3c7c3b15ab152b1bfd29410ac5059308bf18423cc376135f"`, string(node.ExtraData["state_root"]), "client-specific values pass through")
 }
 
+func TestForkyFramesKeepTheNullsClientsSendInExtraData(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		client, frameID, recording string
+		nodes                      int
+		nullKeys                   []string
+	}{
+		{"lighthouse", "4b0974ff-6eec-41af-ad4f-233509e54cf6", "forky_frame_hoodi_lighthouse.json", 166, []string{"best_child", "best_descendant"}},
+		{"lodestar", "53d4152d-48b9-41f7-b99c-2305f4c8e313", "forky_frame_hoodi_lodestar.json", 244, []string{"gas_limit"}},
+	} {
+		t.Run(tc.client, func(t *testing.T) {
+			t.Parallel()
+
+			forky, _ := recordedUpstream(t, map[string]recordedAnswer{"GET /api/v1/frames/" + tc.frameID: {recording: tc.recording}})
+			svc := newForkyOperationService(forky.Client(), forky.URL)
+
+			frame := executeTyped[operations.ForkyFrame](t, svc, operations.ForkyGetFrame.ID, map[string]any{"network": "testnet", "frame_id": tc.frameID})
+			assert.Equal(t, tc.client, frame.Metadata.ConsensusClient)
+			require.Len(t, frame.Data.ForkChoiceNodes, tc.nodes)
+
+			for _, key := range tc.nullKeys {
+				value, present := frame.Data.ForkChoiceNodes[0].ExtraData[key]
+				assert.True(t, present, key)
+				assert.JSONEq(t, "null", string(value), key)
+			}
+		})
+	}
+}
+
 func TestForkyOperationsRefuseAnswersMissingAFieldTheSpecRequires(t *testing.T) {
 	t.Parallel()
 
