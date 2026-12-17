@@ -92,13 +92,20 @@ The executor relays the request and decodes the answer into `R`. An answer that
 is not JSON, is `null`, lacks a required field or shares no field with `R`
 fails with 502 instead of passing through. For a trigger, that error says the
 service accepted the request, so nobody repeats an action that already ran.
+`R` holds only the fields the pinned spec describes: a field a service sends
+that its spec lacks, such as one a newer version added, is dropped, where the
+untyped relay showed it. Update the spec to show it.
+
+An operation whose spec declares no JSON success response, such as one that
+answers text or nothing, becomes an `Operation[A, operations.Media]`: its
+arguments are typed and it passes the service's answer through unchanged.
 
 Its effect comes from `services.yaml`, not from the HTTP method, but a POST,
 PUT or DELETE cannot be declared a read. Its grant must be the service's own
-feature. When an operation's Go name collides with a schema type or another
-operation, the generator fails and asks for a `name`. A typed operation needs a
-JSON success response; every other operation keeps its untyped binding, which
-returns what the service answered.
+feature. When a Go name collides, such as an operation with a schema type or two
+types in one response, the generator fails and asks for a `name`. An operation not listed
+under `typed` keeps its untyped binding, which returns what the service
+answered.
 
 ## Updating a spec
 

@@ -88,7 +88,9 @@ func (u *parityUpstream) RoundTrip(req *http.Request) (*http.Response, error) {
 	case strings.HasPrefix(req.URL.Path, "/devnet/token/"):
 		payload = `{"token":"eyJ.parity.jwt","user":"alice@example.com","expires_at":"2099-01-01T00:00:00Z"}`
 	case strings.HasPrefix(req.URL.Path, "/api/v1/validator/"):
-		payload = `{"status":"OK","data":{"validatorindex":1,"pubkey":"0x` + strings.Repeat("ab", 48) + `","status":"active_ongoing","balance":32000000000,"effectivebalance":32000000000,"exitepoch":18446744073709551615}}`
+		payload = `{"status":"OK","data":{"validatorindex":1,"pubkey":"0x` + strings.Repeat("ab", 48) + `","name":"","status":"active_ongoing","isonline":true,"slashed":false,` +
+			`"balance":32000000000,"effectivebalance":32000000000,"activationeligibilityepoch":0,"activationepoch":0,` +
+			`"exitepoch":18446744073709551615,"withdrawableepoch":18446744073709551615,"withdrawalcredentials":"0x01"}}`
 	case strings.HasSuffix(req.URL.Path, "/api/spammers"):
 		payload = `[{"id":1,"name":"parity","scenario":"eoatx","status":1,"created_at":"2026-01-01T00:00:00Z","is_group":false,"group_id":0}]`
 	}

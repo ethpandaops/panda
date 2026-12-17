@@ -4,9 +4,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"os"
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -146,14 +146,16 @@ type cancelResult struct {
 func TestATypedTriggerThatRanSaysSoWhenItsAnswerDoesNotFit(t *testing.T) {
 	t.Parallel()
 
-	op := &operations.Operation[cancelArgs, cancelResult]{Definition: operations.Definition{
+	trigger := &operations.Operation[cancelArgs, cancelResult]{Definition: operations.Definition{
 		ID: "svc.cancel_run", Summary: "Cancel a run", Effect: operations.Trigger, Needs: operations.NeedsFeature("svc"),
 	}}
-	spec := serviceapi.Operation{ID: op.ID, Method: http.MethodPost, Path: "/api/runs/{run_id}/cancel", Params: []serviceapi.Param{
+	read := &operations.Operation[cancelArgs, cancelResult]{Definition: trigger.Definition}
+	read.Effect = operations.Read
+	spec := serviceapi.Operation{ID: trigger.ID, Method: http.MethodPost, Path: "/api/runs/{run_id}/cancel", Params: []serviceapi.Param{
 		{Name: "run_id", Wire: "run_id", In: serviceapi.InPath, Type: "string", Required: true},
 	}}
 
-	run := func(answer string) (*operations.Error, int) {
+	run := func(op *operations.Operation[cancelArgs, cancelResult], answer string) (*operations.Error, int) {
 		sent := 0
 		binding := typed(op).bind(serviceapi.Service{Name: "svc"}, spec, func(context.Context, string, string, serviceapi.Request) (operations.Media, error) {
 			sent++
@@ -174,12 +176,48 @@ func TestATypedTriggerThatRanSaysSoWhenItsAnswerDoesNotFit(t *testing.T) {
 		return failed, sent
 	}
 
-	failed, sent := run(`{"status":"cancelled"}`)
+	failed, sent := run(trigger, `{"status":"cancelled"}`)
 	require.NotNil(t, failed, "an answer without the required run_id does not fit")
 	assert.Equal(t, http.StatusBadGateway, failed.Status)
 	assert.Equal(t, 1, sent)
-	assert.True(t, strings.HasPrefix(failed.Error(), "svc.cancel_run ran: "), "the error says the request was sent and accepted")
 
-	failed, _ = run(`{"run_id":"7","status":"cancelled"}`)
+	asRead, _ := run(read, `{"status":"cancelled"}`)
+	require.NotNil(t, asRead)
+	assert.Contains(t, failed.Error(), asRead.Error(), "the trigger's error carries the reason a read gives")
+	assert.NotEqual(t, asRead.Error(), failed.Error(), "and adds that the request was sent and accepted")
+
+	failed, _ = run(trigger, `{"run_id":"7","status":"cancelled"}`)
 	assert.Nil(t, failed)
+}
+
+func TestATypedOperationWithoutAJSONResultPassesTheAnswerThrough(t *testing.T) {
+	t.Parallel()
+
+	op := &operations.Operation[cancelArgs, operations.Media]{Definition: operations.Definition{
+		ID: "svc.cancel_run", Summary: "Cancel a run", Effect: operations.Trigger, Needs: operations.NeedsFeature("svc"),
+	}}
+	spec := serviceapi.Operation{ID: op.ID, Method: http.MethodPost, Path: "/api/runs/{run_id}/cancel", Params: []serviceapi.Param{
+		{Name: "run_id", Wire: "run_id", In: serviceapi.InPath, Type: "string", Required: true},
+	}}
+
+	var sent serviceapi.Request
+
+	binding := typed(op).bind(serviceapi.Service{Name: "svc"}, spec, func(_ context.Context, _, _ string, req serviceapi.Request) (operations.Media, error) {
+		sent = req
+
+		return operations.Media{Status: http.StatusAccepted, ContentType: "text/plain", Body: bytes.NewReader([]byte("cancelling"))}, nil
+	})
+
+	registry, err := operations.NewRegistry([]operations.Definition{op.Definition}, []operations.Binding{binding})
+	require.NoError(t, err)
+
+	media, err := registry.Execute(context.Background(), op.ID, operations.Body(`{"args":{"network":"devnet-a","run_id":"7"}}`))
+	require.NoError(t, err)
+
+	body, err := io.ReadAll(media.Body)
+	require.NoError(t, err)
+	assert.Equal(t, http.StatusAccepted, media.Status)
+	assert.Equal(t, "text/plain", media.ContentType)
+	assert.Equal(t, "cancelling", string(body))
+	assert.Equal(t, "/api/runs/7/cancel", sent.Path)
 }

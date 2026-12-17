@@ -86,6 +86,13 @@ func TestBindValidatesArgumentsBeforeTheExecutorRuns(t *testing.T) {
 		}
 	}
 
+	_, err := registry.Execute(context.Background(), lookup.ID, operations.Body(`{"args":{"network":"hoodi","index":"1","limit":5}}`))
+	for _, arg := range lookup.Args() {
+		if err == nil || !strings.Contains(err.Error(), arg.Name) {
+			t.Errorf("refusing an unknown argument = %v, want it to name the argument %s", err, arg.Name)
+		}
+	}
+
 	media, err := registry.Execute(context.Background(), lookup.ID, operations.Body(`{"args":{"network":"hoodi","index":"7","order":"desc","slot":18446744073709551615}}`))
 	if err != nil {
 		t.Fatal(err)
@@ -93,6 +100,44 @@ func TestBindValidatesArgumentsBeforeTheExecutorRuns(t *testing.T) {
 
 	if got := readAll(t, media); got != `{"text":"hoodi/7/desc"}` {
 		t.Fatalf("valid arguments ran the executor with %s", got)
+	}
+}
+
+type requiredSlotArgs struct {
+	Slot uint64 `json:"slot" required:"true"`
+}
+
+func TestBindRefusesNullForARequiredArgumentOfAnyType(t *testing.T) {
+	t.Parallel()
+
+	ran := false
+	op := &operations.Operation[requiredSlotArgs, greeting]{Definition: operations.Definition{ID: "test.slot", Summary: "Slot", Effect: operations.Read}}
+	binding := operations.Bind(op, func(context.Context, requiredSlotArgs) (greeting, error) {
+		ran = true
+
+		return greeting{}, nil
+	})
+
+	registry, err := operations.NewRegistry([]operations.Definition{op.Definition}, []operations.Binding{binding})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, body := range []string{`{"args":{"slot":null}}`, `{"args":{}}`} {
+		_, err := registry.Execute(context.Background(), op.ID, operations.Body(body))
+
+		var failed *operations.Error
+		if !errors.As(err, &failed) || failed.Status != http.StatusBadRequest {
+			t.Errorf("%s = %v, want a 400", body, err)
+		}
+	}
+
+	if ran {
+		t.Fatal("the executor ran without its required slot")
+	}
+
+	if _, err := registry.Execute(context.Background(), op.ID, operations.Body(`{"args":{"slot":0}}`)); err != nil || !ran {
+		t.Fatalf("slot 0 = %v, want it to run", err)
 	}
 }
 
@@ -134,6 +179,18 @@ type urlArgs struct {
 
 type queryArgs struct {
 	Query string `json:"query"`
+}
+
+type apiPathArgs struct {
+	APIPath string `json:"api_path"`
+}
+
+type camelURLArgs struct {
+	CallbackURL string `json:"callbackUrl"`
+}
+
+type formatArgs struct {
+	Format string `json:"format"`
 }
 
 type nestedSQLArgs struct {
@@ -188,6 +245,15 @@ func TestTypedOperationsCannotPassFreeFormArgumentsThrough(t *testing.T) {
 		},
 		"query": func() (operations.Definition, operations.Binding) {
 			return bindingReturning[queryArgs, greeting]("test.query")
+		},
+		"api_path": func() (operations.Definition, operations.Binding) {
+			return bindingReturning[apiPathArgs, greeting]("test.api_path")
+		},
+		"callbackUrl": func() (operations.Definition, operations.Binding) {
+			return bindingReturning[camelURLArgs, greeting]("test.callback")
+		},
+		"format": func() (operations.Definition, operations.Binding) {
+			return bindingReturning[formatArgs, greeting]("test.format")
 		},
 		"sql in a nested struct": func() (operations.Definition, operations.Binding) {
 			return bindingReturning[nestedSQLArgs, greeting]("test.nested")

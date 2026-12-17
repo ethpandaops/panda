@@ -1,11 +1,13 @@
 package server
 
 import (
+	"context"
 	"encoding/csv"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
+	"runtime"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -14,6 +16,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ethpandaops/panda/pkg/hosted"
 	"github.com/ethpandaops/panda/pkg/operations"
 )
 
@@ -120,57 +123,28 @@ func TestAgentResultKeepsTheWholeError(t *testing.T) {
 	res, status = agentResult("clickhouse.query", false, operations.Media{}, operations.NewError(http.StatusBadRequest, long))
 	assert.Equal(t, http.StatusBadRequest, status)
 
-	text := resultTexts(t, res)[0]
-	assert.LessOrEqual(t, len(text), agentResultLimit+100)
-	assert.True(t, strings.HasPrefix(text, "Code: 62. DB::Exception"), "the error starts with its first line, not with the JSON envelope")
-	assert.Contains(t, text, fmt.Sprintf("[the error is %d bytes;", len(strings.TrimSpace(long))))
+	shown, _, found := strings.Cut(resultTexts(t, res)[0], "\n\n[")
+	require.True(t, found)
+	assert.LessOrEqual(t, len(shown), agentResultLimit)
+	assert.True(t, strings.HasPrefix(long, shown), "the error is its own first lines, not the JSON envelope")
+	assert.True(t, strings.HasSuffix(shown, "\n"), "the error is cut after a whole line")
 
 	res, status = agentResult("x.read", false, operations.Media{}, errors.New("connection refused"))
 	assert.Equal(t, http.StatusInternalServerError, status)
 	assert.Equal(t, []string{"connection refused"}, resultTexts(t, res))
 }
 
-func TestAgentResultPagesTheLargestMemberOfAnObject(t *testing.T) {
+func TestAgentResultPagesTheLargestMemberOfAStringInAnObject(t *testing.T) {
 	t.Parallel()
-
-	items := make([]string, 100)
-	for i := range items {
-		items[i] = fmt.Sprintf(`{"slot":%d,"root":"%s"}`, i, strings.Repeat("ab", 495))
-	}
-
-	envelope := `{"kind": "list", "data": [` + strings.Join(items, ", ") + `], "meta": {"total": 100}}`
-
-	res, status := agentResult("x.read", false, mediaOf("application/json", envelope), nil)
-	require.False(t, res.IsError)
-	assert.Equal(t, http.StatusOK, status)
-
-	texts := resultTexts(t, res)
-	require.Len(t, texts, 2)
-	assert.LessOrEqual(t, len(texts[0]), agentResultLimit)
-
-	var paged struct {
-		Kind string            `json:"kind"`
-		Data []json.RawMessage `json:"data"`
-		Meta map[string]int    `json:"meta"`
-	}
-	require.NoError(t, json.Unmarshal([]byte(texts[0]), &paged))
-	assert.Equal(t, "list", paged.Kind)
-	assert.Equal(t, map[string]int{"total": 100}, paged.Meta)
-	require.NotEmpty(t, paged.Data)
-	assert.Less(t, len(paged.Data), 100)
-
-	for i, item := range paged.Data {
-		assert.JSONEq(t, items[i], string(item))
-	}
 
 	content := strings.Repeat("The beacon chain spec says this line.\n", 3000)
 	spec, err := json.Marshal(map[string]any{"kind": "object", "data": map[string]any{"fork": "phase0", "topic": "beacon-chain", "content": content}})
 	require.NoError(t, err)
 
-	res, _ = agentResult("specs.get_spec", false, mediaOf("application/json", string(spec)), nil)
+	res, _ := agentResult("specs.get_spec", false, mediaOf("application/json", string(spec)), nil)
 	require.False(t, res.IsError)
 
-	texts = resultTexts(t, res)
+	texts := resultTexts(t, res)
 	require.Len(t, texts, 2)
 	assert.LessOrEqual(t, len(texts[0]), agentResultLimit)
 
@@ -185,6 +159,65 @@ func TestAgentResultPagesTheLargestMemberOfAnObject(t *testing.T) {
 	assert.NotEmpty(t, doc.Data.Content)
 	assert.True(t, strings.HasPrefix(content, doc.Data.Content))
 	assert.True(t, strings.HasSuffix(doc.Data.Content, "\n"), "the content ends on a whole line")
+
+	for _, text := range []string{content, strings.TrimSuffix(content, "\n")} {
+		encoded, err := json.Marshal(text)
+		require.NoError(t, err)
+
+		p, ok := firstPage("application/json", encoded, agentResultLimit)
+		require.True(t, ok)
+		assert.Equal(t, 3000, p.total, "a trailing line break ends the last line; it does not start another")
+	}
+}
+
+func TestAgentResultNeverReturnsAPageOverTheLimit(t *testing.T) {
+	t.Parallel()
+
+	items := make([]string, 50)
+	for i := range items {
+		items[i] = fmt.Sprintf(`{"slot":%d,"root":"%s"}`, i, strings.Repeat("ab", 400))
+	}
+
+	growing := `{"` + strings.Repeat("<", 20_000) + `":1,"data":[` + strings.Join(items, ",") + `]}`
+
+	res, _ := agentResult("x.read", false, mediaOf("application/json", growing), nil)
+	for _, text := range resultTexts(t, res) {
+		assert.LessOrEqual(t, len(text), agentResultLimit, "re-encoding a key must not push a page over the limit")
+	}
+}
+
+func TestAgentResultTreatsAFailedStatusAsAnError(t *testing.T) {
+	t.Parallel()
+
+	for _, trigger := range []bool{false, true} {
+		res, status := agentResult("x.op", trigger, operations.Media{Status: http.StatusBadGateway, ContentType: "text/plain", Body: strings.NewReader("upstream down")}, nil)
+		assert.True(t, res.IsError, "trigger=%v", trigger)
+		assert.Equal(t, http.StatusBadGateway, status)
+	}
+}
+
+func allocatedBy(run func()) uint64 {
+	var before, after runtime.MemStats
+
+	runtime.GC()
+	runtime.ReadMemStats(&before)
+	run()
+	runtime.ReadMemStats(&after)
+
+	return after.TotalAlloc - before.TotalAlloc
+}
+
+func TestAgentResultPagingCostGrowsLinearlyWithTheResult(t *testing.T) {
+	quoted := "id,note\n1,\"" + strings.Repeat("abcdefghi\n", 10_000) + "\"\n"
+	nested := strings.Repeat(`{"a":`, 400) + `[` + strings.Repeat(`"abcdefghi",`, 10_000) + `1]` + strings.Repeat(`}`, 400)
+
+	for name, m := range map[string]struct{ contentType, body string }{
+		"one quoted CSV field over many lines":  {"text/csv; charset=UTF-8; header=present", quoted},
+		"an array inside deeply nested objects": {"application/json", nested},
+	} {
+		allocated := allocatedBy(func() { agentResult("x.read", false, mediaOf(m.contentType, m.body), nil) })
+		assert.Less(t, allocated, uint64(64*len(m.body)), "%s: paging %d bytes allocated %d", name, len(m.body), allocated)
+	}
 }
 
 func TestAgentResultNeverEndsAPageInsideAQuotedCSVField(t *testing.T) {
@@ -208,21 +241,6 @@ func TestAgentResultNeverEndsAPageInsideAQuotedCSVField(t *testing.T) {
 	}
 }
 
-func TestAgentResultReportsATriggerThatRanEvenWhenItCannotShowTheResult(t *testing.T) {
-	t.Parallel()
-
-	for name, m := range map[string]operations.Media{
-		"binary":       {Status: http.StatusAccepted, ContentType: "application/octet-stream", Body: strings.NewReader("\x00\x01")},
-		"one big line": {ContentType: "text/plain", Body: strings.NewReader(strings.Repeat("a", agentResultLimit+1))},
-		"big number":   {ContentType: "application/json", Body: strings.NewReader(strings.Repeat("1", agentResultLimit+1))},
-	} {
-		res, status := agentResult("x.trigger", true, m, nil)
-		assert.False(t, res.IsError, name)
-		assert.Less(t, status, http.StatusBadRequest, name)
-		assert.Len(t, resultTexts(t, res), 1, name)
-	}
-}
-
 func TestAgentResultCutsALongOneLineErrorOnACharacter(t *testing.T) {
 	t.Parallel()
 
@@ -239,4 +257,69 @@ func TestAgentResultCutsALongOneLineErrorOnACharacter(t *testing.T) {
 	assert.NotEmpty(t, shown)
 	assert.LessOrEqual(t, len(shown), agentResultLimit)
 	assert.True(t, strings.HasPrefix(message, shown))
+}
+
+func hostedToolCall(t *testing.T, transport *recordingTransport, perms hosted.Permissions, tool, id string, args map[string]any) (*mcp.CallToolResult, []string) {
+	t.Helper()
+
+	usage := &usageCapture{}
+	svc := hostedTestService(t, transport, parityRoutes)
+	c, _ := connectMCP(t, publicTestHandler(svc, asTestConnection(testConnection(svc, perms, usage.record))))
+
+	res, err := c.CallTool(context.Background(), mcp.CallToolRequest{Params: mcp.CallToolParams{Name: tool, Arguments: map[string]any{"operation": id, "args": args}}})
+	require.NoError(t, err)
+
+	return res, usage.take()
+}
+
+func TestTheQueryToolPagesTheLargestMemberOfAnObject(t *testing.T) {
+	t.Parallel()
+
+	rows := make([]string, 100)
+	for i := range rows {
+		rows[i] = fmt.Sprintf(`{"slot":%d,"root":"%s"}`, i, strings.Repeat("ab", 495))
+	}
+
+	answer := `{"meta": [{"name": "slot"}, {"name": "root"}], "data": [` + strings.Join(rows, ", ") + `], "rows": 100}`
+	transport := &recordingTransport{body: answer, contentType: "application/json; charset=UTF-8"}
+
+	res, usage := hostedToolCall(t, transport, hosted.Permissions{Datasources: []string{"clickhouse/xatu"}},
+		"query", operations.ClickHouseQuery.ID, map[string]any{"datasource": "xatu", "sql": "SELECT slot, root FROM blocks FORMAT JSON"})
+	require.False(t, res.IsError)
+	assert.Equal(t, []string{operations.ClickHouseQuery.ID + " failed=false denied=false"}, usage)
+
+	texts := resultTexts(t, res)
+	require.Len(t, texts, 2)
+	assert.LessOrEqual(t, len(texts[0]), agentResultLimit)
+
+	var paged struct {
+		Meta []map[string]string `json:"meta"`
+		Data []json.RawMessage   `json:"data"`
+		Rows int                 `json:"rows"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(texts[0]), &paged))
+	assert.Equal(t, []map[string]string{{"name": "slot"}, {"name": "root"}}, paged.Meta)
+	assert.Equal(t, 100, paged.Rows)
+	require.NotEmpty(t, paged.Data)
+	assert.Less(t, len(paged.Data), 100)
+
+	for i, row := range paged.Data {
+		assert.JSONEq(t, rows[i], string(row))
+	}
+}
+
+func TestTheTriggerToolReportsAnActionThatRanAsASuccess(t *testing.T) {
+	t.Parallel()
+
+	for name, transport := range map[string]*recordingTransport{
+		"one big line": {body: strings.Repeat("a", agentResultLimit+1), contentType: "text/plain"},
+		"binary":       {status: http.StatusAccepted, body: "\x00\x01\x02", contentType: "application/octet-stream"},
+	} {
+		res, usage := hostedToolCall(t, transport, hosted.Permissions{Workflows: []string{"deploy"}},
+			"trigger", operations.WorkflowsDispatch.ID, map[string]any{"workflow": "deploy"})
+		assert.False(t, res.IsError, name)
+		assert.Len(t, resultTexts(t, res), 1, name)
+		assert.Equal(t, 1, transport.calls, name)
+		assert.Equal(t, []string{operations.WorkflowsDispatch.ID + " failed=false denied=false"}, usage, name)
+	}
 }
