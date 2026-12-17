@@ -56,7 +56,7 @@ func TestAccessCommandVisibility(t *testing.T) {
 		cfgPath := filepath.Join(dir, "config.yaml")
 		require.NoError(t, os.WriteFile(cfgPath, []byte(`access:
   - issuer_url: https://id.example.com/
-    client_id: panda-people
+    client_id: people
     kubernetes:
       - name: demo
         server: https://demo.example.com
@@ -78,7 +78,7 @@ func TestAccessCommandVisibility(t *testing.T) {
 		cfgPath := filepath.Join(dir, "config.yaml")
 		require.NoError(t, os.WriteFile(cfgPath, []byte(`access:
   - issuer_url: https://id.example.com/
-    client_id: panda-people
+    client_id: people
     ssh:
       ca_url: https://ca.example.com
       audience: ssh-ca
@@ -124,7 +124,7 @@ func TestAccessCommandVisibility(t *testing.T) {
   "clusters": {
     "demo": {
       "issuer_url": "https://id.example.com/",
-      "client_id": "panda-people",
+      "client_id": "people",
       "server": "https://demo.example.com"
     }
   }
@@ -150,7 +150,7 @@ func TestAccessCommandVisibility(t *testing.T) {
   "ssh": {
     "example-cluster": {
       "issuer_url": "https://id.example.com/",
-      "client_id": "panda-people",
+      "client_id": "people",
       "ca_url": "https://ca.example.com"
     }
   }
@@ -170,7 +170,7 @@ func TestAccessCommandVisibility(t *testing.T) {
 		cfgPath := filepath.Join(dir, "config.yaml")
 		require.NoError(t, os.WriteFile(cfgPath, []byte(`access:
   - issuer_url: https://id.example.com/
-    client_id: panda-people
+    client_id: people
     kubernetes:
       - name: demo
         server: https://demo.example.com
