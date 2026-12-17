@@ -1,0 +1,17 @@
+{
+  "source": "assertoor 9c7cca5 run locally, 2026-12-17",
+  "upstream_bug": "assertoor's spec declares no request body, so panda sends none, and assertoor refuses a PUT without a JSON body",
+  "args": {
+    "network": "hegota-devnet-0"
+  },
+  "request": {
+    "method": "PUT",
+    "path": "/api/v1/dashboard_config"
+  },
+  "status": 400,
+  "content_type": "application/json",
+  "body": {
+    "status": "ERROR: body is not valid JSON",
+    "data": null
+  }
+}

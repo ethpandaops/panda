@@ -1,0 +1,32 @@
+{
+  "source": "assertoor 9c7cca5 run locally against geth --dev 1.17.11 (no beacon node), 2026-12-17",
+  "args": {
+    "network": "local",
+    "tests": [
+      "panda-sleep",
+      "external-sleep"
+    ]
+  },
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/tests/delete",
+    "body": {
+      "tests": [
+        "panda-sleep",
+        "external-sleep"
+      ]
+    }
+  },
+  "status": 200,
+  "content_type": "application/json",
+  "body": {
+    "status": "OK",
+    "data": {
+      "deleted": [
+        "panda-sleep",
+        "external-sleep"
+      ],
+      "errors": []
+    }
+  }
+}

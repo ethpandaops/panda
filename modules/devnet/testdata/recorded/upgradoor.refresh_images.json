@@ -1,0 +1,21 @@
+{
+  "source": "upgradoor 359bae0 userapi handlers over its in-memory store and scheduler (test harness), 2026-12-17",
+  "args": {
+    "network": "hegota-devnet-0",
+    "body": {}
+  },
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/images/refresh",
+    "body": {}
+  },
+  "status": 200,
+  "content_type": "application/json; charset=utf-8",
+  "body": {
+    "tags": 5,
+    "recent": 1,
+    "next": "2026-11-14T12:00:08Z",
+    "sources": 2,
+    "message": "5 tag(s) are looked up now; 1 looked up within the last 30s are left alone; the next lookup on request is possible at 12:00:08 UTC; the source branches of 2 image(s) are read now"
+  }
+}

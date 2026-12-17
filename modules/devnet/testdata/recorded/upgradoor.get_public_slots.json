@@ -1,0 +1,47 @@
+{
+  "source": "upgradoor 359bae0 userapi handlers over its in-memory store and scheduler (test harness), 2026-12-17",
+  "args": {
+    "network": "hegota-devnet-0",
+    "window": 600
+  },
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/public/slots",
+    "query": {
+      "window": [
+        "600"
+      ]
+    }
+  },
+  "status": 200,
+  "content_type": "application/json; charset=utf-8",
+  "body": {
+    "firstSlot": 7150,
+    "firstTime": "2026-11-14T11:50:00Z",
+    "slotMs": 12000,
+    "slotsPerEpoch": 32,
+    "bucketSlots": 1,
+    "minParticipationPercent": 90,
+    "epochSeconds": 384,
+    "recorded": [
+      1,
+      1,
+      1
+    ],
+    "missed": [
+      0,
+      0,
+      0
+    ],
+    "assigned": [
+      9,
+      9,
+      9
+    ],
+    "included": [
+      9,
+      9,
+      9
+    ]
+  }
+}

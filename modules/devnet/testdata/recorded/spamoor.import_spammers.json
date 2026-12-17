@@ -1,0 +1,45 @@
+{
+  "source": "spamoor e6bc9fb run locally against geth --dev 1.17.11, 2026-12-17",
+  "args": {
+    "network": "local",
+    "input": "- scenario: eoatx\n  name: imported fixture eoatx\n  description: imported by the panda contract fixtures\n  config:\n    seed: panda-import\n    throughput: 1\n    max_wallets: 2\n"
+  },
+  "request": {
+    "method": "POST",
+    "path": "/api/spammers/import",
+    "body": {
+      "input": "- scenario: eoatx\n  name: imported fixture eoatx\n  description: imported by the panda contract fixtures\n  config:\n    seed: panda-import\n    throughput: 1\n    max_wallets: 2\n"
+    }
+  },
+  "status": 200,
+  "content_type": "application/json",
+  "body": {
+    "imported_count": 1,
+    "validation": {
+      "total_spammers": 1,
+      "valid_spammers": 1,
+      "duplicates": [],
+      "invalid_scenarios": [],
+      "spammers": [
+        {
+          "name": "imported fixture eoatx",
+          "scenario": "eoatx",
+          "description": "imported by the panda contract fixtures",
+          "valid": true,
+          "issues": []
+        }
+      ]
+    },
+    "imported": [
+      {
+        "id": 102,
+        "name": "imported fixture eoatx",
+        "scenario": "eoatx",
+        "description": "imported by the panda contract fixtures"
+      }
+    ],
+    "errors": null,
+    "warnings": null,
+    "message": "Successfully imported 1 out of 1 spammers"
+  }
+}

@@ -1,0 +1,39 @@
+{
+  "source": "assertoor 9c7cca5 run locally against geth --dev 1.17.11 (no beacon node), 2026-12-17",
+  "args": {
+    "network": "local",
+    "test_id": "panda-sleep"
+  },
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/test/panda-sleep"
+  },
+  "status": 200,
+  "content_type": "application/json",
+  "body": {
+    "status": "OK",
+    "data": {
+      "id": "panda-sleep",
+      "source": "api-call",
+      "basePath": "/tmp/assertoordata",
+      "name": "panda fixture sleep test",
+      "timeout": 600,
+      "config": {
+        "sleepTime": "3s"
+      },
+      "configVars": {
+        "label": "fixtureLabel"
+      },
+      "schedule": {
+        "startup": false,
+        "cron": [
+          "15 2 * * *"
+        ],
+        "skipQueue": false
+      },
+      "vars": {
+        "sleepTime": "3s"
+      }
+    }
+  }
+}

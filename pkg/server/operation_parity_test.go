@@ -96,8 +96,6 @@ func (u *parityUpstream) RoundTrip(req *http.Request) (*http.Response, error) {
 		payload = `{"status":"success","data":{"resultType":"vector","result":[{"metric":{"__name__":"up"},"value":[1797540240,"1"]}]}}`
 	case strings.HasPrefix(req.URL.Path, "/prometheus/api/v1/label"):
 		payload = `{"status":"success","data":["up"]}`
-	case strings.HasSuffix(req.URL.Path, "/api/spammers"):
-		payload = `[{"id":1,"name":"parity","scenario":"eoatx","status":1,"created_at":"2026-01-01T00:00:00Z","is_group":false,"group_id":0}]`
 	case parityServiceAnswers[req.URL.Host] != nil:
 		payload = parityServiceAnswer(req.URL.Host, req.URL.Path, payload)
 	case parityBeaconAnswers[strings.TrimPrefix(req.URL.Path, "/beacon/testnet/node-1")] != "":
@@ -116,7 +114,21 @@ func (u *parityUpstream) RoundTrip(req *http.Request) (*http.Response, error) {
 		payload = string(recording)
 	}
 
-	return &http.Response{StatusCode: http.StatusOK, Header: header, Body: io.NopCloser(strings.NewReader(payload)), Request: req}, nil
+	status := http.StatusOK
+
+	if strings.HasPrefix(req.URL.Path, "/devnet/") {
+		answer, ok, err := recordedDevnetAnswer(req.Method, req.URL.Path)
+		if err != nil {
+			return nil, err
+		}
+
+		if ok {
+			status, payload = answer.status, answer.body
+			header.Set("Content-Type", answer.contentType)
+		}
+	}
+
+	return &http.Response{StatusCode: status, Header: header, Body: io.NopCloser(strings.NewReader(payload)), Request: req}, nil
 }
 
 var parityBeaconAnswers = map[string]string{

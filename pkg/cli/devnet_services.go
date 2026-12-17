@@ -318,23 +318,16 @@ func completeDevnetNetworks(service string) cobra.CompletionFunc {
 			return nil, cobra.ShellCompDirectiveNoFileComp
 		}
 
-		response, err := runServerOperation(cmd, "devnet.list_networks", nil)
+		res, err := call(commandContext(cmd), operations.DevnetListNetworks, operations.DevnetListNetworksArgs{})
 		if err != nil {
 			return nil, cobra.ShellCompDirectiveNoFileComp
 		}
 
-		data, _ := response.Data.(map[string]any)
-		items, _ := data["networks"].([]any)
-
 		var names []string
 
-		for _, item := range items {
-			network, _ := item.(map[string]any)
-			extra, _ := network["extra"].(map[string]any)
-			services, _ := extra["services"].(map[string]any)
-
-			if name, _ := network["name"].(string); name != "" && services[service] != nil {
-				names = append(names, name)
+		for _, network := range res.value.Networks {
+			if _, runs := network.Services[service]; runs || service == "" {
+				names = append(names, network.Name)
 			}
 		}
 

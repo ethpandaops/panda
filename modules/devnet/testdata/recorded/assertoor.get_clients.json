@@ -1,0 +1,80 @@
+{
+  "source": "assertoor 9c7cca5 on hegota-devnet-0, 2026-12-17",
+  "args": {
+    "network": "hegota-devnet-0"
+  },
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/clients"
+  },
+  "status": 200,
+  "content_type": "application/json",
+  "body": {
+    "status": "OK",
+    "data": {
+      "clients": [
+        {
+          "index": 0,
+          "name": "bootnode-1",
+          "cl_version": "teku/v26.11.1+71-gc142339660/linux-x86_64/-eclipseadoptium-openjdk64bitservervm-java-25",
+          "cl_type": 5,
+          "cl_head_slot": 639,
+          "cl_head_root": "0x863a4bfa130f4c725d35aa896cd2bb53be547965d91fd18cdaeec7c8ec22ef66",
+          "cl_status": "online",
+          "cl_refresh": "2026-12-17T20:56:45Z",
+          "cl_error": "beacon node is optimistic",
+          "cl_ready": true,
+          "el_version": "Geth/v1.17.12-unstable-189a6185-20261217/linux-amd64/go1.27.5",
+          "el_type": 4,
+          "el_head_number": 635,
+          "el_head_hash": "0x599a77de483d8617567bab1824305bc1e1b44d4e44c50e733752d5a895ce6e37",
+          "el_status": "offline",
+          "el_refresh": "2026-12-17T20:55:12Z",
+          "el_error": "could not get latest block: transaction type not supported",
+          "el_ready": false
+        },
+        {
+          "index": 1,
+          "name": "buildoor-lighthouse-geth-1",
+          "cl_version": "Lighthouse/v8.4.0-rc.2-facb45b/x86_64-linux",
+          "cl_type": 1,
+          "cl_head_slot": 639,
+          "cl_head_root": "0x863a4bfa130f4c725d35aa896cd2bb53be547965d91fd18cdaeec7c8ec22ef66",
+          "cl_status": "online",
+          "cl_refresh": "2026-12-17T20:56:48Z",
+          "cl_error": "initialization of ethpandaops/go-eth2-client failed: client is not active",
+          "cl_ready": true,
+          "el_version": "Geth/v1.17.12-unstable-189a6185-20261217/linux-amd64/go1.27.5",
+          "el_type": 4,
+          "el_head_number": 635,
+          "el_head_hash": "0x599a77de483d8617567bab1824305bc1e1b44d4e44c50e733752d5a895ce6e37",
+          "el_status": "offline",
+          "el_refresh": "2026-12-17T20:54:13Z",
+          "el_error": "could not get latest block: transaction type not supported",
+          "el_ready": false
+        },
+        {
+          "index": 2,
+          "name": "ethlambda-ethrex-1",
+          "cl_version": "ethlambda/v1.0.0-hegota-devnet-0-35d8b47/x86_64-unknown-linux-gnu/rustc-v1.97.1",
+          "cl_type": -1,
+          "cl_head_slot": 639,
+          "cl_head_root": "0x863a4bfa130f4c725d35aa896cd2bb53be547965d91fd18cdaeec7c8ec22ef66",
+          "cl_status": "online",
+          "cl_refresh": "2026-12-17T20:56:49Z",
+          "cl_error": "",
+          "cl_ready": true,
+          "el_version": "ethrex/v33.0.0-hegota-devnet-0-0972f6abe56973b7289955389346fa4cb6d45eec/x86_64-unknown-linux-gnu/rustc-v1.102.0-nightly",
+          "el_type": -1,
+          "el_head_number": 19022,
+          "el_head_hash": "0x1b00f125c0ffbb483ebe25e79a09a228a2f8b86dfe7ea0e0e1c4250afc5bdf3b",
+          "el_status": "offline",
+          "el_refresh": "2026-12-17T20:52:41Z",
+          "el_error": "could not get latest block: transaction type not supported",
+          "el_ready": false
+        }
+      ],
+      "client_count": 23
+    }
+  }
+}

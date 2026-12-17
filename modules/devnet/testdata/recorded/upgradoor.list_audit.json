@@ -1,0 +1,172 @@
+{
+  "source": "upgradoor 359bae0 userapi handlers over its in-memory store and scheduler (test harness), 2026-12-17",
+  "args": {
+    "network": "hegota-devnet-0",
+    "actors": "1",
+    "limit": 3
+  },
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/audit",
+    "query": {
+      "actors": [
+        "1"
+      ],
+      "limit": [
+        "3"
+      ]
+    }
+  },
+  "status": 200,
+  "content_type": "application/json; charset=utf-8",
+  "body": {
+    "entries": [
+      {
+        "id": 33,
+        "time": "2026-11-14T12:00:46Z",
+        "actor": "alice@ethpandaops.io",
+        "action": "action.forget",
+        "target": "retired-1",
+        "detail": {
+          "authorizedBy": "admin",
+          "reason": "decommissioned",
+          "teams": [
+            "ethpandaops"
+          ]
+        }
+      },
+      {
+        "id": 32,
+        "time": "2026-11-14T12:00:45Z",
+        "actor": "alice@ethpandaops.io",
+        "action": "hostgroup.settings.update",
+        "target": "hostgroup:snapshotter",
+        "detail": {
+          "after": {
+            "actionPolicies": {
+              "snapshot-now": "auto"
+            },
+            "maxLeasedPercent": 50,
+            "paused": true,
+            "policyImage": "manual"
+          },
+          "authorizedBy": "admin",
+          "before": {
+            "actionPolicies": {
+              "snapshot-now": "auto"
+            }
+          },
+          "teams": [
+            "ethpandaops"
+          ]
+        }
+      },
+      {
+        "id": 31,
+        "time": "2026-11-14T12:00:44Z",
+        "actor": "alice@ethpandaops.io",
+        "action": "settings.update",
+        "target": "settings",
+        "detail": {
+          "after": {
+            "actionPolicies": {},
+            "baselineGrace": "15m0s",
+            "canary": true,
+            "grantWindow": {
+              "spans": [
+                {
+                  "days": [
+                    "mon",
+                    "tue",
+                    "wed",
+                    "thu"
+                  ],
+                  "duration": "8h0m0s",
+                  "start": "08:00"
+                }
+              ]
+            },
+            "hostStaleAfter": "2m0s",
+            "leaseTtl": "30m0s",
+            "lookupInterval": "5m0s",
+            "maxConcurrentPulls": 10,
+            "maxFinalityLagEpochs": 3,
+            "maxIndependentPercent": 10,
+            "maxLeasedPercent": 10,
+            "maxUnavailablePercent": 10,
+            "minParticipationPercent": 90,
+            "minPeers": 5,
+            "pauseAfterCanaryImage": false,
+            "pauseAfterCanaryPackages": false,
+            "pauseAfterCanaryReboot": false,
+            "paused": false,
+            "policyClients": {
+              "cl": {
+                "lighthouse": "manual"
+              }
+            },
+            "policyImage": "auto",
+            "policyKinds": {},
+            "policyPackages": "auto",
+            "policyReboot": "manual",
+            "readinessTimeout": "30m0s",
+            "readyAttestations": 2,
+            "readyPeerShare": 0,
+            "readyStableFor": "1m0s"
+          },
+          "authorizedBy": "admin",
+          "before": {
+            "actionPolicies": {},
+            "baselineGrace": "15m0s",
+            "canary": true,
+            "grantWindow": {},
+            "hostStaleAfter": "2m0s",
+            "leaseTtl": "30m0s",
+            "lookupInterval": "5m0s",
+            "maxConcurrentPulls": 10,
+            "maxFinalityLagEpochs": 3,
+            "maxIndependentPercent": 10,
+            "maxLeasedPercent": 10,
+            "maxUnavailablePercent": 10,
+            "minParticipationPercent": 90,
+            "minPeers": 3,
+            "pauseAfterCanaryImage": false,
+            "pauseAfterCanaryPackages": false,
+            "pauseAfterCanaryReboot": false,
+            "paused": false,
+            "policyClients": {
+              "cl": {
+                "lighthouse": "manual"
+              }
+            },
+            "policyImage": "auto",
+            "policyKinds": {},
+            "policyPackages": "auto",
+            "policyReboot": "manual",
+            "readinessTimeout": "30m0s",
+            "readyAttestations": 2,
+            "readyPeerShare": 0,
+            "readyStableFor": "1m0s"
+          },
+          "teams": [
+            "ethpandaops"
+          ]
+        }
+      }
+    ],
+    "nextBefore": 31,
+    "actors": {
+      "people": [
+        {
+          "actor": "alice@ethpandaops.io",
+          "entries": 26
+        },
+        {
+          "actor": "sam@ethpandaops.io",
+          "entries": 1
+        }
+      ],
+      "agents": 0
+    }
+  }
+}

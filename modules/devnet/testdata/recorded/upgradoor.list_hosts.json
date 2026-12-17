@@ -1,0 +1,535 @@
+{
+  "source": "upgradoor 359bae0 userapi handlers over its in-memory store and scheduler (test harness), 2026-12-17",
+  "args": {
+    "network": "hegota-devnet-0"
+  },
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/hosts"
+  },
+  "status": 200,
+  "content_type": "application/json; charset=utf-8",
+  "body": {
+    "hosts": [
+      {
+        "name": "bootnode-1",
+        "roles": [
+          "bootnode"
+        ],
+        "validators": 0,
+        "lastSeen": "2026-11-14T12:00:00Z",
+        "stale": false,
+        "agentVersion": "v0.9.0",
+        "agentProtocol": 1,
+        "containers": [
+          {
+            "name": "bootnode",
+            "image": "ethpandaops/bootnodoor:latest",
+            "state": "running",
+            "managed": true,
+            "impact": "independent"
+          }
+        ],
+        "os": {
+          "id": "debian",
+          "versionId": "13",
+          "prettyName": "Debian GNU/Linux 13 (trixie)",
+          "arch": "amd64",
+          "runningKernel": "6.12.41+deb13-amd64",
+          "newestKernel": "6.12.48+deb13-amd64",
+          "rebootRequired": true,
+          "rebootPackages": [
+            "linux-image-amd64"
+          ]
+        },
+        "pending": {
+          "upgradable": 4,
+          "security": 2,
+          "blocked": 0
+        },
+        "uptimeSeconds": 864000,
+        "usage": {
+          "cpu": 38,
+          "memory": 69,
+          "disk": 64,
+          "disks": [
+            {
+              "mount": "/",
+              "used": 64
+            }
+          ]
+        },
+        "hold": {
+          "local": false
+        },
+        "holders": [],
+        "verbs": [
+          "roll",
+          "packages",
+          "reboot",
+          "action"
+        ],
+        "needs": [],
+        "plan": {
+          "slot": "idle",
+          "weight": 0,
+          "live": 0,
+          "liveKnown": false
+        },
+        "actions": []
+      },
+      {
+        "name": "lighthouse-geth-1",
+        "roles": [
+          "ethereum_node"
+        ],
+        "validators": 100,
+        "lastSeen": "2026-11-14T12:00:00Z",
+        "stale": false,
+        "agentVersion": "v0.9.0",
+        "agentProtocol": 1,
+        "containers": [
+          {
+            "name": "geth",
+            "image": "ethereum/client-go:stable",
+            "digest": "sha256:9e1a",
+            "revision": "a1b2c3d",
+            "state": "running",
+            "managed": true,
+            "kind": "el",
+            "impact": "node",
+            "team": "geth"
+          },
+          {
+            "name": "lighthouse",
+            "image": "sigp/lighthouse:v8.0.0",
+            "digest": "sha256:7c01",
+            "revision": "a1b2c3d",
+            "state": "running",
+            "managed": true,
+            "kind": "cl",
+            "impact": "node",
+            "team": "lighthouse"
+          },
+          {
+            "name": "lighthouse-validator",
+            "image": "sigp/lighthouse:v8.0.0",
+            "digest": "sha256:7c01",
+            "state": "running",
+            "managed": true,
+            "kind": "vc",
+            "impact": "node",
+            "team": "lighthouse"
+          },
+          {
+            "name": "node-exporter",
+            "image": "prom/node-exporter:v1.9.1",
+            "state": "running",
+            "managed": false
+          }
+        ],
+        "os": {
+          "id": "debian",
+          "versionId": "13",
+          "prettyName": "Debian GNU/Linux 13 (trixie)",
+          "arch": "amd64",
+          "runningKernel": "6.12.41+deb13-amd64",
+          "newestKernel": "6.12.48+deb13-amd64",
+          "rebootRequired": true,
+          "rebootPackages": [
+            "linux-image-amd64"
+          ]
+        },
+        "pending": {
+          "upgradable": 4,
+          "security": 2,
+          "blocked": 0
+        },
+        "uptimeSeconds": 864000,
+        "usage": {
+          "cpu": 38,
+          "memory": 69,
+          "disk": 64,
+          "disks": [
+            {
+              "mount": "/",
+              "used": 64
+            }
+          ]
+        },
+        "hold": {
+          "local": false
+        },
+        "holders": [],
+        "verbs": [
+          "roll",
+          "packages",
+          "reboot",
+          "action"
+        ],
+        "needs": [
+          {
+            "kind": "image"
+          },
+          {
+            "kind": "spec"
+          },
+          {
+            "kind": "override"
+          },
+          {
+            "kind": "packages"
+          }
+        ],
+        "plan": {
+          "slot": "verifying",
+          "weight": 100,
+          "live": 100,
+          "liveKnown": true,
+          "leaseId": "lease-lighthouse"
+        },
+        "actions": [
+          {
+            "name": "flush-caches",
+            "description": "Drop the page cache",
+            "impact": "independent"
+          },
+          {
+            "name": "resync-el",
+            "description": "Wipe and resync the execution client",
+            "impact": "node",
+            "feature": "manage",
+            "teams": [
+              "geth"
+            ]
+          }
+        ],
+        "checksTotal": 2,
+        "checksFailing": [
+          "ntp"
+        ]
+      },
+      {
+        "name": "prysm-besu-1",
+        "roles": [
+          "ethereum_node"
+        ],
+        "validators": 100,
+        "lastSeen": "2026-11-14T12:00:00Z",
+        "stale": false,
+        "agentVersion": "v0.9.0",
+        "agentProtocol": 1,
+        "containers": [
+          {
+            "name": "besu",
+            "image": "hyperledger/besu:25.10.0",
+            "digest": "sha256:be50",
+            "revision": "a1b2c3d",
+            "state": "running",
+            "managed": true,
+            "kind": "el",
+            "impact": "node",
+            "team": "besu"
+          },
+          {
+            "name": "prysm",
+            "image": "prysm/beacon-chain:v6.0.4",
+            "digest": "sha256:9a01",
+            "revision": "a1b2c3d",
+            "state": "running",
+            "managed": true,
+            "kind": "cl",
+            "impact": "node",
+            "team": "prysm"
+          }
+        ],
+        "os": {
+          "id": "debian",
+          "versionId": "13",
+          "prettyName": "Debian GNU/Linux 13 (trixie)",
+          "arch": "amd64",
+          "runningKernel": "6.12.41+deb13-amd64",
+          "newestKernel": "6.12.48+deb13-amd64",
+          "rebootRequired": true,
+          "rebootPackages": [
+            "linux-image-amd64"
+          ]
+        },
+        "pending": {
+          "upgradable": 4,
+          "security": 2,
+          "blocked": 0
+        },
+        "uptimeSeconds": 864000,
+        "usage": {
+          "cpu": 38,
+          "memory": 69,
+          "disk": 64,
+          "disks": [
+            {
+              "mount": "/",
+              "used": 64
+            }
+          ]
+        },
+        "hold": {
+          "local": false
+        },
+        "holders": [],
+        "verbs": [
+          "roll",
+          "packages",
+          "reboot",
+          "action"
+        ],
+        "needs": [
+          {
+            "kind": "packages"
+          },
+          {
+            "kind": "reboot"
+          }
+        ],
+        "plan": {
+          "slot": "queued",
+          "weight": 100,
+          "live": 100,
+          "liveKnown": true,
+          "reason": "initial deployment window until 2026-11-15T10:00:00Z"
+        },
+        "actions": []
+      },
+      {
+        "name": "retired-1",
+        "roles": [
+          "ethereum_node"
+        ],
+        "validators": 0,
+        "lastSeen": "2026-11-14T12:00:00Z",
+        "stale": false,
+        "agentVersion": "v0.9.0",
+        "agentProtocol": 1,
+        "containers": [],
+        "os": {
+          "id": "debian",
+          "versionId": "13",
+          "prettyName": "Debian GNU/Linux 13 (trixie)",
+          "arch": "amd64",
+          "runningKernel": "6.12.41+deb13-amd64",
+          "newestKernel": "6.12.48+deb13-amd64",
+          "rebootRequired": true,
+          "rebootPackages": [
+            "linux-image-amd64"
+          ]
+        },
+        "pending": {
+          "upgradable": 4,
+          "security": 2,
+          "blocked": 0
+        },
+        "uptimeSeconds": 864000,
+        "usage": {
+          "cpu": 38,
+          "memory": 69,
+          "disk": 64,
+          "disks": [
+            {
+              "mount": "/",
+              "used": 64
+            }
+          ]
+        },
+        "hold": {
+          "local": false
+        },
+        "holders": [],
+        "verbs": [
+          "roll",
+          "packages",
+          "reboot",
+          "action"
+        ],
+        "needs": [],
+        "plan": {
+          "slot": "idle",
+          "weight": 0,
+          "live": 0,
+          "liveKnown": false
+        },
+        "actions": []
+      },
+      {
+        "name": "snapshotter-1",
+        "group": "snapshotter",
+        "roles": [
+          "snapshotter"
+        ],
+        "validators": 0,
+        "lastSeen": "2026-11-14T12:00:00Z",
+        "stale": false,
+        "agentVersion": "v0.9.0",
+        "agentProtocol": 1,
+        "containers": [
+          {
+            "name": "snapshotter",
+            "image": "ethpandaops/snapshotter:latest",
+            "state": "running",
+            "managed": true,
+            "kind": "snapshotter",
+            "impact": "node"
+          }
+        ],
+        "os": {
+          "id": "debian",
+          "versionId": "13",
+          "prettyName": "Debian GNU/Linux 13 (trixie)",
+          "arch": "amd64",
+          "runningKernel": "6.12.41+deb13-amd64",
+          "newestKernel": "6.12.48+deb13-amd64",
+          "rebootRequired": true,
+          "rebootPackages": [
+            "linux-image-amd64"
+          ]
+        },
+        "pending": {
+          "upgradable": 4,
+          "security": 2,
+          "blocked": 0
+        },
+        "uptimeSeconds": 864000,
+        "usage": {
+          "cpu": 38,
+          "memory": 69,
+          "disk": 64,
+          "disks": [
+            {
+              "mount": "/",
+              "used": 64
+            }
+          ]
+        },
+        "hold": {
+          "local": false
+        },
+        "holders": [],
+        "verbs": [
+          "roll",
+          "packages",
+          "reboot",
+          "action"
+        ],
+        "needs": [],
+        "plan": {
+          "slot": "idle",
+          "weight": 0,
+          "live": 0,
+          "liveKnown": false,
+          "notReady": "check disk",
+          "busy": "snapshot: snapshot of /data runs"
+        },
+        "actions": [],
+        "checksTotal": 2,
+        "checksFailing": [
+          "disk"
+        ]
+      },
+      {
+        "name": "teku-nethermind-1",
+        "roles": [
+          "ethereum_node"
+        ],
+        "validators": 100,
+        "lastSeen": "2026-11-14T12:00:00Z",
+        "stale": false,
+        "agentVersion": "v0.9.0",
+        "agentProtocol": 1,
+        "containers": [
+          {
+            "name": "nethermind",
+            "image": "nethermindeth/nethermind:1.33.0",
+            "digest": "sha256:4e11",
+            "revision": "a1b2c3d",
+            "state": "running",
+            "managed": true,
+            "kind": "el",
+            "impact": "node",
+            "team": "nethermind"
+          },
+          {
+            "name": "teku",
+            "image": "consensys/teku:25.10.0",
+            "digest": "sha256:3a01",
+            "revision": "a1b2c3d",
+            "state": "running",
+            "managed": true,
+            "kind": "cl",
+            "impact": "node",
+            "team": "teku"
+          }
+        ],
+        "os": {
+          "id": "debian",
+          "versionId": "13",
+          "prettyName": "Debian GNU/Linux 13 (trixie)",
+          "arch": "amd64",
+          "runningKernel": "6.12.41+deb13-amd64",
+          "newestKernel": "6.12.48+deb13-amd64",
+          "rebootRequired": true,
+          "rebootPackages": [
+            "linux-image-amd64"
+          ]
+        },
+        "pending": {
+          "upgradable": 4,
+          "security": 2,
+          "blocked": 0
+        },
+        "uptimeSeconds": 864000,
+        "usage": {
+          "cpu": 38,
+          "memory": 69,
+          "disk": 64,
+          "disks": [
+            {
+              "mount": "/",
+              "used": 64
+            }
+          ]
+        },
+        "hold": {
+          "local": false,
+          "holds": [
+            {
+              "holder": "staff",
+              "by": "sam@ethpandaops.io",
+              "reason": "investigating missed attestations",
+              "at": "2026-11-14T10:00:00Z"
+            }
+          ]
+        },
+        "holders": [
+          "staff"
+        ],
+        "verbs": [
+          "roll",
+          "packages",
+          "reboot",
+          "action"
+        ],
+        "needs": [
+          {
+            "kind": "image"
+          }
+        ],
+        "plan": {
+          "slot": "leased",
+          "weight": 100,
+          "live": 80,
+          "liveKnown": true,
+          "leaseId": "lease-nethermind"
+        },
+        "actions": []
+      }
+    ]
+  }
+}

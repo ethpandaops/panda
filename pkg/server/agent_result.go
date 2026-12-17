@@ -102,7 +102,7 @@ func textual(contentType string, data []byte) bool {
 	switch {
 	case strings.HasPrefix(mediaType, "text/"), jsonMedia(mediaType),
 		mediaType == "application/x-ndjson", mediaType == "application/xml", mediaType == "application/yaml",
-		strings.HasSuffix(mediaType, "+xml"):
+		mediaType == "application/x-yaml", strings.HasSuffix(mediaType, "+xml"):
 		return utf8.Valid(data)
 	default:
 		return false

@@ -1,0 +1,23 @@
+{
+  "source": "spamoor e6bc9fb run locally against geth --dev 1.17.11, 2026-12-17",
+  "args": {
+    "network": "local",
+    "spammer_ids": [
+      100,
+      101
+    ]
+  },
+  "request": {
+    "method": "POST",
+    "path": "/api/spammers/export",
+    "body": {
+      "spammer_ids": [
+        100,
+        101
+      ]
+    }
+  },
+  "status": 200,
+  "content_type": "application/x-yaml",
+  "text": "- scenario: group\n  name: contract fixture group\n  description: group for the panda contract fixtures (updated)\n  config:\n    amount: 2\n  group_config:\n    auto_restart_cooldown: 120\n    auto_restart_failed: true\n    throughput_mode: shared\n    total_count: 0\n    total_max_pending: 8\n    total_throughput: 4\n- scenario: eoatx\n  name: contract fixture eoatx\n  description: low-rate EOA transfers for the panda contract fixtures (updated)\n  config:\n    seed: panda-fixture\n    throughput: 2\n    max_pending: 4\n    max_wallets: 3\n    refill_amount: 1000000000000000000\n    refill_balance: 500000000000000000\n    amount: 1\n"
+}

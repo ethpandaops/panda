@@ -1,0 +1,30 @@
+{
+  "source": "upgradoor 359bae0 userapi handlers over its in-memory store and scheduler (test harness), 2026-12-17",
+  "args": {
+    "network": "hegota-devnet-0",
+    "host": "lighthouse-geth-1",
+    "container": "lighthouse",
+    "image": "sigp/lighthouse:v8.0.1-fix",
+    "reason": "testing a fix",
+    "until": "2026-11-15T00:00:00Z"
+  },
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/actions/image-override",
+    "body": {
+      "container": "lighthouse",
+      "host": "lighthouse-geth-1",
+      "image": "sigp/lighthouse:v8.0.1-fix",
+      "reason": "testing a fix",
+      "until": "2026-11-15T00:00:00Z"
+    }
+  },
+  "status": 200,
+  "content_type": "application/json; charset=utf-8",
+  "body": {
+    "message": "sent to lighthouse-geth-1: its agent decides, and the container follows under the host's next lease",
+    "hosts": [
+      "lighthouse-geth-1"
+    ]
+  }
+}

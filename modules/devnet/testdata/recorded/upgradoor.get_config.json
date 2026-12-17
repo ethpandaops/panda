@@ -1,0 +1,22 @@
+{
+  "source": "upgradoor 359bae0 userapi handlers over its in-memory store and scheduler (test harness), 2026-12-17",
+  "args": {
+    "network": "hegota-devnet-0"
+  },
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/config"
+  },
+  "status": 200,
+  "content_type": "application/json; charset=utf-8",
+  "body": {
+    "network": "testnet-devnet-0",
+    "version": "v1.2.3-test",
+    "authProviderUrl": "http://127.0.0.1:40407",
+    "authService": "upgradoor",
+    "modules": {
+      "network": true,
+      "teams": true
+    }
+  }
+}

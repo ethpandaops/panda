@@ -1,0 +1,57 @@
+{
+  "source": "spamoor e6bc9fb on hegota-devnet-0, 2026-12-17",
+  "args": {
+    "network": "hegota-devnet-0"
+  },
+  "request": {
+    "method": "GET",
+    "path": "/api/spammers"
+  },
+  "status": 200,
+  "content_type": "application/json",
+  "body": [
+    {
+      "id": 105,
+      "name": "",
+      "description": "",
+      "scenario": "frametx-lean",
+      "status": 1,
+      "created_at": "2026-12-14T14:28:40Z",
+      "is_group": false,
+      "group_id": 0
+    },
+    {
+      "id": 33,
+      "name": "Invalid Transaction Fuzzing",
+      "description": "Fires deliberately-invalid transactions (bad chainid/nonce/gas/fees, malformed RLP, empty 7702 auth, blobless blob tx) from a small reused pool of burner wallets, out-of-pool and fire-and-forget. A node accepting one is a potential validation gap.",
+      "scenario": "tx-fuzz-invalid",
+      "status": 0,
+      "created_at": "2026-12-14T10:54:28Z",
+      "is_group": false,
+      "group_id": 30,
+      "member_config": {
+        "weight": 1,
+        "enabled": true,
+        "sort_order": 2
+      }
+    },
+    {
+      "id": 30,
+      "name": "Fuzzing",
+      "description": "A mix of fuzzing scenarios - EVM execution fuzzing (random bytecode deployments) and transaction-layer fuzzing (randomized tx types, calldata, access lists, authorizations and blobs) - sharing a global budget of 10 tx/slot to surface consensus and validation bugs.",
+      "scenario": "group",
+      "status": 0,
+      "created_at": "2026-12-14T10:54:28Z",
+      "is_group": true,
+      "group_id": 0,
+      "group_config": {
+        "throughput_mode": "shared",
+        "total_throughput": 10,
+        "total_count": 0,
+        "total_max_pending": 0,
+        "auto_restart_failed": false,
+        "auto_restart_cooldown": 0
+      }
+    }
+  ]
+}

@@ -1,0 +1,37 @@
+{
+  "source": "upgradoor 359bae0 userapi handlers over its in-memory store and scheduler (test harness), 2026-12-17",
+  "args": {
+    "network": "hegota-devnet-0",
+    "hosts": [
+      "lighthouse-geth-1"
+    ],
+    "containers": [
+      "geth"
+    ],
+    "staggered": true,
+    "reason": "pick up the new geth"
+  },
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/actions/roll",
+    "body": {
+      "containers": [
+        "geth"
+      ],
+      "hosts": [
+        "lighthouse-geth-1"
+      ],
+      "reason": "pick up the new geth",
+      "staggered": true
+    }
+  },
+  "status": 200,
+  "content_type": "application/json; charset=utf-8",
+  "body": {
+    "message": "manual roll of 1 host(s), staggered: pick up the new geth",
+    "rollout": "38ac36263b283095",
+    "hosts": [
+      "lighthouse-geth-1"
+    ]
+  }
+}

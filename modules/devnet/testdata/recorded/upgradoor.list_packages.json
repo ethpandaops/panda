@@ -1,0 +1,88 @@
+{
+  "source": "upgradoor 359bae0 userapi handlers over its in-memory store and scheduler (test harness), 2026-12-17",
+  "args": {
+    "network": "hegota-devnet-0",
+    "show": "outdated",
+    "limit": 3
+  },
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/packages",
+    "query": {
+      "limit": [
+        "3"
+      ],
+      "show": [
+        "outdated"
+      ]
+    }
+  },
+  "status": 200,
+  "content_type": "application/json; charset=utf-8",
+  "body": {
+    "query": "",
+    "matches": [
+      {
+        "name": "curl",
+        "versions": [
+          {
+            "version": "8.14.1-2",
+            "count": 3,
+            "hosts": [
+              "lighthouse-geth-1",
+              "prysm-besu-1",
+              "teku-nethermind-1"
+            ]
+          }
+        ],
+        "upgrades": [
+          {
+            "current": "8.14.1-2",
+            "candidate": "8.14.1-2+deb13u1",
+            "security": false,
+            "blocked": false,
+            "count": 1,
+            "hosts": [
+              "teku-nethermind-1"
+            ]
+          }
+        ]
+      },
+      {
+        "name": "openssl",
+        "versions": [
+          {
+            "version": "3.5.1-1",
+            "count": 3,
+            "hosts": [
+              "lighthouse-geth-1",
+              "prysm-besu-1",
+              "teku-nethermind-1"
+            ]
+          }
+        ],
+        "upgrades": [
+          {
+            "current": "3.5.1-1",
+            "candidate": "3.5.1-1+deb13u1",
+            "security": true,
+            "blocked": false,
+            "count": 3,
+            "hosts": [
+              "lighthouse-geth-1",
+              "prysm-besu-1",
+              "teku-nethermind-1"
+            ]
+          }
+        ]
+      }
+    ],
+    "total": 2,
+    "counts": {
+      "all": 3,
+      "differing": 0,
+      "outdated": 2,
+      "security": 1
+    }
+  }
+}

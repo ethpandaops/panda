@@ -1,0 +1,37 @@
+{
+  "source": "upgradoor 359bae0 userapi handlers over its in-memory store and scheduler (test harness), 2026-12-17",
+  "args": {
+    "network": "hegota-devnet-0"
+  },
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/public/network"
+  },
+  "status": 200,
+  "content_type": "application/json; charset=utf-8",
+  "body": {
+    "ok": true,
+    "reasons": [],
+    "network": {
+      "updatedAt": "2026-11-14T12:00:00Z",
+      "genesisTime": "2026-11-13T12:00:00Z",
+      "secondsPerSlot": 12,
+      "slotsPerEpoch": 32,
+      "phases": [
+        {
+          "epoch": 0,
+          "start": "2026-11-13T12:00:00Z",
+          "slotMs": 12000
+        }
+      ],
+      "headSlot": 7199,
+      "currentEpoch": 224,
+      "finalizedEpoch": 222,
+      "finalityLagEpochs": 2,
+      "livenessKnown": true,
+      "livenessEpoch": 223,
+      "tracked": 300,
+      "live": 280
+    }
+  }
+}

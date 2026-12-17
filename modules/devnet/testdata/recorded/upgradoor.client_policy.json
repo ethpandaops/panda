@@ -1,0 +1,25 @@
+{
+  "source": "upgradoor 359bae0 userapi handlers over its in-memory store and scheduler (test harness), 2026-12-17",
+  "args": {
+    "network": "hegota-devnet-0",
+    "client": "lighthouse",
+    "kind": "cl",
+    "policy": "manual",
+    "reason": "lighthouse wants to approve each release"
+  },
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/actions/client-policy",
+    "body": {
+      "client": "lighthouse",
+      "kind": "cl",
+      "policy": "manual",
+      "reason": "lighthouse wants to approve each release"
+    }
+  },
+  "status": 200,
+  "content_type": "application/json; charset=utf-8",
+  "body": {
+    "message": "image policy of lighthouse cl: manual"
+  }
+}

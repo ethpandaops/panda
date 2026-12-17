@@ -1,0 +1,47 @@
+{
+  "source": "assertoor 9c7cca5 run locally against geth --dev 1.17.11 (no beacon node), 2026-12-17",
+  "args": {
+    "network": "local"
+  },
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/dashboard_config"
+  },
+  "status": 200,
+  "content_type": "application/json",
+  "body": {
+    "version": 2,
+    "rows": [
+      {
+        "id": "row-1",
+        "title": "Overview",
+        "tiles": [
+          {
+            "id": "tile-1",
+            "type": "network_status",
+            "width": "medium",
+            "config": {}
+          },
+          {
+            "id": "tile-2",
+            "type": "success_rate",
+            "title": "Config sleep test",
+            "width": "small",
+            "config": {
+              "testId": "config-sleep",
+              "window": 10
+            }
+          },
+          {
+            "id": "tile-3",
+            "type": "text",
+            "width": "full",
+            "config": {
+              "markdown": "Recorded for the panda contract fixtures."
+            }
+          }
+        ]
+      }
+    ]
+  }
+}
