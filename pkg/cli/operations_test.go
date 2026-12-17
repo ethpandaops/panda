@@ -18,7 +18,7 @@ import (
 	"github.com/ethpandaops/panda/pkg/operations"
 )
 
-const pendingCLICoverageCeiling = 103
+const pendingCLICoverageCeiling = 72
 
 var pendingCLICoverage = strings.Fields(`
 	benchmarkoor.get_file
@@ -54,17 +54,6 @@ var pendingCLICoverage = strings.Fields(`
 	devnet.list_networks
 	devnet.request
 	devnet.token
-	dora.get_base_url
-	dora.get_epoch
-	dora.get_network_overview
-	dora.get_slot
-	dora.get_validators
-	dora.link_address
-	dora.link_block
-	dora.link_epoch
-	dora.link_slot
-	dora.link_validator
-	dora.list_networks
 	ethnode.beacon_get
 	ethnode.beacon_post
 	ethnode.eth_block_number
@@ -87,18 +76,6 @@ var pendingCLICoverage = strings.Fields(`
 	ethnode.net_peer_count
 	ethnode.web3_client_version
 	evm.faucet
-	forky.get_base_url
-	forky.get_frame
-	forky.get_now
-	forky.get_spec
-	forky.link_frame
-	forky.link_node
-	forky.list_epochs
-	forky.list_frames
-	forky.list_labels
-	forky.list_networks
-	forky.list_nodes
-	forky.list_slots
 	network.get
 	network.group
 	network.list
@@ -112,14 +89,6 @@ var pendingCLICoverage = strings.Fields(`
 	specs.get_constant
 	specs.get_spec
 	specs.list_constants
-	tracoor.count_artifacts
-	tracoor.download_url
-	tracoor.get_base_url
-	tracoor.get_config
-	tracoor.link_artifact
-	tracoor.list_artifacts
-	tracoor.list_networks
-	tracoor.list_unique_values
 	uploads.create
 	workflows.dispatch
 	workflows.list
@@ -213,6 +182,40 @@ var coverageSamples = map[string][]string{
 	"panda dora validator":         {"hoodi", "1"},
 	"panda evm faucet":             {"hoodi", "0x" + strings.Repeat("ab", 20)},
 	"panda evm faucet-status":      {"job-1"},
+
+	"panda dora epoch":                   {"hoodi", "100"},
+	"panda dora link address":            {"hoodi", "0x" + strings.Repeat("ab", 20)},
+	"panda dora link block":              {"hoodi", "23000000"},
+	"panda dora link epoch":              {"hoodi", "100"},
+	"panda dora link slot":               {"hoodi", "1000000"},
+	"panda dora link validator":          {"hoodi", "1"},
+	"panda dora networks":                {},
+	"panda dora overview":                {"hoodi"},
+	"panda dora slot":                    {"hoodi", "1000000"},
+	"panda dora validators":              {"hoodi"},
+	"panda forky epochs":                 {"mainnet"},
+	"panda forky frame":                  {"mainnet", forkyFrameID},
+	"panda forky frames":                 {"mainnet"},
+	"panda forky labels":                 {"mainnet"},
+	"panda forky link frame":             {"mainnet", forkyFrameID},
+	"panda forky link node":              {"mainnet", "ethpandaops/mainnet/node-1"},
+	"panda forky networks":               {},
+	"panda forky nodes":                  {"mainnet"},
+	"panda forky now":                    {"mainnet"},
+	"panda forky slots":                  {"mainnet"},
+	"panda forky spec":                   {"mainnet"},
+	"panda tracoor bad-blobs":            {"mainnet"},
+	"panda tracoor bad-blocks":           {"mainnet"},
+	"panda tracoor bad-execution-blocks": {"mainnet"},
+	"panda tracoor blocks":               {"mainnet"},
+	"panda tracoor config":               {"mainnet"},
+	"panda tracoor count":                {"mainnet", "beacon_state"},
+	"panda tracoor link":                 {"mainnet", "beacon_state"},
+	"panda tracoor networks":             {},
+	"panda tracoor states":               {"mainnet"},
+	"panda tracoor traces":               {"mainnet"},
+	"panda tracoor unique":               {"mainnet", "beacon_state", "node"},
+	"panda tracoor url":                  {"mainnet", "beacon_state", tracoorCaptureID},
 }
 
 func sampleInvocation(cmd *cobra.Command) ([]string, bool) {
@@ -580,7 +583,7 @@ func TestSearchOperationsShowsTheCommandAndTheMCPCall(t *testing.T) {
 	for _, want := range []string{
 		"  CLI: panda evm faucet-status <job-id>\n  MCP: query {\"operation\": \"evm.faucet_status\"",
 		"  CLI: panda dora validator <network> <index-or-pubkey>\n  MCP: query {\"operation\": \"dora.get_validator\"",
-		"  CLI: panda query dora.get_validators '<args as JSON>'\n",
+		"  CLI: panda dora validators <network>\n",
 		"    network (string, required): Network name\n  CLI: panda query network.get '{\"network\":\"<network>\"}'\n",
 	} {
 		assert.Contains(t, out, want)

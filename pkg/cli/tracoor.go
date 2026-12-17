@@ -1,11 +1,14 @@
 package cli
 
 import (
-	"encoding/json"
 	"fmt"
-	"sort"
+	"maps"
+	"slices"
+	"strings"
 
 	"github.com/spf13/cobra"
+
+	"github.com/ethpandaops/panda/pkg/operations"
 )
 
 var tracoorCmd = &cobra.Command{
@@ -28,30 +31,35 @@ Examples:
   panda tracoor states mainnet --slot 14535165
   panda tracoor bad-blocks mainnet --after 2026-06-01T00:00:00Z
   panda tracoor bad-blocks mainnet --count
+  panda tracoor count mainnet execution_bad_block --after 2026-06-01T00:00:00Z
   panda tracoor traces mainnet --block-number 23000000
   panda tracoor unique mainnet beacon_state node beacon_implementation
   panda tracoor url mainnet beacon_state <id>
   panda tracoor link mainnet beacon_bad_block`,
 }
 
-type tracoorListFlags struct {
+type tracoorFilterFlags struct {
 	node           string
-	slot           int64
-	epoch          int64
-	root           string
-	blockHash      string
-	blockNumber    int64
-	index          int64
-	extraData      string
 	nodeVersion    string
 	implementation string
 	before         string
 	after          string
-	id             string
-	offset         int
-	limit          int
-	orderBy        string
-	count          bool
+	slot           int64
+	epoch          int64
+	root           string
+	index          int64
+	blockNumber    int64
+	blockHash      string
+	extraData      string
+}
+
+type tracoorListFlags struct {
+	filters tracoorFilterFlags
+	id      string
+	offset  uint64
+	limit   uint64
+	orderBy string
+	count   bool
 }
 
 type tracoorListSpec struct {
@@ -98,6 +106,7 @@ func init() {
 	tracoorCmd.AddCommand(
 		tracoorNetworksCmd,
 		tracoorConfigCmd,
+		tracoorCountCmd,
 		tracoorUniqueCmd,
 		tracoorURLCmd,
 		tracoorLinkCmd,
@@ -109,115 +118,95 @@ func init() {
 
 	for _, cmd := range []*cobra.Command{
 		tracoorConfigCmd,
+		tracoorCountCmd,
 		tracoorUniqueCmd,
 		tracoorURLCmd,
 		tracoorLinkCmd,
 	} {
 		cmd.ValidArgsFunction = completeTracoorNetworkNames
 	}
+
+	registerTracoorFilterFlags(tracoorCountCmd, &tracoorCountFilters, tracoorListSpec{rootFlag: "state_root or block_root", indexFlag: true, extraDataFlag: true}, true)
 }
 
-var tracoorNetworksCmd = &cobra.Command{
-	Use:   "networks",
-	Short: "List networks with Tracoor instances",
-	Args:  cobra.NoArgs,
-	RunE: func(cmd *cobra.Command, _ []string) error {
-		response, err := runServerOperation(cmd, "tracoor.list_networks", map[string]any{})
-		if err != nil {
-			return err
-		}
+var tracoorNetworksCmd = serviceNetworksCmd("List networks with Tracoor instances", operations.TracoorListNetworks, "No networks with Tracoor instances found.")
 
-		return printListing(response, "networks", "No networks with Tracoor instances found.")
-	},
-}
-
-var tracoorConfigCmd = &cobra.Command{
+var tracoorConfigCmd = adapt(&cobra.Command{
 	Use:   "config <network>",
 	Short: "Show the instance's Ethereum network-config and tool settings (always JSON)",
 	Args:  cobra.ExactArgs(1),
-	RunE: func(cmd *cobra.Command, args []string) error {
-		response, err := runServerOperationRaw(cmd, "tracoor.get_config", map[string]any{
-			"network": args[0],
-		})
-		if err != nil {
-			return err
-		}
+}, operations.TracoorGetConfig, func(args []string) (operations.ServiceNetworkArgs, error) {
+	return operations.ServiceNetworkArgs{Network: args[0]}, nil
+}, printValueJSON[operations.TracoorConfig])
 
-		return printJSONBytes(response.Body)
-	},
+var tracoorCountFilters tracoorFilterFlags
+
+var tracoorCountCmd = adapt(&cobra.Command{
+	Use:   "count <network> <artifact>",
+	Short: "Count the captures of an artifact type that match the filters",
+	Args:  cobra.ExactArgs(2),
+}, operations.TracoorCountArtifacts, func(args []string) (operations.TracoorCountArtifactsArgs, error) {
+	spec, err := tracoorSpec(args[1])
+	if err != nil {
+		return operations.TracoorCountArtifactsArgs{}, err
+	}
+
+	return tracoorCountFilters.countArgs(spec, args[0]), nil
+}, printTracoorCount)
+
+func printTracoorCount(count operations.TracoorCount) error {
+	fmt.Println(count.Count)
+
+	return nil
 }
 
-var tracoorUniqueCmd = &cobra.Command{
+var tracoorUniqueCmd = adapt(&cobra.Command{
 	Use:   "unique <network> <artifact> <field>...",
 	Short: "List distinct values for fields of an artifact type (e.g. node, beacon_implementation)",
 	Args:  cobra.MinimumNArgs(3),
-	RunE: func(cmd *cobra.Command, args []string) error {
-		fields := make([]any, 0, len(args)-2)
-		for _, field := range args[2:] {
-			fields = append(fields, field)
-		}
+}, operations.TracoorListUniqueValues, func(args []string) (operations.TracoorListUniqueValuesArgs, error) {
+	return operations.TracoorListUniqueValuesArgs{Network: args[0], Artifact: args[1], Fields: args[2:]}, nil
+}, func(values operations.TracoorUniqueValues) error {
+	keys := slices.Sorted(maps.Keys(values))
+	keys = slices.DeleteFunc(keys, func(key string) bool { return len(values[key]) == 0 })
 
-		body, err := runTracoorPassthrough(cmd, "tracoor.list_unique_values", map[string]any{
-			"network":  args[0],
-			"artifact": args[1],
-			"fields":   fields,
-		})
-		if err != nil || body == nil {
-			return err
-		}
-
-		keys := make([]string, 0, len(body))
-		for key, value := range body {
-			if values, ok := value.([]any); ok && len(values) > 0 {
-				keys = append(keys, key)
-			}
-		}
-
-		sort.Strings(keys)
-
-		if len(keys) == 0 {
-			fmt.Println("No values found.")
-			return nil
-		}
-
-		for _, key := range keys {
-			values, _ := body[key].([]any)
-			fmt.Printf("%s:\n", key)
-			for _, value := range values {
-				fmt.Printf("  %v\n", value)
-			}
-		}
+	if len(keys) == 0 {
+		fmt.Println("No values found.")
 
 		return nil
-	},
-}
+	}
 
-var tracoorURLCmd = &cobra.Command{
+	for _, key := range keys {
+		fmt.Printf("%s:\n", key)
+
+		for _, value := range values[key] {
+			fmt.Printf("  %s\n", printable(value))
+		}
+	}
+
+	return nil
+})
+
+var tracoorURLCmd = adapt(&cobra.Command{
 	Use:   "url <network> <artifact> <id>",
 	Short: "Print the raw artifact download URL for a capture (SSZ/JSON, possibly gzip)",
 	Args:  cobra.ExactArgs(3),
-	RunE: func(cmd *cobra.Command, args []string) error {
-		return runTracoorURLOperation(cmd, "tracoor.download_url", map[string]any{
-			"network":  args[0],
-			"artifact": args[1],
-			"id":       args[2],
-		})
-	},
-}
+}, operations.TracoorDownloadURL, func(args []string) (operations.TracoorDownloadURLArgs, error) {
+	return operations.TracoorDownloadURLArgs{Network: args[0], Artifact: args[1], ID: args[2]}, nil
+}, printLink)
 
-var tracoorLinkCmd = &cobra.Command{
+var tracoorLinkCmd = adapt(&cobra.Command{
 	Use:   "link <network> <artifact> [id]",
 	Short: "Print a deep link to an artifact listing or capture in the Tracoor web UI",
 	Args:  cobra.RangeArgs(2, 3),
-	RunE: func(cmd *cobra.Command, args []string) error {
-		opArgs := map[string]any{"network": args[0], "artifact": args[1]}
-		if len(args) == 3 {
-			opArgs["id"] = args[2]
-		}
+}, operations.TracoorLinkArtifact, func(args []string) (operations.TracoorLinkArtifactArgs, error) {
+	link := operations.TracoorLinkArtifactArgs{Network: args[0], Artifact: args[1]}
+	if len(args) == 3 {
+		link.ID = args[2]
+	}
 
-		return runTracoorURLOperation(cmd, "tracoor.link_artifact", opArgs)
-	},
-}
+	return link, nil
+}, printLink)
 
 func newTracoorListCommand(spec tracoorListSpec) *cobra.Command {
 	flags := &tracoorListFlags{}
@@ -227,57 +216,59 @@ func newTracoorListCommand(spec tracoorListSpec) *cobra.Command {
 		Short: spec.short,
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			opArgs := tracoorListArgs(spec, flags, args[0])
+			count := flags.filters.countArgs(spec, args[0])
 
 			if flags.count {
-				response, err := runServerOperation(cmd, "tracoor.count_artifacts", opArgs)
+				res, err := call(commandContext(cmd), operations.TracoorCountArtifacts, count)
 				if err != nil {
 					return err
 				}
 
-				if isJSON() {
-					return printJSON(response)
-				}
-
-				data, _ := response.Data.(map[string]any)
-				fmt.Printf("%v\n", formatJSONNumber(data["count"]))
-
-				return nil
+				return present(res, printTracoorCount)
 			}
 
-			opArgs["offset"] = flags.offset
-			opArgs["limit"] = flags.limit
-			setIfNotEmpty(opArgs, "order_by", flags.orderBy)
-			setIfNotEmpty(opArgs, "id", flags.id)
-
-			body, err := runTracoorPassthrough(cmd, "tracoor.list_artifacts", opArgs)
-			if err != nil || body == nil {
+			res, err := call(commandContext(cmd), operations.TracoorListArtifacts, flags.listArgs(count))
+			if err != nil {
 				return err
 			}
 
-			printTracoorListing(spec, body)
+			return present(res, func(captures operations.TracoorCaptures) error {
+				printTracoorListing(spec, captures.Captures)
 
-			return nil
+				return nil
+			})
 		},
 	}
 
+	covers(cmd, operations.TracoorListArtifacts.Definition)
+
 	cmd.ValidArgsFunction = completeTracoorNetworkNames
 
+	registerTracoorFilterFlags(cmd, &flags.filters, spec, false)
+	cmd.Flags().StringVar(&flags.id, "id", "", "Fetch a single capture by ID")
+	cmd.Flags().Uint64Var(&flags.offset, "offset", 0, "Pagination offset")
+	cmd.Flags().Uint64Var(&flags.limit, "limit", 100, "Maximum captures to return")
+	cmd.Flags().StringVar(&flags.orderBy, "order", "", `Sort order (default "fetched_at DESC")`)
+	cmd.Flags().BoolVar(&flags.count, "count", false, "Print only the number of matching captures")
+
+	return cmd
+}
+
+func registerTracoorFilterFlags(cmd *cobra.Command, flags *tracoorFilterFlags, spec tracoorListSpec, every bool) {
 	cmd.Flags().StringVar(&flags.node, "node", "", "Filter by node name")
 	cmd.Flags().StringVar(&flags.nodeVersion, "node-version", "", "Filter by node version")
 	cmd.Flags().StringVar(&flags.implementation, "implementation", "", "Filter by client implementation (e.g. lighthouse, geth)")
 	cmd.Flags().StringVar(&flags.before, "before", "", "Only captures fetched at or before this RFC 3339 timestamp")
 	cmd.Flags().StringVar(&flags.after, "after", "", "Only captures fetched at or after this RFC 3339 timestamp")
-	cmd.Flags().StringVar(&flags.id, "id", "", "Fetch a single capture by ID")
-	cmd.Flags().IntVar(&flags.offset, "offset", 0, "Pagination offset")
-	cmd.Flags().IntVar(&flags.limit, "limit", 100, "Maximum captures to return")
-	cmd.Flags().StringVar(&flags.orderBy, "order", "", `Sort order (default "fetched_at DESC")`)
-	cmd.Flags().BoolVar(&flags.count, "count", false, "Print only the number of matching captures")
 
-	if spec.execution {
+	flags.slot, flags.epoch, flags.index, flags.blockNumber = -1, -1, -1, -1
+
+	if every || spec.execution {
 		cmd.Flags().Int64Var(&flags.blockNumber, "block-number", -1, "Filter by execution block number")
 		cmd.Flags().StringVar(&flags.blockHash, "block-hash", "", "Filter by execution block hash")
-	} else {
+	}
+
+	if every || !spec.execution {
 		cmd.Flags().Int64Var(&flags.slot, "slot", -1, "Filter by slot")
 		cmd.Flags().Int64Var(&flags.epoch, "epoch", -1, "Filter by epoch")
 		cmd.Flags().StringVar(&flags.root, "root", "", "Filter by "+spec.rootFlag)
@@ -290,119 +281,116 @@ func newTracoorListCommand(spec tracoorListSpec) *cobra.Command {
 	if spec.extraDataFlag {
 		cmd.Flags().StringVar(&flags.extraData, "extra-data", "", "Filter by block extra-data string")
 	}
-
-	return cmd
 }
 
-func tracoorListArgs(spec tracoorListSpec, flags *tracoorListFlags, network string) map[string]any {
-	opArgs := map[string]any{"network": network, "artifact": spec.artifact}
+func tracoorSpec(artifact string) (tracoorListSpec, error) {
+	names := make([]string, 0, len(tracoorListSpecs))
 
-	setIfNotEmpty(opArgs, "node", flags.node)
-	setIfNotEmpty(opArgs, "node_version", flags.nodeVersion)
-	setIfNotEmpty(opArgs, spec.implementation, flags.implementation)
-	setIfNotEmpty(opArgs, "before", flags.before)
-	setIfNotEmpty(opArgs, "after", flags.after)
+	for _, spec := range tracoorListSpecs {
+		if spec.artifact == artifact {
+			return spec, nil
+		}
+
+		names = append(names, spec.artifact)
+	}
+
+	return tracoorListSpec{}, fmt.Errorf("unknown artifact %q; one of %s", artifact, strings.Join(names, ", "))
+}
+
+func tracoorUint(value int64) *uint64 {
+	if value < 0 {
+		return nil
+	}
+
+	u := uint64(value)
+
+	return &u
+}
+
+func (f *tracoorFilterFlags) countArgs(spec tracoorListSpec, network string) operations.TracoorCountArtifactsArgs {
+	args := operations.TracoorCountArtifactsArgs{
+		Network:        network,
+		Artifact:       spec.artifact,
+		Node:           f.node,
+		NodeVersion:    f.nodeVersion,
+		Before:         f.before,
+		After:          f.after,
+		Slot:           tracoorUint(f.slot),
+		Epoch:          tracoorUint(f.epoch),
+		Index:          tracoorUint(f.index),
+		BlockNumber:    tracoorUint(f.blockNumber),
+		BlockHash:      f.blockHash,
+		BlockExtraData: f.extraData,
+	}
 
 	if spec.execution {
-		if flags.blockNumber >= 0 {
-			opArgs["block_number"] = flags.blockNumber
-		}
-
-		setIfNotEmpty(opArgs, "block_hash", flags.blockHash)
-		setIfNotEmpty(opArgs, "block_extra_data", flags.extraData)
+		args.ExecutionImplementation = f.implementation
 	} else {
-		if flags.slot >= 0 {
-			opArgs["slot"] = flags.slot
-		}
-
-		if flags.epoch >= 0 {
-			opArgs["epoch"] = flags.epoch
-		}
-
-		setIfNotEmpty(opArgs, spec.rootFlag, flags.root)
+		args.BeaconImplementation = f.implementation
 	}
 
-	if spec.indexFlag && flags.index >= 0 {
-		opArgs["index"] = flags.index
+	if spec.rootFlag == "state_root" {
+		args.StateRoot = f.root
+	} else {
+		args.BlockRoot = f.root
 	}
 
-	return opArgs
+	return args
 }
 
-func printTracoorListing(spec tracoorListSpec, body map[string]any) {
-	var items []any
-
-	for _, value := range body {
-		if list, ok := value.([]any); ok {
-			items = list
-			break
-		}
+func (f *tracoorListFlags) listArgs(filters operations.TracoorCountArtifactsArgs) operations.TracoorListArtifactsArgs {
+	return operations.TracoorListArtifactsArgs{
+		Network:                 filters.Network,
+		Artifact:                filters.Artifact,
+		Node:                    filters.Node,
+		NodeVersion:             filters.NodeVersion,
+		Before:                  filters.Before,
+		After:                   filters.After,
+		BeaconImplementation:    filters.BeaconImplementation,
+		Slot:                    filters.Slot,
+		Epoch:                   filters.Epoch,
+		StateRoot:               filters.StateRoot,
+		BlockRoot:               filters.BlockRoot,
+		Index:                   filters.Index,
+		ExecutionImplementation: filters.ExecutionImplementation,
+		BlockNumber:             filters.BlockNumber,
+		BlockHash:               filters.BlockHash,
+		BlockExtraData:          filters.BlockExtraData,
+		ID:                      f.id,
+		Limit:                   f.limit,
+		Offset:                  f.offset,
+		OrderBy:                 f.orderBy,
 	}
+}
 
-	if len(items) == 0 {
+func printTracoorListing(spec tracoorListSpec, captures []operations.TracoorCapture) {
+	if len(captures) == 0 {
 		fmt.Println("No captures found.")
+
 		return
 	}
 
-	for _, item := range items {
-		capture, _ := item.(map[string]any)
-		if capture == nil {
-			continue
-		}
-
+	for _, capture := range captures {
 		if spec.execution {
-			fmt.Printf("  block=%v  %v (%v)  hash=%v  id=%v  fetched_at=%v\n",
-				capture["block_number"], capture["node"], capture["execution_implementation"],
-				capture["block_hash"], capture["id"], capture["fetched_at"])
+			fmt.Printf("  block=%s  %s (%s)  hash=%s  id=%s  fetched_at=%s\n",
+				capture.BlockNumber, capture.Node, capture.ExecutionImplementation,
+				capture.BlockHash, capture.ID, capture.FetchedAt)
+
 			continue
 		}
 
-		root := capture["state_root"]
-		if root == nil {
-			root = capture["block_root"]
+		root := capture.StateRoot
+		if root == "" {
+			root = capture.BlockRoot
 		}
 
 		extra := ""
-		if index, ok := capture["index"]; ok {
-			extra = fmt.Sprintf("  index=%v", index)
+		if capture.Index != "" {
+			extra = "  index=" + capture.Index
 		}
 
-		fmt.Printf("  slot=%v%s  %v (%v)  root=%v  id=%v  fetched_at=%v\n",
-			capture["slot"], extra, capture["node"], capture["beacon_implementation"],
-			root, capture["id"], capture["fetched_at"])
+		fmt.Printf("  slot=%s%s  %s (%s)  root=%s  id=%s  fetched_at=%s\n",
+			capture.Slot, extra, capture.Node, capture.BeaconImplementation,
+			root, capture.ID, capture.FetchedAt)
 	}
-}
-
-func runTracoorURLOperation(cmd *cobra.Command, operationID string, args map[string]any) error {
-	response, err := runServerOperation(cmd, operationID, args)
-	if err != nil {
-		return err
-	}
-
-	if isJSON() {
-		return printJSON(response)
-	}
-
-	data, _ := response.Data.(map[string]any)
-	fmt.Printf("%v\n", data["url"])
-
-	return nil
-}
-
-func runTracoorPassthrough(cmd *cobra.Command, operationID string, args map[string]any) (map[string]any, error) {
-	response, err := runServerOperationRaw(cmd, operationID, args)
-	if err != nil {
-		return nil, err
-	}
-
-	if isJSON() {
-		return nil, printJSONBytes(response.Body)
-	}
-
-	var body map[string]any
-	if err := json.Unmarshal(response.Body, &body); err != nil {
-		return nil, fmt.Errorf("decoding Tracoor response: %w", err)
-	}
-
-	return body, nil
 }

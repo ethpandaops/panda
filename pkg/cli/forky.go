@@ -3,8 +3,11 @@ package cli
 import (
 	"fmt"
 	"strconv"
+	"time"
 
 	"github.com/spf13/cobra"
+
+	"github.com/ethpandaops/panda/pkg/operations"
 )
 
 var forkyCmd = &cobra.Command{
@@ -21,20 +24,14 @@ Examples:
   panda forky frames mainnet --event-source xatu_reorg_event --limit 10
   panda forky frame mainnet 0d2855c9-cf83-4b0a-9d83-041f25d39bd5
   panda forky nodes mainnet
-  panda forky labels mainnet`,
+  panda forky labels mainnet
+  panda forky link frame mainnet 0d2855c9-cf83-4b0a-9d83-041f25d39bd5`,
 }
 
 type forkyFilterFlags struct {
-	node            string
-	slot            int64
-	epoch           int64
-	labels          []string
-	consensusClient string
-	eventSource     string
-	before          string
-	after           string
-	offset          int
-	limit           int
+	args  operations.ForkyFilterArgs
+	slot  int64
+	epoch int64
 }
 
 func init() {
@@ -50,7 +47,10 @@ func init() {
 		forkySlotsCmd,
 		forkyEpochsCmd,
 		forkyLabelsCmd,
+		forkyLinkCmd,
 	)
+
+	forkyLinkCmd.AddCommand(forkyLinkFrameCmd, forkyLinkNodeCmd)
 
 	for _, cmd := range []*cobra.Command{
 		forkyNowCmd,
@@ -61,245 +61,170 @@ func init() {
 		forkySlotsCmd,
 		forkyEpochsCmd,
 		forkyLabelsCmd,
+		forkyLinkFrameCmd,
+		forkyLinkNodeCmd,
 	} {
 		cmd.ValidArgsFunction = completeForkyNetworkNames
 	}
 }
 
 func registerForkyFilterFlags(cmd *cobra.Command, flags *forkyFilterFlags) {
-	cmd.Flags().StringVar(&flags.node, "node", "", "Filter by node name")
+	cmd.Flags().StringVar(&flags.args.Node, "node", "", "Filter by node name")
 	cmd.Flags().Int64Var(&flags.slot, "slot", -1, "Filter by wall-clock slot")
 	cmd.Flags().Int64Var(&flags.epoch, "epoch", -1, "Filter by wall-clock epoch")
-	cmd.Flags().StringArrayVar(&flags.labels, "label", nil, "Filter by label (repeatable, all must match)")
-	cmd.Flags().StringVar(&flags.consensusClient, "client", "", "Filter by consensus client (e.g. lighthouse)")
-	cmd.Flags().StringVar(&flags.eventSource, "event-source", "",
+	cmd.Flags().StringArrayVar(&flags.args.Labels, "label", nil, "Filter by label (repeatable, all must match)")
+	cmd.Flags().StringVar(&flags.args.ConsensusClient, "client", "", "Filter by consensus client (e.g. lighthouse)")
+	cmd.Flags().StringVar(&flags.args.EventSource, "event-source", "",
 		"Filter by event source (beacon_node, xatu_polling, xatu_reorg_event)")
-	cmd.Flags().StringVar(&flags.before, "before", "", "Only frames fetched at or before this RFC 3339 time")
-	cmd.Flags().StringVar(&flags.after, "after", "", "Only frames fetched at or after this RFC 3339 time")
-	cmd.Flags().IntVar(&flags.offset, "offset", 0, "Pagination offset")
-	cmd.Flags().IntVar(&flags.limit, "limit", 100, "Maximum results to return")
+	cmd.Flags().StringVar(&flags.args.Before, "before", "", "Only frames fetched at or before this RFC 3339 time")
+	cmd.Flags().StringVar(&flags.args.After, "after", "", "Only frames fetched at or after this RFC 3339 time")
+	cmd.Flags().Uint64Var(&flags.args.Offset, "offset", 0, "Pagination offset")
+	cmd.Flags().Uint64Var(&flags.args.Limit, "limit", 100, "Maximum results to return")
 }
 
-func (f *forkyFilterFlags) operationArgs(network string) map[string]any {
-	args := map[string]any{
-		"network": network,
-		"offset":  f.offset,
-		"limit":   f.limit,
-	}
+func (f *forkyFilterFlags) operationArgs(positional []string) (operations.ForkyFilterArgs, error) {
+	args := f.args
+	args.Network = positional[0]
 
-	if f.node != "" {
-		args["node"] = f.node
-	}
 	if f.slot >= 0 {
-		args["slot"] = f.slot
+		slot := uint64(f.slot)
+		args.Slot = &slot
 	}
+
 	if f.epoch >= 0 {
-		args["epoch"] = f.epoch
-	}
-	if len(f.labels) > 0 {
-		args["labels"] = f.labels
-	}
-	if f.consensusClient != "" {
-		args["consensus_client"] = f.consensusClient
-	}
-	if f.eventSource != "" {
-		args["event_source"] = f.eventSource
-	}
-	if f.before != "" {
-		args["before"] = f.before
-	}
-	if f.after != "" {
-		args["after"] = f.after
+		epoch := uint64(f.epoch)
+		args.Epoch = &epoch
 	}
 
-	return args
+	return args, nil
 }
 
-var forkyNetworksCmd = &cobra.Command{
-	Use:   "networks",
-	Short: "List networks with Forky instances",
-	Args:  cobra.NoArgs,
-	RunE: func(cmd *cobra.Command, _ []string) error {
-		response, err := runServerOperation(cmd, "forky.list_networks", map[string]any{})
-		if err != nil {
-			return err
-		}
-
-		return printListing(response, "networks", "No networks with Forky instances found.")
-	},
+func forkyNetworkArgs(args []string) (operations.ServiceNetworkArgs, error) {
+	return operations.ServiceNetworkArgs{Network: args[0]}, nil
 }
 
-var forkyNowCmd = &cobra.Command{
+var forkyNetworksCmd = serviceNetworksCmd("List networks with Forky instances", operations.ForkyListNetworks, "No networks with Forky instances found.")
+
+var forkyNowCmd = adapt(&cobra.Command{
 	Use:   "now <network>",
 	Short: "Get the network's current wall-clock slot and epoch",
 	Args:  cobra.ExactArgs(1),
-	RunE: func(cmd *cobra.Command, args []string) error {
-		response, err := runServerOperation(cmd, "forky.get_now", map[string]any{
-			"network": args[0],
-		})
-		if err != nil {
-			return err
-		}
+}, operations.ForkyGetNow, forkyNetworkArgs, func(now operations.ForkyNow) error {
+	printKeyValue([][2]string{
+		{"Slot", strconv.FormatUint(now.Slot, 10)},
+		{"Epoch", strconv.FormatUint(now.Epoch, 10)},
+	})
 
-		if isJSON() {
-			return printJSON(response)
-		}
+	return nil
+})
 
-		data, _ := response.Data.(map[string]any)
-		printKeyValue([][2]string{
-			{"Network", args[0]},
-			{"Slot", formatJSONNumber(data["slot"])},
-			{"Epoch", formatJSONNumber(data["epoch"])},
-		})
-
-		return nil
-	},
-}
-
-var forkySpecCmd = &cobra.Command{
+var forkySpecCmd = adapt(&cobra.Command{
 	Use:   "spec <network>",
 	Short: "Get the network's chain spec",
 	Args:  cobra.ExactArgs(1),
-	RunE: func(cmd *cobra.Command, args []string) error {
-		response, err := runServerOperation(cmd, "forky.get_spec", map[string]any{
-			"network": args[0],
-		})
-		if err != nil {
-			return err
-		}
+}, operations.ForkyGetSpec, forkyNetworkArgs, func(spec operations.ForkySpec) error {
+	printKeyValue([][2]string{
+		{"Network", spec.NetworkName},
+		{"Seconds per slot", strconv.FormatUint(spec.Spec.SecondsPerSlot, 10)},
+		{"Slots per epoch", strconv.FormatUint(spec.Spec.SlotsPerEpoch, 10)},
+		{"Genesis time", spec.Spec.GenesisTime.UTC().Format(time.RFC3339)},
+	})
 
-		if isJSON() {
-			return printJSON(response)
-		}
-
-		data, _ := response.Data.(map[string]any)
-		pairs := [][2]string{
-			{"Network", fmt.Sprintf("%v", data["network_name"])},
-		}
-
-		if spec, ok := data["spec"].(map[string]any); ok {
-			for _, kv := range [][2]string{
-				{"Seconds per slot", "seconds_per_slot"},
-				{"Slots per epoch", "slots_per_epoch"},
-				{"Genesis time", "genesis_time"},
-			} {
-				if value, ok := spec[kv[1]]; ok {
-					pairs = append(pairs, [2]string{kv[0], fmt.Sprintf("%v", value)})
-				}
-			}
-		}
-
-		printKeyValue(pairs)
-
-		return nil
-	},
-}
+	return nil
+})
 
 var forkyFramesFilter forkyFilterFlags
 
-var forkyFramesCmd = &cobra.Command{
+var forkyFramesCmd = adapt(&cobra.Command{
 	Use:   "frames <network>",
 	Short: "List fork-choice frame metadata",
 	Args:  cobra.ExactArgs(1),
-	RunE: func(cmd *cobra.Command, args []string) error {
-		response, err := runServerOperation(cmd, "forky.list_frames", forkyFramesFilter.operationArgs(args[0]))
-		if err != nil {
-			return err
-		}
-
-		if isJSON() {
-			return printJSON(response)
-		}
-
-		data, _ := response.Data.(map[string]any)
-		frames, _ := data["frames"].([]any)
-		if len(frames) == 0 {
-			fmt.Println("No frames found.")
-			return nil
-		}
-
-		fmt.Printf("Frames (%v total):\n", formatJSONNumber(data["total"]))
-		for _, item := range frames {
-			frame, _ := item.(map[string]any)
-			fmt.Printf(
-				"  %v  slot=%v  node=%v  client=%v  source=%v  fetched=%v\n",
-				frame["id"],
-				formatJSONNumber(frame["wall_clock_slot"]),
-				frame["node"],
-				frame["consensus_client"],
-				frame["event_source"],
-				frame["fetched_at"],
-			)
-		}
+}, operations.ForkyListFrames, forkyFramesFilter.operationArgs, func(page operations.ForkyFrames) error {
+	if len(page.Frames) == 0 {
+		fmt.Println("No frames found.")
 
 		return nil
-	},
-}
+	}
 
-var forkyFrameCmd = &cobra.Command{
+	fmt.Printf("Frames (%d total):\n", page.Total)
+
+	for _, frame := range page.Frames {
+		fmt.Printf("  %s  slot=%d  node=%s  client=%s  source=%s  fetched=%s\n",
+			frame.ID, frame.WallClockSlot, frame.Node, frame.ConsensusClient, frame.EventSource,
+			frame.FetchedAt.UTC().Format(time.RFC3339))
+	}
+
+	return nil
+})
+
+var forkyFrameCmd = adapt(&cobra.Command{
 	Use:   "frame <network> <frame-id>",
 	Short: "Get a full fork-choice frame by ID (always JSON)",
 	Args:  cobra.ExactArgs(2),
-	RunE: func(cmd *cobra.Command, args []string) error {
-		response, err := runServerOperationRaw(cmd, "forky.get_frame", map[string]any{
-			"network":  args[0],
-			"frame_id": args[1],
-		})
-		if err != nil {
-			return err
-		}
+}, operations.ForkyGetFrame, forkyFrameArgs, printValueJSON[operations.ForkyFrame])
 
-		return printJSONBytes(response.Body)
-	},
+func forkyFrameArgs(args []string) (operations.ForkyFrameArgs, error) {
+	return operations.ForkyFrameArgs{Network: args[0], FrameID: args[1]}, nil
 }
 
 var forkyNodesFilter forkyFilterFlags
 
-var forkyNodesCmd = &cobra.Command{
+var forkyNodesCmd = adapt(&cobra.Command{
 	Use:   "nodes <network>",
 	Short: "List nodes with captured frames",
 	Args:  cobra.ExactArgs(1),
-	RunE: func(cmd *cobra.Command, args []string) error {
-		return runForkyValueListing(cmd, "forky.list_nodes", "nodes", &forkyNodesFilter, args[0],
-			"No nodes found.")
-	},
-}
+}, operations.ForkyListNodes, forkyNodesFilter.operationArgs, func(page operations.ForkyNodes) error {
+	return printForkyValues(page.Nodes, "No nodes found.")
+})
 
 var forkySlotsFilter forkyFilterFlags
 
-var forkySlotsCmd = &cobra.Command{
+var forkySlotsCmd = adapt(&cobra.Command{
 	Use:   "slots <network>",
 	Short: "List slots with captured frames",
 	Args:  cobra.ExactArgs(1),
-	RunE: func(cmd *cobra.Command, args []string) error {
-		return runForkyValueListing(cmd, "forky.list_slots", "slots", &forkySlotsFilter, args[0],
-			"No slots found.")
-	},
-}
+}, operations.ForkyListSlots, forkySlotsFilter.operationArgs, func(page operations.ForkySlots) error {
+	return printForkyValues(page.Slots, "No slots found.")
+})
 
 var forkyEpochsFilter forkyFilterFlags
 
-var forkyEpochsCmd = &cobra.Command{
+var forkyEpochsCmd = adapt(&cobra.Command{
 	Use:   "epochs <network>",
 	Short: "List epochs with captured frames",
 	Args:  cobra.ExactArgs(1),
-	RunE: func(cmd *cobra.Command, args []string) error {
-		return runForkyValueListing(cmd, "forky.list_epochs", "epochs", &forkyEpochsFilter, args[0],
-			"No epochs found.")
-	},
-}
+}, operations.ForkyListEpochs, forkyEpochsFilter.operationArgs, func(page operations.ForkyEpochs) error {
+	return printForkyValues(page.Epochs, "No epochs found.")
+})
 
 var forkyLabelsFilter forkyFilterFlags
 
-var forkyLabelsCmd = &cobra.Command{
+var forkyLabelsCmd = adapt(&cobra.Command{
 	Use:   "labels <network>",
 	Short: "List labels on captured frames",
 	Args:  cobra.ExactArgs(1),
-	RunE: func(cmd *cobra.Command, args []string) error {
-		return runForkyValueListing(cmd, "forky.list_labels", "labels", &forkyLabelsFilter, args[0],
-			"No labels found.")
-	},
+}, operations.ForkyListLabels, forkyLabelsFilter.operationArgs, func(page operations.ForkyLabels) error {
+	return printForkyValues(page.Labels, "No labels found.")
+})
+
+var forkyLinkCmd = &cobra.Command{
+	Use:   "link",
+	Short: "Print Forky UI URLs for frames and nodes",
 }
+
+var forkyLinkFrameCmd = adapt(&cobra.Command{
+	Use:   "frame <network> <frame-id>",
+	Short: "Print the Forky UI URL of a fork-choice frame",
+	Args:  cobra.ExactArgs(2),
+}, operations.ForkyLinkFrame, forkyFrameArgs, printLink)
+
+var forkyLinkNodeCmd = adapt(&cobra.Command{
+	Use:   "node <network> <node>",
+	Short: "Print the Forky UI URL of a node's frames",
+	Args:  cobra.ExactArgs(2),
+}, operations.ForkyLinkNode, func(args []string) (operations.ForkyLinkNodeArgs, error) {
+	return operations.ForkyLinkNodeArgs{Network: args[0], Node: args[1]}, nil
+}, printLink)
 
 func init() {
 	registerForkyFilterFlags(forkyFramesCmd, &forkyFramesFilter)
@@ -309,30 +234,15 @@ func init() {
 	registerForkyFilterFlags(forkyLabelsCmd, &forkyLabelsFilter)
 }
 
-func runForkyValueListing(
-	cmd *cobra.Command,
-	operationID, key string,
-	flags *forkyFilterFlags,
-	network, emptyMessage string,
-) error {
-	response, err := runServerOperation(cmd, operationID, flags.operationArgs(network))
-	if err != nil {
-		return err
-	}
-
-	if isJSON() {
-		return printJSON(response)
-	}
-
-	data, _ := response.Data.(map[string]any)
-	values, _ := data[key].([]any)
+func printForkyValues[V any](values []V, empty string) error {
 	if len(values) == 0 {
-		fmt.Println(emptyMessage)
+		fmt.Println(empty)
+
 		return nil
 	}
 
 	for _, value := range values {
-		fmt.Printf("%v\n", formatJSONNumber(value))
+		fmt.Println(value)
 	}
 
 	return nil

@@ -10,7 +10,8 @@ import (
 
 // DecodeResult decodes upstream JSON into R. It rejects null results, null
 // list entries, missing or null required fields and objects with no known
-// fields. A required object may be empty if all its children are optional.
+// fields. A required field tagged nullable:"true" may be null. A required
+// object may be empty if all its children are optional.
 func DecodeResult[R any](data []byte) (R, error) {
 	var result R
 
@@ -65,7 +66,7 @@ func fits(data json.RawMessage, t reflect.Type, where string, requiredField bool
 			}
 
 			known = known || present
-			if !present || (!required && string(value) == "null") {
+			if !present || (string(value) == "null" && (!required || field.Tag.Get("nullable") == "true")) {
 				continue
 			}
 
