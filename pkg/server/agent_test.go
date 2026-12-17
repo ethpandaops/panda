@@ -428,20 +428,40 @@ func TestLocalSearchOffersEveryOperation(t *testing.T) {
 	}
 }
 
-func TestEveryCatalogOperationHasAHandler(t *testing.T) {
+func TestTheCatalogOffersExactlyTheAgentOperationsOfTheRegistry(t *testing.T) {
 	t.Parallel()
 
-	svc := localAgentService(t, &recordingTransport{})
+	registry, err := localAgentService(t, &recordingTransport{}).operationRegistry()
+	if err != nil {
+		t.Fatalf("operation registry: %v", err)
+	}
+
+	var agent []string
+
+	for _, def := range registry.Definitions() {
+		if def.Agent {
+			agent = append(agent, def.ID)
+		}
+
+		if def.Agent && def.Operator {
+			t.Errorf("%s is offered to agents but only the operator may run it", def.ID)
+		}
+	}
+
+	var catalogued []string
 
 	for _, op := range operationCatalog {
-		if op.run != nil {
-			continue
-		}
+		catalogued = append(catalogued, op.ID)
 
-		req := httptest.NewRequest(http.MethodPost, "/api/v1/operations/"+op.ID, strings.NewReader(`{"args":{}}`))
-		if !svc.dispatchOperation(op.ID, httptest.NewRecorder(), req) {
-			t.Errorf("catalog operation %s has no handler", op.ID)
+		if def, ok := registry.Definition(op.ID); !ok || def != op.def || op.Summary != def.Summary {
+			t.Errorf("catalog entry %s does not carry its registry definition", op.ID)
 		}
+	}
+
+	slices.Sort(catalogued)
+
+	if !slices.Equal(catalogued, agent) {
+		t.Fatalf("catalog = %v\nagent operations = %v", catalogued, agent)
 	}
 }
 
@@ -609,5 +629,25 @@ func TestUploadLinkCarriesOneFileFromDisk(t *testing.T) {
 		if isErr != (i == uploadLinkMaxPerConnection) {
 			t.Fatalf("waiting link %d: isError=%v (%s), want links refused only past %d", i+1, isErr, text, uploadLinkMaxPerConnection)
 		}
+	}
+}
+
+func TestWorkflowRunStatusPassesLargeRunIDsUnchanged(t *testing.T) {
+	t.Parallel()
+
+	upstream := &parityUpstream{}
+	c, _ := connectMCP(t, localMCPHandler(parityService(t, upstream, false)))
+
+	text, isErr := callTool(t, c, "query", map[string]any{
+		"operation": "workflows.run_status",
+		"args":      map[string]any{"workflow": "deploy", "run_id": json.Number("9007199254740993")},
+	})
+	if isErr {
+		t.Fatalf("query failed: %s", text)
+	}
+
+	calls := upstream.take()
+	if len(calls) != 1 || !strings.Contains(calls[0], `\"run_id\":9007199254740993`) {
+		t.Fatalf("proxy received %v, want run_id 9007199254740993", calls)
 	}
 }

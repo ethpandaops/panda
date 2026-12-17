@@ -1,0 +1,641 @@
+package server
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"io"
+	"maps"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"regexp"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/ethpandaops/cartographoor/pkg/discovery"
+	"github.com/go-chi/chi/v5"
+	"github.com/mark3labs/mcp-go/client"
+	"github.com/mark3labs/mcp-go/mcp"
+	mcpserver "github.com/mark3labs/mcp-go/server"
+	"github.com/sirupsen/logrus"
+
+	blockarchive "github.com/ethpandaops/panda/modules/block_archive"
+	"github.com/ethpandaops/panda/pkg/hosted"
+	"github.com/ethpandaops/panda/pkg/module"
+	"github.com/ethpandaops/panda/pkg/operations"
+	"github.com/ethpandaops/panda/pkg/proxy"
+	"github.com/ethpandaops/panda/pkg/resource"
+	"github.com/ethpandaops/panda/pkg/types"
+)
+
+var updateParity = flag.Bool("update-parity", false, "rewrite testdata/operation_parity.json from the running code")
+
+const parityGolden = "testdata/operation_parity.json"
+
+type parityCall struct {
+	Status      int      `json:"status,omitempty"`
+	ContentType string   `json:"content_type,omitempty"`
+	Header      []string `json:"header,omitempty"`
+	Error       bool     `json:"error,omitempty"`
+	Body        string   `json:"body"`
+	Upstream    []string `json:"upstream,omitempty"`
+	Usage       []string `json:"usage,omitempty"`
+}
+
+type parityRecord struct {
+	HTTP      parityCall `json:"http"`
+	MCP       parityCall `json:"mcp"`
+	AgentAll  parityCall `json:"agent_all"`
+	AgentNone parityCall `json:"agent_none"`
+}
+
+type parityGoldenFile struct {
+	Operations   []string                `json:"operations"`
+	LocalRoutes  []string                `json:"local_routes"`
+	HostedRoutes []string                `json:"hosted_routes"`
+	Calls        map[string]parityRecord `json:"calls"`
+	GrantAllows  map[string][]string     `json:"grant_allows"`
+}
+
+type parityUpstream struct {
+	mu    sync.Mutex
+	calls []string
+}
+
+func (u *parityUpstream) RoundTrip(req *http.Request) (*http.Response, error) {
+	var body []byte
+	if req.Body != nil {
+		body, _ = io.ReadAll(req.Body)
+	}
+
+	auth := req.Header.Get("Authorization")
+	if auth != "" {
+		auth, _, _ = strings.Cut(auth, " ")
+		auth += " " + strings.TrimPrefix(req.Header.Get("Authorization"), auth+" ")
+	}
+
+	line := fmt.Sprintf("%s %s%s?%s auth=%q delegation=%q datasource=%q body=%s",
+		req.Method, req.URL.Host, req.URL.Path, req.URL.RawQuery, auth,
+		req.Header.Get(proxy.DelegationHeader), req.Header.Get("X-Datasource"), parityDigest(body))
+
+	u.mu.Lock()
+	u.calls = append(u.calls, line)
+	u.mu.Unlock()
+
+	header := http.Header{"Content-Type": []string{"application/json"}, "Set-Cookie": []string{"upstream=1"}, "X-Upstream": []string{"1"}}
+	payload := fmt.Sprintf(`{"jsonrpc":"2.0","id":1,"result":"0x10","status":"OK","data":{"echo":%q}}`, req.Method+" "+req.URL.Path)
+	if strings.HasPrefix(req.URL.Path, "/devnet/token/") {
+		payload = `{"token":"eyJ.parity.jwt","user":"alice@example.com","expires_at":"2099-01-01T00:00:00Z"}`
+	}
+
+	return &http.Response{StatusCode: http.StatusOK, Header: header, Body: io.NopCloser(strings.NewReader(payload)), Request: req}, nil
+}
+
+func (u *parityUpstream) take() []string {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+
+	calls := u.calls
+	u.calls = nil
+
+	return calls
+}
+
+func parityDigest(body []byte) string {
+	if len(body) <= 160 && !bytes.ContainsAny(body, "\x00") {
+		return fmt.Sprintf("%q", body)
+	}
+
+	sum := sha256.Sum256(body)
+
+	return fmt.Sprintf("sha256:%s(%d bytes)", hex.EncodeToString(sum[:8]), len(body))
+}
+
+var parityVolatile = []*regexp.Regexp{
+	regexp.MustCompile(`/upload/[A-Za-z0-9]+`),
+	regexp.MustCompile(`"expires_at":"[^"]*"`),
+	regexp.MustCompile(`"(id|job_id)":"[0-9a-f-]{16,}"`),
+}
+
+func parityStable(s string) string {
+	for _, re := range parityVolatile {
+		s = re.ReplaceAllString(s, "<volatile>")
+	}
+
+	return s
+}
+
+var parityRoutes = []proxy.ClientRoute{{
+	Name: "hosted",
+	Client: &routingProxyClient{
+		url:          "https://hosted.proxy",
+		token:        "server-token",
+		clickhouse:   []types.DatasourceInfo{{Type: "clickhouse", Name: "xatu"}},
+		prometheus:   []types.DatasourceInfo{{Type: "prometheus", Name: "metrics"}},
+		benchmarkoor: []types.DatasourceInfo{{Type: "benchmarkoor", Name: "bench"}},
+		devnet: []types.DatasourceInfo{
+			{Type: "devnet", Name: "spamoor", Metadata: map[string]string{"domain_suffix": "ethpandaops.io"}},
+			{Type: "devnet", Name: "assertoor", Metadata: map[string]string{"domain_suffix": "ethpandaops.io"}},
+			{Type: "devnet", Name: "upgradoor", Metadata: map[string]string{"domain_suffix": "ethpandaops.io"}},
+			{Type: "devnet", Name: "token", Metadata: map[string]string{"domain_suffix": "ethpandaops.io"}},
+		},
+		ethnode: true,
+	},
+}}
+
+func parityService(t *testing.T, upstream *parityUpstream, delegated bool) *service {
+	t.Helper()
+
+	log := logrus.New()
+	log.SetOutput(io.Discard)
+
+	var svc *service
+	if delegated {
+		svc = hostedTestService(t, upstream, parityRoutes)
+	} else {
+		svc = testRoutingService(t, upstream, parityRoutes)
+	}
+
+	archive := blockarchive.New()
+	if err := archive.Init(nil); err != nil {
+		t.Fatal(err)
+	}
+
+	modules := module.NewRegistry(log)
+	modules.Add(archive)
+
+	if err := modules.InitModule("block_archive", nil); err != nil {
+		t.Fatal(err)
+	}
+
+	svc.moduleRegistry = modules
+	svc.resourceRegistry = resource.NewRegistry(log)
+	svc.uploads = newUploadStore()
+	svc.cfg.BaseURL = "https://panda.test"
+	svc.cartographoorClient = tracoorOperationCartographoor{networks: map[string]discovery.Network{
+		"testnet": {ServiceURLs: &discovery.ServiceURLs{
+			Dora:    "https://dora.testnet.example",
+			Forky:   "https://forky.testnet.example",
+			Tracoor: "https://tracoor.testnet.example",
+			Cbt:     "https://cbt.testnet.example",
+			CbtApi:  "https://cbt-api.testnet.example",
+		}},
+		"devnet-a": {Status: "active", ServiceURLs: &discovery.ServiceURLs{
+			Spamoor:   "https://spamoor.devnet-a.ethpandaops.io",
+			Assertoor: "https://assertoor.devnet-a.ethpandaops.io",
+			Upgradoor: "https://upgradoor.devnet-a.ethpandaops.io",
+		}},
+	}}
+
+	return svc
+}
+
+var parityFixedArgs = map[string]any{
+	"datasource":      "xatu",
+	"network":         "testnet",
+	"instance":        "node-1",
+	"workflow":        "deploy",
+	"index_or_pubkey": "1",
+	"slot_or_hash":    "1",
+	"epoch":           "1",
+	"uri":             "datasources://list",
+	"sql":             "SELECT 1",
+	"query":           "up",
+	"address":         "not-an-address",
+	"frame_id":        "frame-1",
+	"block_root":      "0x" + strings.Repeat("ab", 32),
+	"path":            "/eth/v1/node/version",
+	"method":          "eth_blockNumber",
+	"name":            "SLOTS_PER_EPOCH",
+	"topic":           "beacon-chain",
+	"run_id":          "1",
+	"suite_hash":      "abc",
+	"job_id":          "missing",
+}
+
+var parityUncataloguedArgs = map[string]map[string]any{
+	"benchmarkoor.list_datasources": {},
+	"block_archive.download_ssz":    {"network": "testnet", "slot": 1, "block_root": "0x" + strings.Repeat("ab", 32)},
+	"block_archive.get_base_url":    {},
+	"clickhouse.list_datasources":   {},
+	"clickhouse.query_raw":          {"datasource": "xatu", "sql": "SELECT 1"},
+	"devnet.list_networks":          {},
+	"devnet.token":                  {"network": "devnet-a"},
+	"devnet.request":                {"network": "devnet-a", "service": "spamoor", "method": "POST", "path": "/api/spammer/1/start", "body": map[string]any{"x": 1}},
+	"dora.get_base_url":             {"network": "testnet"},
+	"ethnode.beacon_post":           {"network": "testnet", "instance": "node-1", "path": "/eth/v1/beacon/pool/attestations", "body": []any{}},
+	"ethnode.list_datasources":      {},
+	"ethnode.web3_client_version":   {"network": "testnet", "instance": "node-1"},
+	"evm.faucet":                    {"network": "testnet", "address": "not-an-address"},
+	"forky.get_base_url":            {"network": "testnet"},
+	"prometheus.list_datasources":   {},
+	"tracoor.get_base_url":          {"network": "testnet"},
+}
+
+func paritySampleArgs(id string) map[string]any {
+	if args, ok := parityUncataloguedArgs[id]; ok {
+		return args
+	}
+
+	op, _ := catalogOperationByID(id)
+	args := map[string]any{}
+
+	for _, a := range op.Args {
+		if !a.Required {
+			continue
+		}
+
+		switch value, fixed := parityFixedArgs[a.Name]; {
+		case len(a.Enum) > 0:
+			args[a.Name] = a.Enum[0]
+		case a.Name == "datasource" && op.def.Needs == operations.NeedsDatasource("prometheus"):
+			args[a.Name] = "metrics"
+		case a.Name == "datasource" && op.def.Needs == operations.NeedsDatasource("benchmarkoor"):
+			args[a.Name] = "bench"
+		case a.Name == "network" && op.def.Needs.Kind == operations.RequiresFeature && op.def.Needs.Name != proxy.FeatureFaucet:
+			args[a.Name] = "devnet-a"
+		case fixed:
+			args[a.Name] = value
+		case a.Type == "integer":
+			args[a.Name] = 1
+		case a.Type == "boolean":
+			args[a.Name] = true
+		case a.Type == "array":
+			args[a.Name] = []any{"x"}
+		case a.Type == "object":
+			args[a.Name] = map[string]any{"k": "v"}
+		default:
+			args[a.Name] = "x"
+		}
+	}
+
+	return args
+}
+
+func parityOperationIDs(t *testing.T, svc *service) []string {
+	t.Helper()
+
+	registry, err := svc.operationRegistry()
+	if err != nil {
+		t.Fatalf("operation registry: %v", err)
+	}
+
+	var ids []string
+
+	for _, def := range registry.Definitions() {
+		ids = append(ids, def.ID)
+
+		if _, sampled := parityUncataloguedArgs[def.ID]; sampled == def.Agent {
+			t.Errorf("%s: agent=%v, but the sample arguments for operations outside the catalog list it: %v", def.ID, def.Agent, sampled)
+		}
+	}
+
+	return ids
+}
+
+func parityRouteList(t *testing.T, h http.Handler) []string {
+	t.Helper()
+
+	router, ok := h.(chi.Routes)
+	if !ok {
+		t.Fatalf("handler %T does not list its routes", h)
+	}
+
+	var routes []string
+
+	if err := chi.Walk(router, func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
+		routes = append(routes, method+" "+route)
+
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	slices.Sort(routes)
+
+	return routes
+}
+
+type usageCapture struct {
+	mu   sync.Mutex
+	uses []string
+}
+
+func (u *usageCapture) record(_ context.Context, operation string, failed, denied bool) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+
+	u.uses = append(u.uses, fmt.Sprintf("%s failed=%v denied=%v", operation, failed, denied))
+}
+
+func (u *usageCapture) take() []string {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+
+	uses := u.uses
+	u.uses = nil
+
+	return uses
+}
+
+func parityAgentClient(t *testing.T, svc *service, perms hosted.Permissions, usage *usageCapture) *client.Client {
+	t.Helper()
+
+	caller := agentCaller{conn: &hosted.Caller{Principal: "alice", GrantID: "grt_parity", Permissions: perms}, record: usage.record}
+
+	r := chi.NewRouter()
+	r.Handle("/mcp", mcpserver.NewStreamableHTTPServer(
+		svc.newAgentMCPServer(func(context.Context) (agentCaller, bool) { return caller, true }),
+		mcpserver.WithStateLess(true),
+	))
+
+	c, _ := connectMCP(t, r)
+
+	return c
+}
+
+func parityToolCall(t *testing.T, c *client.Client, id string, args map[string]any, upstream *parityUpstream, usage *usageCapture) parityCall {
+	t.Helper()
+
+	tool := "query"
+	if op, ok := catalogOperationByID(id); ok && op.trigger() {
+		tool = "trigger"
+	}
+
+	var text strings.Builder
+
+	isErr := true
+
+	res, err := c.CallTool(context.Background(), mcp.CallToolRequest{Params: mcp.CallToolParams{Name: tool, Arguments: map[string]any{"operation": id, "args": args}}})
+	if err != nil {
+		text.WriteString(err.Error())
+	} else {
+		isErr = res.IsError
+
+		for _, content := range res.Content {
+			if tc, ok := content.(mcp.TextContent); ok {
+				text.WriteString(tc.Text)
+			}
+		}
+	}
+
+	call := parityCall{Error: isErr, Upstream: upstream.take()}
+	if !isErr {
+		call.Body = parityStable(text.String())
+	}
+
+	if usage != nil {
+		call.Usage = usage.take()
+	}
+
+	return call
+}
+
+func parityHTTPCall(t *testing.T, h http.Handler, target string, body []byte, upstream *parityUpstream) parityCall {
+	t.Helper()
+
+	req := httptest.NewRequest(http.MethodPost, "http://localhost"+target, bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+
+	call := parityCall{
+		Status:      rec.Code,
+		ContentType: rec.Header().Get("Content-Type"),
+		Header:      parityHeader(rec.Header()),
+		Upstream:    upstream.take(),
+	}
+	if rec.Code < http.StatusBadRequest {
+		call.Body = parityStable(rec.Body.String())
+	}
+
+	return call
+}
+
+var paritySampleDatasource = map[string]string{"clickhouse": "xatu", "prometheus": "metrics", "benchmarkoor": "bench"}
+
+func parityPartialGrants(t *testing.T, svc *service) map[string]hosted.Permissions {
+	t.Helper()
+
+	registry, err := svc.operationRegistry()
+	if err != nil {
+		t.Fatalf("operation registry: %v", err)
+	}
+
+	grants := map[string]hosted.Permissions{}
+
+	for _, def := range registry.Definitions() {
+		switch needs := def.Needs; needs.Kind {
+		case operations.RequiresDatasource:
+			grants["datasource "+needs.Name] = hosted.Permissions{Datasources: []string{needs.Name + "/" + paritySampleDatasource[needs.Name]}}
+			grants["other datasource "+needs.Name] = hosted.Permissions{Datasources: []string{needs.Name + "/other"}}
+		case operations.RequiresNodes:
+			grants["nodes"] = hosted.Permissions{Features: []string{proxy.FeatureEthNode}}
+		case operations.RequiresWorkflow:
+			grants["workflow"] = hosted.Permissions{Workflows: []string{"deploy"}}
+			grants["other workflow"] = hosted.Permissions{Workflows: []string{"other"}}
+		case operations.RequiresFeature:
+			grants["feature "+needs.Name] = hosted.Permissions{Features: []string{needs.Name}}
+		}
+	}
+
+	return grants
+}
+
+func parityGrantAllows(t *testing.T, svc *service, perms hosted.Permissions, ids []string, upstream *parityUpstream) []string {
+	t.Helper()
+
+	usage := &usageCapture{}
+	agent := parityAgentClient(t, svc, perms, usage)
+
+	var allowed []string
+
+	for _, id := range ids {
+		parityToolCall(t, agent, id, paritySampleArgs(id), upstream, nil)
+
+		for _, use := range usage.take() {
+			if strings.HasSuffix(use, "denied=false") {
+				allowed = append(allowed, id)
+			}
+		}
+	}
+
+	return allowed
+}
+
+func parityHeader(header http.Header) []string {
+	var lines []string
+
+	for name, values := range header {
+		if name != "Content-Type" {
+			lines = append(lines, name+": "+strings.Join(values, ", "))
+		}
+	}
+
+	slices.Sort(lines)
+
+	return lines
+}
+
+func TestOperationsKeepTheirRoutesResultsAndUsage(t *testing.T) {
+	localUpstream, hostedUpstream := &parityUpstream{}, &parityUpstream{}
+
+	local := parityService(t, localUpstream, false)
+	local.buildLocalMCP()
+	localRouter := local.buildLocalRouter()
+	localHandler := local.refuseWebPages(localRouter)
+	localMCP, _ := connectMCP(t, localHandler)
+
+	hostedSvc := parityService(t, hostedUpstream, true)
+
+	allUsage, noneUsage := &usageCapture{}, &usageCapture{}
+	everything := hosted.Permissions{
+		AllData:   true,
+		Workflows: []string{"deploy"},
+		Features:  []string{proxy.FeatureEthNode, proxy.FeatureFaucet, proxy.FeatureUploads, "spamoor", "assertoor", "upgradoor"},
+	}
+	agentAll := parityAgentClient(t, hostedSvc, everything, allUsage)
+	agentNone := parityAgentClient(t, hostedSvc, hosted.Permissions{}, noneUsage)
+
+	got := parityGoldenFile{
+		Operations:   parityOperationIDs(t, local),
+		LocalRoutes:  parityRouteList(t, localRouter),
+		HostedRoutes: parityRouteList(t, hostedMCPHandler(hostedSvc)),
+		Calls:        map[string]parityRecord{},
+		GrantAllows:  map[string][]string{},
+	}
+
+	for name, perms := range parityPartialGrants(t, hostedSvc) {
+		got.GrantAllows[name] = parityGrantAllows(t, hostedSvc, perms, got.Operations, hostedUpstream)
+	}
+
+	cases := map[string]map[string]any{}
+	for _, id := range append(slices.Clone(got.Operations), "unknown.operation") {
+		cases[id+" empty"] = map[string]any{}
+		cases[id+" sample"] = paritySampleArgs(id)
+	}
+
+	for _, name := range slices.Sorted(maps.Keys(cases)) {
+		id, _, _ := strings.Cut(name, " ")
+		args := cases[name]
+
+		body, err := json.Marshal(map[string]any{"args": args})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		got.Calls[name] = parityRecord{
+			HTTP:      parityHTTPCall(t, localHandler, "/api/v1/operations/"+id, body, localUpstream),
+			MCP:       parityToolCall(t, localMCP, id, args, localUpstream, nil),
+			AgentAll:  parityToolCall(t, agentAll, id, args, hostedUpstream, allUsage),
+			AgentNone: parityToolCall(t, agentNone, id, args, hostedUpstream, noneUsage),
+		}
+	}
+
+	encoded, err := json.MarshalIndent(got, "", " ")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if *updateParity {
+		if err := os.WriteFile(parityGolden, append(encoded, '\n'), 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		return
+	}
+
+	wantBytes, err := os.ReadFile(parityGolden)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var want parityGoldenFile
+	if err := json.Unmarshal(wantBytes, &want); err != nil {
+		t.Fatal(err)
+	}
+
+	if !slices.Equal(got.Operations, want.Operations) {
+		t.Errorf("operation ids changed:\n got  %v\n want %v", got.Operations, want.Operations)
+	}
+
+	if !slices.Equal(got.LocalRoutes, want.LocalRoutes) {
+		t.Errorf("local routes changed:\n got  %v\n want %v", got.LocalRoutes, want.LocalRoutes)
+	}
+
+	if !slices.Equal(got.HostedRoutes, want.HostedRoutes) {
+		t.Errorf("hosted agent routes changed:\n got  %v\n want %v", got.HostedRoutes, want.HostedRoutes)
+	}
+
+	for _, name := range slices.Sorted(maps.Keys(want.Calls)) {
+		gotJSON, _ := json.Marshal(got.Calls[name])
+		wantJSON, _ := json.Marshal(want.Calls[name])
+
+		if !bytes.Equal(gotJSON, wantJSON) {
+			t.Errorf("%s changed:\n got  %s\n want %s", name, gotJSON, wantJSON)
+		}
+	}
+
+	for _, name := range slices.Sorted(maps.Keys(want.GrantAllows)) {
+		if !slices.Equal(got.GrantAllows[name], want.GrantAllows[name]) {
+			t.Errorf("grant %q allows different operations:\n got  %v\n want %v", name, got.GrantAllows[name], want.GrantAllows[name])
+		}
+	}
+
+	if !slices.Equal(slices.Sorted(maps.Keys(got.GrantAllows)), slices.Sorted(maps.Keys(want.GrantAllows))) {
+		t.Errorf("partial grants changed: got %v", slices.Sorted(maps.Keys(got.GrantAllows)))
+	}
+
+	if len(got.Calls) != len(want.Calls) {
+		t.Errorf("recorded %d calls, golden has %d", len(got.Calls), len(want.Calls))
+	}
+}
+
+func TestOnlyPOSTRunsATriggerOnTheLocalRoute(t *testing.T) {
+	upstream := &parityUpstream{}
+	svc := parityService(t, upstream, false)
+	handler := localMCPHandler(svc)
+
+	registry, err := svc.operationRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, def := range registry.Definitions() {
+		if _, own := operationsWithOwnRoutes[def.ID]; own {
+			continue
+		}
+
+		body, err := json.Marshal(map[string]any{"args": paritySampleArgs(def.ID)})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		for _, method := range []string{http.MethodGet, http.MethodHead, http.MethodPut, http.MethodDelete} {
+			req := httptest.NewRequest(method, "http://localhost/api/v1/operations/"+def.ID, bytes.NewReader(body))
+			req.Header.Set("Content-Type", "application/json")
+
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, req)
+
+			calls := upstream.take()
+
+			switch {
+			case def.Effect != operations.Trigger:
+				if rec.Code == http.StatusMethodNotAllowed {
+					t.Errorf("%s %s: a read answered 405", method, def.ID)
+				}
+			case rec.Code != http.StatusMethodNotAllowed || rec.Header().Get("Allow") != http.MethodPost || len(calls) > 0:
+				t.Errorf("%s %s: status %d, Allow %q, upstream %v", method, def.ID, rec.Code, rec.Header().Get("Allow"), calls)
+			}
+		}
+	}
+}

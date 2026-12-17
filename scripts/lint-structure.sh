@@ -17,4 +17,11 @@ if matches=$(git grep -nE '^package (helpers?|utils?|common|misc)$' -- '*.go'); 
   fail=1
 fi
 
+deps=$(go list -deps ./cmd/...)
+if grep -qx testing <<<"$deps"; then
+  echo "the binaries in cmd/ link the testing package; keep test-only packages out of production code. Importers:"
+  go list -deps -f '{{.ImportPath}} {{join .Imports " "}}' ./cmd/... | awk '/ testing( |$)/ {print "  " $1}' | sort -u
+  fail=1
+fi
+
 exit "$fail"
