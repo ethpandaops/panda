@@ -36,8 +36,6 @@ func required(name, typ, description string) operations.Arg {
 var (
 	argDatasource = required("datasource", "string", "Datasource name from datasources.list")
 	argNetwork    = required("network", "string", "Network name, e.g. mainnet, hoodi, or a devnet")
-	argNodeNet    = required("network", "string", "Network name from ethnode.list_networks")
-	argInstance   = required("instance", "string", "Node instance name from ethnode.list_networks")
 	argFork       = arg("fork", "string", "Fork name; defaults to the latest")
 	argWorkflow   = required("workflow", "string", "Workflow id from workflows.list")
 
@@ -154,24 +152,24 @@ var operationCatalog = slices.Concat([]catalogOperation{
 	catalogEntry(operations.SpecsGetConstant.Definition, required("name", "string", "Constant name, e.g. SLOTS_PER_EPOCH"), argFork),
 	catalogEntry(operations.SpecsListConstants.Definition, arg("prefix", "string", "Name prefix filter"), argFork),
 	catalogEntry(operations.SpecsGetSpec.Definition, required("topic", "string", "Spec topic, e.g. beacon-chain or fork-choice"), argFork),
-	catalogEntry(operations.EthNodeListNetworks.Definition),
-	catalogEntry(operations.EthNodeGetNodeSyncing.Definition, argNodeNet, argInstance),
-	catalogEntry(operations.EthNodeGetFinalityCheckpoints.Definition, argNodeNet, argInstance, arg("state_id", "string", "State id; defaults to head")),
-	catalogEntry(operations.EthNodeGetPeerCount.Definition, argNodeNet, argInstance),
-	catalogEntry(operations.EthNodeEthBlockNumber.Definition, argNodeNet, argInstance),
-	catalogEntry(operations.EthNodeGetNodeVersion.Definition, argNodeNet, argInstance),
-	catalogEntry(operations.EthNodeGetNodeHealth.Definition, argNodeNet, argInstance),
-	catalogEntry(operations.EthNodeGetPeers.Definition, argNodeNet, argInstance),
-	catalogEntry(operations.EthNodeGetBeaconHeaders.Definition, argNodeNet, argInstance, arg("slot", "string", "Block id as a string: slot number, 0x block root, head, finalized or genesis; defaults to head")),
-	catalogEntry(operations.EthNodeGetConfigSpec.Definition, argNodeNet, argInstance),
-	catalogEntry(operations.EthNodeGetForkSchedule.Definition, argNodeNet, argInstance),
-	catalogEntry(operations.EthNodeGetDepositContract.Definition, argNodeNet, argInstance),
-	catalogEntry(operations.EthNodeEthSyncing.Definition, argNodeNet, argInstance),
-	catalogEntry(operations.EthNodeEthChainID.Definition, argNodeNet, argInstance),
-	catalogEntry(operations.EthNodeEthGetBlockByNumber.Definition, argNodeNet, argInstance, arg("block", "string", "0x-prefixed hex block number, or latest, earliest, pending, safe or finalized; defaults to latest. Decimal numbers are not converted"), arg("full_tx", "boolean", "true for full transaction objects instead of hashes; must be a JSON boolean")),
-	catalogEntry(operations.EthNodeNetPeerCount.Definition, argNodeNet, argInstance),
-	catalogEntry(operations.EthNodeBeaconGet.Definition, argNodeNet, argInstance, required("path", "string", "Beacon API path, e.g. /eth/v1/beacon/states/head/validators/0"), arg("params", "object", "Query parameters as {name: value}; each value is sent as a single string")),
-	catalogEntry(operations.EthNodeExecutionRPC.Definition, argNodeNet, argInstance, required("method", "string", "Read-only JSON-RPC method, e.g. eth_getBalance, eth_call, eth_getTransactionReceipt, debug_traceTransaction"), arg("params", "array", "JSON-RPC params in order, e.g. [\"0xabc...\", \"latest\"]")),
+	typedEntry(operations.EthNodeListNetworks),
+	typedEntry(operations.EthNodeGetNodeSyncing),
+	typedEntry(operations.EthNodeGetFinalityCheckpoints),
+	typedEntry(operations.EthNodeGetPeerCount),
+	typedEntry(operations.EthNodeEthBlockNumber),
+	typedEntry(operations.EthNodeGetNodeVersion),
+	typedEntry(operations.EthNodeGetNodeHealth),
+	typedEntry(operations.EthNodeGetPeers),
+	typedEntry(operations.EthNodeGetBeaconHeaders),
+	typedEntry(operations.EthNodeGetConfigSpec),
+	typedEntry(operations.EthNodeGetForkSchedule),
+	typedEntry(operations.EthNodeGetDepositContract),
+	typedEntry(operations.EthNodeEthSyncing),
+	typedEntry(operations.EthNodeEthChainID),
+	typedEntry(operations.EthNodeEthGetBlockByNumber),
+	typedEntry(operations.EthNodeNetPeerCount),
+	typedEntry(operations.EthNodeBeaconGet),
+	typedEntry(operations.EthNodeExecutionRPC),
 	catalogEntry(operations.CBTListNetworks.Definition),
 	catalogEntry(operations.CBTListModels.Definition, argNetwork),
 	catalogEntry(operations.CBTListExternalModels.Definition, argNetwork, argCBTDatabase),
