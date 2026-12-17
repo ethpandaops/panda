@@ -1490,6 +1490,13 @@ type UpgradoorResources struct {
 	Memory *UpgradoorMemoryStats `json:"memory" required:"true"`
 }
 
+type UpgradoorStatusFile struct {
+	Content map[string]any `json:"content,omitzero"`
+	Error   *string        `json:"error,omitempty"`
+	ModTime string         `json:"modTime" required:"true"`
+	Name    string         `json:"name" required:"true"`
+}
+
 type UpgradoorHostDetail struct {
 	Actions            []UpgradoorActionInfo  `json:"actions" required:"true"`
 	AgentProtocol      int64                  `json:"agentProtocol" required:"true"`
@@ -1520,6 +1527,7 @@ type UpgradoorHostDetail struct {
 	Resources          *UpgradoorResources    `json:"resources,omitempty"`
 	Roles              []string               `json:"roles" required:"true"`
 	Stale              bool                   `json:"stale" required:"true"`
+	StatusFiles        []UpgradoorStatusFile  `json:"statusFiles,omitzero"`
 	UptimeSeconds      int64                  `json:"uptimeSeconds" required:"true"`
 	Validators         int64                  `json:"validators" required:"true"`
 	Verbs              []string               `json:"verbs" required:"true"`

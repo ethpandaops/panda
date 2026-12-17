@@ -110,7 +110,7 @@ type BeaconPeer struct {
 	ENR                *string `json:"enr"`
 	LastSeenP2PAddress string  `json:"last_seen_p2p_address" required:"true"`
 	State              string  `json:"state" required:"true"`
-	Direction          string  `json:"direction" required:"true"`
+	Direction          *string `json:"direction" required:"true"`
 }
 
 type BeaconBlockHeader struct {
@@ -232,15 +232,15 @@ func (s *EthSyncing) UnmarshalJSON(data []byte) error {
 // empty list the node sent stays an empty list.
 type ExecutionBlock struct {
 	Number                string                 `json:"number" required:"true"`
-	Hash                  string                 `json:"hash" required:"true"`
+	Hash                  *string                `json:"hash" required:"true"`
 	ParentHash            string                 `json:"parentHash" required:"true"`
-	Nonce                 string                 `json:"nonce" required:"true"`
+	Nonce                 *string                `json:"nonce" required:"true"`
 	Sha3Uncles            string                 `json:"sha3Uncles" required:"true"`
 	LogsBloom             string                 `json:"logsBloom" required:"true"`
 	TransactionsRoot      string                 `json:"transactionsRoot" required:"true"`
 	StateRoot             string                 `json:"stateRoot" required:"true"`
 	ReceiptsRoot          string                 `json:"receiptsRoot" required:"true"`
-	Miner                 string                 `json:"miner" required:"true"`
+	Miner                 *string                `json:"miner" required:"true"`
 	Difficulty            string                 `json:"difficulty" required:"true"`
 	TotalDifficulty       *string                `json:"totalDifficulty,omitempty"`
 	ExtraData             string                 `json:"extraData" required:"true"`
@@ -279,9 +279,9 @@ type ExecutionTransaction struct {
 	From                 string                    `json:"from" required:"true"`
 	To                   *string                   `json:"to"`
 	Nonce                string                    `json:"nonce" required:"true"`
-	Gas                  string                    `json:"gas" required:"true"`
-	Value                string                    `json:"value" required:"true"`
-	Input                string                    `json:"input" required:"true"`
+	Gas                  *string                   `json:"gas,omitempty"`
+	Value                *string                   `json:"value,omitempty"`
+	Input                *string                   `json:"input,omitempty"`
 	BlockHash            *string                   `json:"blockHash"`
 	BlockNumber          *string                   `json:"blockNumber"`
 	BlockTimestamp       *string                   `json:"blockTimestamp,omitempty"`

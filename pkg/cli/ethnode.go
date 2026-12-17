@@ -225,7 +225,7 @@ var ethNodePeerListCmd = adapt(&cobra.Command{
 }, operations.EthNodeGetPeers, nodeArgs, func(peers operations.BeaconPeers) error {
 	rows := make([][]string, 0, len(peers.Data))
 	for _, peer := range peers.Data {
-		rows = append(rows, []string{peer.PeerID, peer.State, peer.Direction, peer.LastSeenP2PAddress})
+		rows = append(rows, []string{peer.PeerID, peer.State, orDash(peer.Direction), peer.LastSeenP2PAddress})
 	}
 
 	printTable([]string{"PEER ID", "STATE", "DIRECTION", "LAST SEEN ADDRESS"}, rows)
@@ -355,7 +355,7 @@ var ethNodeBlockCmd = adapt(&cobra.Command{
 }, func(block operations.ExecutionBlock) error {
 	pairs := [][2]string{
 		{"Number", quantity(block.Number)},
-		{"Hash", block.Hash},
+		{"Hash", orDash(block.Hash)},
 		{"Parent hash", block.ParentHash},
 		{"Timestamp", quantity(block.Timestamp)},
 		{"Gas used", quantity(block.GasUsed)},
@@ -370,6 +370,14 @@ var ethNodeBlockCmd = adapt(&cobra.Command{
 
 	return nil
 })
+
+func orDash(value *string) string {
+	if value == nil {
+		return "-"
+	}
+
+	return *value
+}
 
 func quantity(hex string) string {
 	value, err := strconv.ParseUint(strings.TrimPrefix(hex, "0x"), 16, 64)

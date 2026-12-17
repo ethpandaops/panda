@@ -144,6 +144,30 @@ func TestPrometheusOperationsDecodeRecordedVictoriaMetricsAnswers(t *testing.T) 
 	assert.ErrorContains(t, err, `Prometheus: 400: error when executing query="up["`)
 }
 
+func TestPrometheusQueriesWarnWhenVictoriaMetricsAnswersPartially(t *testing.T) {
+	t.Parallel()
+
+	var answer map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal(recorded(t, "victoriametrics_query_vector.json"), &answer))
+
+	for partial, warned := range map[string]bool{"true": true, "false": false} {
+		answer["isPartial"] = json.RawMessage(partial)
+		body, err := json.Marshal(answer)
+		require.NoError(t, err)
+
+		transport := &recordingTransport{body: string(body), contentType: "application/json"}
+		result := runAsOperator[operations.PrometheusQueryResult](t, prometheusService(t, transport), operations.PrometheusQuery.ID,
+			map[string]any{"datasource": "metrics", "query": "up"})
+
+		if warned {
+			require.Len(t, result.Warnings, 1, "isPartial %s", partial)
+			assert.Contains(t, result.Warnings[0], "partial")
+		} else {
+			assert.Empty(t, result.Warnings, "isPartial %s", partial)
+		}
+	}
+}
+
 func TestPrometheusQueryRangeSendsTheResolvedRange(t *testing.T) {
 	t.Parallel()
 

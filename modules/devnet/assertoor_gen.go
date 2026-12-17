@@ -435,34 +435,6 @@ type AssertoorGetLogsArgs struct {
 	Since   string `json:"since" required:"true" description:"Log index to start from (0 for all)"`
 }
 
-type AssertoorNetworkStatusResponse struct {
-	ChainID        *int64  `json:"chain_id,omitempty"`
-	ClReadyCount   *int64  `json:"cl_ready_count,omitempty"`
-	ClientCount    *int64  `json:"client_count,omitempty"`
-	CurrentEpoch   *int64  `json:"current_epoch,omitempty"`
-	CurrentSlot    *int64  `json:"current_slot,omitempty"`
-	ElHeadHash     *string `json:"el_head_hash,omitempty"`
-	ElHeadNumber   *int64  `json:"el_head_number,omitempty"`
-	ElReadyCount   *int64  `json:"el_ready_count,omitempty"`
-	FinalizedEpoch *int64  `json:"finalized_epoch,omitempty"`
-	FinalizedRoot  *string `json:"finalized_root,omitempty"`
-	GenesisTime    *int64  `json:"genesis_time,omitempty"`
-	HeadRoot       *string `json:"head_root,omitempty"`
-	HeadSlot       *int64  `json:"head_slot,omitempty"`
-	JustifiedEpoch *int64  `json:"justified_epoch,omitempty"`
-	JustifiedRoot  *string `json:"justified_root,omitempty"`
-	NetworkName    *string `json:"network_name,omitempty"`
-	SlotDurationMs *int64  `json:"slot_duration_ms,omitempty"`
-	SlotsPerEpoch  *int64  `json:"slots_per_epoch,omitempty"`
-	TestsQueued    *int64  `json:"tests_queued,omitempty"`
-	TestsRunning   *int64  `json:"tests_running,omitempty"`
-}
-
-type AssertoorGetNetworkStatusResult struct {
-	Data   *AssertoorNetworkStatusResponse `json:"data,omitempty"`
-	Status *string                         `json:"status,omitempty"`
-}
-
 type AssertoorGetNetworkStatusArgs struct {
 	Network string `json:"network" required:"true" description:"Devnet that runs assertoor; network.list with devnets_only lists devnets"`
 }
@@ -962,7 +934,7 @@ var AssertoorGetLogs = &operations.Operation[AssertoorGetLogsArgs, AssertoorGetL
 	Agent:   true,
 }}
 
-var AssertoorGetNetworkStatus = &operations.Operation[AssertoorGetNetworkStatusArgs, AssertoorGetNetworkStatusResult]{Definition: operations.Definition{
+var AssertoorGetNetworkStatus = &operations.Operation[AssertoorGetNetworkStatusArgs, operations.Media]{Definition: operations.Definition{
 	ID:      "assertoor.get_network_status",
 	Summary: "Get a network-wide status snapshot (assertoor, the devnet test runner)",
 	Effect:  operations.Read,

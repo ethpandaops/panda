@@ -38,8 +38,8 @@ type PrometheusGetLabelValuesArgs struct {
 // its status: the data, and the warnings and infos Prometheus annotated it with.
 type PrometheusResponse[D any] struct {
 	Data     D        `json:"data" required:"true"`
-	Warnings []string `json:"warnings,omitempty"`
-	Infos    []string `json:"infos,omitempty"`
+	Warnings []string `json:"warnings,omitzero"`
+	Infos    []string `json:"infos,omitzero"`
 }
 
 type (
@@ -78,8 +78,8 @@ type PrometheusSample struct {
 // Histograms, or both.
 type PrometheusSeries struct {
 	Metric     map[string]string          `json:"metric" required:"true"`
-	Values     []PrometheusPoint          `json:"values,omitempty"`
-	Histograms []PrometheusHistogramPoint `json:"histograms,omitempty"`
+	Values     []PrometheusPoint          `json:"values,omitzero"`
+	Histograms []PrometheusHistogramPoint `json:"histograms,omitzero"`
 }
 
 // PrometheusPoint is a value at a time, [<unix seconds>, "<value>"] in JSON.
@@ -99,7 +99,7 @@ type PrometheusHistogramPoint struct {
 type PrometheusHistogram struct {
 	Count   string             `json:"count" required:"true"`
 	Sum     string             `json:"sum" required:"true"`
-	Buckets []PrometheusBucket `json:"buckets,omitempty"`
+	Buckets []PrometheusBucket `json:"buckets,omitzero"`
 }
 
 // PrometheusBucket is [<boundary rule>, "<lower>", "<upper>", "<count>"] in

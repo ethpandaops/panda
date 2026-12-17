@@ -123,7 +123,7 @@ func (s *service) blockArchiveNetworks(ctx context.Context, baseURL string) ([]o
 	defer cache.mu.Unlock()
 
 	if time.Since(cache.fetchedAt) < blockArchiveNetworksTTL && cache.networks != nil {
-		return append([]operations.BlockArchiveNetwork(nil), cache.networks...), nil
+		return slices.Clone(cache.networks), nil
 	}
 
 	body, _, err := s.blockArchiveGetRaw(ctx, baseURL, "/api/v1/networks", blockArchiveMaxMetaSize)
@@ -132,7 +132,7 @@ func (s *service) blockArchiveNetworks(ctx context.Context, baseURL string) ([]o
 			s.log.WithError(err).WithField("fetched_at", cache.fetchedAt).
 				Warn("Block archive networks fetch failed; serving stale cached list")
 
-			return append([]operations.BlockArchiveNetwork(nil), cache.networks...), nil
+			return slices.Clone(cache.networks), nil
 		}
 
 		return nil, err
@@ -143,10 +143,10 @@ func (s *service) blockArchiveNetworks(ctx context.Context, baseURL string) ([]o
 		return nil, fmt.Errorf("decoding block archive networks: %w", err)
 	}
 
-	cache.networks = append([]operations.BlockArchiveNetwork(nil), payload.Networks...)
+	cache.networks = slices.Clone(payload.Networks)
 	cache.fetchedAt = time.Now()
 
-	return append([]operations.BlockArchiveNetwork(nil), cache.networks...), nil
+	return slices.Clone(cache.networks), nil
 }
 
 func (s *service) blockArchiveGetRaw(ctx context.Context, baseURL, path string, maxBytes int64) ([]byte, int, error) {
