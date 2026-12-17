@@ -7,15 +7,15 @@ forky_fork_choice_snapshots:
       query: |
         panda forky networks
         panda forky now mainnet
-        epoch=$(panda forky now mainnet --json | jq '.data.epoch')
+        epoch=$(panda forky now mainnet --json | jq '.epoch')
         panda forky frames mainnet --epoch "$epoch" --limit 20
 
     - name: Inspect a fork-choice frame
       description: Fetch a full fork-choice dump and inspect its head and checkpoints
       query: |
-        slot=$(panda forky now mainnet --json | jq '.data.slot - 2')
-        frame_id=$(panda forky frames mainnet --slot "$slot" --limit 1 --json | jq -r '.data.frames[0].id')
-        panda forky frame mainnet "$frame_id" | jq '.data.frame | {
+        slot=$(panda forky now mainnet --json | jq '.slot - 2')
+        frame_id=$(panda forky frames mainnet --slot "$slot" --limit 1 --json | jq -r '.frames[0].id')
+        panda forky frame mainnet "$frame_id" | jq '{
           id: .metadata.id,
           node: .metadata.node,
           slot: .metadata.wall_clock_slot,
@@ -28,10 +28,10 @@ forky_fork_choice_snapshots:
     - name: Detect forks in a slot
       description: Check whether multiple block roots compete for the same slot
       query: |
-        slot=$(panda forky now mainnet --json | jq '.data.slot - 2')
-        frame_id=$(panda forky frames mainnet --slot "$slot" --limit 1 --json | jq -r '.data.frames[0].id')
+        slot=$(panda forky now mainnet --json | jq '.slot - 2')
+        frame_id=$(panda forky frames mainnet --slot "$slot" --limit 1 --json | jq -r '.frames[0].id')
         panda forky frame mainnet "$frame_id" | jq '
-          .data.frame.data.fork_choice_nodes
+          .data.fork_choice_nodes
           | group_by(.slot | tonumber)
           | map({slot: .[0].slot, roots: (map(.block_root) | unique)})
           | map(select(.roots | length > 1))'
@@ -43,18 +43,18 @@ forky_node_views:
     - name: List nodes with frames
       description: Discover which sentry nodes have fork-choice data for the current epoch
       query: |
-        epoch=$(panda forky now mainnet --json | jq '.data.epoch')
+        epoch=$(panda forky now mainnet --json | jq '.epoch')
         panda forky nodes mainnet --epoch "$epoch"
 
     - name: Compare head across clients
       description: Check whether different consensus clients agree on the head block
       query: |
-        slot=$(panda forky now mainnet --json | jq '.data.slot - 2')
+        slot=$(panda forky now mainnet --json | jq '.slot - 2')
         for client in lighthouse prysm teku nimbus lodestar grandine; do
-          frame_id=$(panda forky frames mainnet --slot "$slot" --client "$client" --limit 1 --json | jq -r '.data.frames[0].id // empty')
+          frame_id=$(panda forky frames mainnet --slot "$slot" --client "$client" --limit 1 --json | jq -r '.frames[0].id // empty')
           [ -z "$frame_id" ] && continue
           head=$(panda forky frame mainnet "$frame_id" \
-            | jq -r '.data.frame.data.fork_choice_nodes | max_by([(.slot | tonumber), (.weight | tonumber)]) | .block_root')
+            | jq -r '.data.fork_choice_nodes | max_by([(.slot | tonumber), (.weight | tonumber)]) | .block_root')
           echo "$client: $head"
         done
 
@@ -66,7 +66,7 @@ forky_reorg_analysis:
       description: List frames captured because of a reorg event
       query: |
         panda forky frames mainnet --event-source xatu_reorg_event --limit 20 --json \
-          | jq -c '.data.total, (.data.frames[] | {id, fetched_at, wall_clock_slot, node, labels})'
+          | jq -c '.total, (.frames[] | {id, fetched_at, wall_clock_slot, node, labels})'
 
     - name: Browse frame labels
       description: Discover what labels exist on captured frames
