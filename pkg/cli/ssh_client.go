@@ -11,6 +11,8 @@ import (
 	"os"
 	"os/user"
 	"path/filepath"
+	"slices"
+	"strings"
 	"time"
 
 	"golang.org/x/crypto/ssh"
@@ -151,7 +153,7 @@ func (t *sshTarget) tunnel(ctx context.Context, first net.Conn, signer ssh.Signe
 		User:              jumpUser,
 		Auth:              []ssh.AuthMethod{ssh.PublicKeys(signer)},
 		HostKeyCallback:   pinnedHostKey(pinned),
-		HostKeyAlgorithms: hostKeyAlgorithms([]ssh.PublicKey{pinned}),
+		HostKeyAlgorithms: hostKeyAlgorithms([]ssh.PublicKey{pinned}, false),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("logging in to jump host %s as %s: %w", jumpAddress, jumpUser, err)
@@ -241,6 +243,8 @@ func remoteTerminal(session *ssh.Session, stdin io.Reader) (func(), error) {
 	}, nil
 }
 
+var globalKnownHostsFiles = []string{"/etc/ssh/ssh_known_hosts", "/etc/ssh/ssh_known_hosts2"}
+
 type knownHostsFile struct {
 	path   string
 	notify io.Writer
@@ -258,28 +262,56 @@ func (k knownHostsFile) callback(address string) (ssh.HostKeyCallback, []string,
 
 	_ = f.Close()
 
-	check, err := knownhosts.New(k.path)
-	if err != nil {
-		return nil, nil, fmt.Errorf("reading known hosts %s: %w", k.path, err)
+	files := []string{k.path}
+
+	for _, global := range globalKnownHostsFiles {
+		if f, err := os.Open(global); err == nil {
+			_ = f.Close()
+			files = append(files, global)
+		}
 	}
 
-	return k.acceptNew(check), hostKeyAlgorithms(knownKeys(check, address)), nil
+	check, err := knownhosts.New(files...)
+	if err != nil {
+		return nil, nil, fmt.Errorf("reading known hosts: %w", err)
+	}
+
+	authorities := authorityLines(files)
+
+	var (
+		keys      []ssh.PublicKey
+		certified bool
+	)
+
+	for _, known := range knownKeys(check, address) {
+		if authorities[fileLine(known)] {
+			certified = true
+		} else {
+			keys = append(keys, known.Key)
+		}
+	}
+
+	return k.acceptNew(check, authorities), hostKeyAlgorithms(keys, certified), nil
 }
 
-func (k knownHostsFile) acceptNew(check ssh.HostKeyCallback) ssh.HostKeyCallback {
+func (k knownHostsFile) acceptNew(check ssh.HostKeyCallback, authorities map[string]bool) ssh.HostKeyCallback {
 	return func(hostname string, remote net.Addr, key ssh.PublicKey) error {
 		err := check(hostname, remote, key)
+		host := knownhosts.Normalize(hostname)
 
 		var keyErr *knownhosts.KeyError
 		if !errors.As(err, &keyErr) {
+			if _, ok := key.(*ssh.Certificate); ok && err != nil {
+				return fmt.Errorf("%s presented a host certificate that its @cert-authority lines don't accept: %w", host, err)
+			}
+
 			return err
 		}
 
-		host := knownhosts.Normalize(hostname)
-
-		if len(keyErr.Want) > 0 {
+		want := slices.DeleteFunc(keyErr.Want, func(known knownhosts.KnownKey) bool { return authorities[fileLine(known)] })
+		if len(want) > 0 {
 			return fmt.Errorf("%s presented host key %s, which doesn't match the one in %s. If the host was rebuilt, remove it with: ssh-keygen -R '%s' -f '%s'",
-				host, ssh.FingerprintSHA256(key), k.path, host, k.path)
+				host, ssh.FingerprintSHA256(key), want[0].Filename, host, want[0].Filename)
 		}
 
 		f, err := os.OpenFile(k.path, os.O_APPEND|os.O_RDWR|os.O_CREATE, 0o600)
@@ -311,8 +343,9 @@ func (k knownHostsFile) acceptNew(check ssh.HostKeyCallback) ssh.HostKeyCallback
 }
 
 // knownKeys checks a key no host has, because knownhosts has no lookup and
-// lists the expected keys only in its mismatch error.
-func knownKeys(check ssh.HostKeyCallback, address string) []ssh.PublicKey {
+// lists the expected keys only in its mismatch error. The list includes the
+// @cert-authority lines that match the host.
+func knownKeys(check ssh.HostKeyCallback, address string) []knownhosts.KnownKey {
 	probe, err := ssh.NewPublicKey(ed25519.PublicKey(make([]byte, ed25519.PublicKeySize)))
 	if err != nil {
 		return nil
@@ -323,28 +356,58 @@ func knownKeys(check ssh.HostKeyCallback, address string) []ssh.PublicKey {
 		return nil
 	}
 
-	keys := make([]ssh.PublicKey, 0, len(keyErr.Want))
-	for _, known := range keyErr.Want {
-		keys = append(keys, known.Key)
-	}
-
-	return keys
+	return keyErr.Want
 }
 
-// hostKeyAlgorithms makes a server with several host keys send one that can
-// be checked, since it sends the client's first choice. With no key known yet
-// it asks for a plain key in OpenSSH's order, because x/crypto prefers host
-// certificates, which panda can't check, and ranks ed25519 last.
-func hostKeyAlgorithms(keys []ssh.PublicKey) []string {
-	if len(keys) == 0 {
-		return []string{
-			ssh.KeyAlgoED25519,
-			ssh.KeyAlgoECDSA256, ssh.KeyAlgoECDSA384, ssh.KeyAlgoECDSA521,
-			ssh.KeyAlgoRSASHA512, ssh.KeyAlgoRSASHA256,
+// authorityLines finds the @cert-authority lines, which knownhosts reports
+// among a host's keys without marking them.
+func authorityLines(files []string) map[string]bool {
+	authorities := make(map[string]bool)
+
+	for _, file := range files {
+		data, err := os.ReadFile(file)
+		if err != nil {
+			continue
+		}
+
+		for i, line := range strings.Split(string(data), "\n") {
+			if fields := strings.Fields(line); len(fields) > 0 && fields[0] == "@cert-authority" {
+				authorities[fileLine(knownhosts.KnownKey{Filename: file, Line: i + 1})] = true
+			}
 		}
 	}
 
+	return authorities
+}
+
+func fileLine(known knownhosts.KnownKey) string {
+	return fmt.Sprintf("%s:%d", known.Filename, known.Line)
+}
+
+// hostKeyAlgorithms makes a server with several host keys send one that can
+// be checked, since it sends the client's first choice. It asks for a host
+// certificate first only when a @cert-authority line covers the host. With no
+// key known otherwise it asks for a plain key in OpenSSH's order, because
+// x/crypto prefers host certificates, which panda can't check without a CA,
+// and ranks ed25519 last.
+func hostKeyAlgorithms(keys []ssh.PublicKey, certified bool) []string {
 	var algorithms []string
+
+	if certified {
+		algorithms = append(algorithms,
+			ssh.CertAlgoED25519v01,
+			ssh.CertAlgoECDSA256v01, ssh.CertAlgoECDSA384v01, ssh.CertAlgoECDSA521v01,
+			ssh.CertAlgoRSASHA512v01, ssh.CertAlgoRSASHA256v01,
+		)
+	}
+
+	if len(keys) == 0 {
+		return append(algorithms,
+			ssh.KeyAlgoED25519,
+			ssh.KeyAlgoECDSA256, ssh.KeyAlgoECDSA384, ssh.KeyAlgoECDSA521,
+			ssh.KeyAlgoRSASHA512, ssh.KeyAlgoRSASHA256,
+		)
+	}
 
 	for _, key := range keys {
 		if key.Type() == ssh.KeyAlgoRSA {

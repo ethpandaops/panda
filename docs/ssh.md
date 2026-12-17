@@ -68,6 +68,7 @@ ssh -i KEY -o CertificateFile=KEY-cert.pub -o IdentitiesOnly=yes \
 
 - **The jump host** must present `jump_host_key`. `panda ssh` compares the key it presents with that one. For plain ssh, panda writes that key alone into its own known_hosts file before every connection, and the inner ssh checks strictly against it. Either way a different key stops the connection.
 - **Hosts behind it** are recorded the first time you connect, in `ssh_known_hosts` in panda's config directory (`~/.config/panda/` by default), and must present the same key after that. `panda ssh` and plain ssh share the file, and panda never writes `~/.ssh/known_hosts`. A changed key stops `panda ssh` with the `ssh-keygen -R` command that forgets the old one.
+- **The machine's own known hosts** count too, as they do for OpenSSH: `panda ssh` also reads `/etc/ssh/ssh_known_hosts` and `/etc/ssh/ssh_known_hosts2`, and never writes them. A host listed there must present the key listed there, and is not trusted on first use. A host that an `@cert-authority` line covers must present a host certificate from that CA for its name, so a certificate from another CA stops the connection; a host that presents only a plain key is trusted on first use as before.
 - Plain ssh's jump hop uses ProxyCommand rather than `-J`, because the ssh that ProxyJump starts gets neither `-i` nor `-o`, and the jump host needs the same certificate.
 
 ## ssh setup lets plain ssh, scp and rsync in
