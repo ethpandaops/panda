@@ -1,0 +1,1 @@
+{"cache":{"full_scan_interval":"24h0m0s","incremental_scan_interval":"1m0s"},"database":"default","has_override":false,"id":"default.canonical_beacon_block","interval":{"type":"slot"},"is_disabled":false,"lag":384,"table":"canonical_beacon_block"}

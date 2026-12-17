@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"strconv"
 
@@ -28,24 +29,39 @@ Examples:
 
 var blockArchiveNetworksAll bool
 
-var blockArchiveNetworksCmd = &cobra.Command{
+var blockArchiveNetworksCmd = adapt(&cobra.Command{
 	Use:   "networks",
 	Short: "List networks served by the archive (active by default; use --all to include inactive)",
 	Args:  cobra.NoArgs,
-	RunE: func(cmd *cobra.Command, _ []string) error {
-		args := map[string]any{}
-		if !blockArchiveNetworksAll {
-			args["active"] = true
+}, operations.BlockArchiveListNetworks, func([]string) (operations.BlockArchiveListNetworksArgs, error) {
+	if blockArchiveNetworksAll {
+		return operations.BlockArchiveListNetworksArgs{}, nil
+	}
+
+	active := true
+
+	return operations.BlockArchiveListNetworksArgs{Active: &active}, nil
+}, func(networks operations.BlockArchiveNetworks) error {
+	if len(networks.Networks) == 0 {
+		fmt.Println("No networks reported by the block archive.")
+
+		return nil
+	}
+
+	rows := make([][]string, 0, len(networks.Networks))
+	for _, network := range networks.Networks {
+		polling := "no"
+		if network.Polling {
+			polling = "yes"
 		}
 
-		response, err := runServerOperation(cmd, "block_archive.list_networks", args)
-		if err != nil {
-			return err
-		}
+		rows = append(rows, []string{network.Name, network.Status, polling, network.Source})
+	}
 
-		return printListing(response, "networks", "No networks reported by the block archive.")
-	},
-}
+	printTable([]string{"NETWORK", "STATUS", "POLLING", "SOURCE"}, rows)
+
+	return nil
+})
 
 var blockArchiveDownloadOut string
 
@@ -57,14 +73,12 @@ var blockArchiveDownloadCmd = &cobra.Command{
 Use --out to write the bytes to a local file; otherwise bytes are written to stdout.`,
 	Args: cobra.ExactArgs(3),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		slot, err := strconv.ParseUint(args[1], 10, 64)
+		blockArgs, err := blockArchiveBlockArgs(args)
 		if err != nil {
-			return fmt.Errorf("slot must be a non-negative integer, got %q", args[1])
+			return err
 		}
 
-		res, err := call(commandContext(cmd), operations.BlockArchiveDownloadSSZ, operations.BlockArchiveDownloadSSZArgs{
-			Network: args[0], Slot: slot, BlockRoot: args[2],
-		})
+		res, err := call(commandContext(cmd), operations.BlockArchiveDownloadSSZ, blockArgs)
 		if err != nil {
 			return err
 		}
@@ -83,48 +97,36 @@ Use --out to write the bytes to a local file; otherwise bytes are written to std
 	},
 }
 
-var blockArchiveGetCmd = &cobra.Command{
+var blockArchiveGetCmd = adapt(&cobra.Command{
 	Use:   "get <network> <slot> <block-root>",
-	Short: "Get the decoded JSON SignedBeaconBlock (always JSON)",
+	Short: "Get the decoded JSON SignedBeaconBlock and its fork (always JSON)",
 	Args:  cobra.ExactArgs(3),
-	RunE: func(cmd *cobra.Command, args []string) error {
-		response, err := runServerOperationRaw(cmd, "block_archive.get_block_json", map[string]any{
-			"network":    args[0],
-			"slot":       args[1],
-			"block_root": args[2],
-		})
-		if err != nil {
-			return err
-		}
+}, operations.BlockArchiveGetBlockJSON, blockArchiveBlockArgs, func(media operations.Media) error {
+	data, err := io.ReadAll(media.Body)
+	if err != nil {
+		return err
+	}
 
-		return printJSONBytes(response.Body)
-	},
-}
+	return printJSONBytes(data)
+})
 
-var blockArchiveLinkCmd = &cobra.Command{
+var blockArchiveLinkCmd = adapt(&cobra.Command{
 	Use:   "link <network> <slot> <block-root>",
 	Short: "Print a browser link for a (network, slot, block_root)",
 	Args:  cobra.ExactArgs(3),
-	RunE: func(cmd *cobra.Command, args []string) error {
-		response, err := runServerOperation(cmd, "block_archive.link", map[string]any{
-			"network":    args[0],
-			"slot":       args[1],
-			"block_root": args[2],
-		})
-		if err != nil {
-			return err
-		}
+}, operations.BlockArchiveLink, blockArchiveBlockArgs, func(link operations.BlockArchiveBlockLink) error {
+	fmt.Println(link.URL)
 
-		if isJSON() {
-			return printJSON(response)
-		}
+	return nil
+})
 
-		data, _ := response.Data.(map[string]any)
-		url, _ := data["url"].(string)
-		fmt.Println(url)
+func blockArchiveBlockArgs(args []string) (operations.BlockArchiveBlockArgs, error) {
+	slot, err := strconv.ParseUint(args[1], 10, 64)
+	if err != nil {
+		return operations.BlockArchiveBlockArgs{}, fmt.Errorf("slot must be a non-negative integer, got %q", args[1])
+	}
 
-		return nil
-	},
+	return operations.BlockArchiveBlockArgs{Network: args[0], Slot: slot, BlockRoot: args[2]}, nil
 }
 
 func init() {

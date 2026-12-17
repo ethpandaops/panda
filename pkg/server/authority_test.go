@@ -538,16 +538,17 @@ func TestBenchmarkoorLinksAreCheckedAgainstTheDatasourceTheyResolve(t *testing.T
 	bench := hosted.Permissions{Datasources: []string{"benchmarkoor/bench"}}
 	other := hosted.Permissions{Datasources: []string{"benchmarkoor/other"}}
 
-	for _, id := range []string{"benchmarkoor.link_run", "benchmarkoor.link_suite"} {
+	for id, idArg := range map[string]string{"benchmarkoor.link_run": `"run_id":"r1"`, "benchmarkoor.link_suite": `"suite_hash":"s1"`} {
 		for _, tc := range []struct {
 			name  string
 			perms hosted.Permissions
 			args  string
 			want  int
 		}{
-			{"granted default datasource", bench, `{"run_id":"r1","suite_hash":"s1"}`, http.StatusOK},
-			{"ungranted default datasource", other, `{"run_id":"r1","suite_hash":"s1"}`, http.StatusForbidden},
-			{"datasource that is not a string", other, `{"datasource":5,"run_id":"r1","suite_hash":"s1"}`, http.StatusForbidden},
+			{"granted default datasource", bench, `{` + idArg + `}`, http.StatusOK},
+			{"ungranted default datasource", other, `{` + idArg + `}`, http.StatusForbidden},
+			{"ungranted named datasource", other, `{"datasource":"bench",` + idArg + `}`, http.StatusForbidden},
+			{"datasource that is not a string", other, `{"datasource":5,` + idArg + `}`, http.StatusBadRequest},
 		} {
 			h := publicTestHandler(svc, asTestConnection(testConnection(svc, tc.perms, nil)))
 			req := httptest.NewRequest(http.MethodPost, "/api/v1/operations/"+id, strings.NewReader(`{"args":`+tc.args+`}`))

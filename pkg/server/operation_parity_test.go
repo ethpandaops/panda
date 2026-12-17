@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -110,6 +111,9 @@ func (u *parityUpstream) RoundTrip(req *http.Request) (*http.Response, error) {
 		if result, ok := parityExecutionResults[call.Method]; ok {
 			payload = `{"jsonrpc":"2.0","id":1,"result":` + result + `}`
 		}
+	case parityRecordedAnswers[req.URL.Host+req.URL.Path] != "":
+		recording, _ := os.ReadFile(filepath.Join("testdata", "contracts", parityRecordedAnswers[req.URL.Host+req.URL.Path]))
+		payload = string(recording)
 	}
 
 	return &http.Response{StatusCode: http.StatusOK, Header: header, Body: io.NopCloser(strings.NewReader(payload)), Request: req}, nil
@@ -134,6 +138,24 @@ var parityExecutionResults = map[string]string{
 	"eth_getBlockByNumber": `{"number":"0x10","hash":"0x01","parentHash":"0x02","nonce":"0x0000000000000000","sha3Uncles":"0x03","logsBloom":"0x00",` +
 		`"transactionsRoot":"0x04","stateRoot":"0x05","receiptsRoot":"0x06","miner":"0x07","difficulty":"0x0","extraData":"0x","size":"0x1",` +
 		`"gasLimit":"0x1c9c380","gasUsed":"0x0","timestamp":"0x1","mixHash":"0x08","transactions":["0x09"],"uncles":[],"withdrawals":[]}`,
+}
+
+var parityRecordedAnswers = map[string]string{
+	"cbt.testnet.ethpandaops.io/api/v1/models":                              "cbt_mainnet_models.json",
+	"cbt.testnet.ethpandaops.io/api/v1/models/external":                     "cbt_mainnet_external_models.json",
+	"cbt.testnet.ethpandaops.io/api/v1/models/external/x":                   "cbt_mainnet_external_model.json",
+	"cbt.testnet.ethpandaops.io/api/v1/models/external/bounds":              "cbt_mainnet_external_bounds.json",
+	"cbt.testnet.ethpandaops.io/api/v1/models/transformations":              "cbt_mainnet_transformations.json",
+	"cbt.testnet.ethpandaops.io/api/v1/models/transformations/x":            "cbt_mainnet_transformation.json",
+	"cbt.testnet.ethpandaops.io/api/v1/models/transformations/x/coverage/1": "cbt_mainnet_debug_coverage.json",
+	"cbt.testnet.ethpandaops.io/api/v1/models/transformations/coverage":     "cbt_mainnet_coverage.json",
+	"cbt.testnet.ethpandaops.io/api/v1/models/transformations/runs":         "cbt_mainnet_scheduled_runs.json",
+	"cbt.testnet.ethpandaops.io/api/v1/interval/types":                      "cbt_mainnet_interval_types.json",
+	"hosted.proxy/benchmarkoor/api/v1/index/":                               "benchmarkoor_index.json",
+	"hosted.proxy/benchmarkoor/api/v1/index/query/runs":                     "benchmarkoor_run.json",
+	"hosted.proxy/benchmarkoor/api/v1/index/suites/abc/stats":               "benchmarkoor_suite_stats.json",
+	"hosted.proxy/benchmarkoor/api/v1/index/live_runs":                      "benchmarkoor_live_runs.json",
+	blockarchive.DefaultURL[len("https://"):] + "/api/v1/networks":          "block_archive_networks.json",
 }
 
 func (u *parityUpstream) take() []string {
@@ -261,7 +283,6 @@ var parityFixedArgs = map[string]any{
 var parityUncataloguedArgs = map[string]map[string]any{
 	"benchmarkoor.list_datasources": {},
 	"block_archive.download_ssz":    {"network": "testnet", "slot": 1, "block_root": "0x" + strings.Repeat("ab", 32)},
-	"block_archive.get_base_url":    {},
 	"clickhouse.list_datasources":   {},
 	"devnet.list_networks":          {},
 	"devnet.token":                  {"network": "devnet-a"},

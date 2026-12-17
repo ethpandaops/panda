@@ -36,6 +36,17 @@ func fits(data json.RawMessage, t reflect.Type, where string, requiredField bool
 	}
 
 	switch t.Kind() {
+	case reflect.Map:
+		var items map[string]json.RawMessage
+		if t.Elem().Kind() == reflect.Interface || json.Unmarshal(data, &items) != nil {
+			return nil
+		}
+
+		for key, item := range items {
+			if err := fits(item, t.Elem(), fmt.Sprintf("%s[%q]", where, key), false); err != nil {
+				return err
+			}
+		}
 	case reflect.Slice:
 		var items []json.RawMessage
 		if json.Unmarshal(data, &items) != nil {
