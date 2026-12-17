@@ -23,6 +23,7 @@ import (
 	"github.com/ethpandaops/panda/pkg/hosted"
 	"github.com/ethpandaops/panda/pkg/module"
 	"github.com/ethpandaops/panda/pkg/observability"
+	"github.com/ethpandaops/panda/pkg/operations"
 	"github.com/ethpandaops/panda/pkg/proxy"
 	"github.com/ethpandaops/panda/pkg/resource"
 	"github.com/ethpandaops/panda/pkg/searchsvc"
@@ -71,6 +72,10 @@ type service struct {
 	views callerViews
 
 	operationIndex operationSimilarity
+
+	registryOnce sync.Once
+	registry     *operations.Registry
+	registryErr  error
 }
 
 func NewService(

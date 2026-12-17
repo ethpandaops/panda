@@ -29,6 +29,7 @@ import (
 	blockarchive "github.com/ethpandaops/panda/modules/block_archive"
 	"github.com/ethpandaops/panda/pkg/hosted"
 	"github.com/ethpandaops/panda/pkg/module"
+	"github.com/ethpandaops/panda/pkg/operations"
 	"github.com/ethpandaops/panda/pkg/proxy"
 	"github.com/ethpandaops/panda/pkg/resource"
 	"github.com/ethpandaops/panda/pkg/types"
@@ -254,11 +255,11 @@ func paritySampleArgs(id string) map[string]any {
 		switch value, fixed := parityFixedArgs[a.Name]; {
 		case len(a.Enum) > 0:
 			args[a.Name] = a.Enum[0]
-		case a.Name == "datasource" && op.resource == resourceDatasource && op.resourceName == "prometheus":
+		case a.Name == "datasource" && op.def.Needs == operations.NeedsDatasource("prometheus"):
 			args[a.Name] = "metrics"
-		case a.Name == "datasource" && op.resource == resourceDatasource && op.resourceName == "benchmarkoor":
+		case a.Name == "datasource" && op.def.Needs == operations.NeedsDatasource("benchmarkoor"):
 			args[a.Name] = "bench"
-		case a.Name == "network" && op.resource == resourceFeature && op.resourceName != proxy.FeatureFaucet:
+		case a.Name == "network" && op.def.Needs.Kind == operations.RequiresFeature && op.def.Needs.Name != proxy.FeatureFaucet:
 			args[a.Name] = "devnet-a"
 		case fixed:
 			args[a.Name] = value
@@ -278,13 +279,23 @@ func paritySampleArgs(id string) map[string]any {
 	return args
 }
 
-func parityOperationIDs() []string {
-	ids := slices.Collect(maps.Keys(parityUncataloguedArgs))
-	for _, op := range operationCatalog {
-		ids = append(ids, op.ID)
+func parityOperationIDs(t *testing.T, svc *service) []string {
+	t.Helper()
+
+	registry, err := svc.operationRegistry()
+	if err != nil {
+		t.Fatalf("operation registry: %v", err)
 	}
 
-	slices.Sort(ids)
+	var ids []string
+
+	for _, def := range registry.Definitions() {
+		ids = append(ids, def.ID)
+
+		if _, sampled := parityUncataloguedArgs[def.ID]; sampled == def.Agent {
+			t.Errorf("%s: agent=%v, but the sample arguments for operations outside the catalog list it: %v", def.ID, def.Agent, sampled)
+		}
+	}
 
 	return ids
 }
@@ -354,7 +365,7 @@ func parityToolCall(t *testing.T, c *client.Client, id string, args map[string]a
 	t.Helper()
 
 	tool := "query"
-	if op, ok := catalogOperationByID(id); ok && op.Trigger {
+	if op, ok := catalogOperationByID(id); ok && op.trigger() {
 		tool = "trigger"
 	}
 
@@ -437,7 +448,7 @@ func TestOperationsKeepTheirRoutesResultsAndUsage(t *testing.T) {
 	agentNone := parityAgentClient(t, hostedSvc, hosted.Permissions{}, noneUsage)
 
 	got := parityGoldenFile{
-		Operations:   parityOperationIDs(),
+		Operations:   parityOperationIDs(t, local),
 		LocalRoutes:  parityRouteList(t, localRouter),
 		HostedRoutes: parityRouteList(t, hostedRoutes),
 		Calls:        map[string]parityRecord{},

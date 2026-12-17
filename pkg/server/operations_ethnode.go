@@ -18,55 +18,54 @@ import (
 
 var ethnodeSegmentPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*[a-z0-9]$|^[a-z0-9]$`)
 
-func (s *service) handleEthNodeOperation(operationID string, w http.ResponseWriter, r *http.Request) bool {
-	switch operationID {
-	case "ethnode.list_datasources":
-		s.handleEthNodeListDatasources(w, r)
-	case "ethnode.list_networks":
-		s.handleEthNodeListNetworks(w, r)
-	case "ethnode.beacon_get":
-		s.handleEthNodeBeaconGet(w, r)
-	case "ethnode.beacon_post":
-		s.handleEthNodeBeaconPost(w, r)
-	case "ethnode.execution_rpc":
-		s.handleEthNodeExecutionRPC(w, r)
-	case "ethnode.get_node_version":
-		s.handleEthNodeCuratedBeaconGet(w, r, "/eth/v1/node/version")
-	case "ethnode.get_node_syncing":
-		s.handleEthNodeCuratedBeaconGet(w, r, "/eth/v1/node/syncing")
-	case "ethnode.get_peers":
-		s.handleEthNodeCuratedBeaconGet(w, r, "/eth/v1/node/peers")
-	case "ethnode.get_peer_count":
-		s.handleEthNodeCuratedBeaconGet(w, r, "/eth/v1/node/peer_count")
-	case "ethnode.get_beacon_headers":
-		s.handleEthNodeBeaconHeaders(w, r)
-	case "ethnode.get_finality_checkpoints":
-		s.handleEthNodeFinalityCheckpoints(w, r)
-	case "ethnode.get_config_spec":
-		s.handleEthNodeCuratedBeaconGet(w, r, "/eth/v1/config/spec")
-	case "ethnode.get_fork_schedule":
-		s.handleEthNodeCuratedBeaconGet(w, r, "/eth/v1/config/fork_schedule")
-	case "ethnode.get_deposit_contract":
-		s.handleEthNodeCuratedBeaconGet(w, r, "/eth/v1/config/deposit_contract")
-	case "ethnode.get_node_health":
-		s.handleEthNodeHealth(w, r)
-	case "ethnode.eth_block_number":
-		s.handleEthNodeHexRPC(w, r, "eth_blockNumber", "block_number")
-	case "ethnode.eth_syncing":
-		s.handleEthNodeExecutionRPCMethod(w, r, "eth_syncing")
-	case "ethnode.eth_chain_id":
-		s.handleEthNodeHexRPC(w, r, "eth_chainId", "chain_id")
-	case "ethnode.eth_get_block_by_number":
-		s.handleEthNodeGetBlockByNumber(w, r)
-	case "ethnode.net_peer_count":
-		s.handleEthNodeHexRPC(w, r, "net_peerCount", "peer_count")
-	case "ethnode.web3_client_version":
-		s.handleEthNodeExecutionRPCMethod(w, r, "web3_clientVersion")
-	default:
-		return false
+func (s *service) ethNodeBindings() []operations.Binding {
+	return []operations.Binding{
+		bindHandler(operations.EthNodeListDatasources, s.handleEthNodeListDatasources),
+		bindHandler(operations.EthNodeListNetworks, s.handleEthNodeListNetworks),
+		bindHandler(operations.EthNodeBeaconGet, s.handleEthNodeBeaconGet),
+		bindHandler(operations.EthNodeBeaconPost, s.handleEthNodeBeaconPost),
+		bindHandler(operations.EthNodeExecutionRPC, s.handleEthNodeExecutionRPC),
+		bindHandler(operations.EthNodeGetNodeVersion, func(w http.ResponseWriter, r *http.Request) {
+			s.handleEthNodeCuratedBeaconGet(w, r, "/eth/v1/node/version")
+		}),
+		bindHandler(operations.EthNodeGetNodeSyncing, func(w http.ResponseWriter, r *http.Request) {
+			s.handleEthNodeCuratedBeaconGet(w, r, "/eth/v1/node/syncing")
+		}),
+		bindHandler(operations.EthNodeGetPeers, func(w http.ResponseWriter, r *http.Request) {
+			s.handleEthNodeCuratedBeaconGet(w, r, "/eth/v1/node/peers")
+		}),
+		bindHandler(operations.EthNodeGetPeerCount, func(w http.ResponseWriter, r *http.Request) {
+			s.handleEthNodeCuratedBeaconGet(w, r, "/eth/v1/node/peer_count")
+		}),
+		bindHandler(operations.EthNodeGetBeaconHeaders, s.handleEthNodeBeaconHeaders),
+		bindHandler(operations.EthNodeGetFinalityCheckpoints, s.handleEthNodeFinalityCheckpoints),
+		bindHandler(operations.EthNodeGetConfigSpec, func(w http.ResponseWriter, r *http.Request) {
+			s.handleEthNodeCuratedBeaconGet(w, r, "/eth/v1/config/spec")
+		}),
+		bindHandler(operations.EthNodeGetForkSchedule, func(w http.ResponseWriter, r *http.Request) {
+			s.handleEthNodeCuratedBeaconGet(w, r, "/eth/v1/config/fork_schedule")
+		}),
+		bindHandler(operations.EthNodeGetDepositContract, func(w http.ResponseWriter, r *http.Request) {
+			s.handleEthNodeCuratedBeaconGet(w, r, "/eth/v1/config/deposit_contract")
+		}),
+		bindHandler(operations.EthNodeGetNodeHealth, s.handleEthNodeHealth),
+		bindHandler(operations.EthNodeEthBlockNumber, func(w http.ResponseWriter, r *http.Request) {
+			s.handleEthNodeHexRPC(w, r, "eth_blockNumber", "block_number")
+		}),
+		bindHandler(operations.EthNodeEthSyncing, func(w http.ResponseWriter, r *http.Request) {
+			s.handleEthNodeExecutionRPCMethod(w, r, "eth_syncing")
+		}),
+		bindHandler(operations.EthNodeEthChainID, func(w http.ResponseWriter, r *http.Request) {
+			s.handleEthNodeHexRPC(w, r, "eth_chainId", "chain_id")
+		}),
+		bindHandler(operations.EthNodeEthGetBlockByNumber, s.handleEthNodeGetBlockByNumber),
+		bindHandler(operations.EthNodeNetPeerCount, func(w http.ResponseWriter, r *http.Request) {
+			s.handleEthNodeHexRPC(w, r, "net_peerCount", "peer_count")
+		}),
+		bindHandler(operations.EthNodeWeb3ClientVersion, func(w http.ResponseWriter, r *http.Request) {
+			s.handleEthNodeExecutionRPCMethod(w, r, "web3_clientVersion")
+		}),
 	}
-
-	return true
 }
 
 func (s *service) handleEthNodeListDatasources(w http.ResponseWriter, r *http.Request) {

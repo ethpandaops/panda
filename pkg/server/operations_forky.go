@@ -17,37 +17,41 @@ import (
 
 const defaultForkyListLimit = 100
 
-func (s *service) handleForkyOperation(operationID string, w http.ResponseWriter, r *http.Request) bool {
-	switch operationID {
-	case "forky.list_networks":
-		s.handleForkyListNetworks(w)
-	case "forky.get_base_url":
-		s.handleForkyBaseURL(w, r)
-	case "forky.get_now":
-		s.handleForkyDataGet(w, r, "/api/v1/ethereum/now")
-	case "forky.get_spec":
-		s.handleForkyDataGet(w, r, "/api/v1/ethereum/spec")
-	case "forky.get_frame":
-		s.handleForkyGetFrame(w, r)
-	case "forky.list_frames":
-		s.handleForkyMetadataList(w, r, "/api/v1/metadata", "frames")
-	case "forky.list_nodes":
-		s.handleForkyMetadataList(w, r, "/api/v1/metadata/nodes", "nodes")
-	case "forky.list_slots":
-		s.handleForkyMetadataList(w, r, "/api/v1/metadata/slots", "slots")
-	case "forky.list_epochs":
-		s.handleForkyMetadataList(w, r, "/api/v1/metadata/epochs", "epochs")
-	case "forky.list_labels":
-		s.handleForkyMetadataList(w, r, "/api/v1/metadata/labels", "labels")
-	case "forky.link_frame":
-		s.handleForkyLink(w, r, "frame_id", "/snapshot/%s")
-	case "forky.link_node":
-		s.handleForkyLink(w, r, "node", "/node/%s")
-	default:
-		return false
+func (s *service) forkyBindings() []operations.Binding {
+	return []operations.Binding{
+		bindHandler(operations.ForkyListNetworks, func(w http.ResponseWriter, _ *http.Request) {
+			s.handleForkyListNetworks(w)
+		}),
+		bindHandler(operations.ForkyGetBaseURL, s.handleForkyBaseURL),
+		bindHandler(operations.ForkyGetNow, func(w http.ResponseWriter, r *http.Request) {
+			s.handleForkyDataGet(w, r, "/api/v1/ethereum/now")
+		}),
+		bindHandler(operations.ForkyGetSpec, func(w http.ResponseWriter, r *http.Request) {
+			s.handleForkyDataGet(w, r, "/api/v1/ethereum/spec")
+		}),
+		bindHandler(operations.ForkyGetFrame, s.handleForkyGetFrame),
+		bindHandler(operations.ForkyListFrames, func(w http.ResponseWriter, r *http.Request) {
+			s.handleForkyMetadataList(w, r, "/api/v1/metadata", "frames")
+		}),
+		bindHandler(operations.ForkyListNodes, func(w http.ResponseWriter, r *http.Request) {
+			s.handleForkyMetadataList(w, r, "/api/v1/metadata/nodes", "nodes")
+		}),
+		bindHandler(operations.ForkyListSlots, func(w http.ResponseWriter, r *http.Request) {
+			s.handleForkyMetadataList(w, r, "/api/v1/metadata/slots", "slots")
+		}),
+		bindHandler(operations.ForkyListEpochs, func(w http.ResponseWriter, r *http.Request) {
+			s.handleForkyMetadataList(w, r, "/api/v1/metadata/epochs", "epochs")
+		}),
+		bindHandler(operations.ForkyListLabels, func(w http.ResponseWriter, r *http.Request) {
+			s.handleForkyMetadataList(w, r, "/api/v1/metadata/labels", "labels")
+		}),
+		bindHandler(operations.ForkyLinkFrame, func(w http.ResponseWriter, r *http.Request) {
+			s.handleForkyLink(w, r, "frame_id", "/snapshot/%s")
+		}),
+		bindHandler(operations.ForkyLinkNode, func(w http.ResponseWriter, r *http.Request) {
+			s.handleForkyLink(w, r, "node", "/node/%s")
+		}),
 	}
-
-	return true
 }
 
 func (s *service) handleForkyListNetworks(w http.ResponseWriter) {

@@ -72,19 +72,12 @@ type networkGroupResponse struct {
 	Networks []networkListItem `json:"networks"`
 }
 
-func (s *service) handleNetworkOperation(operationID string, w http.ResponseWriter, r *http.Request) bool {
-	switch operationID {
-	case "network.list":
-		s.handleNetworkList(w, r)
-	case "network.get":
-		s.handleNetworkGet(w, r)
-	case "network.group":
-		s.handleNetworkGroup(w, r)
-	default:
-		return false
+func (s *service) networkBindings() []operations.Binding {
+	return []operations.Binding{
+		bindHandler(operations.NetworkList, s.handleNetworkList),
+		bindHandler(operations.NetworkGet, s.handleNetworkGet),
+		bindHandler(operations.NetworkGroup, s.handleNetworkGroup),
 	}
-
-	return true
 }
 
 func (s *service) handleNetworkList(w http.ResponseWriter, r *http.Request) {
