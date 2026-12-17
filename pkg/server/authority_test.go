@@ -119,18 +119,19 @@ func TestTheRouteMatrixListsEveryRouteEachListenerServes(t *testing.T) {
 func TestListenersRefuseRoutesWhoseCredentialTheyDoNotAccept(t *testing.T) {
 	t.Parallel()
 
-	for _, cred := range []credential{credConnection, credSession} {
-		err := mountRoutes(chi.NewRouter(), []route{{http.MethodGet, "/x", cred, http.NotFoundHandler()}},
-			listenerAuth{credAnyone: passThrough, credOperator: asOperator, credUploadLink: passThrough})
-		if err == nil {
-			t.Errorf("the trusted listener mounted a route that needs a %s credential", cred)
-		}
-	}
+	svc := parityService(t, &parityUpstream{}, true)
+	public := svc.publicCredentials(publicAuth{agent: passThrough, person: passThrough})
 
-	err := mountRoutes(chi.NewRouter(), []route{{http.MethodGet, "/x", credOperator, http.NotFoundHandler()}},
-		listenerAuth{credAnyone: passThrough, credConnection: passThrough, credSession: passThrough, credUploadLink: passThrough})
-	if err == nil {
-		t.Error("the public listener mounted a route that trusts the operator")
+	for listener, accepts := range map[string]listenerAuth{"trusted": trustedCredentials(), "public": public} {
+		for _, cred := range []credential{credAnyone, credOperator, credConnection, credSession, credUploadLink} {
+			err := mountRoutes(chi.NewRouter(), []route{{http.MethodGet, "/x", cred, http.NotFoundHandler()}}, accepts)
+
+			wantRefused := (listener == "trusted" && (cred == credConnection || cred == credSession)) ||
+				(listener == "public" && cred == credOperator)
+			if (err != nil) != wantRefused {
+				t.Errorf("%s listener mounting a %s route: err = %v, want refused %v", listener, cred, err, wantRefused)
+			}
+		}
 	}
 }
 
@@ -466,5 +467,55 @@ func TestExecutionRPCOnlyPassesReadMethods(t *testing.T) {
 
 	if calls := upstream.take(); slices.ContainsFunc(calls, func(c string) bool { return strings.Contains(c, "/execution/") }) {
 		t.Fatalf("a connection's write method reached the node: %v", calls)
+	}
+}
+
+func TestGrantsAreCheckedAgainstTheTargetTheOperationResolves(t *testing.T) {
+	t.Parallel()
+
+	upstream := &parityUpstream{}
+	svc := parityService(t, upstream, true)
+
+	call := func(perms hosted.Permissions, id, args string) int {
+		h := publicTestHandler(svc, asTestConnection(testConnection(svc, perms, nil)))
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/operations/"+id, strings.NewReader(`{"args":`+args+`}`))
+		req.Header.Set("Content-Type", "application/json")
+
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+
+		return rec.Code
+	}
+
+	deploy := hosted.Permissions{Workflows: []string{"deploy"}}
+	otherBench := hosted.Permissions{Datasources: []string{"benchmarkoor/other"}}
+	bench := hosted.Permissions{Datasources: []string{"benchmarkoor/bench"}}
+
+	for _, tc := range []struct {
+		name    string
+		perms   hosted.Permissions
+		id      string
+		args    string
+		reaches bool
+	}{
+		{"granted workflow", deploy, "workflows.dispatch", `{"workflow":"deploy"}`, true},
+		{"workflow key in another case", deploy, "workflows.dispatch", `{"Workflow":"release"}`, false},
+		{"workflow key with a Kelvin sign after the granted one", deploy, "workflows.dispatch", `{"workflow":"deploy","wor\u212aflow":"release"}`, false},
+		{"granted default datasource", bench, "benchmarkoor.list_runs", `{}`, true},
+		{"ungranted default datasource", otherBench, "benchmarkoor.list_runs", `{}`, false},
+		{"ungranted named datasource", otherBench, "benchmarkoor.list_runs", `{"datasource":"bench"}`, false},
+	} {
+		upstream.take()
+
+		status := call(tc.perms, tc.id, tc.args)
+		reached := len(upstream.take()) > 0
+
+		if tc.reaches && (status != http.StatusOK || !reached) {
+			t.Errorf("%s: status %d, reached proxy %v; want 200 through the proxy", tc.name, status, reached)
+		}
+
+		if !tc.reaches && (status != http.StatusForbidden || reached) {
+			t.Errorf("%s: status %d, reached proxy %v; want 403 before the proxy", tc.name, status, reached)
+		}
 	}
 }

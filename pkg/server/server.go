@@ -277,22 +277,20 @@ func (s *service) resourceReadError(uri string, readErr error) error {
 	return fmt.Errorf("%w; did you mean: %s", readErr, strings.Join(suggestions, ", "))
 }
 
+func (s *service) listener() (http.Handler, error) {
+	if s.hosted != nil {
+		return s.publicHandler(s.hostedAuth())
+	}
+
+	return s.trustedHandler(s.refuseWebPages)
+}
+
 func (s *service) runHTTP(ctx context.Context) error {
 	addr := fmt.Sprintf("%s:%d", s.cfg.Host, s.cfg.Port)
 
 	s.log.WithField("address", addr).Info("Running MCP server with HTTP transport (SSE + streamable-http)")
 
-	var (
-		handler http.Handler
-		err     error
-	)
-
-	if s.hosted != nil {
-		handler, err = s.publicHandler(s.hostedAuth())
-	} else {
-		handler, err = s.trustedHandler(s.refuseWebPages)
-	}
-
+	handler, err := s.listener()
 	if err != nil {
 		return err
 	}
