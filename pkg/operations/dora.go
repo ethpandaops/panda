@@ -107,29 +107,29 @@ type DoraGetEpochArgs struct {
 
 // DoraEpoch is an epoch summary as Dora's /api/v1/epoch endpoint reports it.
 type DoraEpoch struct {
-	Epoch                   uint64 `json:"epoch" required:"true"`
-	Ts                      uint64 `json:"ts" required:"true"`
-	AttestationsCount       uint64 `json:"attestationscount" required:"true"`
-	AttesterSlashingsCount  uint64 `json:"attesterslashingscount" required:"true"`
-	AverageValidatorBalance uint64 `json:"averagevalidatorbalance" required:"true"`
-	BlocksCount             uint64 `json:"blockscount" required:"true"`
-	DepositsCount           uint64 `json:"depositscount" required:"true"`
-	EligibleEther           uint64 `json:"eligibleether" required:"true"`
-	Finalized               bool   `json:"finalized" required:"true"`
-	GlobalParticipationRate uint64 `json:"globalparticipationrate" required:"true"`
-	MissedBlocks            uint64 `json:"missedblocks" required:"true"`
-	OrphanedBlocks          uint64 `json:"orphanedblocks" required:"true"`
-	ProposedBlocks          uint64 `json:"proposedblocks" required:"true"`
-	ProposedPayloads        uint64 `json:"proposedpayloads" required:"true"`
-	MissedPayloads          uint64 `json:"missedpayloads" required:"true"`
-	ProposerSlashingsCount  uint64 `json:"proposerslashingscount" required:"true"`
-	ScheduledBlocks         uint64 `json:"scheduledblocks" required:"true"`
-	TotalValidatorBalance   uint64 `json:"totalvalidatorbalance" required:"true"`
-	ValidatorsCount         uint64 `json:"validatorscount" required:"true"`
-	VoluntaryExitsCount     uint64 `json:"voluntaryexitscount" required:"true"`
-	VotedEther              uint64 `json:"votedether" required:"true"`
-	RewardsExported         uint64 `json:"rewards_exported" required:"true"`
-	WithdrawalCount         uint64 `json:"withdrawalcount" required:"true"`
+	Epoch                   uint64  `json:"epoch" required:"true"`
+	Ts                      uint64  `json:"ts" required:"true"`
+	AttestationsCount       uint64  `json:"attestationscount" required:"true"`
+	AttesterSlashingsCount  uint64  `json:"attesterslashingscount" required:"true"`
+	AverageValidatorBalance uint64  `json:"averagevalidatorbalance" required:"true"`
+	BlocksCount             uint64  `json:"blockscount" required:"true"`
+	DepositsCount           uint64  `json:"depositscount" required:"true"`
+	EligibleEther           uint64  `json:"eligibleether" required:"true"`
+	Finalized               bool    `json:"finalized" required:"true"`
+	GlobalParticipationRate uint64  `json:"globalparticipationrate" required:"true"`
+	MissedBlocks            uint64  `json:"missedblocks" required:"true"`
+	OrphanedBlocks          uint64  `json:"orphanedblocks" required:"true"`
+	ProposedBlocks          uint64  `json:"proposedblocks" required:"true"`
+	ProposedPayloads        *uint64 `json:"proposedpayloads,omitempty"`
+	MissedPayloads          *uint64 `json:"missedpayloads,omitempty"`
+	ProposerSlashingsCount  uint64  `json:"proposerslashingscount" required:"true"`
+	ScheduledBlocks         uint64  `json:"scheduledblocks" required:"true"`
+	TotalValidatorBalance   uint64  `json:"totalvalidatorbalance" required:"true"`
+	ValidatorsCount         uint64  `json:"validatorscount" required:"true"`
+	VoluntaryExitsCount     uint64  `json:"voluntaryexitscount" required:"true"`
+	VotedEther              uint64  `json:"votedether" required:"true"`
+	RewardsExported         uint64  `json:"rewards_exported" required:"true"`
+	WithdrawalCount         uint64  `json:"withdrawalcount" required:"true"`
 }
 
 // DoraNetworkOverview is Dora's /api/v1/network/overview with the first slots

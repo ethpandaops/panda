@@ -170,8 +170,16 @@ func TestCBTOperationsDecodeTheRecordedMainnetAnswers(t *testing.T) {
 	assert.Equal(t, []any{"mainnet.int_attestation_attested_canonical", "mainnet.int_attestation_attested_head"},
 		whole["models"].([]any)[0].(map[string]any)["depends_on"].([]any)[1], "an OR group is a list again in the result")
 
+	debugged := execute(t, operations.CBTDebugCoverage.ID, "cbt_mainnet_debug_coverage.json", map[string]any{"id": "x.y", "position": 1})
+
+	var validation struct {
+		Validation map[string]json.RawMessage `json:"validation"`
+	}
+	require.NoError(t, json.Unmarshal(debugged, &validation))
+	assert.JSONEq(t, `[]`, string(validation.Validation["blocking_gaps"]), "no blocking gaps stays an empty list")
+
 	var debug operations.CBTCoverageDebug
-	require.NoError(t, json.Unmarshal(execute(t, operations.CBTDebugCoverage.ID, "cbt_mainnet_debug_coverage.json", map[string]any{"id": "x.y", "position": 1}), &debug))
+	require.NoError(t, json.Unmarshal(debugged, &debug))
 	assert.Equal(t, "mainnet.fct_attestation_vote_correctness_by_validator", debug.ModelID)
 	assert.NotEmpty(t, debug.Dependencies)
 	assert.True(t, slices.ContainsFunc(debug.Dependencies, func(d operations.CBTDependencyDebug) bool { return len(d.ChildDependencies) > 0 }), "child dependencies survive")

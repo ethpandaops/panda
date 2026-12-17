@@ -46,6 +46,7 @@ services:
       getNetworkStatus:
         effect: read
         grant: assertoor
+        media: before genesis assertoor answers current_slot as a uint64 above 2^63, which the spec's integer cannot hold
       getPlaybookLibrary:
         effect: read
         grant: assertoor

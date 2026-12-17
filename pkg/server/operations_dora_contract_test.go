@@ -176,6 +176,27 @@ func TestDoraOperationsDecodeRecordedDoraAnswers(t *testing.T) {
 	assert.Contains(t, requests.all(), "GET /api/v1/validators?limit=3&status=active_ongoing")
 }
 
+func TestDoraGetEpochReadsDoraBeforeThePayloadCounts(t *testing.T) {
+	t.Parallel()
+
+	answer := withoutField(t, "dora_epoch_hoodi_100000.json", "data", "proposedpayloads")
+
+	var older map[string]any
+	require.NoError(t, json.Unmarshal(answer, &older))
+	delete(older["data"].(map[string]any), "missedpayloads")
+
+	answer, err := json.Marshal(older)
+	require.NoError(t, err)
+
+	dora, _ := recordedUpstream(t, map[string]recordedAnswer{"GET /api/v1/epoch/100000": {body: answer}})
+	svc := newDoraOperationService(dora.Client(), dora.URL)
+
+	epoch := executeTyped[operations.DoraEpoch](t, svc, operations.DoraGetEpoch.ID, map[string]any{"network": "testnet", "epoch": "100000"})
+	assert.Equal(t, uint64(100000), epoch.Epoch)
+	assert.Nil(t, epoch.ProposedPayloads, "Dora before v1.24.1 sends no payload counts")
+	assert.Nil(t, epoch.MissedPayloads)
+}
+
 func TestDoraOperationsRefuseAnswersMissingAFieldDoraAlwaysSends(t *testing.T) {
 	t.Parallel()
 

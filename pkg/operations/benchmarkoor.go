@@ -81,7 +81,7 @@ type BenchmarkoorIndexEntry struct {
 	Tests               BenchmarkoorTests     `json:"tests" required:"true"`
 	Status              string                `json:"status,omitempty"`
 	TerminationReason   string                `json:"termination_reason,omitempty"`
-	Metadata            map[string]string     `json:"metadata,omitempty"`
+	Metadata            map[string]string     `json:"metadata,omitzero"`
 	DeletionRequestedAt int64                 `json:"deletion_requested_at,omitempty"`
 	DeletionError       string                `json:"deletion_error,omitempty"`
 }
@@ -209,10 +209,10 @@ type BenchmarkoorLiveRun struct {
 	TestsTotal             int                                  `json:"tests_total" required:"true"`
 	TestsPassed            int                                  `json:"tests_passed" required:"true"`
 	TestsFailed            int                                  `json:"tests_failed" required:"true"`
-	Metadata               map[string]string                    `json:"metadata,omitempty"`
+	Metadata               map[string]string                    `json:"metadata,omitzero"`
 	TotalGasUsed           int64                                `json:"total_gas_used,omitempty"`
 	TotalGasUsedDurationNs int64                                `json:"total_gas_used_duration_ns,omitempty"`
-	Tests                  map[string]BenchmarkoorLiveTestStats `json:"tests,omitempty"`
+	Tests                  map[string]BenchmarkoorLiveTestStats `json:"tests,omitzero"`
 	Config                 json.RawMessage                      `json:"config,omitempty"`
 	LastReportedAt         string                               `json:"last_reported_at" required:"true"`
 }

@@ -492,3 +492,48 @@ func newEthNodeOpRequest(t *testing.T) *http.Request {
 
 	return req
 }
+
+func TestEthNodeKeepsTheNullsAndGapsNodesLegitimatelySend(t *testing.T) {
+	t.Parallel()
+
+	var full struct {
+		Result map[string]any `json:"result"`
+	}
+	require.NoError(t, json.Unmarshal(recorded(t, "execution_hoodi_eth_getBlockByNumber_full.json"), &full))
+
+	frame := map[string]any{
+		"hash": "0x" + strings.Repeat("6f", 32), "type": "0x6", "from": "0xae13d937a042aed48eb67efa935972b188578977", "nonce": "0x1",
+		"blockHash": full.Result["hash"], "blockNumber": full.Result["number"], "transactionIndex": "0x7", "chainId": "0x88bb0",
+	}
+	full.Result["transactions"] = append(full.Result["transactions"].([]any), frame)
+	withFrame, err := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "result": full.Result})
+	require.NoError(t, err)
+
+	peers := strings.Replace(string(recorded(t, "beacon_hoodi_node_peers.json")), `"direction":"outbound"`, `"direction":null`, 1)
+
+	svc, _ := hoodiNodeService(t, map[string]nodeAnswer{
+		"eth_getBlockByNumber pending":       {file: "execution_hoodi_eth_getBlockByNumber_pending.json"},
+		"eth_getBlockByNumber 0x4097f9 full": {body: string(withFrame)},
+		"/eth/v1/node/peers":                 {body: peers},
+	})
+
+	_, data, err := executeAsOperator(t, svc, operations.EthNodeEthGetBlockByNumber.ID, map[string]any{"network": "hoodi", "instance": "lb", "block": "pending"})
+	require.NoError(t, err, "Geth sends hash, nonce and miner as null for a pending block")
+
+	var pending struct {
+		Result json.RawMessage `json:"result"`
+	}
+	require.NoError(t, json.Unmarshal(recorded(t, "execution_hoodi_eth_getBlockByNumber_pending.json"), &pending))
+	assert.JSONEq(t, string(pending.Result), string(data))
+
+	_, data, err = executeAsOperator(t, svc, operations.EthNodeEthGetBlockByNumber.ID, map[string]any{"network": "hoodi", "instance": "lb", "block": "0x4097f9", "full_tx": true})
+	require.NoError(t, err, "an EIP-8141 frame transaction has no gas, value or input")
+
+	block := readStrict[operations.ExecutionBlock](t, data)
+	require.Len(t, block.Transactions, 8)
+	assert.Equal(t, "0x6", block.Transactions[7].Type)
+
+	_, data, err = executeAsOperator(t, svc, operations.EthNodeGetPeers.ID, map[string]any{"network": "hoodi", "instance": "lb"})
+	require.NoError(t, err)
+	assert.JSONEq(t, peers, string(data), "Lodestar sends direction null for a peer without a connection")
+}

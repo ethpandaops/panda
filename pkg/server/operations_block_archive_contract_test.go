@@ -77,6 +77,13 @@ func TestBlockArchiveListNetworksDecodesTheRecordedList(t *testing.T) {
 		}
 	}
 
+	for _, args := range []map[string]any{{}, {"active": true}} {
+		archive, _ := recordedBlockArchive(t, `{"networks":[]}`)
+		_, data, err := executeAsOperator(t, blockArchiveService(t, archive), operations.BlockArchiveListNetworks.ID, args)
+		require.NoError(t, err)
+		assert.JSONEq(t, `{"networks":[]}`, string(data), "an empty archive lists no networks, not null")
+	}
+
 	archive, _ := recordedBlockArchive(t, `{"networks":[{"name":"hoodi","status":"active"}]}`)
 	_, _, err := executeAsOperator(t, blockArchiveService(t, archive), operations.BlockArchiveListNetworks.ID, map[string]any{})
 	assert.Equal(t, http.StatusBadGateway, resultStatus(operations.Media{}, err), "a network missing a field the archive always sends is refused")

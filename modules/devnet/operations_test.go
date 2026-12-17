@@ -285,3 +285,59 @@ func TestEmptyObjectsAndListsReachTheServiceAndComeBack(t *testing.T) {
 	require.NoError(t, err)
 	assert.JSONEq(t, `{"status":"OK","data":[]}`, string(result))
 }
+
+func TestAssertoorNetworkStatusKeepsTheSlotAssertoorSendsBeforeGenesis(t *testing.T) {
+	t.Parallel()
+
+	answer := `{"status":"OK","data":{"network_name":"testnet","genesis_time":1797247200,"current_slot":18446744073709551615,"current_epoch":576460752303423487,"head_slot":0}}`
+
+	op := generatedOperation(t, AssertoorGetNetworkStatus.ID)
+	binding := op.Bind(func(context.Context, string, string, serviceapi.Request) (operations.Media, error) {
+		return operations.Media{ContentType: "application/json", Body: bytes.NewReader([]byte(answer))}, nil
+	})
+
+	registry, err := operations.NewRegistry([]operations.Definition{op.Definition}, []operations.Binding{binding})
+	require.NoError(t, err)
+
+	media, err := registry.Execute(context.Background(), op.ID, operations.Body(`{"args":{"network":"devnet-a"}}`))
+	require.NoError(t, err)
+
+	result, err := io.ReadAll(media.Body)
+	require.NoError(t, err)
+	assert.Contains(t, string(result), `"current_slot":18446744073709551615`)
+}
+
+func TestUpgradoorGetHostKeepsTheStatusFilesOfV0010(t *testing.T) {
+	t.Parallel()
+
+	recorded, err := os.ReadFile("testdata/recorded/upgradoor.get_host.json")
+	require.NoError(t, err)
+
+	var rec struct {
+		Body map[string]json.RawMessage `json:"body"`
+	}
+	require.NoError(t, json.Unmarshal(recorded, &rec))
+
+	statusFiles := `[{"name":"sync","content":{"head":42},"modTime":"2026-12-17T10:00:00Z"},{"name":"broken","modTime":"0001-01-01T00:00:00Z","error":"not a regular file"}]`
+	rec.Body["statusFiles"] = json.RawMessage(statusFiles)
+
+	answer, err := json.Marshal(rec.Body)
+	require.NoError(t, err)
+
+	op := generatedOperation(t, UpgradoorGetHost.ID)
+	binding := op.Bind(func(context.Context, string, string, serviceapi.Request) (operations.Media, error) {
+		return operations.Media{ContentType: "application/json", Body: bytes.NewReader(answer)}, nil
+	})
+
+	registry, err := operations.NewRegistry([]operations.Definition{op.Definition}, []operations.Binding{binding})
+	require.NoError(t, err)
+
+	media, err := registry.Execute(context.Background(), op.ID, operations.Body(`{"args":{"network":"devnet-a","name":"host-1"}}`))
+	require.NoError(t, err)
+
+	var result struct {
+		StatusFiles json.RawMessage `json:"statusFiles"`
+	}
+	require.NoError(t, json.NewDecoder(media.Body).Decode(&result))
+	assert.JSONEq(t, statusFiles, string(result.StatusFiles))
+}

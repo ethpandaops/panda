@@ -21,7 +21,7 @@ type Workflow struct {
 	Repository  string          `json:"repository" required:"true"`
 	Workflow    string          `json:"workflow" required:"true"`
 	Ref         string          `json:"ref" required:"true"`
-	Inputs      []WorkflowInput `json:"inputs,omitempty"`
+	Inputs      []WorkflowInput `json:"inputs,omitzero"`
 }
 
 // WorkflowInput is one input a workflow accepts. Value is set when the proxy

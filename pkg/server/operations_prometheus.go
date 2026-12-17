@@ -113,6 +113,7 @@ func prometheusGet[D any](ctx context.Context, s *service, datasource, path stri
 		Status    string `json:"status"`
 		ErrorType string `json:"errorType"`
 		Error     string `json:"error"`
+		IsPartial bool   `json:"isPartial"`
 	}
 
 	switch {
@@ -135,6 +136,10 @@ func prometheusGet[D any](ctx context.Context, s *service, datasource, path stri
 	result, err = operations.DecodeResult[operations.PrometheusResponse[D]](body)
 	if err != nil {
 		return result, operations.NewError(http.StatusBadGateway, fmt.Sprintf("Prometheus answered with something other than %T: %v", result.Data, err))
+	}
+
+	if answer.IsPartial {
+		result.Warnings = append(result.Warnings, "the answer is partial: VictoriaMetrics could not reach every storage node, so some series may be missing")
 	}
 
 	return result, nil

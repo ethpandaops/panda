@@ -100,7 +100,7 @@ type ForkyForkChoice struct {
 	JustifiedCheckpoint ForkyCheckpoint            `json:"justified_checkpoint" required:"true"`
 	FinalizedCheckpoint ForkyCheckpoint            `json:"finalized_checkpoint" required:"true"`
 	ForkChoiceNodes     []ForkyForkChoiceNode      `json:"fork_choice_nodes" required:"true"`
-	ExtraData           map[string]json.RawMessage `json:"extra_data,omitempty"`
+	ExtraData           map[string]json.RawMessage `json:"extra_data,omitzero"`
 }
 
 type ForkyCheckpoint struct {
@@ -125,5 +125,5 @@ type ForkyForkChoiceNode struct {
 	PayloadAttesterCount            string                     `json:"payload_attester_count,omitempty"`
 	PayloadAvailabilityYesCount     string                     `json:"payload_availability_yes_count,omitempty"`
 	PayloadDataAvailabilityYesCount string                     `json:"payload_data_availability_yes_count,omitempty"`
-	ExtraData                       map[string]json.RawMessage `json:"extra_data,omitempty"`
+	ExtraData                       map[string]json.RawMessage `json:"extra_data,omitzero"`
 }

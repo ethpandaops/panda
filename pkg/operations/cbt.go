@@ -129,8 +129,8 @@ type CBTTransformation struct {
 	ContentType string                     `json:"content_type" required:"true"`
 	Content     string                     `json:"content" required:"true"`
 	Description *string                    `json:"description,omitempty"`
-	DependsOn   []CBTDependency            `json:"depends_on,omitempty"`
-	Tags        []string                   `json:"tags,omitempty"`
+	DependsOn   []CBTDependency            `json:"depends_on,omitzero"`
+	Tags        []string                   `json:"tags,omitzero"`
 	Schedule    *string                    `json:"schedule,omitempty"`
 	Schedules   *CBTSchedules              `json:"schedules,omitempty"`
 	Interval    *CBTTransformationInterval `json:"interval,omitempty"`
@@ -265,8 +265,8 @@ type CBTModelCoverage struct {
 	HasData         bool       `json:"has_data" required:"true"`
 	FirstPosition   int64      `json:"first_position" required:"true"`
 	LastEndPosition int64      `json:"last_end_position" required:"true"`
-	RangesInWindow  []CBTRange `json:"ranges_in_window,omitempty"`
-	GapsInWindow    []CBTGap   `json:"gaps_in_window,omitempty"`
+	RangesInWindow  []CBTRange `json:"ranges_in_window,omitzero"`
+	GapsInWindow    []CBTGap   `json:"gaps_in_window,omitzero"`
 }
 
 type CBTDependencyDebug struct {
@@ -277,9 +277,9 @@ type CBTDependencyDebug struct {
 	Blocking          *bool                `json:"blocking,omitempty"`
 	CoverageStatus    *string              `json:"coverage_status,omitempty"`
 	IsIncremental     *bool                `json:"is_incremental,omitempty"`
-	Gaps              []CBTGap             `json:"gaps,omitempty"`
-	ChildDependencies []CBTDependencyDebug `json:"child_dependencies,omitempty"`
-	OrGroupMembers    []CBTDependencyDebug `json:"or_group_members,omitempty"`
+	Gaps              []CBTGap             `json:"gaps,omitzero"`
+	ChildDependencies []CBTDependencyDebug `json:"child_dependencies,omitzero"`
+	OrGroupMembers    []CBTDependencyDebug `json:"or_group_members,omitzero"`
 }
 
 type CBTBounds struct {
@@ -301,8 +301,8 @@ type CBTValidation struct {
 	HasDependencyGaps bool             `json:"has_dependency_gaps" required:"true"`
 	NextValidPosition *int64           `json:"next_valid_position,omitempty"`
 	ValidRange        *CBTValidRange   `json:"valid_range,omitempty"`
-	BlockingGaps      []CBTBlockingGap `json:"blocking_gaps,omitempty"`
-	Reasons           []string         `json:"reasons,omitempty"`
+	BlockingGaps      []CBTBlockingGap `json:"blocking_gaps,omitzero"`
+	Reasons           []string         `json:"reasons,omitzero"`
 }
 
 type CBTValidRange struct {
