@@ -336,6 +336,15 @@ func TestUploadsActForTheConnectionThatMadeThem(t *testing.T) {
 	assert.Equal(t, http.StatusRequestEntityTooLarge, oversized.Code, "a session request over the body limit was read")
 	assert.Empty(t, l.upstream.take(), "an oversized publish reached the proxy")
 
+	chunked := httptest.NewRequest(http.MethodPost, "/api/v1/uploads/publish",
+		strings.NewReader(`{"id":"`+stored.ID+`","visibility":"`+strings.Repeat("x", hostedRequestBodyLimit)+`"}`))
+	chunked.ContentLength = -1
+	chunked.Header.Set("Content-Type", "application/json")
+	chunked.Header.Set(hostedtest.CSRFHeader, "1")
+	chunked.AddCookie(alice)
+	assert.Equal(t, http.StatusRequestEntityTooLarge, l.serve(chunked).Code, "a session request over the body limit, sent without a length, was read")
+	assert.Empty(t, l.upstream.take(), "an oversized publish reached the proxy")
+
 	assert.Equal(t, http.StatusOK, publish(alice))
 	assertDelegated(t, l.upstream.take())
 

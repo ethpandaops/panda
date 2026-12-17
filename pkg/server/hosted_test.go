@@ -464,8 +464,8 @@ func TestEachGrantSeesItsOwnDatasources(t *testing.T) {
 
 	svc := hostedTestService(t, grantListingProxy{}, []proxy.ClientRoute{{Name: "hosted", Client: &routingProxyClient{url: "https://hosted.proxy"}}})
 
-	list := func(grantID, datasource string) string {
-		auth := testConnection(svc, hosted.Permissions{Datasources: []string{"clickhouse/" + datasource}}, nil)
+	listAs := func(grantID string, perms hosted.Permissions, datasource string) string {
+		auth := testConnection(svc, perms, nil)
 		auth.grantID = grantID
 		auth.proxy.delegate = func(context.Context, string) (http.Header, error) {
 			return http.Header{"Authorization": {"Bearer " + personToken}, "X-Test-Lists": {datasource}}, nil
@@ -484,6 +484,10 @@ func TestEachGrantSeesItsOwnDatasources(t *testing.T) {
 		return rec.Body.String()
 	}
 
+	list := func(grantID, datasource string) string {
+		return listAs(grantID, hosted.Permissions{Datasources: []string{"clickhouse/" + datasource}}, datasource)
+	}
+
 	for _, tc := range []struct{ grant, datasource, other string }{
 		{"grt_a", "xatu", "other"},
 		{"grt_b", "other", "xatu"},
@@ -493,5 +497,14 @@ func TestEachGrantSeesItsOwnDatasources(t *testing.T) {
 		if !strings.Contains(body, `"`+tc.datasource+`"`) || strings.Contains(body, `"`+tc.other+`"`) {
 			t.Errorf("%s granted %s sees %s", tc.grant, tc.datasource, body)
 		}
+	}
+
+	everything := hosted.Permissions{AllData: true}
+	if body := listAs("grt_c", everything, "xatu"); !strings.Contains(body, `"xatu"`) {
+		t.Errorf("grt_c sees %s", body)
+	}
+
+	if body := listAs("grt_d", everything, "other"); !strings.Contains(body, `"other"`) || strings.Contains(body, `"xatu"`) {
+		t.Errorf("grt_d, with the same permissions as grt_c, sees %s", body)
 	}
 }
