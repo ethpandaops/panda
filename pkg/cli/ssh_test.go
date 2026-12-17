@@ -385,7 +385,7 @@ func TestSSHPrefersTheLocalEntryForADomain(t *testing.T) {
 	server := servedAccessServer(t, []access.Entry{{
 		IssuerURL: "https://id.example.com/",
 		ClientID:  "people",
-		SSH:       &access.SSH{CAURL: servedCA.URL, Audience: "ssh-ca", Domains: []string{"lab", "eu.lab"}, User: "root"},
+		SSH:       &access.SSH{CAURL: servedCA.URL, Audience: "ssh-ca", Domains: []string{"eu.lab"}, User: "root"},
 	}})
 	writePandaConfig(t, server.URL, `access:
   - issuer_url: `+agents.URL+`

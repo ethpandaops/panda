@@ -120,16 +120,17 @@ func TestMergeLetsLocalSSHDomainsWin(t *testing.T) {
 		{IssuerURL: "https://mine.example.com/", ClientID: "mine", SSH: &SSH{CAURL: "https://ca.example.com", Audience: "ssh", Domains: []string{"dev"}}},
 	}
 	local := []Entry{
-		{IssuerURL: "https://own.example.com/", ClientID: "own", SSH: &SSH{CAURL: "https://ca.own.example.com", Audience: "ssh", Domains: []string{"lab"}}},
+		{IssuerURL: "https://own.example.com/", ClientID: "own", SSH: &SSH{CAURL: "https://ca.own.example.com", Audience: "ssh", Domains: []string{"lab", "hosts.lab-2"}}},
 		{IssuerURL: "https://mine.example.com/", ClientID: "mine", SSH: &SSH{CAURL: "https://ca.mine.example.com", Audience: "ssh", Domains: []string{"dev", "prod"}}},
 	}
 
 	merged := Merge(served, local)
 	require.Len(t, merged, 3)
 
-	assert.Equal(t, []string{"lab-2"}, merged[0].SSH.Domains, "a served domain that a local entry names, or that is under one, is dropped")
+	assert.Empty(t, merged[0].SSH.Domains, "a served domain that a local entry names, that is under one, or that is above one, is dropped")
 	assert.Equal(t, []string{"dev", "prod"}, merged[1].SSH.Domains, "a matching local entry's ssh block keeps its domains")
-	assert.Equal(t, []string{"lab"}, merged[2].SSH.Domains)
+	assert.Equal(t, []string{"lab", "hosts.lab-2"}, merged[2].SSH.Domains)
+	require.NoError(t, Validate(merged))
 	assert.Equal(t, []string{"Lab", "eu.lab", "prod", "lab-2"}, servedSSH.Domains, "Merge must not modify the served list")
 }
 
@@ -197,6 +198,15 @@ func TestValidate(t *testing.T) {
 		{name: "ssh jump with a named port", entries: []Entry{{IssuerURL: "https://id.example.com/", ClientID: "c", SSH: &SSH{CAURL: "https://ca.example.com", Audience: "ssh", Jump: "jump@jump.example.com:ssh"}}}, want: "access[0].ssh.jump"},
 		{name: "ssh jump user that is an option", entries: []Entry{{IssuerURL: "https://id.example.com/", ClientID: "c", SSH: &SSH{CAURL: "https://ca.example.com", Audience: "ssh", Jump: "-oProxyCommand=x@jump.example.com"}}}, want: "access[0].ssh.jump"},
 		{name: "same issuer and client twice", entries: []Entry{valid, {IssuerURL: "https://id.example.com", ClientID: "people"}}, want: "access[1] repeats issuer"},
+		{name: "ssh domain twice in one entry", entries: []Entry{{IssuerURL: "https://id.example.com/", ClientID: "c", SSH: &SSH{CAURL: "https://ca.example.com", Audience: "ssh", Domains: []string{"lab", "Lab"}}}}, want: `access[0].ssh.domains[1] "Lab" overlaps access[0].ssh.domains[0] "lab"`},
+		{name: "ssh domain above another entry's", entries: []Entry{
+			{IssuerURL: "https://id.example.com/", ClientID: "c", SSH: &SSH{CAURL: "https://ca.example.com", Audience: "ssh", Domains: []string{"hosts.example.com"}}},
+			{IssuerURL: "https://other.example.com/", ClientID: "o", SSH: &SSH{CAURL: "https://ca.other.example.com", Audience: "ssh", Domains: []string{"example.com"}}},
+		}, want: `access[1].ssh.domains[0] "example.com" overlaps access[0].ssh.domains[0] "hosts.example.com"`},
+		{name: "ssh domain under another entry's", entries: []Entry{
+			{IssuerURL: "https://id.example.com/", ClientID: "c", SSH: &SSH{CAURL: "https://ca.example.com", Audience: "ssh", Domains: []string{"example.com"}}},
+			{IssuerURL: "https://other.example.com/", ClientID: "o", SSH: &SSH{CAURL: "https://ca.other.example.com", Audience: "ssh", Domains: []string{"hosts.example.com"}}},
+		}, want: `access[1].ssh.domains[0] "hosts.example.com" overlaps access[0].ssh.domains[0] "example.com"`},
 		{name: "cluster name used twice across entries", entries: []Entry{valid, {IssuerURL: "https://other.example.com/", ClientID: "o", Kubernetes: []Cluster{cluster("eu", "https://eu2.example.com")}}}, want: `access[1].kubernetes[0].name "eu" is used by another cluster`},
 		{name: "cluster without audience", entries: []Entry{{IssuerURL: "https://id.example.com/", ClientID: "c", Kubernetes: []Cluster{{Name: "eu", Server: "https://eu.example.com"}}}}, want: "access[0].kubernetes[0].audience is required"},
 		{name: "bad CA data", entries: []Entry{{IssuerURL: "https://id.example.com/", ClientID: "c", Kubernetes: []Cluster{{Name: "eu", Server: "https://eu.example.com", Audience: "a", CertificateAuthorityData: "not base64!"}}}}, want: "certificate_authority_data is not base64"},
@@ -224,7 +234,8 @@ func TestValidate(t *testing.T) {
 		Domains:     []string{"prod-eu", "Lab.Example.com"},
 		User:        "deploy.bot-1",
 	}
-	require.NoError(t, Validate([]Entry{withSSH}))
+	neighbour := Entry{IssuerURL: "https://other.example.com/", ClientID: "o", SSH: &SSH{CAURL: "https://ca.example.com", Audience: "ssh", Domains: []string{"prod-eu-2", "b-lab.example.com"}}}
+	require.NoError(t, Validate([]Entry{withSSH, neighbour}), "domains that only share a suffix of characters don't overlap")
 
 	loopback := Entry{
 		IssuerURL:  "http://127.0.0.1:8080/",
@@ -243,9 +254,9 @@ func TestJoinDropsEntriesThatSeveralListsShare(t *testing.T) {
 	}
 
 	unique := Entry{IssuerURL: "https://u.example.com/", ClientID: "u", Kubernetes: []Cluster{cluster("uniq", "https://uniq.example.com")}}
-	sameListTwice := []Entry{
-		{IssuerURL: "https://d1.example.com/", ClientID: "d1", SSH: sshFor("dup")},
-		{IssuerURL: "https://d2.example.com/", ClientID: "d2", SSH: sshFor("dup")},
+	otherList := []Entry{
+		{IssuerURL: "https://d1.example.com/", ClientID: "d1", SSH: sshFor("dev")},
+		{IssuerURL: "https://d2.example.com/", ClientID: "d2", SSH: sshFor("dev-2")},
 	}
 
 	joined := Join(
@@ -253,19 +264,21 @@ func TestJoinDropsEntriesThatSeveralListsShare(t *testing.T) {
 			{IssuerURL: "https://id.example.com/", ClientID: "people", Kubernetes: []Cluster{cluster("eu", "https://eu.example.com")}},
 			{IssuerURL: "https://a.example.com/", ClientID: "a", Kubernetes: []Cluster{cluster("shared", "https://a.example.com")}},
 			{IssuerURL: "https://s1.example.com/", ClientID: "s1", SSH: sshFor("lab")},
+			{IssuerURL: "https://p1.example.com/", ClientID: "p1", SSH: sshFor("example.com")},
 		},
 		[]Entry{
 			{IssuerURL: "https://b.example.com/", ClientID: "b", Kubernetes: []Cluster{cluster("shared", "https://b.example.com")}},
 			{IssuerURL: "https://id.example.com", ClientID: "people", Kubernetes: []Cluster{cluster("us", "https://us.example.com")}},
 			{IssuerURL: "https://s2.example.com/", ClientID: "s2", SSH: sshFor("Lab")},
+			{IssuerURL: "https://p2.example.com/", ClientID: "p2", SSH: sshFor("hosts.example.com")},
 			unique,
 		},
-		sameListTwice,
+		otherList,
 		nil,
 	)
 
-	assert.Equal(t, append([]Entry{unique}, sameListTwice...), joined,
-		"entries sharing an issuer and client, a cluster or an SSH domain with another list are dropped from both")
+	assert.Equal(t, append([]Entry{unique}, otherList...), joined,
+		"entries sharing an issuer and client or a cluster with another list, or with an SSH domain overlapping another list's, are dropped from both")
 	require.NoError(t, Validate(joined))
 	assert.Equal(t, []Entry{}, Join())
 }

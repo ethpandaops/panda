@@ -30,7 +30,7 @@ access:
 | --- | --- |
 | `ca_url`, `audience` | Required. panda exchanges a token for `audience` and sends it to `POST {ca_url}/1.0/ssh/sign`. |
 | `jump`, `jump_host_key` | `[USER@]HOST[:PORT]` of the jump host, with a numeric port, and its public key, in `authorized_keys` form. panda refuses to use a jump host without a key. Leave both out to connect directly. |
-| `domains` | DNS names, such as `prod-eu` or `hosts.example.com`. The first entry with a domain that the destination ends in handles it. A domain in your own config wins over a served one, and over served domains under it. |
+| `domains` | DNS names, such as `prod-eu` or `hosts.example.com`. The entry with a domain that the destination ends in handles it. No domain in a list may equal another or be under another, so one entry handles each host. A domain in your own config wins over a served one that is the same, under it or above it. |
 | `user` | The account when neither `-l` nor `USER@` names one. Defaults to your local user name. |
 | `lifetime` | A Go duration, sent as the certificate's `validBefore`. Default `1h`. With a subject token command, certificates last at most `5m`. `--lifetime` overrides both. |
 
@@ -51,7 +51,7 @@ Tokens never appear on a command line: panda sends them over HTTPS, follows no r
 
 ## The CA and jump host are pinned on first use
 
-panda pins each SSH domain's issuer and client, CA URL, jump host and jump host key the first time it sees the domain, as it does for clusters ([docs/kube.md](kube.md#panda-pins-each-destination-the-first-time-it-sees-it)). `panda ssh setup` prints them. `panda ssh`, `panda ssh cert` and `panda ssh setup` refuse a served list that changes any of them, before asking for a token, and `panda ssh setup --accept-changes` accepts the change and rewrites the ssh config to match. An ssh block in your own config is pinned as it is, without the flag.
+panda pins each SSH domain's issuer and client, CA URL, jump host and jump host key the first time it sees the domain, as it does for clusters ([docs/kube.md](kube.md#panda-pins-each-destination-the-first-time-it-sees-it)). `panda ssh setup` prints them. `panda ssh`, `panda ssh cert` and `panda ssh setup` refuse a served list that changes any of them, before asking for a token, and `panda ssh setup --accept-changes` accepts the change and rewrites the ssh config to match. A served domain is checked against every pinned domain that it equals, is under or is above, so a list that names `example.com` where `hosts.example.com` is pinned, or the other way round, is a change too; accepting it replaces those pins. An ssh block in your own config is pinned as it is, without the flag.
 
 ## Host keys: the jump host is pinned, hosts behind it are trusted on first use
 
