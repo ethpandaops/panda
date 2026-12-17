@@ -162,6 +162,8 @@ After adding or editing a runbook:
 
 - `go test ./runbooks/...` — frontmatter loads (name, description, triggers), refs
   resolve and are unique, descriptions fit the length limit.
+- `go test ./pkg/cli -run TestEveryDocumentedCommandParses` — every `panda …` command
+  in a `bash` block or inline code names a real command with valid flags.
 - The server logs `Runbook registry loaded` with the updated count; the runbook is
   then reachable via search.
 - `scripts/runbook-retrieval-check.sh` (needs a running server) — the golden-query
