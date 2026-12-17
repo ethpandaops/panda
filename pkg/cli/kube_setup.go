@@ -302,7 +302,11 @@ func loadAccessList(ctx context.Context, warn io.Writer) (merged, local []access
 }
 
 func localAccess() ([]access.Entry, error) {
-	path, err := configpath.ResolveAppConfigPath(cfgFile)
+	return localAccessAt(cfgFile)
+}
+
+func localAccessAt(configPath string) ([]access.Entry, error) {
+	path, err := configpath.ResolveAppConfigPath(configPath)
 	if err != nil {
 		var notFound *configpath.NotFoundError
 		if errors.As(err, &notFound) {

@@ -42,6 +42,7 @@ var kubeCmd = &cobra.Command{
 	GroupID: groupSetup,
 	Use:     "kube",
 	Short:   "Kubernetes credentials",
+	Hidden:  true,
 }
 
 var kubeTokenCmd = &cobra.Command{

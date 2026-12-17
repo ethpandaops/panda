@@ -44,6 +44,7 @@ var kubectlCmd = &cobra.Command{
 	GroupID: groupSetup,
 	Use:     "kubectl [args...]",
 	Short:   "Run kubectl 1.31 or newer, downloading it when yours is older",
+	Hidden:  true,
 	Long: `Run kubectl with your arguments, unchanged.
 
 panda runs the kubectl on your PATH when it is 1.31 or newer, the first

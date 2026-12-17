@@ -128,6 +128,7 @@ func executeWithSignals() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	configureAccessCommandVisibility(os.Args[1:])
 	bindDevnetNetwork(os.Args[1:])
 
 	cmd, err := rootCmd.ExecuteContextC(ctx)
