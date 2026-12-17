@@ -3,16 +3,19 @@ package operations
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"reflect"
 	"strings"
 )
 
-// DecodeResult decodes JSON an upstream answered into R. Unlike json.Unmarshal
-// it refuses, at any depth, null, an object without a field R tags
-// required:"true", and an object that shares no field with R, so an answer of
-// another shape is an error instead of a value of zeros. Fields R does not
-// name are dropped.
+// DecodeResult decodes JSON an upstream or the server answered into R. Unlike
+// json.Unmarshal it refuses, at any depth, null, an object without a field R
+// tags required:"true", and an object that shares no field with R, so an
+// answer of another shape is an error instead of a value of zeros. Fields R
+// does not name are dropped, and numbers in fields of type any keep every
+// digit.
 func DecodeResult[R any](data []byte) (R, error) {
 	var result R
 
@@ -20,8 +23,15 @@ func DecodeResult[R any](data []byte) (R, error) {
 		return result, err
 	}
 
-	if err := json.Unmarshal(data, &result); err != nil {
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.UseNumber()
+
+	if err := decoder.Decode(&result); err != nil {
 		return result, err
+	}
+
+	if _, err := decoder.Token(); !errors.Is(err, io.EOF) {
+		return result, errors.New("the answer has data after its JSON value")
 	}
 
 	return result, nil

@@ -30,7 +30,8 @@ func TestBenchmarkoorCommandsCallTheirOperations(t *testing.T) {
 		operations.BenchmarkoorGetIndex.ID: {contentType: "application/json", body: `{"generated":1797540387,"entries":[{"discovery_path":"repricings/results","run_id":"1765960000_geth_a1b2c3",` +
 			`"timestamp":1765960000,"instance":{"id":"geth","client":"geth","image":"ethpandaops/geth:performance"},` +
 			`"tests":{"tests_total":12,"tests_passed":11,"tests_failed":1,"steps":{}},"status":"completed"}]}`},
-		operations.BenchmarkoorListLiveRuns.ID: {contentType: "application/json", body: `[{"run_id":"r2","client":"nethermind","tests_passed":5,"tests_total":12,"last_reported_at":"2026-12-17T20:46:27Z"}]`},
+		operations.BenchmarkoorListLiveRuns.ID: {contentType: "application/json", body: `[{"id":2,"discovery_path":"repricings/results","run_id":"r2","timestamp":1765960000,"status":"running","client":"nethermind",` +
+			`"tests_passed":5,"tests_failed":0,"tests_total":12,"last_reported_at":"2026-12-17T20:46:27Z"}]`},
 	})
 
 	for _, tc := range []struct {

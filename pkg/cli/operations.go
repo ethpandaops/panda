@@ -69,11 +69,10 @@ func call[A, R any](ctx context.Context, op *operations.Operation[A, R], args A)
 		return res, nil
 	}
 
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.UseNumber()
-
-	if err := decoder.Decode(&res.value); err != nil {
-		return res, fmt.Errorf("reading the result of %s: %w", op.ID, err)
+	res.value, err = operations.DecodeResult[R](data)
+	if err != nil {
+		return res, fmt.Errorf("the server answered %s in a shape this panda does not read (%w); "+
+			"panda and the server may be different versions, so upgrade the older one", op.ID, err)
 	}
 
 	return res, nil
