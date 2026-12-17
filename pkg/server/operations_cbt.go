@@ -3,24 +3,20 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"io"
-	"maps"
 	"net/http"
 	"net/url"
-	"slices"
 	"strings"
-	"time"
 
-	cbtmodule "github.com/ethpandaops/panda/modules/cbt"
 	"github.com/ethpandaops/panda/pkg/operations"
 )
 
-const cbtMaxResponseSize = 16 * 1024 * 1024
-
 func (s *service) cbtBindings() []operations.Binding {
 	return []operations.Binding{
-		operations.Bind(operations.CBTListNetworks, s.cbtListNetworks),
+		operations.Bind(operations.CBTListNetworks, func(context.Context, struct{}) (operations.ServiceNetworks, error) {
+			return s.listServiceNetworks(cbtService)
+		}),
 		operations.Bind(operations.CBTListModels, func(ctx context.Context, args operations.CBTListModelsArgs) (operations.CBTModels, error) {
 			return cbtGet[operations.CBTModels](ctx, s, args.Network, "/api/v1/models",
 				cbtQuery("type", args.Type, "database", args.Database, "search", args.Search))
@@ -51,20 +47,6 @@ func (s *service) cbtBindings() []operations.Binding {
 		}),
 		operations.Bind(operations.CBTLinkModel, s.cbtLinkModel),
 	}
-}
-
-func (s *service) cbtListNetworks(context.Context, operations.CBTListNetworksArgs) (operations.CBTNetworks, error) {
-	networks, err := s.cbtNetworks()
-	if err != nil {
-		return operations.CBTNetworks{}, operations.NewError(http.StatusServiceUnavailable, err.Error())
-	}
-
-	result := operations.CBTNetworks{Networks: make([]operations.CBTNetwork, 0, len(networks))}
-	for _, name := range slices.Sorted(maps.Keys(networks)) {
-		result.Networks = append(result.Networks, operations.CBTNetwork{Name: name, URL: networks[name]})
-	}
-
-	return result, nil
 }
 
 func (s *service) cbtExternalBounds(ctx context.Context, args operations.CBTExternalBoundsArgs) (operations.CBTExternalBoundsList, error) {
@@ -106,18 +88,13 @@ func (s *service) cbtScheduledRuns(ctx context.Context, args operations.CBTTrans
 	return operations.CBTScheduledRuns{Runs: []operations.CBTScheduledRun{run}, Total: 1}, nil
 }
 
-func (s *service) cbtLinkModel(_ context.Context, args operations.CBTModelArgs) (operations.CBTLink, error) {
-	baseURL, err := s.cbtBaseURL(args.Network)
-	if err != nil {
-		return operations.CBTLink{}, err
-	}
-
+func (s *service) cbtLinkModel(_ context.Context, args operations.CBTModelArgs) (operations.Link, error) {
 	linkPath := "/models/" + url.PathEscape(args.ID)
 	if database, table, ok := strings.Cut(args.ID, "."); ok {
 		linkPath = "/models/" + url.PathEscape(database) + "/" + url.PathEscape(table)
 	}
 
-	return operations.CBTLink{URL: strings.TrimRight(baseURL, "/") + linkPath}, nil
+	return s.serviceLink(cbtService, args.Network, linkPath)
 }
 
 func cbtQuery(pairs ...string) url.Values {
@@ -132,80 +109,12 @@ func cbtQuery(pairs ...string) url.Values {
 	return params
 }
 
-func (s *service) cbtNetworks() (map[string]string, error) {
-	if s.cartographoorClient == nil {
-		return nil, fmt.Errorf("cbt is unavailable")
-	}
-
-	networks := make(map[string]string)
-	for name := range s.cartographoorClient.GetActiveNetworks() {
-		networks[name] = cbtmodule.NetworkBaseURL(name)
-	}
-
-	return networks, nil
-}
-
-func (s *service) cbtBaseURL(network string) (string, error) {
-	networks, err := s.cbtNetworks()
-	if err != nil {
-		return "", operations.NewError(http.StatusServiceUnavailable, err.Error())
-	}
-
-	baseURL, ok := networks[network]
-	if !ok {
-		return "", operations.NewError(http.StatusNotFound, fmt.Sprintf("unknown network %q. Available: %v", network, slices.Sorted(maps.Keys(networks))))
-	}
-
-	return baseURL, nil
-}
-
 func cbtGet[R any](ctx context.Context, s *service, network, path string, params url.Values) (R, error) {
 	var result R
 
-	baseURL, err := s.cbtBaseURL(network)
+	body, err := s.serviceRequest(ctx, cbtService, network, http.MethodGet, path, params, nil)
 	if err != nil {
-		return result, err
-	}
-
-	requestURL := strings.TrimRight(baseURL, "/") + path
-	if len(params) > 0 {
-		requestURL += "?" + params.Encode()
-	}
-
-	requestCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-
-	req, err := http.NewRequestWithContext(requestCtx, http.MethodGet, requestURL, nil)
-	if err != nil {
-		return result, fmt.Errorf("creating CBT request: %w", err)
-	}
-
-	resp, err := s.httpClient.Do(req)
-	if err != nil {
-		return result, operations.NewError(http.StatusBadGateway, fmt.Sprintf("executing CBT request: %v", err))
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	body, err := io.ReadAll(io.LimitReader(resp.Body, cbtMaxResponseSize+1))
-	if err != nil {
-		return result, operations.NewError(http.StatusBadGateway, fmt.Sprintf("reading CBT response: %v", err))
-	}
-
-	if len(body) > cbtMaxResponseSize {
-		return result, operations.NewError(http.StatusBadGateway, fmt.Sprintf("CBT answered with more than %d bytes", cbtMaxResponseSize))
-	}
-
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		var failure struct {
-			Error string `json:"error"`
-		}
-
-		message := strings.TrimSpace(string(body))
-		if json.Unmarshal(body, &failure) == nil && failure.Error != "" {
-			message = "CBT: " + failure.Error
-		}
-
-		return result, operations.NewError(resp.StatusCode, message)
+		return result, cbtFailure(err)
 	}
 
 	result, err = operations.DecodeResult[R](body)
@@ -214,4 +123,19 @@ func cbtGet[R any](ctx context.Context, s *service, network, path string, params
 	}
 
 	return result, nil
+}
+
+func cbtFailure(err error) error {
+	var (
+		failed *operations.Error
+		answer struct {
+			Error string `json:"error"`
+		}
+	)
+
+	if errors.As(err, &failed) && json.Unmarshal([]byte(failed.Error()), &answer) == nil && answer.Error != "" {
+		return operations.NewError(failed.Status, "CBT: "+answer.Error)
+	}
+
+	return err
 }

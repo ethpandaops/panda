@@ -98,7 +98,7 @@ func completeCBTNetworkNames(cmd *cobra.Command, args []string, _ string) ([]str
 		return nil, cobra.ShellCompDirectiveNoFileComp
 	}
 
-	res, err := call(commandContext(cmd), operations.CBTListNetworks, operations.CBTListNetworksArgs{})
+	res, err := call(commandContext(cmd), operations.CBTListNetworks, struct{}{})
 	if err != nil {
 		return nil, cobra.ShellCompDirectiveNoFileComp
 	}
@@ -115,9 +115,9 @@ var cbtNetworksCmd = adapt(&cobra.Command{
 	Use:   "networks",
 	Short: "List networks with CBT instances",
 	Args:  cobra.NoArgs,
-}, operations.CBTListNetworks, func([]string) (operations.CBTListNetworksArgs, error) {
-	return operations.CBTListNetworksArgs{}, nil
-}, func(networks operations.CBTNetworks) error {
+}, operations.CBTListNetworks, func([]string) (struct{}, error) {
+	return struct{}{}, nil
+}, func(networks operations.ServiceNetworks) error {
 	if len(networks.Networks) == 0 {
 		fmt.Println("No networks with CBT instances found.")
 
@@ -368,7 +368,7 @@ var cbtLinkCmd = adapt(&cobra.Command{
 	Args:  cobra.ExactArgs(2),
 }, operations.CBTLinkModel, func(args []string) (operations.CBTModelArgs, error) {
 	return operations.CBTModelArgs{Network: args[0], ID: args[1]}, nil
-}, func(link operations.CBTLink) error {
+}, func(link operations.Link) error {
 	fmt.Println(link.URL)
 
 	return nil

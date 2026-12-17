@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/ethpandaops/cartographoor/pkg/discovery"
@@ -131,9 +132,24 @@ func TestCBTLinkModelEscapesPathSegments(t *testing.T) {
 	require.True(t, handled)
 	require.Equal(t, http.StatusOK, rec.Code)
 
-	var link operations.CBTLink
+	var link operations.Link
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &link))
 	assert.Equal(t, "https://cbt.testnet.ethpandaops.io/models/db%2Fname/table%2Fname%3Fx=1", link.URL)
+}
+
+func TestServiceAnswersOverTheLimitAreRefused(t *testing.T) {
+	t.Parallel()
+
+	for size, want := range map[int]int{serviceMaxResponseSize: http.StatusOK, serviceMaxResponseSize + 1: http.StatusBadGateway} {
+		body := `{"interval_types":{}}`
+		transport := &recordingTransport{body: strings.Repeat(" ", size-len(body)) + body, contentType: "application/json"}
+		rec := httptest.NewRecorder()
+
+		handled := serveAsOperator(newCBTOperationService(transport), "cbt.get_interval_types", rec, newCBTOpRequest(t, map[string]any{"network": "testnet"}))
+
+		require.True(t, handled)
+		assert.Equal(t, want, rec.Code, "an answer of %d bytes", size)
+	}
 }
 
 func newCBTOperationService(transport http.RoundTripper) *service {

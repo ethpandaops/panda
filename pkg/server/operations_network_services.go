@@ -15,19 +15,33 @@ import (
 
 	"github.com/ethpandaops/cartographoor/pkg/discovery"
 
+	cbtmodule "github.com/ethpandaops/panda/modules/cbt"
 	"github.com/ethpandaops/panda/pkg/operations"
 )
 
+const serviceMaxResponseSize = 16 * 1024 * 1024
+
 type networkService struct {
 	name string
-	url  func(*discovery.ServiceURLs) string
+	url  func(network string, urls *discovery.ServiceURLs) string
 }
 
 var (
-	doraService    = networkService{name: "Dora", url: func(u *discovery.ServiceURLs) string { return u.Dora }}
-	forkyService   = networkService{name: "Forky", url: func(u *discovery.ServiceURLs) string { return u.Forky }}
-	tracoorService = networkService{name: "Tracoor", url: func(u *discovery.ServiceURLs) string { return u.Tracoor }}
+	doraService    = networkService{name: "Dora", url: serviceURL(func(u *discovery.ServiceURLs) string { return u.Dora })}
+	forkyService   = networkService{name: "Forky", url: serviceURL(func(u *discovery.ServiceURLs) string { return u.Forky })}
+	tracoorService = networkService{name: "Tracoor", url: serviceURL(func(u *discovery.ServiceURLs) string { return u.Tracoor })}
+	cbtService     = networkService{name: "CBT", url: func(network string, _ *discovery.ServiceURLs) string { return cbtmodule.NetworkBaseURL(network) }}
 )
+
+func serviceURL(field func(*discovery.ServiceURLs) string) func(string, *discovery.ServiceURLs) string {
+	return func(_ string, urls *discovery.ServiceURLs) string {
+		if urls == nil {
+			return ""
+		}
+
+		return field(urls)
+	}
+}
 
 func (s *service) serviceNetworks(svc networkService) (map[string]string, error) {
 	if s.cartographoorClient == nil {
@@ -37,8 +51,8 @@ func (s *service) serviceNetworks(svc networkService) (map[string]string, error)
 	networks := make(map[string]string)
 
 	for name, network := range s.cartographoorClient.GetActiveNetworks() {
-		if network.ServiceURLs != nil && svc.url(network.ServiceURLs) != "" {
-			networks[name] = svc.url(network.ServiceURLs)
+		if url := svc.url(name, network.ServiceURLs); url != "" {
+			networks[name] = url
 		}
 	}
 
@@ -123,9 +137,13 @@ func (s *service) serviceRequest(ctx context.Context, svc networkService, networ
 	}
 	defer func() { _ = resp.Body.Close() }()
 
-	body, err := io.ReadAll(resp.Body)
+	body, err := io.ReadAll(io.LimitReader(resp.Body, serviceMaxResponseSize+1))
 	if err != nil {
 		return nil, operations.NewError(http.StatusBadGateway, fmt.Sprintf("reading %s response: %v", svc.name, err))
+	}
+
+	if len(body) > serviceMaxResponseSize {
+		return nil, operations.NewError(http.StatusBadGateway, fmt.Sprintf("%s answered with more than %d bytes", svc.name, serviceMaxResponseSize))
 	}
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
