@@ -48,7 +48,7 @@ Examples:
   panda build geth --wait                 # block until completion
   panda build geth --repo ethereum/go-ethereum --ref my-branch
   panda build geth --ref my-branch --tag my-custom-tag
-  panda build lodestar --pr 10265          # build PR head, tagged pr-10265
+  panda build lodestar --pr 10265          # build PR head, tagged refs-pull-10265-head
   panda build geth --repo user/go-ethereum --pr 123`,
 	Args: cobra.ExactArgs(1),
 	RunE: runBuild,
@@ -67,7 +67,7 @@ func init() {
 	buildCmd.Flags().StringVar(&buildRef, "ref", "", "branch, tag, or SHA to build from (uses workflow default if omitted)")
 	buildCmd.Flags().StringVar(&buildRepo, "repo", "", "source repository override (e.g. user/go-ethereum)")
 	buildCmd.Flags().StringVar(&buildDockerTag, "tag", "", "override target docker tag")
-	buildCmd.Flags().IntVar(&buildPR, "pr", 0, "pull request number to build from (tagged pr-<number> unless --tag is set)")
+	buildCmd.Flags().IntVar(&buildPR, "pr", 0, "pull request number to build from; builds refs/pull/<number>/head and tags it like any --ref")
 	buildCmd.MarkFlagsMutuallyExclusive("ref", "pr")
 	buildCmd.Flags().BoolVar(&buildWait, "wait", false, "block until the build completes instead of returning immediately")
 }
@@ -82,10 +82,6 @@ func runBuild(cmd *cobra.Command, args []string) error {
 		}
 
 		buildRef = fmt.Sprintf("refs/pull/%d/head", buildPR)
-
-		if buildDockerTag == "" {
-			buildDockerTag = fmt.Sprintf("pr-%d", buildPR)
-		}
 	}
 
 	resp, err := triggerBuild(ctx, serverapi.BuildTriggerRequest{
