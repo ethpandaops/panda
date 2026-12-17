@@ -181,6 +181,18 @@ type queryArgs struct {
 	Query string `json:"query"`
 }
 
+type promQLArgs struct {
+	Query string `json:"query" expression:"promql"`
+}
+
+type unlistedExpressionArgs struct {
+	Query string `json:"query" expression:"sql"`
+}
+
+type passthroughExpressionArgs struct {
+	Statement string `json:"statement" expression:"promql" passthrough:"sql"`
+}
+
 type apiPathArgs struct {
 	APIPath string `json:"api_path"`
 }
@@ -261,6 +273,12 @@ func TestTypedOperationsCannotPassFreeFormArgumentsThrough(t *testing.T) {
 		"path in a slice of structs": func() (operations.Definition, operations.Binding) {
 			return bindingReturning[sliceOfPathsArgs, greeting]("test.steps")
 		},
+		"query in an expression language that can reshape the answer": func() (operations.Definition, operations.Binding) {
+			return bindingReturning[unlistedExpressionArgs, greeting]("test.sql_expression")
+		},
+		"passthrough beside an expression language": func() (operations.Definition, operations.Binding) {
+			return bindingReturning[passthroughExpressionArgs, greeting]("test.passthrough_expression")
+		},
 	}
 
 	for name, build := range refused {
@@ -278,6 +296,9 @@ func TestTypedOperationsCannotPassFreeFormArgumentsThrough(t *testing.T) {
 		},
 		"enum": func() (operations.Definition, operations.Binding) {
 			return bindingReturning[narrowedPathArgs, greeting]("test.path")
+		},
+		"promql": func() (operations.Definition, operations.Binding) {
+			return bindingReturning[promQLArgs, greeting]("test.promql")
 		},
 		"untyped":  func() (operations.Definition, operations.Binding) { return raw.Definition, rawBinding() },
 		"no paths": func() (operations.Definition, operations.Binding) { return greet.Definition, greetBinding() },

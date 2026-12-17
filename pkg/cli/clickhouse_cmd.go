@@ -46,8 +46,6 @@ func init() {
 	clickhouseCmd.AddCommand(clickhouseQueryCmd)
 	clickhouseCmd.AddCommand(clickhouseQueryRawCmd)
 
-	Skip(operations.ClickHouseQueryRaw, "panda clickhouse query-raw renders clickhouse.query as columns and rows, so no command runs this duplicate of it")
-
 	clickhouseQueryCmd.ValidArgsFunction = completeDatasourceNames("clickhouse")
 	clickhouseQueryRawCmd.ValidArgsFunction = completeDatasourceNames("clickhouse")
 }

@@ -165,36 +165,6 @@ func printListing(response *operations.Response, key, emptyMessage string) error
 	return nil
 }
 
-func printAPIStringValues(data []byte) error {
-	values, err := apiStringValues(data)
-	if err != nil {
-		return printJSONBytes(data)
-	}
-
-	for _, value := range values {
-		fmt.Println(value)
-	}
-
-	return nil
-}
-
-func apiStringValues(data []byte) ([]string, error) {
-	var resp struct {
-		Data []any `json:"data"`
-	}
-
-	if err := json.Unmarshal(data, &resp); err != nil {
-		return nil, err
-	}
-
-	values := make([]string, 0, len(resp.Data))
-	for _, value := range resp.Data {
-		values = append(values, fmt.Sprint(value))
-	}
-
-	return values, nil
-}
-
 func formatLabelSet(labels map[string]string) string {
 	keys := make([]string, 0, len(labels))
 	for k := range labels {
