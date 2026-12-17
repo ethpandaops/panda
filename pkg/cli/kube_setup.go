@@ -325,6 +325,11 @@ func localAccessAt(configPath string) ([]access.Entry, error) {
 		return nil, err
 	}
 
+	if len(cfg.Access) > 0 && configpath.FromWorkingDirectory(configPath) {
+		return nil, fmt.Errorf("%s in the working directory has an access section, which panda reads only from %s or a config named by --config or $PANDA_CONFIG",
+			path, configpath.DefaultAppConfigPath())
+	}
+
 	return cfg.Access, nil
 }
 

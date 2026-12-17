@@ -185,7 +185,7 @@ Installed CLI config lookup order:
 - `--config`
 - `$PANDA_CONFIG` or `$ETHPANDAOPS_CONFIG`
 - `~/.config/panda/config.yaml`
-- `./config.yaml`
+- `./config.yaml`, except that the CLI refuses an `access` section found this way
 
 `panda init` creates `~/.config/panda/config.yaml` with `server.url`.
 
