@@ -19,7 +19,10 @@ import (
 // Arguments come from the json, required, description, enum, pattern and
 // passthrough tags of the argument struct's fields. A passthrough tag names
 // what an argument hands to the upstream unchanged, such as sql, which makes
-// the upstream decide the shape of the result.
+// the upstream decide the shape of the result. An expression tag names the
+// language of an argument that selects data but cannot change the shape of
+// the answer, such as promql, whose every answer is one of Prometheus's four
+// result types; only the languages in fixedShapeLanguages count.
 type Arg struct {
 	Name        string   `json:"name"`
 	Type        string   `json:"type"`
@@ -30,6 +33,8 @@ type Arg struct {
 }
 
 var freeFormNames = []string{"sql", "query", "path", "url", "uri", "endpoint", "method", "accept", "format"}
+
+var fixedShapeLanguages = []string{"promql"}
 
 func lastWord(name string) string {
 	start := 0
@@ -76,6 +81,7 @@ func freeFormFields(t reflect.Type, prefix string, seen map[reflect.Type]bool) [
 		switch kind := field.Tag.Get("passthrough"); {
 		case kind != "":
 			found = append(found, fmt.Sprintf("%s (%s)", path, kind))
+		case slices.Contains(fixedShapeLanguages, field.Tag.Get("expression")):
 		case field.Tag.Get("enum") == "" && slices.Contains(freeFormNames, lastWord(name)):
 			found = append(found, path)
 		}

@@ -20,7 +20,6 @@ func (s *service) clickHouseBindings() []operations.Binding {
 	return []operations.Binding{
 		bindHandler(operations.ClickHouseListDatasources, s.handleClickHouseListDatasources),
 		operations.Bind(operations.ClickHouseQuery, s.clickHouseQuery),
-		operations.Bind(operations.ClickHouseQueryRaw, s.clickHouseQuery),
 	}
 }
 

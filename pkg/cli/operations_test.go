@@ -18,7 +18,7 @@ import (
 	"github.com/ethpandaops/panda/pkg/operations"
 )
 
-const pendingCLICoverageCeiling = 103
+const pendingCLICoverageCeiling = 99
 
 var pendingCLICoverage = strings.Fields(`
 	benchmarkoor.get_file
@@ -102,11 +102,7 @@ var pendingCLICoverage = strings.Fields(`
 	network.get
 	network.group
 	network.list
-	prometheus.get_label_values
-	prometheus.get_labels
 	prometheus.list_datasources
-	prometheus.query
-	prometheus.query_range
 	resources.list
 	resources.read
 	specs.get_constant
@@ -129,7 +125,6 @@ var pendingCLICoverage = strings.Fields(`
 var sliceOperations = []string{
 	operations.DoraGetValidator.ID,
 	operations.ClickHouseQuery.ID,
-	operations.ClickHouseQueryRaw.ID,
 	"spamoor.get_spammer_list",
 	operations.BlockArchiveDownloadSSZ.ID,
 	operations.EVMFaucetStart.ID,
@@ -213,6 +208,11 @@ var coverageSamples = map[string][]string{
 	"panda dora validator":         {"hoodi", "1"},
 	"panda evm faucet":             {"hoodi", "0x" + strings.Repeat("ab", 20)},
 	"panda evm faucet-status":      {"job-1"},
+
+	"panda prometheus label-values": {"metrics", "job"},
+	"panda prometheus labels":       {"metrics"},
+	"panda prometheus query":        {"metrics", "up"},
+	"panda prometheus query-range":  {"metrics", "up"},
 }
 
 func sampleInvocation(cmd *cobra.Command) ([]string, bool) {

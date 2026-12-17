@@ -61,7 +61,6 @@
   "cbt.list_transformations",
   "clickhouse.list_datasources",
   "clickhouse.query",
-  "clickhouse.query_raw",
   "datasources.list",
   "devnet.list_networks",
   "devnet.request",
@@ -5181,75 +5180,6 @@
     ]
    }
   },
-  "clickhouse.query_raw empty": {
-   "http": {
-    "status": 400,
-    "content_type": "application/json",
-    "body": ""
-   },
-   "mcp": {
-    "error": true,
-    "body": ""
-   },
-   "agent_all": {
-    "error": true,
-    "body": "",
-    "usage": [
-     "unknown failed=true denied=false"
-    ]
-   },
-   "agent_none": {
-    "error": true,
-    "body": "",
-    "usage": [
-     "unknown failed=true denied=false"
-    ]
-   },
-   "hosted_http": {
-    "status": 404,
-    "content_type": "application/json",
-    "body": "",
-    "usage": [
-     "unknown failed=true denied=false"
-    ]
-   }
-  },
-  "clickhouse.query_raw sample": {
-   "http": {
-    "status": 200,
-    "content_type": "application/json",
-    "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"POST /clickhouse/\"}}",
-    "upstream": [
-     "POST hosted.proxy/clickhouse/?default_format=TabSeparatedWithNames auth=\"Bearer server-token\" delegation=\"\" datasource=\"xatu\" body=\"SELECT 1\""
-    ]
-   },
-   "mcp": {
-    "error": true,
-    "body": ""
-   },
-   "agent_all": {
-    "error": true,
-    "body": "",
-    "usage": [
-     "unknown failed=true denied=false"
-    ]
-   },
-   "agent_none": {
-    "error": true,
-    "body": "",
-    "usage": [
-     "unknown failed=true denied=false"
-    ]
-   },
-   "hosted_http": {
-    "status": 404,
-    "content_type": "application/json",
-    "body": "",
-    "usage": [
-     "unknown failed=true denied=false"
-    ]
-   }
-  },
   "datasources.list empty": {
    "http": {
     "status": 404,
@@ -9394,19 +9324,19 @@
    "http": {
     "status": 200,
     "content_type": "application/json",
-    "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /prometheus/api/v1/label/x/values\"}}",
+    "body": "{\"data\":[\"up\"]}",
     "upstream": [
      "GET hosted.proxy/prometheus/api/v1/label/x/values? auth=\"Bearer server-token\" delegation=\"\" datasource=\"metrics\" body=\"\""
     ]
    },
    "mcp": {
-    "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /prometheus/api/v1/label/x/values\"}}",
+    "body": "{\"data\":[\"up\"]}",
     "upstream": [
      "GET hosted.proxy/prometheus/api/v1/label/x/values? auth=\"Bearer server-token\" delegation=\"\" datasource=\"metrics\" body=\"\""
     ]
    },
    "agent_all": {
-    "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /prometheus/api/v1/label/x/values\"}}",
+    "body": "{\"data\":[\"up\"]}",
     "upstream": [
      "GET hosted.proxy/prometheus/api/v1/label/x/values? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"metrics\" body=\"\""
     ],
@@ -9428,7 +9358,7 @@
      "Content-Security-Policy: sandbox",
      "X-Content-Type-Options: nosniff"
     ],
-    "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /prometheus/api/v1/label/x/values\"}}",
+    "body": "{\"data\":[\"up\"]}",
     "upstream": [
      "GET hosted.proxy/prometheus/api/v1/label/x/values? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"metrics\" body=\"\""
     ],
@@ -9474,19 +9404,19 @@
    "http": {
     "status": 200,
     "content_type": "application/json",
-    "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /prometheus/api/v1/labels\"}}",
+    "body": "{\"data\":[\"up\"]}",
     "upstream": [
      "GET hosted.proxy/prometheus/api/v1/labels? auth=\"Bearer server-token\" delegation=\"\" datasource=\"metrics\" body=\"\""
     ]
    },
    "mcp": {
-    "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /prometheus/api/v1/labels\"}}",
+    "body": "{\"data\":[\"up\"]}",
     "upstream": [
      "GET hosted.proxy/prometheus/api/v1/labels? auth=\"Bearer server-token\" delegation=\"\" datasource=\"metrics\" body=\"\""
     ]
    },
    "agent_all": {
-    "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /prometheus/api/v1/labels\"}}",
+    "body": "{\"data\":[\"up\"]}",
     "upstream": [
      "GET hosted.proxy/prometheus/api/v1/labels? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"metrics\" body=\"\""
     ],
@@ -9508,7 +9438,7 @@
      "Content-Security-Policy: sandbox",
      "X-Content-Type-Options: nosniff"
     ],
-    "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /prometheus/api/v1/labels\"}}",
+    "body": "{\"data\":[\"up\"]}",
     "upstream": [
      "GET hosted.proxy/prometheus/api/v1/labels? auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"metrics\" body=\"\""
     ],
@@ -9620,19 +9550,19 @@
    "http": {
     "status": 200,
     "content_type": "application/json",
-    "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /prometheus/api/v1/query\"}}",
+    "body": "{\"data\":{\"resultType\":\"vector\",\"result\":[{\"metric\":{\"__name__\":\"up\"},\"value\":[1797540240,\"1\"]}]}}",
     "upstream": [
      "GET hosted.proxy/prometheus/api/v1/query?query=up auth=\"Bearer server-token\" delegation=\"\" datasource=\"metrics\" body=\"\""
     ]
    },
    "mcp": {
-    "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /prometheus/api/v1/query\"}}",
+    "body": "{\"data\":{\"resultType\":\"vector\",\"result\":[{\"metric\":{\"__name__\":\"up\"},\"value\":[1797540240,\"1\"]}]}}",
     "upstream": [
      "GET hosted.proxy/prometheus/api/v1/query?query=up auth=\"Bearer server-token\" delegation=\"\" datasource=\"metrics\" body=\"\""
     ]
    },
    "agent_all": {
-    "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /prometheus/api/v1/query\"}}",
+    "body": "{\"data\":{\"resultType\":\"vector\",\"result\":[{\"metric\":{\"__name__\":\"up\"},\"value\":[1797540240,\"1\"]}]}}",
     "upstream": [
      "GET hosted.proxy/prometheus/api/v1/query?query=up auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"metrics\" body=\"\""
     ],
@@ -9654,7 +9584,7 @@
      "Content-Security-Policy: sandbox",
      "X-Content-Type-Options: nosniff"
     ],
-    "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /prometheus/api/v1/query\"}}",
+    "body": "{\"data\":{\"resultType\":\"vector\",\"result\":[{\"metric\":{\"__name__\":\"up\"},\"value\":[1797540240,\"1\"]}]}}",
     "upstream": [
      "GET hosted.proxy/prometheus/api/v1/query?query=up auth=\"Bearer person-token\" delegation=\"assertion-for-hosted\" datasource=\"metrics\" body=\"\""
     ],

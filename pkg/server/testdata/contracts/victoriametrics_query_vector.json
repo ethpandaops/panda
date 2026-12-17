@@ -1,0 +1,1 @@
+{"status":"success","data":{"resultType":"vector","result":[{"metric":{"__name__":"up","instance":"127.0.0.1:8428","job":"victoriametrics"},"value":[1797540890,"1"]},{"metric":{"__name__":"vm_app_uptime_seconds","instance":"127.0.0.1:8428","job":"victoriametrics"},"value":[1797540890,"93"]}]},"stats":{"seriesFetched": "2","executionTimeMsec":1}}
