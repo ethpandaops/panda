@@ -28,34 +28,6 @@ func completeDatasourceNames(dsType string) func(*cobra.Command, []string, strin
 	}
 }
 
-func completeOperationNetworkNames(
-	operationID string,
-) func(*cobra.Command, []string, string) ([]string, cobra.ShellCompDirective) {
-	return func(cmd *cobra.Command, args []string, _ string) ([]string, cobra.ShellCompDirective) {
-		if len(args) > 0 {
-			return nil, cobra.ShellCompDirectiveNoFileComp
-		}
-
-		response, err := runServerOperation(cmd, operationID, map[string]any{})
-		if err != nil {
-			return nil, cobra.ShellCompDirectiveNoFileComp
-		}
-
-		data, _ := response.Data.(map[string]any)
-		items, _ := data["networks"].([]any)
-
-		names := make([]string, 0, len(items))
-		for _, item := range items {
-			network, _ := item.(map[string]any)
-			if name, _ := network["name"].(string); name != "" {
-				names = append(names, name)
-			}
-		}
-
-		return names, cobra.ShellCompDirectiveNoFileComp
-	}
-}
-
 var completeNetworkNames = completeServiceNetworkNames(operations.DoraListNetworks)
 
 var completeForkyNetworkNames = completeServiceNetworkNames(operations.ForkyListNetworks)

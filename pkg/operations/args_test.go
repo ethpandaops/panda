@@ -52,10 +52,6 @@ func TestArgsComeFromTheArgumentStruct(t *testing.T) {
 	}) {
 		t.Fatalf("Args = %+v, want %+v", got, want)
 	}
-
-	if raw.Args() != nil {
-		t.Fatalf("an operation that takes Body has arguments %+v", raw.Args())
-	}
 }
 
 func TestBindValidatesArgumentsBeforeTheExecutorRuns(t *testing.T) {

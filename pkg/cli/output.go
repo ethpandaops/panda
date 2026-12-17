@@ -9,8 +9,6 @@ import (
 	"strings"
 	"text/tabwriter"
 	"unicode"
-
-	"github.com/ethpandaops/panda/pkg/operations"
 )
 
 var outputFormat string
@@ -76,58 +74,6 @@ func printKeyValue(pairs [][2]string) {
 	}
 
 	_ = w.Flush()
-}
-
-func printListing(response *operations.Response, key, emptyMessage string) error {
-	if isJSON() {
-		return printJSON(response)
-	}
-
-	data, _ := response.Data.(map[string]any)
-	items, _ := data[key].([]any)
-
-	if len(items) == 0 {
-		fmt.Println(emptyMessage)
-
-		return nil
-	}
-
-	rows := make([][]string, 0, len(items))
-	showURL := false
-
-	for _, item := range items {
-		entry, _ := item.(map[string]any)
-		name, _ := entry["name"].(string)
-		desc, _ := entry["description"].(string)
-		dsType, _ := entry["type"].(string)
-		dsURL, _ := entry["url"].(string)
-
-		if desc == "" {
-			desc = name
-		}
-
-		if dsURL != "" {
-			showURL = true
-		}
-
-		rows = append(rows, []string{name, desc, dsType, dsURL})
-	}
-
-	sort.Slice(rows, func(i, j int) bool {
-		return rows[i][0] < rows[j][0]
-	})
-
-	headers := []string{"NAME", "DESCRIPTION", "TYPE", "URL"}
-	if !showURL {
-		headers = headers[:3]
-		for i := range rows {
-			rows[i] = rows[i][:3]
-		}
-	}
-
-	printTable(headers, rows)
-
-	return nil
 }
 
 func formatLabelSet(labels map[string]string) string {

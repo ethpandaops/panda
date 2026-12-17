@@ -86,7 +86,7 @@ func Declared() []Definition {
 }
 
 // Body is an operation request exactly as the caller sent it, JSON of the form
-// {"args": {...}}. An operation whose argument type is Body decodes it itself.
+// {"args": {...}}.
 type Body []byte
 
 // Media is a result that carries bytes in the content type the upstream used.
@@ -143,7 +143,6 @@ type Binding struct {
 	args      []Arg
 	argsErr   error
 	freeForm  []string
-	typed     bool
 	resultFor reflect.Type
 	run       func(ctx context.Context, body Body) (Media, error)
 }
@@ -158,7 +157,6 @@ func Bind[A, R any](op *Operation[A, R], exec func(context.Context, A) (R, error
 		args:       args,
 		argsErr:    argsErr,
 		freeForm:   freeFormFields(reflect.TypeFor[A](), "", map[reflect.Type]bool{}),
-		typed:      reflect.TypeFor[A]() != reflect.TypeFor[Body](),
 		resultFor:  reflect.TypeFor[R](),
 		run: func(ctx context.Context, body Body) (Media, error) {
 			decoded, err := decodeArgs[A](args, patterns, body)
@@ -178,12 +176,6 @@ func Bind[A, R any](op *Operation[A, R], exec func(context.Context, A) (R, error
 
 func decodeArgs[A any](schema []Arg, patterns map[string]*regexp.Regexp, body Body) (A, error) {
 	var args A
-
-	if raw, ok := any(&args).(*Body); ok {
-		*raw = body
-
-		return args, nil
-	}
 
 	var request struct {
 		Args json.RawMessage `json:"args"`
@@ -310,7 +302,7 @@ func NewRegistry(declared []Definition, bindings []Binding) (*Registry, error) {
 }
 
 func (b Binding) passthroughErrors() []error {
-	if !b.typed || b.resultFor == reflect.TypeFor[Media]() {
+	if b.resultFor == reflect.TypeFor[Media]() {
 		return nil
 	}
 

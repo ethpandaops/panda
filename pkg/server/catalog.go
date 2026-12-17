@@ -25,19 +25,6 @@ func (op catalogOperation) trigger() bool {
 	return op.def.Effect == operations.Trigger
 }
 
-func arg(name, typ, description string) operations.Arg {
-	return operations.Arg{Name: name, Type: typ, Description: description}
-}
-
-func required(name, typ, description string) operations.Arg {
-	return operations.Arg{Name: name, Type: typ, Required: true, Description: description}
-}
-
-var (
-	argDatasource = required("datasource", "string", "Datasource name from datasources.list")
-	argNetwork    = required("network", "string", "Network name, e.g. mainnet, hoodi, or a devnet")
-)
-
 var operationCatalog = slices.Concat([]catalogOperation{
 	typedEntry(operations.DatasourcesList),
 	typedEntry(operations.ResourcesList),
