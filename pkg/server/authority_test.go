@@ -16,7 +16,9 @@ import (
 	"github.com/ethpandaops/panda/pkg/hosted"
 	"github.com/ethpandaops/panda/pkg/operations"
 	"github.com/ethpandaops/panda/pkg/proxy"
+	"github.com/ethpandaops/panda/pkg/proxy/handlers"
 	"github.com/ethpandaops/panda/pkg/resource"
+	"github.com/ethpandaops/panda/pkg/types"
 )
 
 const refusedByTest = http.StatusTeapot
@@ -517,5 +519,72 @@ func TestGrantsAreCheckedAgainstTheTargetTheOperationResolves(t *testing.T) {
 		if !tc.reaches && (status != http.StatusForbidden || reached) {
 			t.Errorf("%s: status %d, reached proxy %v; want 403 before the proxy", tc.name, status, reached)
 		}
+	}
+}
+
+func TestBenchmarkoorLinksAreCheckedAgainstTheDatasourceTheyResolve(t *testing.T) {
+	t.Parallel()
+
+	svc := hostedTestService(t, &parityUpstream{}, []proxy.ClientRoute{{
+		Name: "hosted",
+		Client: &routingProxyClient{url: "https://hosted.proxy", token: "server-token", benchmarkoor: []types.DatasourceInfo{
+			{Type: "benchmarkoor", Name: "bench", Metadata: map[string]string{"ui_url": "https://bench.example"}},
+		}},
+	}})
+
+	bench := hosted.Permissions{Datasources: []string{"benchmarkoor/bench"}}
+	other := hosted.Permissions{Datasources: []string{"benchmarkoor/other"}}
+
+	for _, id := range []string{"benchmarkoor.link_run", "benchmarkoor.link_suite"} {
+		for _, tc := range []struct {
+			name  string
+			perms hosted.Permissions
+			args  string
+			want  int
+		}{
+			{"granted default datasource", bench, `{"run_id":"r1","suite_hash":"s1"}`, http.StatusOK},
+			{"ungranted default datasource", other, `{"run_id":"r1","suite_hash":"s1"}`, http.StatusForbidden},
+			{"datasource that is not a string", other, `{"datasource":5,"run_id":"r1","suite_hash":"s1"}`, http.StatusForbidden},
+		} {
+			h := publicTestHandler(svc, asTestConnection(testConnection(svc, tc.perms, nil)))
+			req := httptest.NewRequest(http.MethodPost, "/api/v1/operations/"+id, strings.NewReader(`{"args":`+tc.args+`}`))
+			req.Header.Set("Content-Type", "application/json")
+
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+
+			if rec.Code != tc.want {
+				t.Errorf("%s %s: status %d, want %d: %s", id, tc.name, rec.Code, tc.want, rec.Body.String())
+			}
+		}
+	}
+}
+
+func TestConnectionsNeverReachTheDevnetTokenRoute(t *testing.T) {
+	t.Parallel()
+
+	upstream := &parityUpstream{}
+	svc := parityService(t, upstream, true)
+
+	for name, features := range map[string][]string{
+		"route name":   {handlers.DevnetTokenRoute},
+		"feature name": {proxy.FeatureDevnetToken},
+	} {
+		ctx := withAuthority(context.Background(), testConnection(svc, hosted.Permissions{AllData: true, Features: features}, nil))
+		upstream.take()
+
+		_, status, _, err := svc.proxyDatasourceRequest(ctx, "devnet", handlers.DevnetTokenRoute, http.MethodPost, "/devnet/token/devnet-a", nil, nil)
+		if status != http.StatusForbidden || err == nil {
+			t.Errorf("a connection granted the %s minted a devnet token: status %d, err %v", name, status, err)
+		}
+
+		if calls := upstream.take(); slices.ContainsFunc(calls, func(c string) bool { return strings.Contains(c, "/devnet/token/") }) {
+			t.Errorf("a connection granted the %s reached the token route: %v", name, calls)
+		}
+	}
+
+	ctx := withAuthority(context.Background(), operatorAuthority())
+	if _, status, _, err := svc.proxyDatasourceRequest(ctx, "devnet", handlers.DevnetTokenRoute, http.MethodPost, "/devnet/token/devnet-a", nil, nil); err != nil || status != http.StatusOK {
+		t.Errorf("the operator could not mint: status %d, err %v", status, err)
 	}
 }

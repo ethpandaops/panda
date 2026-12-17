@@ -330,6 +330,12 @@ func TestUploadsActForTheConnectionThatMadeThem(t *testing.T) {
 	l.upstream.take()
 	assert.Equal(t, http.StatusNotFound, publish(bob), "another person published the upload")
 	assert.Empty(t, l.upstream.take())
+
+	oversized := hostedtest.Web(t, l.handler, http.MethodPost, "/api/v1/uploads/publish", alice,
+		map[string]string{"id": stored.ID, "visibility": strings.Repeat("x", hostedRequestBodyLimit)})
+	assert.Equal(t, http.StatusRequestEntityTooLarge, oversized.Code, "a session request over the body limit was read")
+	assert.Empty(t, l.upstream.take(), "an oversized publish reached the proxy")
+
 	assert.Equal(t, http.StatusOK, publish(alice))
 	assertDelegated(t, l.upstream.take())
 
@@ -363,4 +369,19 @@ func TestUploadsActForTheConnectionThatMadeThem(t *testing.T) {
 
 	assert.Equal(t, http.StatusForbidden, put(second), "an upload link worked after its connection lost uploads")
 	assert.Equal(t, []string{"uploads.upload_link denied"}, l.calls())
+
+	connection := "/api/hosted/v1/connections/" + l.connectionID(alice)
+	restored := hostedtest.Web(t, l.handler, http.MethodPatch, connection, alice,
+		map[string]any{"permissions": hosted.Permissions{Features: []string{proxy.FeatureUploads}}})
+	require.Equal(t, http.StatusOK, restored.Code, restored.Body.String())
+
+	waiting := newLink()
+
+	revoked := hostedtest.Web(t, l.handler, http.MethodDelete, connection, alice, nil)
+	require.Less(t, revoked.Code, http.StatusMultipleChoices, revoked.Body.String())
+
+	l.upstream.take()
+	assert.Equal(t, http.StatusForbidden, put(waiting), "an upload link worked after its connection was revoked")
+	assert.Equal(t, http.StatusForbidden, publish(alice), "an upload was published after its connection was revoked")
+	assert.Empty(t, l.upstream.take(), "a revoked connection's upload reached the proxy")
 }

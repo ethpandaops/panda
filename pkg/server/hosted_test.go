@@ -441,3 +441,57 @@ func TestHostedAgentRoutesLimitRequestBodies(t *testing.T) {
 		t.Fatalf("chunked POST status = %d, want 413", rec.Code)
 	}
 }
+
+type grantListingProxy struct{}
+
+func (grantListingProxy) RoundTrip(req *http.Request) (*http.Response, error) {
+	body, err := json.Marshal(proxy.DatasourcesResponse{
+		ClickHouseInfo: []types.DatasourceInfo{{Type: "clickhouse", Name: req.Header.Get("X-Test-Lists")}},
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return &http.Response{
+		StatusCode: http.StatusOK,
+		Header:     http.Header{"Content-Type": []string{"application/json"}},
+		Body:       io.NopCloser(bytes.NewReader(body)),
+	}, nil
+}
+
+func TestEachGrantSeesItsOwnDatasources(t *testing.T) {
+	t.Parallel()
+
+	svc := hostedTestService(t, grantListingProxy{}, []proxy.ClientRoute{{Name: "hosted", Client: &routingProxyClient{url: "https://hosted.proxy"}}})
+
+	list := func(grantID, datasource string) string {
+		auth := testConnection(svc, hosted.Permissions{Datasources: []string{"clickhouse/" + datasource}}, nil)
+		auth.grantID = grantID
+		auth.proxy.delegate = func(context.Context, string) (http.Header, error) {
+			return http.Header{"Authorization": {"Bearer " + personToken}, "X-Test-Lists": {datasource}}, nil
+		}
+
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/operations/datasources.list", strings.NewReader(`{}`))
+		req.Header.Set("Content-Type", "application/json")
+
+		rec := httptest.NewRecorder()
+		publicTestHandler(svc, asTestConnection(auth)).ServeHTTP(rec, req)
+
+		if rec.Code != http.StatusOK {
+			t.Fatalf("datasources.list as %s: status %d, body %s", grantID, rec.Code, rec.Body.String())
+		}
+
+		return rec.Body.String()
+	}
+
+	for _, tc := range []struct{ grant, datasource, other string }{
+		{"grt_a", "xatu", "other"},
+		{"grt_b", "other", "xatu"},
+		{"grt_a", "other", "xatu"},
+	} {
+		body := list(tc.grant, tc.datasource)
+		if !strings.Contains(body, `"`+tc.datasource+`"`) || strings.Contains(body, `"`+tc.other+`"`) {
+			t.Errorf("%s granted %s sees %s", tc.grant, tc.datasource, body)
+		}
+	}
+}

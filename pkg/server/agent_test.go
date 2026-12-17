@@ -690,4 +690,39 @@ func TestWorkflowRunStatusPassesLargeRunIDsUnchanged(t *testing.T) {
 	if len(calls) != 1 || !strings.Contains(calls[0], `\"run_id\":9007199254740993`) {
 		t.Fatalf("proxy received %v, want run_id 9007199254740993", calls)
 	}
+
+	hostedSvc := parityService(t, upstream, true)
+	connection := asTestConnection(testConnection(hostedSvc, hosted.Permissions{Workflows: []string{"deploy"}}, nil))
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/operations/workflows.run_status",
+		strings.NewReader(`{"args":{"workflow":"deploy","run_id":9007199254740993}}`))
+	req.Header.Set("Content-Type", "application/json")
+
+	rec := httptest.NewRecorder()
+	publicTestHandler(hostedSvc, connection).ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("hosted run_status: status %d, body %s", rec.Code, rec.Body.String())
+	}
+
+	calls = upstream.take()
+	if len(calls) != 1 || !strings.Contains(calls[0], `\"run_id\":9007199254740993`) {
+		t.Fatalf("proxy received %v from the hosted route, want run_id 9007199254740993", calls)
+	}
+}
+
+func TestAConnectionsCallWithArgumentsThatAreNotAnObjectIsRecordedAsFailed(t *testing.T) {
+	t.Parallel()
+
+	usage := &usageCapture{}
+	c := parityAgentClient(t, parityService(t, &parityUpstream{}, true), hosted.Permissions{AllData: true}, usage)
+
+	text, isErr := callTool(t, c, "query", map[string]any{"operation": "network.list", "args": "not an object"})
+	if !isErr {
+		t.Fatalf("query with string args succeeded: %s", text)
+	}
+
+	if got, want := usage.take(), []string{"network.list failed=true denied=false"}; !slices.Equal(got, want) {
+		t.Fatalf("usage = %v, want %v", got, want)
+	}
 }
