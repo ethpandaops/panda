@@ -1,11 +1,15 @@
 package handlers
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -19,6 +23,7 @@ import (
 const (
 	testTokenURL   = "https://idp.example/application/o/token/"
 	coreCaller     = "core-caller-token"
+	memberCaller   = "member-caller-token"
 	outsiderCaller = "outsider-caller-token"
 )
 
@@ -62,7 +67,7 @@ func (u *devnetUpstream) RoundTrip(req *http.Request) (*http.Response, error) {
 			return respond(u.exchangeError, `upstream failure`), nil
 		}
 
-		if form.Get("client_assertion") != coreCaller {
+		if assertion := form.Get("client_assertion"); assertion != coreCaller && assertion != memberCaller {
 			return respond(http.StatusBadRequest, `{"error":"invalid_grant"}`), nil
 		}
 
@@ -476,4 +481,195 @@ func TestDevnetHandlerSlowMintDoesNotStallOtherDevnets(t *testing.T) {
 	wg.Wait()
 
 	assert.Equal(t, 1, upstream.stalls, "concurrent requests for one devnet share a single mint")
+}
+
+func decodeDevnetToken(t *testing.T, rec *httptest.ResponseRecorder) DevnetToken {
+	t.Helper()
+
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+
+	var token DevnetToken
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &token))
+
+	return token
+}
+
+func TestDevnetTokenMintsAFreshTokenPerCall(t *testing.T) {
+	upstream := &devnetUpstream{}
+	h := newTestDevnetHandler(DevnetConfig{Identity: testIdentity()}, upstream)
+
+	rec := serveDevnet(h, http.MethodPost, "/devnet/token/heze-devnet-2?host=evil.example.com")
+	first := decodeDevnetToken(t, rec)
+	assert.Equal(t, "application/json", rec.Header().Get("Content-Type"))
+	assert.Equal(t, "no-store", rec.Header().Get("Cache-Control"))
+	assert.Equal(t, "no-cache", rec.Header().Get("Pragma"))
+
+	var fields map[string]any
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &fields))
+	assert.ElementsMatch(t, []string{"token", "user", "expires_at"}, slices.Collect(maps.Keys(fields)))
+
+	assert.Equal(t, "jwt-1", first.Token)
+	assert.Equal(t, "alice@example.com", first.User)
+	assert.WithinDuration(t, time.Now().Add(30*time.Minute), first.ExpiresAt, 5*time.Second,
+		"expires_at is the authenticatoor's expiry, not the relay's cache deadline")
+
+	second := decodeDevnetToken(t, serveDevnet(h, http.MethodPost, "/devnet/token/heze-devnet-2"))
+	assert.Equal(t, "jwt-2", second.Token, "each call mints a token with its full lifetime")
+
+	exchanges, mints, seen := upstream.counts()
+	assert.Equal(t, 1, exchanges, "the exchanged token is reused")
+	assert.Equal(t, 2, mints)
+	assert.Zero(t, seen, "minting reaches no devnet service")
+	assert.Equal(t, "https://auth.heze-devnet-2.ethpandaops.io/authentik/token", upstream.mints[0].URL.String(),
+		"the query string never reaches the authenticatoor")
+	assert.Equal(t, "Bearer devnet-at-1", upstream.mints[0].Header.Get("Authorization"))
+}
+
+func TestDevnetTokenNeverReturnsAnotherCallersToken(t *testing.T) {
+	upstream := &devnetUpstream{}
+	h := newTestDevnetHandler(DevnetConfig{Identity: testIdentity()}, upstream)
+
+	require.Equal(t, http.StatusOK, serveDevnet(h, http.MethodGet, "/devnet/spamoor/dev-1/api/spammers").Code,
+		"the relay caches jwt-1 for the core caller on dev-1")
+
+	member := decodeDevnetToken(t, serveDevnetAs(h, memberCaller, http.MethodPost, "/devnet/token/dev-1"))
+	core := decodeDevnetToken(t, serveDevnet(h, http.MethodPost, "/devnet/token/dev-1"))
+
+	rec := serveDevnetAs(h, outsiderCaller, http.MethodPost, "/devnet/token/dev-1")
+	assert.Equal(t, http.StatusForbidden, rec.Code)
+	assert.NotContains(t, rec.Body.String(), "jwt-")
+
+	assert.Equal(t, "jwt-2", member.Token)
+	assert.Equal(t, "jwt-3", core.Token, "not the token the relay cached")
+
+	require.Len(t, upstream.exchanges, 3)
+	assert.Equal(t, coreCaller, upstream.exchanges[0].Get("client_assertion"))
+	assert.Equal(t, memberCaller, upstream.exchanges[1].Get("client_assertion"))
+	assert.Equal(t, outsiderCaller, upstream.exchanges[2].Get("client_assertion"))
+
+	require.Len(t, upstream.mints, 3)
+	assert.Equal(t, "Bearer devnet-at-2", upstream.mints[1].Header.Get("Authorization"), "minted with the member's own exchange")
+	assert.Equal(t, "Bearer devnet-at-1", upstream.mints[2].Header.Get("Authorization"))
+}
+
+func TestDevnetTokenRejectsRequestsBeforeAcquiringAnything(t *testing.T) {
+	tests := []struct {
+		name, method, target, caller string
+		cfg                          DevnetConfig
+		status                       int
+		message                      string
+	}{
+		{"GET", http.MethodGet, "/devnet/token/dev-1", coreCaller, DevnetConfig{Identity: testIdentity()}, http.StatusMethodNotAllowed, "takes POST"},
+		{"dotted label", http.MethodPost, "/devnet/token/evil.example.com", coreCaller, DevnetConfig{Identity: testIdentity()}, http.StatusBadRequest, "invalid devnet label"},
+		{"label with port", http.MethodPost, "/devnet/token/dev-1:443", coreCaller, DevnetConfig{Identity: testIdentity()}, http.StatusBadRequest, "invalid devnet label"},
+		{"userinfo", http.MethodPost, "/devnet/token/me@evil", coreCaller, DevnetConfig{Identity: testIdentity()}, http.StatusBadRequest, "invalid devnet label"},
+		{"encoded traversal", http.MethodPost, "/devnet/token/..%2Fevil", coreCaller, DevnetConfig{Identity: testIdentity()}, http.StatusBadRequest, "invalid devnet label"},
+		{"extra segment", http.MethodPost, "/devnet/token/dev-1/admin", coreCaller, DevnetConfig{Identity: testIdentity()}, http.StatusBadRequest, "invalid devnet label"},
+		{"encoded newline", http.MethodPost, "/devnet/token/dev-1%0Ahost", coreCaller, DevnetConfig{Identity: testIdentity()}, http.StatusBadRequest, "invalid devnet label"},
+		{"empty label", http.MethodPost, "/devnet/token/", coreCaller, DevnetConfig{Identity: testIdentity()}, http.StatusBadRequest, "invalid devnet label"},
+		{"uppercase label", http.MethodPost, "/devnet/token/Dev-1", coreCaller, DevnetConfig{Identity: testIdentity()}, http.StatusBadRequest, "invalid devnet label"},
+		{"leading hyphen", http.MethodPost, "/devnet/token/-dev", coreCaller, DevnetConfig{Identity: testIdentity()}, http.StatusBadRequest, "invalid devnet label"},
+		{"no identity configured", http.MethodPost, "/devnet/token/dev-1", coreCaller, DevnetConfig{}, http.StatusNotFound, "no devnet identity exchange"},
+		{"no caller token", http.MethodPost, "/devnet/token/dev-1", "", DevnetConfig{Identity: testIdentity()}, http.StatusForbidden, "no caller token"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			upstream := &devnetUpstream{}
+			rec := serveDevnetAs(newTestDevnetHandler(tt.cfg, upstream), tt.caller, tt.method, tt.target)
+
+			assert.Equal(t, tt.status, rec.Code, rec.Body.String())
+			assert.Contains(t, rec.Body.String(), tt.message)
+			assert.Equal(t, "no-store", rec.Header().Get("Cache-Control"))
+
+			if tt.status == http.StatusMethodNotAllowed {
+				assert.Equal(t, http.MethodPost, rec.Header().Get("Allow"))
+			}
+
+			exchanges, mints, seen := upstream.counts()
+			assert.Zero(t, exchanges+mints+seen, "nothing is acquired or relayed")
+		})
+	}
+}
+
+func TestDevnetTokenAnswersRefusalsAndFailuresWithoutAToken(t *testing.T) {
+	devnet := func(status int) *devnetUpstream {
+		return &devnetUpstream{mintStatus: map[string]int{"auth.dev-1.ethpandaops.io": status}}
+	}
+
+	tests := []struct {
+		name     string
+		upstream *devnetUpstream
+		caller   string
+		status   int
+		message  string
+	}{
+		{"idp refuses the caller", &devnetUpstream{}, outsiderCaller, http.StatusForbidden, "refused the devnet token exchange (invalid_grant)"},
+		{"no grant on the devnet", devnet(http.StatusForbidden), coreCaller, http.StatusForbidden, "no access group in the devnet's grants"},
+		{"devnet without bearer support", devnet(http.StatusNotFound), coreCaller, http.StatusForbidden, "predates bearer support"},
+		{"login wall", devnet(http.StatusFound), coreCaller, http.StatusForbidden, "redirected /authentik/token to a login page"},
+		{"devnet does not trust the IdP application", devnet(http.StatusUnauthorized), coreCaller, http.StatusForbidden, "does not trust this IdP application"},
+		{"authenticatoor error", devnet(http.StatusInternalServerError), coreCaller, http.StatusBadGateway, "returned HTTP 500"},
+		{"authenticatoor rate limited", devnet(http.StatusTooManyRequests), coreCaller, http.StatusBadGateway, "rate limited"},
+		{"idp error", &devnetUpstream{exchangeError: http.StatusBadGateway}, coreCaller, http.StatusBadGateway, "token exchange"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h := newTestDevnetHandler(DevnetConfig{Identity: testIdentity()}, tt.upstream)
+
+			rec := serveDevnetAs(h, tt.caller, http.MethodPost, "/devnet/token/dev-1")
+			assert.Equal(t, tt.status, rec.Code)
+			assert.Contains(t, rec.Body.String(), tt.message)
+			assert.NotContains(t, rec.Header().Get("Content-Type"), "json")
+
+			for _, secret := range []string{"devnet-at-", "jwt-", tt.caller} {
+				assert.NotContains(t, rec.Body.String(), secret)
+			}
+
+			assert.Empty(t, tt.upstream.seen)
+		})
+	}
+}
+
+func TestDevnetTokenNeverLogsTokens(t *testing.T) {
+	var logs bytes.Buffer
+
+	log := logrus.New()
+	log.SetOutput(&logs)
+	log.SetLevel(logrus.TraceLevel)
+
+	upstream := &devnetUpstream{mintStatus: map[string]int{"auth.broken.ethpandaops.io": http.StatusInternalServerError}}
+	h := newDevnetHandler(log, DevnetConfig{Services: []string{"spamoor"}, Identity: testIdentity()}, upstream)
+
+	assert.Equal(t, http.StatusOK, serveDevnet(h, http.MethodPost, "/devnet/token/dev-1").Code)
+	assert.Equal(t, http.StatusBadGateway, serveDevnet(h, http.MethodPost, "/devnet/token/broken").Code)
+	assert.Equal(t, http.StatusForbidden, serveDevnetAs(h, outsiderCaller, http.MethodPost, "/devnet/token/dev-1").Code)
+
+	assert.Contains(t, logs.String(), "Minting a devnet token failed")
+
+	for _, secret := range []string{coreCaller, outsiderCaller, "devnet-at-", "jwt-"} {
+		assert.NotContains(t, logs.String(), secret)
+	}
+}
+
+func TestDevnetRoute(t *testing.T) {
+	for path, want := range map[string]string{
+		"/devnet/spamoor/dev-1/api/spammers": "spamoor",
+		"/devnet/token/dev-1":                DevnetTokenRoute,
+		"/devnet/token":                      DevnetTokenRoute,
+		"/devnet/":                           "",
+		"/devnet":                            "",
+	} {
+		assert.Equal(t, want, DevnetRoute(path), path)
+	}
+
+	label, ok := ParseDevnetTokenPath("/devnet/token/dev-1")
+	assert.True(t, ok)
+	assert.Equal(t, "dev-1", label)
+
+	for _, path := range []string{"/devnet/token", "/devnet/tokens/dev-1", "/devnet/spamoor/token/dev-1"} {
+		_, ok := ParseDevnetTokenPath(path)
+		assert.False(t, ok, path)
+	}
 }

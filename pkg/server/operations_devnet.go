@@ -11,6 +11,7 @@ import (
 	"path"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/ethpandaops/cartographoor/pkg/discovery"
 
@@ -31,6 +32,8 @@ func (s *service) handleDevnetOperation(operationID string, w http.ResponseWrite
 		s.handleDevnetListNetworks(w, r)
 	case "devnet.request":
 		s.handleDevnetRequest(w, r)
+	case "devnet.token":
+		s.handleDevnetToken(w, r)
 	default:
 		svc, op, ok := devnet.OperationByID(operationID)
 		if !ok {
@@ -331,6 +334,118 @@ func (s *service) relayDevnetRequest(w http.ResponseWriter, r *http.Request, req
 	}
 
 	writePassthroughResponse(w, status, respHeaders.Get("Content-Type"), data)
+}
+
+type devnetTokenResult struct {
+	Network   string    `json:"network"`
+	Token     string    `json:"token"`
+	User      string    `json:"user"`
+	ExpiresAt time.Time `json:"expires_at"`
+}
+
+func (s *service) handleDevnetToken(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", http.MethodPost)
+		writeAPIError(w, http.StatusMethodNotAllowed, "devnet.token mints a token and takes POST")
+
+		return
+	}
+
+	opReq, err := decodeOperationRequest(r)
+	if err != nil {
+		writeAPIError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	name, err := requiredStringArg(opReq.Args, serviceapi.NetworkArg)
+	if err != nil {
+		writeAPIError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	suffix, available := s.relayedDevnetServices(r.Context())[handlers.DevnetTokenRoute]
+	if !available {
+		writeAPIError(w, http.StatusForbidden, "no proxy mints devnet tokens for you: none has a devnet identity exchange, "+
+			`or no authorization policy grants you Feature::"devnet-token"`)
+
+		return
+	}
+
+	if s.cartographoorClient == nil {
+		writeAPIError(w, http.StatusServiceUnavailable, "devnet network discovery is unavailable")
+		return
+	}
+
+	network, ok := s.cartographoorClient.GetNetwork(name)
+	if !ok || network.Status != "active" {
+		writeAPIError(w, http.StatusNotFound, fmt.Sprintf("no active devnet %q; list devnets with panda devnets services", name))
+		return
+	}
+
+	label, err := devnetAuthLabel(network, suffix)
+	if err != nil {
+		writeAPIError(w, http.StatusNotFound, fmt.Sprintf("network %q: %v", name, err))
+		return
+	}
+
+	data, status, _, err := s.proxyDatasourceRequest(r.Context(), "devnet", handlers.DevnetTokenRoute,
+		http.MethodPost, "/devnet/"+handlers.DevnetTokenRoute+"/"+label, nil, nil)
+	if err != nil {
+		writeAPIError(w, status, err.Error())
+		return
+	}
+
+	if status != http.StatusOK {
+		message := strings.TrimSpace(string(data))
+		if status == http.StatusForbidden && strings.HasPrefix(message, "forbidden: insufficient org membership") {
+			message = `no authorization policy on the proxy grants you Feature::"devnet-token"`
+		}
+
+		writeAPIError(w, status, message)
+
+		return
+	}
+
+	var minted handlers.DevnetToken
+	if err := json.Unmarshal(data, &minted); err != nil || minted.Token == "" {
+		writeAPIError(w, http.StatusBadGateway, "the proxy answered devnet.token without a token")
+		return
+	}
+
+	writeOperationResponse(s.log, w, http.StatusOK, operations.Response{
+		Kind: operations.ResultKindObject,
+		Data: devnetTokenResult{Network: name, Token: minted.Token, User: minted.User, ExpiresAt: minted.ExpiresAt},
+	})
+}
+
+func devnetAuthLabel(network discovery.Network, suffix string) (string, error) {
+	var label string
+
+	for _, service := range handlers.DevnetServiceNames {
+		serviceURL := devnetServiceURL(network, service)
+		if serviceURL == "" {
+			continue
+		}
+
+		serviceLabel, err := devnetLabel(serviceURL, service, suffix)
+		if err != nil {
+			return "", err
+		}
+
+		if label != "" && serviceLabel != label {
+			return "", fmt.Errorf("its services run under two devnet names, %s and %s", label, serviceLabel)
+		}
+
+		label = serviceLabel
+	}
+
+	if label == "" {
+		return "", fmt.Errorf("it lists no %s URL to find its authenticatoor by", strings.Join(handlers.DevnetServiceNames, ", "))
+	}
+
+	return label, nil
 }
 
 // devnetErrorMessage adds the remedy for the relay's own failure modes to an

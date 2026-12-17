@@ -53,6 +53,7 @@ type datasourceVariantRule struct {
 	metadata    map[string]string
 	isVariant   bool // built from a variants[] entry (for startup warnings)
 	variantName string
+	policyOnly  bool
 }
 
 // AuthzDecision is the authorization outcome of one request, recorded in its
@@ -139,6 +140,13 @@ func NewAuthorizer(log logrus.FieldLogger, cfg ServerConfig) (*Authorizer, error
 			a.addRule(ruleKey("devnet", svc.Name), featureEntity(svc.Name), datasourceVariantRule{
 				action:      actionUse,
 				allowedOrgs: append([]string(nil), svc.AllowedOrgs...),
+			})
+		}
+
+		if cfg.DevnetServices.Identity != nil {
+			a.addRule(ruleKey("devnet", handlers.DevnetTokenRoute), featureEntity(FeatureDevnetToken), datasourceVariantRule{
+				action:     actionUse,
+				policyOnly: true,
 			})
 		}
 	}
@@ -236,7 +244,7 @@ func (a *Authorizer) warnUnreachable() {
 	for _, key := range keys {
 		variants := a.rules[key]
 		for i, variant := range variants {
-			if len(variant.allowedOrgs) > 0 {
+			if len(variant.allowedOrgs) > 0 || variant.policyOnly {
 				continue
 			}
 
@@ -257,11 +265,11 @@ func (a *Authorizer) Middleware() func(http.Handler) http.Handler {
 			dsType := extractDatasourceType(r.URL.Path)
 			dsName := r.Header.Get(handlers.DatasourceHeader)
 
-			// The devnet handler routes on the service in the path, so the
-			// rule keys on the same value: a header naming an allowed service
-			// must not unlock another one.
+			// The devnet handler routes on the first path segment (a service,
+			// or the token route), so the rule keys on the same value: a
+			// header naming an allowed service must not unlock another one.
 			if dsType == "devnet" {
-				dsName, _, _, _ = handlers.ParseDevnetPath(r.URL.Path)
+				dsName = handlers.DevnetRoute(r.URL.Path)
 			}
 
 			if _, hasUser := a.requestCaller(r.Context()); hasUser && dsType == "ethnode" {

@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/sirupsen/logrus"
+	"github.com/sirupsen/logrus/hooks/test"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -264,4 +265,189 @@ func TestStripCallerCredentialsHandsTheTokenOnlyToTheRelay(t *testing.T) {
 		assert.Empty(t, seenHeader, path)
 		assert.Equal(t, want, seenToken, path)
 	}
+}
+
+func devnetTokenTestConfig(policies string) ServerConfig {
+	cfg := devnetTestConfig()
+	cfg.DevnetServices.Services = []BaseDatasourceConfig{{Name: "upgradoor"}}
+	cfg.DevnetServices.Identity = &DevnetIdentityConfig{
+		TokenURL: "https://authentik.example/application/o/token/",
+		ClientID: "devnet-relay",
+	}
+	cfg.Authorization.Policies = policies
+
+	return cfg
+}
+
+const (
+	upgradoorCorePolicy = `@id("upgradoor-core")
+permit (principal in Group::"example:Core", action == Action::"use", resource == Feature::"upgradoor");`
+	devnetTokenCorePolicy = `@id("devnet-token-core")
+permit (principal in Group::"example:Core", action == Action::"use", resource == Feature::"devnet-token");`
+)
+
+// TestDevnetTokenIsItsOwnFeature pins that minting a raw devnet token is
+// Feature::"devnet-token", which only a policy on it grants: access to a
+// relayed service, by policy or allowed_orgs, does not.
+func TestDevnetTokenIsItsOwnFeature(t *testing.T) {
+	tests := []struct {
+		name     string
+		cfg      ServerConfig
+		groups   []string
+		want     int
+		policies []string
+	}{
+		{"upgradoor policy alone", devnetTokenTestConfig(upgradoorCorePolicy), []string{"example:Core"}, http.StatusForbidden, nil},
+		{"devnet-token policy", devnetTokenTestConfig(upgradoorCorePolicy + "\n" + devnetTokenCorePolicy), []string{"example:Core"}, http.StatusTeapot, []string{"devnet-token-core"}},
+		{"outside the policy's group", devnetTokenTestConfig(devnetTokenCorePolicy), []string{"sigp"}, http.StatusForbidden, nil},
+		{"service open to everyone", func() ServerConfig {
+			cfg := devnetTokenTestConfig("")
+			cfg.DevnetServices.Services[0].AllowedOrgs = []string{AllowAllAuthenticated}
+
+			return cfg
+		}(), []string{"example:Core"}, http.StatusForbidden, nil},
+		{"no identity exchange", func() ServerConfig {
+			cfg := devnetTokenTestConfig(devnetTokenCorePolicy)
+			cfg.DevnetServices.Identity = nil
+
+			return cfg
+		}(), []string{"example:Core"}, http.StatusForbidden, nil},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			a := newTestAuthorizer(t, logrus.New(), tt.cfg)
+			mw := a.Middleware()(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusTeapot) }))
+
+			req := requestWithProxyUser(http.MethodPost, "/devnet/token/dev-1", tt.groups)
+			req.Header.Set(handlers.DatasourceHeader, "upgradoor")
+
+			ctx, decision := withAuthzDecision(req.Context())
+			rec := httptest.NewRecorder()
+			mw.ServeHTTP(rec, req.WithContext(ctx))
+
+			assert.Equal(t, tt.want, rec.Code)
+			assert.Equal(t, tt.policies, decision.Policies)
+
+			if decision.Action != "" {
+				assert.Equal(t, `Feature::"devnet-token"`, decision.Resource)
+			}
+		})
+	}
+}
+
+func TestDevnetTokenIsNotDelegable(t *testing.T) {
+	a := newTestAuthorizer(t, logrus.New(), devnetTokenTestConfig(devnetTokenCorePolicy))
+	mw := a.Middleware()(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusTeapot) }))
+
+	agent := &AuthUser{Issuer: "https://issuer.example", Subject: "s", Username: "s", Groups: []string{"example:Core"},
+		Delegation: &Delegation{Client: "agent", Grant: "g", Permissions: DelegatedPermissions{
+			AllData: true, Features: []string{FeatureDevnetToken, "upgradoor", FeatureEthNode, FeatureFaucet, FeatureUploads},
+		}}}
+
+	req := httptest.NewRequest(http.MethodPost, "/devnet/token/dev-1", nil)
+	rec := httptest.NewRecorder()
+	mw.ServeHTTP(rec, req.WithContext(withAuthUser(req.Context(), agent)))
+	assert.Equal(t, http.StatusForbidden, rec.Code)
+
+	filtered := a.FilterDatasources(withAuthUser(req.Context(), agent), DatasourcesResponse{
+		DevnetInfo: []types.DatasourceInfo{{Type: "devnet", Name: handlers.DevnetTokenRoute}},
+	})
+	assert.Empty(t, filtered.DevnetInfo, "agents are not told they could mint")
+
+	person := *agent
+	person.Delegation = nil
+
+	rec = httptest.NewRecorder()
+	mw.ServeHTTP(rec, req.WithContext(withAuthUser(req.Context(), &person)))
+	assert.Equal(t, http.StatusTeapot, rec.Code, "the person themselves may mint")
+}
+
+func TestDevnetTokenIsAdvertisedOnlyToThoseWhoMayMint(t *testing.T) {
+	cfg := devnetTokenTestConfig(upgradoorCorePolicy + "\n" + devnetTokenCorePolicy)
+	srv, err := newServer(logrus.New(), cfg, "http://proxy.test", "18081")
+	require.NoError(t, err)
+
+	infos := srv.DevnetDatasourceInfo()
+	require.Len(t, infos, 2)
+	assert.Equal(t, handlers.DevnetTokenRoute, infos[1].Name)
+	assert.Equal(t, map[string]string{"domain_suffix": "ethpandaops.io"}, infos[1].Metadata)
+
+	names := func(groups []string) []string {
+		req := requestWithProxyUser(http.MethodGet, "/datasources", groups)
+
+		var out []string
+		for _, info := range srv.authorizer.FilterDatasources(req.Context(), DatasourcesResponse{DevnetInfo: infos}).DevnetInfo {
+			out = append(out, info.Name)
+		}
+
+		return out
+	}
+
+	assert.Equal(t, []string{"upgradoor", handlers.DevnetTokenRoute}, names([]string{"example:Core"}))
+	assert.Empty(t, names([]string{"sigp"}))
+
+	cfg.DevnetServices.Identity = nil
+	srv, err = newServer(logrus.New(), cfg, "http://proxy.test", "18081")
+	require.NoError(t, err)
+	assert.Len(t, srv.DevnetDatasourceInfo(), 1, "without an identity exchange nothing can be minted")
+}
+
+// TestDevnetTokenAuditEntryCarriesNoToken pins that every mint attempt is
+// audited with its authorization decision, and that the minted token stays
+// out of the entry even with response bodies logged.
+func TestDevnetTokenAuditEntryCarriesNoToken(t *testing.T) {
+	const minted = `{"token":"eyJ.minted.jwt","user":"alice@example.com","expires_at":"2026-12-17T13:00:00Z"}`
+
+	log, hook := test.NewNullLogger()
+	auditor := NewAuditor(log, AuditConfig{Enabled: true, LogResponseBody: true})
+	a := newTestAuthorizer(t, logrus.New(), devnetTokenTestConfig(upgradoorCorePolicy+"\n"+devnetTokenCorePolicy))
+
+	h := auditor.Middleware()(a.Middleware()(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, ok := handlers.ParseDevnetTokenPath(r.URL.Path); ok {
+			_, _ = w.Write([]byte(minted))
+
+			return
+		}
+
+		_, _ = w.Write([]byte(`{"rollouts":[]}`))
+	})))
+
+	for _, tc := range []struct {
+		groups  []string
+		status  int
+		allowed bool
+	}{
+		{[]string{"example:Core"}, http.StatusOK, true},
+		{[]string{"sigp"}, http.StatusForbidden, false},
+	} {
+		hook.Reset()
+
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, requestWithProxyUser(http.MethodPost, "/devnet/token/dev-1", tc.groups))
+		require.Equal(t, tc.status, rec.Code)
+
+		entry := lastAuditEntry(t, hook)
+		assert.Equal(t, "/devnet/token/dev-1", entry.Data["path"])
+		assert.Equal(t, tc.status, entry.Data["status"])
+		assert.Equal(t, "testuser", entry.Data["username"])
+		assert.Equal(t, tc.groups, entry.Data["groups"])
+		assert.Equal(t, tc.allowed, entry.Data["authz_allowed"])
+		assert.Equal(t, `Feature::"devnet-token"`, entry.Data["authz_resource"])
+		assert.NotContains(t, entry.Data, "response_body")
+
+		if tc.allowed {
+			assert.Equal(t, []string{"devnet-token-core"}, entry.Data["authz_policies"])
+		}
+
+		for _, e := range hook.AllEntries() {
+			line, err := e.String()
+			require.NoError(t, err)
+			assert.NotContains(t, line, "eyJ.minted.jwt")
+		}
+	}
+
+	hook.Reset()
+	h.ServeHTTP(httptest.NewRecorder(), requestWithProxyUser(http.MethodGet, "/devnet/upgradoor/dev-1/api/v1/rollouts", []string{"example:Core"}))
+	assert.Equal(t, `{"rollouts":[]}`, lastAuditEntry(t, hook).Data["response_body"], "relayed responses are still logged")
 }

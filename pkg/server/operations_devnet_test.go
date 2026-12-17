@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -11,8 +12,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ethpandaops/panda/pkg/hosted"
 	"github.com/ethpandaops/panda/pkg/proxy"
 	"github.com/ethpandaops/panda/pkg/proxy/handlers"
+	"github.com/ethpandaops/panda/pkg/resource"
 	"github.com/ethpandaops/panda/pkg/types"
 )
 
@@ -38,7 +41,7 @@ func devnetTestService(t *testing.T, transport http.RoundTripper, relayed ...typ
 			Assertoor: "https://assertoor.heze-devnet-2.ethpandaops.io",
 		}},
 		"odd-devnet": {ServiceURLs: &discovery.ServiceURLs{Spamoor: "https://spammer.odd.example.com"}},
-		"devnet-2": {ServiceURLs: &discovery.ServiceURLs{
+		"devnet-2": {Status: "active", ServiceURLs: &discovery.ServiceURLs{
 			Upgradoor: "https://upgradoor.pq-devnet-2.ethpandaops.io",
 		}},
 		"mainnet": {ServiceURLs: &discovery.ServiceURLs{Dora: "https://dora.ethpandaops.io"}},
@@ -324,4 +327,157 @@ func TestGeneratedDevnetOperationsNeedTheServiceFeature(t *testing.T) {
 		assert.Equal(t, resourceFeature, op.resource)
 		assert.Equal(t, "upgradoor", op.resourceName)
 	}
+}
+
+var devnetTestToken = types.DatasourceInfo{
+	Type: "devnet", Name: handlers.DevnetTokenRoute, Metadata: map[string]string{"domain_suffix": "ethpandaops.io"},
+}
+
+const devnetTestMinted = `{"token":"eyJ.minted.jwt","user":"alice@example.com","expires_at":"2026-12-17T13:00:00Z"}`
+
+func devnetTokenTestService(t *testing.T, transport http.RoundTripper, relayed ...types.DatasourceInfo) *service {
+	t.Helper()
+
+	svc := devnetTestService(t, transport, relayed...)
+	svc.cartographoorClient = tracoorOperationCartographoor{networks: map[string]discovery.Network{
+		"focil-devnet-2": {Status: "active", ServiceURLs: &discovery.ServiceURLs{
+			Spamoor:   "https://spamoor.heze-devnet-2.ethpandaops.io",
+			Assertoor: "https://assertoor.heze-devnet-2.ethpandaops.io",
+			Dora:      "https://dora.heze-devnet-2.ethpandaops.io",
+		}},
+		"devnet-2":   {Status: "active", ServiceURLs: &discovery.ServiceURLs{Upgradoor: "https://upgradoor.pq-devnet-2.ethpandaops.io"}},
+		"old-devnet": {Status: "inactive", ServiceURLs: &discovery.ServiceURLs{Spamoor: "https://spamoor.old-devnet.ethpandaops.io"}},
+		"odd-devnet": {Status: "active", ServiceURLs: &discovery.ServiceURLs{Spamoor: "https://spammer.odd.example.com"}},
+		"split-devnet": {Status: "active", ServiceURLs: &discovery.ServiceURLs{
+			Spamoor:   "https://spamoor.split-a.ethpandaops.io",
+			Upgradoor: "https://upgradoor.split-b.ethpandaops.io",
+		}},
+		"mainnet": {Status: "active", ServiceURLs: &discovery.ServiceURLs{Forkmon: "https://forkmon.mainnet.ethpandaops.io"}},
+	}}
+
+	return svc
+}
+
+func TestDevnetTokenMintsThroughTheOwningProxy(t *testing.T) {
+	for network, label := range map[string]string{"focil-devnet-2": "heze-devnet-2", "devnet-2": "pq-devnet-2"} {
+		t.Run(network, func(t *testing.T) {
+			transport := &recordingTransport{body: devnetTestMinted, contentType: "application/json"}
+			rec := postDevnetOperation(devnetTokenTestService(t, transport, devnetTestToken), "devnet.token", `{"network":"`+network+`"}`)
+
+			require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+			assert.Equal(t, "no-store", rec.Header().Get("Cache-Control"))
+			assert.JSONEq(t, `{"kind":"object","data":{"network":"`+network+`","token":"eyJ.minted.jwt",`+
+				`"user":"alice@example.com","expires_at":"2026-12-17T13:00:00Z"}}`, rec.Body.String())
+
+			out := transport.last
+			assert.Equal(t, http.MethodPost, out.Method)
+			assert.Equal(t, "hosted.proxy", out.URL.Host)
+			assert.Equal(t, "/devnet/token/"+label, out.URL.Path)
+			assert.Empty(t, out.URL.RawQuery)
+			assert.Equal(t, "Bearer hosted-token", out.Header.Get("Authorization"))
+			assert.Empty(t, transport.lastBody)
+		})
+	}
+}
+
+func TestDevnetTokenFailsFast(t *testing.T) {
+	tests := []struct {
+		name, method, args string
+		relayed            []types.DatasourceInfo
+		status             int
+		message            string
+	}{
+		{"not minted for the caller", http.MethodPost, `{"network":"focil-devnet-2"}`,
+			[]types.DatasourceInfo{devnetTestSpamoor, devnetTestUpgradoor}, http.StatusForbidden, `Feature::\"devnet-token\"`},
+		{"GET", http.MethodGet, `{"network":"focil-devnet-2"}`,
+			[]types.DatasourceInfo{devnetTestToken}, http.StatusMethodNotAllowed, "takes POST"},
+		{"no network", http.MethodPost, `{}`, []types.DatasourceInfo{devnetTestToken}, http.StatusBadRequest, "network is required"},
+		{"unknown network", http.MethodPost, `{"network":"../evil"}`, []types.DatasourceInfo{devnetTestToken}, http.StatusNotFound, "no active devnet"},
+		{"inactive network", http.MethodPost, `{"network":"old-devnet"}`, []types.DatasourceInfo{devnetTestToken}, http.StatusNotFound, "no active devnet"},
+		{"network without devnet services", http.MethodPost, `{"network":"mainnet"}`,
+			[]types.DatasourceInfo{devnetTestToken}, http.StatusNotFound, "lists no assertoor, spamoor, upgradoor URL"},
+		{"unexpected host", http.MethodPost, `{"network":"odd-devnet"}`, []types.DatasourceInfo{devnetTestToken}, http.StatusNotFound, "is not of the form"},
+		{"services under two names", http.MethodPost, `{"network":"split-devnet"}`,
+			[]types.DatasourceInfo{devnetTestToken}, http.StatusNotFound, "two devnet names"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			transport := &recordingTransport{body: devnetTestMinted}
+			svc := devnetTokenTestService(t, transport, tt.relayed...)
+
+			req := httptest.NewRequest(tt.method, "/api/v1/operations/devnet.token", strings.NewReader(`{"args":`+tt.args+`}`))
+			rec := httptest.NewRecorder()
+			svc.handleDevnetOperation("devnet.token", rec, req)
+
+			assert.Equal(t, tt.status, rec.Code)
+			assert.Contains(t, rec.Body.String(), tt.message)
+			assert.Nil(t, transport.last, "nothing is proxied")
+		})
+	}
+}
+
+func TestDevnetTokenPassesOnTheProxysRefusal(t *testing.T) {
+	tests := []struct {
+		name, body string
+		status     int
+		want       int
+		message    string
+	}{
+		{"devnet refuses", "auth.heze-devnet-2.ethpandaops.io issued no token for the caller (HTTP 403)\n", http.StatusForbidden,
+			http.StatusForbidden, "issued no token for the caller"},
+		{"policy denies", "forbidden: insufficient org membership for this datasource\n", http.StatusForbidden,
+			http.StatusForbidden, `no authorization policy on the proxy grants you Feature::\"devnet-token\"`},
+		{"authenticatoor down", "minting devnet token: authenticatoor returned HTTP 500\n", http.StatusBadGateway,
+			http.StatusBadGateway, "returned HTTP 500"},
+		{"answer without a token", `{"user":"alice@example.com"}`, http.StatusOK, http.StatusBadGateway, "without a token"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			transport := &recordingTransport{status: tt.status, body: tt.body}
+			rec := postDevnetOperation(devnetTokenTestService(t, transport, devnetTestToken), "devnet.token", `{"network":"focil-devnet-2"}`)
+
+			assert.Equal(t, tt.want, rec.Code)
+			assert.Contains(t, rec.Body.String(), tt.message)
+			assert.Equal(t, "no-store", rec.Header().Get("Cache-Control"))
+		})
+	}
+}
+
+// TestDevnetTokenIsNotAnAgentOperation pins that agents, local or hosted,
+// cannot mint a raw devnet token: devnet.token is a CLI operation on the
+// local server only, outside the catalog the search, query and trigger tools
+// and the hosted operations route serve.
+func TestDevnetTokenIsNotAnAgentOperation(t *testing.T) {
+	_, inCatalog := catalogOperationByID("devnet.token")
+	assert.False(t, inCatalog)
+
+	transport := &recordingTransport{body: devnetTestMinted, contentType: "application/json"}
+	svc := devnetTokenTestService(t, transport, devnetTestToken)
+	args := map[string]any{"network": "focil-devnet-2"}
+
+	everything := &hosted.Caller{Principal: "alice", GrantID: "grt_test", Permissions: hosted.Permissions{
+		AllData: true, Workflows: []string{"deploy"}, Features: []string{"devnet-token", "upgradoor", "ethnode", "faucet", "uploads"},
+	}}
+
+	for name, caller := range map[string]agentCaller{"local": {}, "hosted": {conn: everything}} {
+		for _, trigger := range []bool{false, true} {
+			status, body, err := svc.callOperation(context.Background(), caller, "devnet.token", args, trigger)
+			assert.Equal(t, http.StatusNotFound, status, name)
+			require.Error(t, err, name)
+			assert.Contains(t, err.Error(), "unknown operation", name)
+			assert.Empty(t, body, name)
+		}
+	}
+
+	svc.resourceRegistry = resource.NewRegistry(svc.log)
+	c, _ := connectMCP(t, localMCPHandler(svc))
+
+	text, isErr := callTool(t, c, "trigger", map[string]any{"operation": "devnet.token", "args": args})
+	assert.True(t, isErr)
+	assert.Contains(t, text, "unknown operation")
+	assert.NotContains(t, searchOps(t, c, "devnet token"), "devnet.token")
+
+	assert.Nil(t, transport.last, "no mint reached the proxy")
 }
