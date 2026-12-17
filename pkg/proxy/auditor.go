@@ -62,7 +62,7 @@ func (a *Auditor) Middleware() func(http.Handler) http.Handler {
 			// Wrap response writer to capture status code and bytes, plus an
 			// optional capped copy of the response body.
 			wrapped := &responseCapture{ResponseWriter: w, statusCode: http.StatusOK}
-			if a.logResponseBody {
+			if _, mintsToken := handlers.ParseDevnetTokenPath(r.URL.Path); a.logResponseBody && !mintsToken {
 				wrapped.bodyCapture = &cappedBuffer{limit: a.maxBodyBytes}
 			}
 

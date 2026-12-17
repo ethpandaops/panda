@@ -1273,12 +1273,21 @@ func (s *server) DevnetDatasourceInfo() []types.DatasourceInfo {
 
 	suffix := devnetConfig.ResolvedSuffix()
 
-	result := make([]types.DatasourceInfo, 0, len(s.cfg.DevnetServices.Services))
+	result := make([]types.DatasourceInfo, 0, len(s.cfg.DevnetServices.Services)+1)
 	for _, svc := range s.cfg.DevnetServices.Services {
 		result = append(result, types.DatasourceInfo{
 			Type:        "devnet",
 			Name:        svc.Name,
 			Description: svc.Description,
+			Metadata:    map[string]string{"domain_suffix": suffix},
+		})
+	}
+
+	if devnetConfig.Identity != nil {
+		result = append(result, types.DatasourceInfo{
+			Type:        "devnet",
+			Name:        handlers.DevnetTokenRoute,
+			Description: "Your own short-lived devnet authenticatoor tokens: panda devnets token <network>",
 			Metadata:    map[string]string{"domain_suffix": suffix},
 		})
 	}

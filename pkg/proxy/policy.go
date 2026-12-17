@@ -55,6 +55,10 @@ const (
 	FeatureUploads = "uploads"
 )
 
+// FeatureDevnetToken is minting the caller's own devnet authenticatoor token
+// on POST /devnet/token/{label}. No agent acting for a person may use it.
+const FeatureDevnetToken = "devnet-token"
+
 const builtinPolicyPrefix = "panda:"
 
 const delegationPolicy = `

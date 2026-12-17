@@ -537,7 +537,10 @@ type DatasourceConfig interface {
 // DevnetServicesConfig configures the /devnet relay. Each service is a feature
 // of the same name ("spamoor", "assertoor") that allowed_orgs, or a Cedar
 // policy on Feature::"<name>", grants. Who may write on a devnet is decided
-// by the IdP and the devnet's grants through Identity.
+// by the IdP and the devnet's grants through Identity. With Identity set, the
+// relay also returns the caller's own devnet token on POST
+// /devnet/token/{label}: the feature Feature::"devnet-token", which only
+// authorization.policies grants.
 type DevnetServicesConfig struct {
 	DomainSuffix string                 `yaml:"domain_suffix,omitempty"`
 	Identity     *DevnetIdentityConfig  `yaml:"identity,omitempty"`

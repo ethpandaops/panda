@@ -15,7 +15,7 @@ import (
 
 func TestLocalServerRefusesWebPagesButNotItsClients(t *testing.T) {
 	transport := &recordingTransport{body: `{"ok":true}`, contentType: "application/json"}
-	svc := devnetTestService(t, transport, devnetTestUpgradoor)
+	svc := devnetTestService(t, transport, devnetTestUpgradoor, devnetTestToken)
 	svc.resourceRegistry = resource.NewRegistry(svc.log)
 	svc.cfg.BaseURL = "http://panda.example.test:2480"
 	svc.cfg.AllowedHosts = []string{"Host.Docker.Internal"}
@@ -48,7 +48,10 @@ func TestLocalServerRefusesWebPagesButNotItsClients(t *testing.T) {
 		return resp.StatusCode
 	}
 
-	const resume = "/api/v1/operations/devnet.request"
+	const (
+		resume = "/api/v1/operations/devnet.request"
+		mint   = "/api/v1/operations/devnet.token"
+	)
 
 	for name, tc := range map[string]struct {
 		method, path, host string
@@ -72,9 +75,20 @@ func TestLocalServerRefusesWebPagesButNotItsClients(t *testing.T) {
 		},
 		"read by such a page":                   {method: http.MethodGet, path: "/api/v1/infrastructure", host: "attacker.example:" + port},
 		"name that only ends in an allowed one": {method: http.MethodPost, path: resume, host: "evil-localhost:" + port},
+		"cross-site token mint": {
+			method: http.MethodPost, path: mint, host: "127.0.0.1:" + port,
+			header: map[string]string{"Origin": "https://attacker.example", "Sec-Fetch-Site": "cross-site"},
+		},
+		"token mint read by a page that points its own name at 127.0.0.1": {
+			method: http.MethodPost, path: mint, host: "attacker.example:" + port,
+			header: map[string]string{"Origin": "http://attacker.example:" + port, "Sec-Fetch-Site": "same-origin"},
+		},
 	} {
 		assert.Equal(t, http.StatusForbidden, send(tc.method, tc.path, tc.host, "text/plain", tc.header), name)
 	}
+
+	assert.Equal(t, http.StatusMethodNotAllowed, send(http.MethodGet, mint, "127.0.0.1:"+port, "text/plain",
+		map[string]string{"Sec-Fetch-Site": "cross-site"}), "a page's <img> or prefetch cannot mint a token")
 
 	assert.Zero(t, transport.calls, "no refused request reaches the proxy")
 
@@ -98,6 +112,11 @@ func TestLocalServerRefusesWebPagesButNotItsClients(t *testing.T) {
 	}
 
 	assert.Equal(t, "/devnet/upgradoor/pq-devnet-2/api/v1/actions/resume", transport.last.URL.Path)
+
+	calls := transport.calls
+	send(http.MethodPost, mint, "localhost:"+port, "application/json", nil)
+	assert.Equal(t, calls+1, transport.calls, "panda devnets token reaches the proxy")
+	assert.Equal(t, "/devnet/token/pq-devnet-2", transport.last.URL.Path)
 }
 
 func TestLocalServerAnswersAServiceNameOnlyWhenAllowed(t *testing.T) {

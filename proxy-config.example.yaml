@@ -241,6 +241,12 @@ prometheus:
 # Each service is the feature Feature::"<name>": allowed_orgs (or an
 # authorization policy on it) decides who may use the relay at all. Agents
 # acting for a person cannot use it.
+# With identity set, POST /devnet/token/{devnet} (`panda devnets token`) also
+# returns the caller's own devnet token, to call any service the devnet's
+# authenticatoor protects directly. That is the feature
+# Feature::"devnet-token", which only an authorization policy grants, e.g.
+#   permit (principal in Group::"example-org:Core",
+#           action == Action::"use", resource == Feature::"devnet-token");
 # devnet_services:
 #   # domain_suffix: "ethpandaops.io"
 #   identity:
