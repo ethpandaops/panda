@@ -123,7 +123,8 @@ func (s *service) runCatalogOperation(ctx context.Context, op catalogOperation, 
 }
 
 type agentCaller struct {
-	conn *hosted.Caller
+	conn   *hosted.Caller
+	record func(ctx context.Context, operation string, failed, denied bool)
 }
 
 type agentCallerFunc func(context.Context) (agentCaller, bool)
@@ -131,7 +132,7 @@ type agentCallerFunc func(context.Context) (agentCaller, bool)
 func hostedAgentCaller(ctx context.Context) (agentCaller, bool) {
 	conn, ok := hosted.CallerFrom(ctx)
 
-	return agentCaller{conn: conn}, ok && conn != nil
+	return agentCaller{conn: conn, record: hosted.RecordUse}, ok && conn != nil
 }
 
 func localAgentCaller(context.Context) (agentCaller, bool) {
@@ -241,8 +242,8 @@ func orNone(names []string) string {
 }
 
 func (c agentCaller) recordUse(ctx context.Context, operation string, failed, denied bool) {
-	if c.conn != nil {
-		hosted.RecordUse(ctx, operation, failed, denied)
+	if c.record != nil {
+		c.record(ctx, operation, failed, denied)
 	}
 }
 

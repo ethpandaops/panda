@@ -321,6 +321,10 @@ func (s *service) runHTTP(ctx context.Context) error {
 }
 
 func (s *service) buildLocalHandler() http.Handler {
+	return s.refuseWebPages(s.buildLocalRouter())
+}
+
+func (s *service) buildLocalRouter() http.Handler {
 	sseOpts := []mcpserver.SSEOption{
 		mcpserver.WithKeepAlive(true),
 	}
@@ -335,14 +339,14 @@ func (s *service) buildLocalHandler() http.Handler {
 
 	streamable := serveSkills(agentSkills, s.streamableHTTPServer)
 
-	return s.refuseWebPages(s.buildHTTPHandler(map[string]http.Handler{
+	return s.buildHTTPHandler(map[string]http.Handler{
 		"/sse":       s.sseServer,
 		"/sse/*":     s.sseServer,
 		"/message":   s.sseServer,
 		"/message/*": s.sseServer,
 		"/mcp":       streamable,
 		"/mcp/*":     streamable,
-	}))
+	})
 }
 
 // refuseWebPages refuses what a web page can make the person's browser send
