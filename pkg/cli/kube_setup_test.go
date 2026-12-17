@@ -273,25 +273,46 @@ func TestKubeSetupFallsBackToLocalAccess(t *testing.T) {
 	assert.Len(t, readTestKubeconfig(t, kubeconfig).Users, 1)
 }
 
-func TestAccessFromAWorkingDirectoryConfigIsRefused(t *testing.T) {
-	isolateKubeState(t)
-	t.Setenv(subjectTokenCommandEnv, "")
+func TestAccessFromAConfigInTheWorkingDirectoryIsRefused(t *testing.T) {
+	for _, tc := range []struct {
+		name, path string
+		setup      func(t *testing.T)
+	}{
+		{name: "config.yaml", path: "config.yaml", setup: func(*testing.T) {}},
+		{name: "the default config with HOME unset", path: ".config/panda/config.yaml", setup: func(t *testing.T) {
+			t.Setenv("XDG_CONFIG_HOME", "")
+			t.Setenv("HOME", "")
+			require.NoError(t, os.Unsetenv("HOME"))
+		}},
+		{name: "the default config with HOME empty", path: ".config/panda/config.yaml", setup: func(t *testing.T) {
+			t.Setenv("XDG_CONFIG_HOME", "")
+			t.Setenv("HOME", "")
+		}},
+		{name: "the default config under a relative XDG_CONFIG_HOME", path: "cfg/panda/config.yaml", setup: func(t *testing.T) {
+			t.Setenv("XDG_CONFIG_HOME", "cfg")
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			isolateKubeState(t)
+			t.Setenv(subjectTokenCommandEnv, "")
 
-	for _, env := range []string{"PANDA_CONFIG", "ETHPANDAOPS_CONFIG", "CONFIG_PATH"} {
-		t.Setenv(env, "")
-	}
+			for _, env := range []string{"PANDA_CONFIG", "ETHPANDAOPS_CONFIG", "CONFIG_PATH"} {
+				t.Setenv(env, "")
+			}
 
-	original := cfgFile
-	cfgFile = ""
+			original := cfgFile
+			cfgFile = ""
 
-	t.Cleanup(func() { cfgFile = original })
+			t.Cleanup(func() { cfgFile = original })
 
-	issuer := newFakeKubeIssuer(t, 300)
-	ca := newFakeSSHCA(t)
-	ran := filepath.Join(t.TempDir(), "ran")
+			issuer := newFakeKubeIssuer(t, 300)
+			ca := newFakeSSHCA(t)
+			ran := filepath.Join(t.TempDir(), "ran")
 
-	dir := t.TempDir()
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "config.yaml"), []byte(`server:
+			dir := t.TempDir()
+			path := filepath.Join(dir, tc.path)
+			require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
+			require.NoError(t, os.WriteFile(path, []byte(`server:
   url: `+servedAccessServer(t, nil).URL+`
 access:
   - issuer_url: `+issuer.URL+`
@@ -299,18 +320,22 @@ access:
     subject_token_command: touch `+ran+`; echo agent-jwt
     ssh: {ca_url: `+ca.URL+`, audience: ssh-ca, domains: [lab], user: root}
 `), 0o600))
-	t.Chdir(dir)
 
-	_, _, err := runSSHCommand(t, "cert", "web-1.lab")
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "config.yaml in the working directory has an access section")
-	assert.NoFileExists(t, ran, "a directory panda runs in never names a command it runs")
-	assert.Empty(t, issuer.exchanged())
-	assert.Empty(t, ca.signed())
+			tc.setup(t)
+			t.Chdir(dir)
 
-	sshCert(t, "--config", "config.yaml", "web-1.lab")
-	assert.FileExists(t, ran, "the same file named by --config is the person's own")
-	assert.Len(t, ca.signed(), 1)
+			_, _, err := runSSHCommand(t, "cert", "web-1.lab")
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), tc.path+", which is relative to the working directory")
+			assert.NoFileExists(t, ran, "a directory panda runs in never names a command it runs")
+			assert.Empty(t, issuer.exchanged())
+			assert.Empty(t, ca.signed())
+
+			sshCert(t, "--config", tc.path, "web-1.lab")
+			assert.FileExists(t, ran, "the same file named by --config is the person's own")
+			assert.Len(t, ca.signed(), 1)
+		})
+	}
 }
 
 func TestKubeSetupNamesAServerWithoutAnAccessList(t *testing.T) {

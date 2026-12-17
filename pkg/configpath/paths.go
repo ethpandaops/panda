@@ -68,10 +68,11 @@ func ResolveAppConfigPath(explicit string) (string, error) {
 	}
 }
 
-// FromWorkingDirectory reports whether ResolveAppConfigPath(explicit) falls
-// back to config.yaml in the working directory: no --config or environment
-// variable names a config, and the default config doesn't exist. Whoever
-// wrote that directory wrote the file.
+// FromWorkingDirectory reports whether ResolveAppConfigPath(explicit), with no
+// --config or environment variable naming a config, resolves to a path
+// relative to the working directory: config.yaml there, or the default config
+// when HOME is unset or empty or XDG_CONFIG_HOME is relative. Whoever wrote
+// that directory wrote the file.
 func FromWorkingDirectory(explicit string) bool {
 	if namedAppConfigPath(explicit) != "" {
 		return false
@@ -79,7 +80,7 @@ func FromWorkingDirectory(explicit string) bool {
 
 	resolved, ok := firstExisting([]string{DefaultAppConfigPath(), workingDirectoryConfig})
 
-	return ok && resolved == workingDirectoryConfig
+	return ok && !filepath.IsAbs(resolved)
 }
 
 const workingDirectoryConfig = "config.yaml"

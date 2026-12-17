@@ -85,7 +85,7 @@ The panda server joins every configured proxy's list at `GET /api/v1/infrastruct
 
 ### Your config overrides and extends it
 
-Put an `access` section in `config.user.yaml` next to your panda config, so it survives `panda init --force`. panda reads it only from a config that `--config` or `$PANDA_CONFIG` names or from `~/.config/panda/`, and refuses one in a `config.yaml` it found in the working directory, since whoever wrote that directory could name a command for panda to run. panda merges it into the served list:
+Put an `access` section in `config.user.yaml` next to your panda config, so it survives `panda init --force`. panda reads it only from a config that `--config` or `$PANDA_CONFIG` names or from `~/.config/panda/`, and refuses one in a config whose path is relative to the working directory, such as `./config.yaml`, or the default config when `HOME` is unset or `XDG_CONFIG_HOME` is relative, since whoever wrote that directory could name a command for panda to run. panda merges it into the served list:
 
 - Entries match on `issuer_url`, ignoring a trailing slash, and `client_id`.
 - A matching local entry's non-empty fields replace the served entry's. Its `scopes` replace the served scopes, and its `ssh` block replaces the served one.
