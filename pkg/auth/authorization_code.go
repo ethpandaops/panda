@@ -12,11 +12,9 @@ import (
 	"github.com/ethpandaops/panda/pkg/auth/github"
 )
 
-// handleAuthorize starts the OAuth flow.
 func (s *authorizationServer) handleAuthorize(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 
-	// Validate required parameters.
 	clientID := q.Get("client_id")
 	redirectURI := q.Get("redirect_uri")
 	codeChallenge := q.Get("code_challenge")
@@ -49,20 +47,17 @@ func (s *authorizationServer) handleAuthorize(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	// Validate redirect URI.
 	if !github.ValidateRedirectURI(redirectURI) {
 		s.writeError(w, http.StatusBadRequest, "invalid_request", "invalid redirect_uri")
 		return
 	}
 
-	// Generate state for GitHub.
 	githubState, err := s.generateState()
 	if err != nil {
 		s.writeError(w, http.StatusInternalServerError, "server_error", "failed to generate state")
 		return
 	}
 
-	// Store pending authorization.
 	s.pendingMu.Lock()
 	s.pending[githubState] = &pendingAuth{
 		ClientID:      clientID,
@@ -74,7 +69,6 @@ func (s *authorizationServer) handleAuthorize(w http.ResponseWriter, r *http.Req
 	}
 	s.pendingMu.Unlock()
 
-	// Redirect to GitHub.
 	baseURL := s.issuerURL
 	callbackURL := baseURL + "/auth/callback"
 	githubURL := s.github.GetAuthorizationURL(callbackURL, githubState, "read:user read:org")
@@ -83,9 +77,7 @@ func (s *authorizationServer) handleAuthorize(w http.ResponseWriter, r *http.Req
 	http.Redirect(w, r, githubURL, http.StatusFound)
 }
 
-// handleCallback handles the GitHub OAuth callback.
-// Supports both PKCE flow (redirect to client) and device flow (mark device as approved).
-func (s *authorizationServer) handleCallback(w http.ResponseWriter, r *http.Request) { //nolint:funlen,cyclop // auth callback with two flow branches
+func (s *authorizationServer) handleCallback(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	q := r.URL.Query()
 
@@ -102,7 +94,6 @@ func (s *authorizationServer) handleCallback(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	// Get pending authorization.
 	s.pendingMu.Lock()
 	pending, ok := s.pending[state]
 	if ok {
@@ -115,7 +106,6 @@ func (s *authorizationServer) handleCallback(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	// Exchange code for GitHub token.
 	baseURL := s.issuerURL
 	callbackURL := baseURL + "/auth/callback"
 	githubToken, err := s.github.ExchangeCode(ctx, code, callbackURL)
@@ -125,7 +115,6 @@ func (s *authorizationServer) handleCallback(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	// Get GitHub user.
 	githubUser, err := s.github.GetUser(ctx, githubToken.AccessToken)
 	if err != nil {
 		s.log.WithError(err).Error("Failed to get GitHub user")
@@ -133,7 +122,6 @@ func (s *authorizationServer) handleCallback(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	// Validate org membership.
 	if len(s.allowedOrgs) > 0 && !githubUser.IsMemberOf(s.allowedOrgs) {
 		s.log.WithFields(logrus.Fields{
 			"login":        githubUser.Login,
@@ -145,7 +133,6 @@ func (s *authorizationServer) handleCallback(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	// Device flow: mark device auth as approved instead of issuing an authorization code.
 	if pending.DeviceCode != "" {
 		s.devicesMu.Lock()
 		dev, ok := s.devices[pending.DeviceCode]
@@ -175,14 +162,12 @@ func (s *authorizationServer) handleCallback(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	// PKCE flow: generate authorization code and redirect back to client.
 	codeStr, err := s.generateState()
 	if err != nil {
 		s.writeHTMLError(w, http.StatusInternalServerError, "Error", "failed to generate code")
 		return
 	}
 
-	// Store authorization code.
 	s.codesMu.Lock()
 	s.codes[codeStr] = &issuedCode{
 		Code:          codeStr,
@@ -203,7 +188,6 @@ func (s *authorizationServer) handleCallback(w http.ResponseWriter, r *http.Requ
 		"client_id": pending.ClientID,
 	}).Info("Authorization successful")
 
-	// Redirect back to client with user info for the success page.
 	redirectParams := url.Values{"code": {codeStr}}
 	if pending.State != "" {
 		redirectParams.Set("state", pending.State)
@@ -216,7 +200,6 @@ func (s *authorizationServer) handleCallback(w http.ResponseWriter, r *http.Requ
 		redirectParams.Set("orgs", strings.Join(githubUser.Organizations, ","))
 	}
 
-	// Resolve success page display customization from config rules.
 	if s.cfg.SuccessPage != nil {
 		display := s.cfg.SuccessPage.Resolve(githubUser.Login, githubUser.Organizations)
 		if display.Tagline != "" {
@@ -240,7 +223,6 @@ func (s *authorizationServer) handleCallback(w http.ResponseWriter, r *http.Requ
 	http.Redirect(w, r, redirectURL, http.StatusFound)
 }
 
-// handleToken exchanges an authorization code for a bearer token.
 func (s *authorizationServer) handleToken(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseForm(); err != nil {
 		s.writeError(w, http.StatusBadRequest, "invalid_request", "invalid form data")
@@ -273,10 +255,6 @@ func (s *authorizationServer) handleAuthorizationCodeGrant(w http.ResponseWriter
 		return
 	}
 
-	// Get and validate authorization code.
-	// All validation must complete before marking as used to prevent:
-	// 1. Replay attacks (can't reuse a code)
-	// 2. DoS attacks (attacker can't burn a stolen code with invalid params)
 	s.codesMu.Lock()
 	issued, ok := s.codes[code]
 
@@ -287,7 +265,6 @@ func (s *authorizationServer) handleAuthorizationCodeGrant(w http.ResponseWriter
 		return
 	}
 
-	// Check if already used or expired before marking as used.
 	if issued.Used {
 		s.codesMu.Unlock()
 		s.writeError(w, http.StatusBadRequest, "invalid_grant", "authorization code already used")
@@ -309,7 +286,6 @@ func (s *authorizationServer) handleAuthorizationCodeGrant(w http.ResponseWriter
 		return
 	}
 
-	// Verify PKCE before marking as used.
 	if !s.verifyPKCE(codeVerifier, issued.CodeChallenge) {
 		s.codesMu.Unlock()
 		s.writeError(w, http.StatusBadRequest, "invalid_grant", "invalid code_verifier")
@@ -317,7 +293,6 @@ func (s *authorizationServer) handleAuthorizationCodeGrant(w http.ResponseWriter
 		return
 	}
 
-	// Mark as used only after all checks pass.
 	issued.Used = true
 	s.codesMu.Unlock()
 

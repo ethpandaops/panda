@@ -4,7 +4,6 @@ on:
   pull_request:
     types: [labeled, synchronize]
 
-# A newer push supersedes any in-flight build for the same PR.
 concurrency:
   group: build-pr-${{ github.event.pull_request.number }}
   cancel-in-progress: true
@@ -43,7 +42,7 @@ jobs:
     needs: [meta, build]
     if: contains(github.event.pull_request.labels.*.name, 'build') && github.event.pull_request.head.repo.full_name == github.repository
     permissions:
-      pull-requests: write   # post/update the image-tags comment
+      pull-requests: write
     runs-on:
       - self-hosted-ghr
       - size-m-x64

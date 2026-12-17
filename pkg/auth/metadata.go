@@ -5,7 +5,6 @@ import (
 	"net/http"
 )
 
-// handleResourceMetadata returns RFC 9728 protected resource metadata.
 func (s *authorizationServer) handleResourceMetadata(w http.ResponseWriter, r *http.Request) {
 	baseURL := s.issuerURL
 
@@ -21,7 +20,6 @@ func (s *authorizationServer) handleResourceMetadata(w http.ResponseWriter, r *h
 	_ = json.NewEncoder(w).Encode(metadata)
 }
 
-// handleServerMetadata returns RFC 8414 authorization server metadata.
 func (s *authorizationServer) handleServerMetadata(w http.ResponseWriter, r *http.Request) {
 	baseURL := s.issuerURL
 

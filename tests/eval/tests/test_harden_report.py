@@ -39,11 +39,10 @@ def test_worst_records_ranks_wrong_then_wasteful():
 
 
 def test_summary_is_lean_no_raw_output():
-    # the summary shows the step SHAPE + answer, but NOT the raw tool output (that's on disk)
     rec = _record(
         "q1", correct=False, score=0.0,
         tools=[ToolCall("bash", 'panda clickhouse query ds "SELECT 1"', "Code: 60. Table missing", True)],
     )
     text = summarize_record(rec)
     assert "q1" in text
-    assert "Code: 60. Table missing" not in text  # raw output stays out of the summary
+    assert "Code: 60. Table missing" not in text

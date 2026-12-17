@@ -1,9 +1,3 @@
-// Package faucet mines a PoWFaucet agent-REST challenge and claims the reward
-// for a target address, with no browser, WebSocket, or captcha.
-//
-// It requires the faucet's PoW to be Argon2id (type 2) at version 19 — the
-// standard variant implemented by golang.org/x/crypto/argon2 — so mining runs
-// natively with no cgo and no external dependency.
 package faucet
 
 import (
@@ -24,20 +18,13 @@ import (
 	"golang.org/x/crypto/argon2"
 )
 
-// userAgent is set on every request: the faucet ingress rejects some default
-// client user-agents with 403, so we always send an explicit one.
 const userAgent = "panda-faucet/1"
 
-// pollInterval and pollAttempts bound the wait for the faucet to report the
-// claim submitted. This is the faucet's own claimStatus, not chain state.
 const (
 	pollInterval = 3 * time.Second
 	pollAttempts = 40
 )
 
-// Result is the outcome of a successful claim. Confirmed and BlockNumber are
-// filled in by the caller once the claim transaction has an on-chain receipt;
-// the faucet flow itself only learns that the faucet broadcast it.
 type Result struct {
 	Session     string `json:"session"`
 	Target      string `json:"target"`
@@ -47,8 +34,6 @@ type Result struct {
 	BlockNumber uint64 `json:"block_number,omitempty"`
 }
 
-// HTTPError preserves an upstream status so callers can distinguish faucet
-// throttling from transport failures.
 type HTTPError struct {
 	Status int
 	Body   string
@@ -58,45 +43,28 @@ func (e *HTTPError) Error() string {
 	return fmt.Sprintf("faucet returned %d: %s", e.Status, e.Body)
 }
 
-// Transport issues one faucet HTTP request and returns the response body and
-// status code. It lets the mining flow run either against a faucet URL directly
-// (tests, CLI) or through the panda proxy — the only authenticated network path
-// in production, so the faucet needs no public surface.
 type Transport interface {
 	Do(ctx context.Context, method, path string, body []byte) (respBody []byte, status int, err error)
 }
 
-// Client drives the PoWFaucet agent-REST flow over a Transport.
 type Client struct {
 	t Transport
 }
 
-// NewWithTransport returns a Client that issues requests through t (e.g. the
-// proxy-routed transport used by the evm.faucet server operation).
 func NewWithTransport(t Transport) *Client { return &Client{t: t} }
 
-// New returns a Client that talks directly to a faucet base URL, e.g.
-// https://faucet-agents.<network>.ethpandaops.io. Used by tests and direct use.
 func New(baseURL string, httpClient *http.Client) *Client {
 	return NewWithTransport(newHTTPTransport(baseURL, httpClient))
 }
 
-// Claim requests the faucet's minimum drop for address.
-//
-// The faucet flips claimStatus to "confirmed" once it has broadcast the
-// transaction, which can precede inclusion — so Result.Confirmed is left false
-// here. Callers with chain access should wait for the receipt themselves.
 func (c *Client) Claim(ctx context.Context, address string) (*Result, error) {
 	return c.ClaimAmount(ctx, address, nil)
 }
 
-// ClaimAmount mines enough shares for amountWei and asks the faucet to pay
-// exactly that amount. A nil amount requests the faucet's minimum drop.
 func (c *Client) ClaimAmount(ctx context.Context, address string, amountWei *big.Int) (result *Result, err error) {
 	return c.ClaimAmountWithProgress(ctx, address, amountWei, nil)
 }
 
-// Progress exposes the session and submission boundary without treating broadcast as inclusion.
 type Progress struct {
 	Session   string
 	Submitted bool
@@ -104,7 +72,6 @@ type Progress struct {
 	Result    *Result
 }
 
-// ClaimAmountWithProgress is ClaimAmount with progress notifications for server jobs.
 func (c *Client) ClaimAmountWithProgress(ctx context.Context, address string, amountWei *big.Int, progress func(Progress)) (result *Result, err error) {
 	session, err := c.startSession(ctx, address)
 	if err != nil {
@@ -119,8 +86,6 @@ func (c *Client) ClaimAmountWithProgress(ctx context.Context, address string, am
 			return
 		}
 		if !claimSubmitted {
-			// Release the wallet's one active session even when the caller times out.
-			// The original context may already be canceled, so use a short new one.
 			cleanupCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 			defer cancel()
 			_ = c.post(cleanupCtx, "/api/powCloseSession?session="+session, nil, nil)
@@ -164,7 +129,6 @@ func (c *Client) ClaimAmountWithProgress(ctx context.Context, address string, am
 		FailedCode   string `json:"failedCode"`
 		FailedReason string `json:"failedReason"`
 	}
-	// A lost reply cannot prove that submission failed. Keep the session for recovery.
 	claimSubmitted = true
 	if progress != nil {
 		progress(Progress{Session: session, Submitted: true})
@@ -188,7 +152,6 @@ func (c *Client) ClaimAmountWithProgress(ctx context.Context, address string, am
 	return result, err
 }
 
-// startSession opens a PoW session for the target address and returns its id.
 func (c *Client) startSession(ctx context.Context, address string) (string, error) {
 	var resp struct {
 		Session      string `json:"session"`
@@ -212,7 +175,6 @@ func (c *Client) startSession(ctx context.Context, address string) (string, erro
 	return resp.Session, nil
 }
 
-// claimLimits reads the minimum and maximum payout amounts in wei.
 func (c *Client) claimLimits(ctx context.Context, session string) (*big.Int, *big.Int, error) {
 	var resp struct {
 		MinClaim json.Number `json:"minClaim"`
@@ -225,7 +187,6 @@ func (c *Client) claimLimits(ctx context.Context, session string) (*big.Int, *bi
 
 	minClaim, ok := new(big.Int).SetString(resp.MinClaim.String(), 10)
 	if !ok || minClaim.Sign() <= 0 {
-		// Fall back to 1 ETH if the faucet does not advertise a minimum.
 		minClaim, _ = new(big.Int).SetString("1000000000000000000", 10)
 	}
 
@@ -236,7 +197,6 @@ func (c *Client) claimLimits(ctx context.Context, session string) (*big.Int, *bi
 	return minClaim, maxClaim, nil
 }
 
-// powChallenge is a single mining assignment from the faucet.
 type powChallenge struct {
 	Algo   string `json:"algo"`
 	Params struct {
@@ -253,8 +213,6 @@ type powChallenge struct {
 	NonceCount uint64 `json:"nonceCount"`
 }
 
-// mine fetches challenges and submits valid shares until the session balance
-// reaches minClaim.
 func (c *Client) mine(ctx context.Context, session string, minClaim *big.Int) error {
 	balance := new(big.Int)
 
@@ -283,7 +241,7 @@ func (c *Client) mine(ctx context.Context, session string, minClaim *big.Int) er
 		}
 
 		if !found {
-			continue // no share in this range; the next challenge advances it
+			continue
 		}
 
 		var sub struct {
@@ -317,8 +275,6 @@ func (c *Client) mine(ctx context.Context, session string, minClaim *big.Int) er
 	return nil
 }
 
-// supported verifies the challenge is Argon2id at version 19, which is what
-// x/crypto/argon2.IDKey computes.
 func supported(ch powChallenge) error {
 	if ch.Algo != "argon2" || ch.Params.Type != 2 || ch.Params.Version != 19 {
 		return fmt.Errorf(
@@ -330,8 +286,6 @@ func supported(ch powChallenge) error {
 	return nil
 }
 
-// solve scans the challenge's nonce range for a hash that meets the difficulty
-// target. ctx cancellation is checked periodically so long scans abort.
 func solve(ctx context.Context, ch powChallenge, salt []byte) (uint64, bool, error) {
 	mask := difficultyMask(ch.Difficulty)
 	p := ch.Params
@@ -356,8 +310,6 @@ func solve(ctx context.Context, ch powChallenge, salt []byte) (uint64, bool, err
 	return 0, false, nil
 }
 
-// difficultyMask returns the hex prefix a hash must be <= to satisfy the
-// difficulty. It mirrors PoWValidatorWorker.getDifficultyMask exactly.
 func difficultyMask(difficulty int) string {
 	byteCount := difficulty/8 + 1
 	bitCount := difficulty - (byteCount-1)*8
@@ -366,10 +318,8 @@ func difficultyMask(difficulty int) string {
 	return fmt.Sprintf("%0*x", byteCount*2, maxValue)
 }
 
-// ErrClaimRejected distinguishes an explicit rejection from an uncertain transport failure.
 var ErrClaimRejected = errors.New("faucet rejected claim")
 
-// PollClaim reads a session once. A nil result with no error means still pending.
 func (c *Client) PollClaim(ctx context.Context, session, address string) (*Result, error) {
 	var st struct {
 		Status       string `json:"status"`
@@ -390,7 +340,6 @@ func (c *Client) PollClaim(ctx context.Context, session, address string) (*Resul
 	return nil, nil
 }
 
-// awaitClaim polls until the faucet supplies a transaction hash or rejects it.
 func (c *Client) awaitClaim(ctx context.Context, session, address string) (*Result, error) {
 	for attempt := 0; attempt < pollAttempts; attempt++ {
 		result, err := c.PollClaim(ctx, session, address)
@@ -404,12 +353,10 @@ func (c *Client) awaitClaim(ctx context.Context, session, address string) (*Resu
 	return nil, fmt.Errorf("claim not confirmed after %d polls", pollAttempts)
 }
 
-// get performs a GET and decodes the JSON body into out (may be nil).
 func (c *Client) get(ctx context.Context, path string, out any) error {
 	return c.do(ctx, http.MethodGet, path, nil, out)
 }
 
-// post performs a POST with a JSON body and decodes the response into out.
 func (c *Client) post(ctx context.Context, path string, body, out any) error {
 	return c.do(ctx, http.MethodPost, path, body, out)
 }
@@ -466,7 +413,6 @@ func wait(ctx context.Context, delay time.Duration) error {
 	}
 }
 
-// httpTransport talks to a faucet base URL directly.
 type httpTransport struct {
 	baseURL string
 	http    *http.Client

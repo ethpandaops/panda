@@ -6,7 +6,6 @@ import (
 	"os"
 )
 
-// ReadCache reads and JSON-decodes a cache file into a value of type T.
 func ReadCache[T any](path string) (*T, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -21,7 +20,6 @@ func ReadCache[T any](path string) (*T, error) {
 	return &cache, nil
 }
 
-// WriteCache JSON-encodes a cache value and writes it to a file.
 func WriteCache[T any](path string, cache *T) error {
 	data, err := json.Marshal(cache)
 	if err != nil {

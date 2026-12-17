@@ -24,75 +24,44 @@ import (
 	"github.com/ethpandaops/panda/pkg/types"
 )
 
-// ServerConfig is the configuration for the proxy server.
-// This is the single configuration schema used for both local and K8s deployments.
 type ServerConfig struct {
-	// Server holds HTTP server configuration.
 	Server HTTPServerConfig `yaml:"server"`
 
-	// Auth holds authentication configuration.
 	Auth AuthConfig `yaml:"auth"`
 
-	// Authorization holds Cedar policies evaluated alongside allowed_orgs.
 	Authorization AuthorizationConfig `yaml:"authorization,omitempty"`
 
-	// ClickHouse holds ClickHouse cluster configurations.
 	ClickHouse []ClickHouseClusterConfig `yaml:"clickhouse,omitempty"`
 
-	// Prometheus holds Prometheus instance configurations.
 	Prometheus []PrometheusInstanceConfig `yaml:"prometheus,omitempty"`
 
-	// Loki is no longer supported. A config that still sets it starts with a
-	// warning and the block is ignored.
 	Loki any `yaml:"loki,omitempty"`
 
-	// EthNode holds Ethereum node API access configuration.
 	EthNode *EthNodeInstanceConfig `yaml:"ethnode,omitempty"`
 
-	// Faucet holds the dedicated basic-auth credential for the per-network
-	// agent faucet ingress. Optional: when omitted the ethnode credential is
-	// used, keeping the faucet in the same access ring as the nodes. Set it to
-	// give the faucet its own credential so proxy access can be rotated or
-	// revoked independently of node access.
 	Faucet *FaucetInstanceConfig `yaml:"faucet,omitempty"`
 
-	// Benchmarkoor holds benchmarkoor API instance configurations.
 	Benchmarkoor []BenchmarkoorInstanceConfig `yaml:"benchmarkoor,omitempty"`
 
-	// DevnetServices configures the /devnet relay to devnet service APIs
-	// (spamoor, assertoor, upgradoor).
 	DevnetServices *DevnetServicesConfig `yaml:"devnet_services,omitempty"`
 
-	// RateLimiting holds rate limiting configuration.
 	RateLimiting RateLimitConfig `yaml:"rate_limiting"`
 
-	// Audit holds audit logging configuration.
 	Audit AuditConfig `yaml:"audit"`
 
-	// Metrics holds Prometheus metrics configuration.
 	Metrics MetricsConfig `yaml:"metrics"`
 
-	// Embedding holds optional embedding API configuration (v1 route: /embed).
 	Embedding *EmbeddingConfig `yaml:"embedding,omitempty"`
 
-	// EmbeddingV2 holds optional configuration for the v2/v3 embedding routes.
-	// v3 is a protocol upgrade over the same fixed-dimensional embedding space.
 	EmbeddingV2 *EmbeddingConfig `yaml:"embedding_v2,omitempty"`
 
-	// GitHub holds optional GitHub API configuration for triggering workflows.
 	GitHub *GitHubAPIConfig `yaml:"github,omitempty"`
 
-	// Uploads holds optional R2 (S3-compatible) object-store config backing the
-	// /uploads route (`panda upload`).
 	Uploads *UploadsConfig `yaml:"uploads,omitempty"`
 
-	// Access is the list GET /infrastructure serves to signed-in clients for
-	// 'panda kube setup' and 'panda ssh': issuers, clients, clusters and SSH
-	// settings, and no credentials.
 	Access []AccessEntry `yaml:"access,omitempty"`
 }
 
-// AccessEntry is an access list entry and the groups it is served to.
 type AccessEntry struct {
 	access.Entry `yaml:",inline"`
 
@@ -106,8 +75,6 @@ type AccessEntry struct {
 
 type accessEntryFields AccessEntry
 
-// UnmarshalYAML decodes an entry strictly, so a misspelled key such as
-// "group" fails the config instead of serving the entry to every caller.
 func (e *AccessEntry) UnmarshalYAML(node *yaml.Node) error {
 	data, err := yaml.Marshal(node)
 	if err != nil {
@@ -130,7 +97,6 @@ func (e *AccessEntry) UnmarshalYAML(node *yaml.Node) error {
 	return nil
 }
 
-// UploadsConfig configures the R2 bucket that backs the /uploads route.
 type UploadsConfig struct {
 	Bucket          string `yaml:"bucket"`
 	KeyPrefix       string `yaml:"key_prefix,omitempty"`
@@ -140,9 +106,6 @@ type UploadsConfig struct {
 	SecretAccessKey string `yaml:"secret_access_key"`
 	MaxObjectBytes  int64  `yaml:"max_object_bytes,omitempty"`
 
-	// Team enables `panda upload --team`: objects published under a separate
-	// key prefix, served from an Access-protected domain instead of the public
-	// one. Both fields must be set together; omit them to disable.
 	TeamKeyPrefix string `yaml:"team_key_prefix,omitempty"`
 	TeamBaseURL   string `yaml:"team_base_url,omitempty"`
 
@@ -151,13 +114,9 @@ type UploadsConfig struct {
 	// (see UploadsConfig.RenderHTML in pkg/proxy/handlers).
 	RenderHTML bool `yaml:"render_html,omitempty"`
 
-	// AllowedOrgs lists the groups allowed to use /uploads. Empty denies every
-	// authenticated user; "*" allows all of them.
 	AllowedOrgs []string `yaml:"allowed_orgs,omitempty"`
 }
 
-// ToUploadsHandlerConfig maps the uploads block to its handler config, or nil
-// when uploads are not configured.
 func (c *ServerConfig) ToUploadsHandlerConfig() *handlers.UploadsConfig {
 	if c.Uploads == nil {
 		return nil
@@ -177,7 +136,6 @@ func (c *ServerConfig) ToUploadsHandlerConfig() *handlers.UploadsConfig {
 	}
 }
 
-// normalizeKeyPrefix ensures a non-empty prefix ends with exactly one slash.
 func normalizeKeyPrefix(p string) string {
 	if p = strings.TrimSpace(p); p == "" {
 		return ""
@@ -186,34 +144,20 @@ func normalizeKeyPrefix(p string) string {
 	return strings.TrimRight(p, "/") + "/"
 }
 
-// AuthorizationConfig holds the Cedar policies the proxy evaluates on every
-// request, together with the permits compiled from allowed_orgs. Policies are
-// validated against PolicySchema at startup.
 type AuthorizationConfig struct {
 	Policies string `yaml:"policies,omitempty"`
 }
 
-// GitHubAPIConfig holds GitHub API configuration for the proxy. Set either
-// Token or App; when both are set, Token is used.
 type GitHubAPIConfig struct {
-	// Token is a GitHub personal access token or app token with actions:write permission.
 	Token string `yaml:"token"`
 
-	// App authenticates as a GitHub App installation instead of with Token.
 	App *GitHubAppAuthConfig `yaml:"app,omitempty"`
 
-	// AllowedOrgs lists the groups allowed to use /github (builds and
-	// workflow triggers). Empty denies every authenticated user; "*" allows
-	// all of them.
 	AllowedOrgs []string `yaml:"allowed_orgs,omitempty"`
 
-	// Workflows are the only workflows /workflows can dispatch. Who may
-	// dispatch or read each one is decided by authorization.policies on
-	// Workflow::"<id>".
 	Workflows []GitHubWorkflowConfig `yaml:"workflows,omitempty"`
 }
 
-// GitHubWorkflowConfig is one dispatchable workflow.
 type GitHubWorkflowConfig struct {
 	ID          string                               `yaml:"id"`
 	Description string                               `yaml:"description,omitempty"`
@@ -227,20 +171,16 @@ type GitHubWorkflowConfig struct {
 // exactly one of Value, Enum, Pattern or Schema. Inputs that are not listed
 // cannot be passed and keep the workflow's default.
 type GitHubWorkflowInputConfig struct {
-	Description string `yaml:"description,omitempty"`
-	Required    bool   `yaml:"required,omitempty"`
-	// MaxLength caps the value in bytes (default 4096).
-	MaxLength int `yaml:"max_length,omitempty"`
-	// Value is always sent; callers may omit it or pass the same value.
-	Value *string `yaml:"value,omitempty"`
-	// Enum lists the allowed values.
-	Enum []string `yaml:"enum,omitempty"`
+	Description string   `yaml:"description,omitempty"`
+	Required    bool     `yaml:"required,omitempty"`
+	MaxLength   int      `yaml:"max_length,omitempty"`
+	Value       *string  `yaml:"value,omitempty"`
+	Enum        []string `yaml:"enum,omitempty"`
 	// Pattern is a regular expression the whole value must match.
 	Pattern string `yaml:"pattern,omitempty"`
 	// Schema is a JSON Schema the value must satisfy once parsed as Format.
 	Schema map[string]any `yaml:"schema,omitempty"`
-	// Format is "json" (default) or "yaml", and only applies with Schema.
-	Format string `yaml:"format,omitempty"`
+	Format string         `yaml:"format,omitempty"`
 }
 
 var (
@@ -250,7 +190,6 @@ var (
 	workflowSelectorPattern   = regexp.MustCompile(`\{([a-z_][a-z0-9_]*)\}`)
 )
 
-// ToWorkflows validates the workflows and converts them for the handler.
 func (c *GitHubAPIConfig) ToWorkflows() ([]handlers.Workflow, error) {
 	if c == nil {
 		return nil, nil
@@ -401,20 +340,15 @@ func (c GitHubWorkflowInputConfig) toWorkflowInput() (handlers.WorkflowInput, er
 // "Actions: read and write" repository permission and must be installed on the
 // repository the proxy dispatches workflows to.
 type GitHubAppAuthConfig struct {
-	// AppID is the GitHub App's numeric ID.
 	AppID string `yaml:"app_id"`
 
-	// InstallationID is the numeric ID of the App's installation on the org.
 	InstallationID string `yaml:"installation_id"`
 
-	// PrivateKey is the App's private key, either PEM or base64-encoded PEM.
 	PrivateKey string `yaml:"private_key,omitempty"`
 
-	// PrivateKeyFile is a path to a PEM file holding the App's private key.
 	PrivateKeyFile string `yaml:"private_key_file,omitempty"`
 }
 
-// IsSet reports whether any App setting is present.
 func (c *GitHubAppAuthConfig) IsSet() bool {
 	return c != nil && (strings.TrimSpace(c.AppID) != "" ||
 		strings.TrimSpace(c.InstallationID) != "" ||
@@ -422,8 +356,6 @@ func (c *GitHubAppAuthConfig) IsSet() bool {
 		strings.TrimSpace(c.PrivateKeyFile) != "")
 }
 
-// ToHandlerConfig parses the App settings into the handler config, loading and
-// parsing the private key.
 func (c *GitHubAppAuthConfig) ToHandlerConfig() (*handlers.GitHubAppConfig, error) {
 	appID, err := strconv.ParseInt(strings.TrimSpace(c.AppID), 10, 64)
 	if err != nil || appID <= 0 {
@@ -473,55 +405,35 @@ func (c *GitHubAppAuthConfig) ToHandlerConfig() (*handlers.GitHubAppConfig, erro
 	}, nil
 }
 
-// HTTPServerConfig holds HTTP server configuration.
 type HTTPServerConfig struct {
-	// ListenAddr is the address to listen on (default: ":18081").
 	ListenAddr string `yaml:"listen_addr,omitempty"`
 
-	// ReadTimeout is the maximum duration for reading the entire request.
 	ReadTimeout time.Duration `yaml:"read_timeout,omitempty"`
 
-	// WriteTimeout is the maximum duration before timing out writes of the response.
 	WriteTimeout time.Duration `yaml:"write_timeout,omitempty"`
 
-	// IdleTimeout is the maximum amount of time to wait for the next request.
 	IdleTimeout time.Duration `yaml:"idle_timeout,omitempty"`
 }
 
-// AuthConfig holds authentication configuration for the proxy.
 type AuthConfig struct {
-	// Mode is the authentication mode.
 	Mode AuthMode `yaml:"mode"`
 
-	// IssuerURL is the proxy's own issuer URL (mode 'oauth'), advertised to
-	// clients for login discovery.
 	IssuerURL string `yaml:"issuer_url,omitempty"`
 
-	// ClientID is the client identifier advertised to clients (mode 'oauth').
 	ClientID string `yaml:"client_id,omitempty"`
 
-	// Issuers are the trusted external OIDC issuers (mode 'oidc'). A bearer token
-	// is accepted if it verifies against ANY of them, letting the proxy trust
-	// e.g. humans on one IdP and CI service accounts on another. The first issuer
-	// is advertised to clients for interactive login.
 	Issuers []OIDCIssuerConfig `yaml:"issuers,omitempty"`
 
-	// GitHub configures the GitHub OAuth app used for user authentication.
 	GitHub *auth.GitHubConfig `yaml:"github,omitempty"`
 
-	// AllowedOrgs restricts access to members of these GitHub orgs.
 	AllowedOrgs []string `yaml:"allowed_orgs,omitempty"`
 
-	// Tokens configures proxy-issued bearer tokens.
 	Tokens auth.TokensConfig `yaml:"tokens"`
 
-	// AccessTokenTTL is the lifetime of proxy-issued access tokens.
 	AccessTokenTTL time.Duration `yaml:"access_token_ttl,omitempty"`
 
-	// RefreshTokenTTL is the lifetime of proxy-issued refresh tokens.
 	RefreshTokenTTL time.Duration `yaml:"refresh_token_ttl,omitempty"`
 
-	// SuccessPage customizes the OAuth callback success page shown in the browser.
 	SuccessPage *auth.SuccessPageConfig `yaml:"success_page,omitempty"`
 }
 
@@ -547,10 +459,6 @@ type DevnetServicesConfig struct {
 	Services     []BaseDatasourceConfig `yaml:"services"`
 }
 
-// DevnetIdentityConfig lets the relay act as the caller on devnets: it
-// exchanges the caller's token at the IdP (TokenURL, for ClientID) and uses
-// the result at the devnet authenticatoor's oidc.bearer endpoint. Without it
-// every request is relayed anonymously. See handlers.DevnetIdentityConfig.
 type DevnetIdentityConfig struct {
 	TokenURL               string   `yaml:"token_url"`
 	ClientID               string   `yaml:"client_id"`
@@ -558,25 +466,18 @@ type DevnetIdentityConfig struct {
 	AuthenticatoorProvider string   `yaml:"authenticatoor_provider,omitempty"`
 }
 
-// BaseDatasourceConfig holds fields common to all datasource configurations.
-// Embed this in every datasource config struct to get compile-time enforcement
-// of authorization support via the DatasourceConfig interface.
 type BaseDatasourceConfig struct {
 	Name        string   `yaml:"name"`
 	Description string   `yaml:"description,omitempty"`
 	AllowedOrgs []string `yaml:"allowed_orgs,omitempty"`
 }
 
-// DatasourceName returns the datasource name.
 func (b BaseDatasourceConfig) DatasourceName() string { return b.Name }
 
-// DatasourceDescription returns the datasource description.
 func (b BaseDatasourceConfig) DatasourceDescription() string { return b.Description }
 
-// DatasourceAllowedOrgs returns the list of GitHub orgs allowed to access this datasource.
 func (b BaseDatasourceConfig) DatasourceAllowedOrgs() []string { return b.AllowedOrgs }
 
-// Compile-time interface checks for datasource configs.
 var (
 	_ DatasourceConfig = ClickHouseClusterConfig{}
 	_ DatasourceConfig = PrometheusInstanceConfig{}
@@ -584,7 +485,6 @@ var (
 	_ DatasourceConfig = BenchmarkoorInstanceConfig{}
 )
 
-// ClickHouseClusterConfig holds ClickHouse cluster configuration.
 type ClickHouseClusterConfig struct {
 	BaseDatasourceConfig `yaml:",inline"`
 	Host                 string                           `yaml:"host"`
@@ -603,12 +503,6 @@ type ClickHouseClusterConfig struct {
 	Contains []DatasetBindingConfig `yaml:"contains,omitempty"`
 }
 
-// DatasetBindingConfig declares a dataset stored in a datasource. The dataset
-// name matches a knowledge pack in the release; Params are opaque placement
-// hints interpreted by that pack (e.g. database: default); Notes says what
-// distinguishes this copy from the dataset's other copies — universal query
-// knowledge belongs in the dataset pack, cluster-wide behavior in the
-// datasource description.
 type DatasetBindingConfig struct {
 	Dataset string            `yaml:"dataset"`
 	Params  map[string]string `yaml:"params,omitempty"`
@@ -636,11 +530,7 @@ func bindingsToInfo(bindings []DatasetBindingConfig) []types.DatasetBinding {
 	return out
 }
 
-// ClickHouseClusterVariantConfig holds one selectable ClickHouse backend.
 type ClickHouseClusterVariantConfig struct {
-	// Name identifies the variant in authorization policies as
-	// Datasource::"<kind>/<datasource>#<name>". Unnamed variants use their
-	// index, which changes when variants are reordered.
 	Name        string   `yaml:"name,omitempty"`
 	AllowedOrgs []string `yaml:"allowed_orgs,omitempty"`
 	Host        string   `yaml:"host"`
@@ -653,7 +543,6 @@ type ClickHouseClusterVariantConfig struct {
 	Timeout     int      `yaml:"timeout,omitempty"`
 }
 
-// PrometheusInstanceConfig holds Prometheus instance configuration.
 type PrometheusInstanceConfig struct {
 	BaseDatasourceConfig `yaml:",inline"`
 	URL                  string                            `yaml:"url"`
@@ -662,11 +551,7 @@ type PrometheusInstanceConfig struct {
 	Variants             []PrometheusInstanceVariantConfig `yaml:"variants,omitempty"`
 }
 
-// PrometheusInstanceVariantConfig holds one selectable Prometheus backend.
 type PrometheusInstanceVariantConfig struct {
-	// Name identifies the variant in authorization policies as
-	// Datasource::"<kind>/<datasource>#<name>". Unnamed variants use their
-	// index, which changes when variants are reordered.
 	Name        string   `yaml:"name,omitempty"`
 	AllowedOrgs []string `yaml:"allowed_orgs,omitempty"`
 	URL         string   `yaml:"url"`
@@ -674,8 +559,6 @@ type PrometheusInstanceVariantConfig struct {
 	Password    string   `yaml:"password,omitempty"`
 }
 
-// EthNodeInstanceConfig holds Ethereum node API access configuration.
-// A single credential pair is used for all beacon and execution node endpoints.
 type EthNodeInstanceConfig struct {
 	BaseDatasourceConfig `yaml:",inline"`
 	Username             string `yaml:"username"`
@@ -695,9 +578,6 @@ type FaucetInstanceConfig struct {
 	AllowedOrgs []string `yaml:"allowed_orgs,omitempty"`
 }
 
-// ToFaucetHandlerConfig returns the credential the faucet passthrough attaches
-// upstream: the dedicated faucet block when set, else the ethnode credential.
-// Nil disables the /faucet route.
 func (c *ServerConfig) ToFaucetHandlerConfig() *handlers.FaucetConfig {
 	if c.Faucet != nil && c.Faucet.Username != "" {
 		return &handlers.FaucetConfig{Username: c.Faucet.Username, Password: c.Faucet.Password}
@@ -710,92 +590,59 @@ func (c *ServerConfig) ToFaucetHandlerConfig() *handlers.FaucetConfig {
 	return nil
 }
 
-// BenchmarkoorInstanceConfig holds benchmarkoor API instance configuration.
-// Benchmarkoor is the execution-client benchmarking service; APIKey is a
-// read-only benchmarkoor API key (bmk_...) injected as a Bearer token.
 type BenchmarkoorInstanceConfig struct {
 	BaseDatasourceConfig `yaml:",inline"`
 	URL                  string `yaml:"url"`
 	APIKey               string `yaml:"api_key,omitempty"`
-	// UIURL is the public benchmarkoor web UI, used to build deep links to
-	// runs and suites. The UI host is not derivable from the API URL.
-	UIURL string `yaml:"ui_url,omitempty"`
+	UIURL                string `yaml:"ui_url,omitempty"`
 }
 
-// RateLimitConfig holds rate limiting configuration.
 type RateLimitConfig struct {
-	// Enabled controls whether rate limiting is active.
 	Enabled bool `yaml:"enabled"`
 
-	// RequestsPerMinute is the maximum requests per minute per user.
 	RequestsPerMinute int `yaml:"requests_per_minute,omitempty"`
 
-	// BurstSize is the maximum burst size.
 	BurstSize int `yaml:"burst_size,omitempty"`
 }
 
-// AuditConfig holds audit logging configuration.
 type AuditConfig struct {
-	// Enabled controls whether audit logging is active.
 	Enabled bool `yaml:"enabled"`
 	// LogRequestBody captures the upstream request payload (e.g. the ClickHouse
 	// SQL or other POST body) in the audit entry. The full body is always
 	// forwarded upstream; only the audited copy is truncated to MaxBodyBytes.
 	// Defaults to true when unset.
-	LogRequestBody *bool `yaml:"log_request_body"`
-	// LogResponseBody captures the upstream response payload in the audit entry.
-	// Response bodies can be large (full result sets), so this is off by default;
-	// the audited copy is truncated to MaxBodyBytes.
-	LogResponseBody bool `yaml:"log_response_body"`
-	// MaxBodyBytes caps how many bytes of each captured body are stored in the
-	// audit entry. Zero falls back to defaultMaxAuditBodyBytes.
-	MaxBodyBytes int `yaml:"max_body_bytes"`
+	LogRequestBody  *bool `yaml:"log_request_body"`
+	LogResponseBody bool  `yaml:"log_response_body"`
+	MaxBodyBytes    int   `yaml:"max_body_bytes"`
 }
 
-// EmbeddingConfig holds configuration for the remote embedding API.
 type EmbeddingConfig struct {
-	// APIKey is the API key for the embedding provider (e.g., OpenRouter).
 	APIKey string `yaml:"api_key"`
 
-	// Model is the embedding model name (default: "openai/text-embedding-3-small"
-	// for v1, "google/gemini-embedding-2" for v2/v3).
 	Model string `yaml:"model,omitempty"`
 
-	// APIURL is the base URL of the embedding API (default: "https://openrouter.ai/api/v1").
 	APIURL string `yaml:"api_url,omitempty"`
 
-	// Dimensions requests a fixed output dimensionality (Matryoshka) from the
-	// embedding API. Used by embedding_v2; ignored by the v1 embedding block.
 	Dimensions int `yaml:"dimensions,omitempty"`
 
-	// Cache holds embedding cache configuration.
 	Cache EmbeddingCacheConfig `yaml:"cache"`
 }
 
-// EmbeddingCacheConfig holds cache configuration for embeddings.
 type EmbeddingCacheConfig struct {
-	// Backend is the cache backend: "memory" (default) or "redis".
 	Backend string `yaml:"backend,omitempty"`
 
-	// RedisURL is the Redis connection URL (required when backend is "redis").
 	RedisURL string `yaml:"redis_url,omitempty"`
 }
 
-// MetricsConfig holds Prometheus metrics configuration for the proxy.
 type MetricsConfig struct {
-	// Enabled controls whether the Prometheus metrics server is active.
 	Enabled bool `yaml:"enabled"`
 
-	// ListenAddr is the address to serve the /metrics endpoint on.
 	ListenAddr string `yaml:"listen_addr,omitempty"`
 
-	// Port is the port to serve the /metrics endpoint on (default: 9090).
 	Port int `yaml:"port,omitempty"`
 }
 
-// ApplyDefaults sets default values for the server config.
 func (c *ServerConfig) ApplyDefaults() {
-	// Server defaults.
 	if c.Server.ListenAddr == "" {
 		c.Server.ListenAddr = ":18081"
 	}
@@ -812,8 +659,6 @@ func (c *ServerConfig) ApplyDefaults() {
 		c.Server.IdleTimeout = 60 * time.Second
 	}
 
-	// Auth defaults.
-	// Default to no auth for local development. Hosted deployments should explicitly set oauth mode.
 	if c.Auth.Mode == "" {
 		c.Auth.Mode = AuthModeNone
 	}
@@ -826,7 +671,6 @@ func (c *ServerConfig) ApplyDefaults() {
 		c.Auth.RefreshTokenTTL = 30 * 24 * time.Hour
 	}
 
-	// Rate limiting defaults.
 	if c.RateLimiting.RequestsPerMinute == 0 {
 		c.RateLimiting.RequestsPerMinute = 60
 	}
@@ -835,14 +679,11 @@ func (c *ServerConfig) ApplyDefaults() {
 		c.RateLimiting.BurstSize = 10
 	}
 
-	// Audit defaults. Request body logging is on by default; response body
-	// logging is opt-in (zero value false).
 	if c.Audit.LogRequestBody == nil {
 		enabled := true
 		c.Audit.LogRequestBody = &enabled
 	}
 
-	// Metrics defaults.
 	if c.Metrics.Port == 0 {
 		c.Metrics.Port = 9090
 	}
@@ -851,7 +692,6 @@ func (c *ServerConfig) ApplyDefaults() {
 		c.Metrics.ListenAddr = fmt.Sprintf("127.0.0.1:%d", c.Metrics.Port)
 	}
 
-	// Embedding defaults.
 	if c.Embedding != nil {
 		if c.Embedding.Model == "" {
 			c.Embedding.Model = "openai/text-embedding-3-small"
@@ -866,7 +706,6 @@ func (c *ServerConfig) ApplyDefaults() {
 		}
 	}
 
-	// Embedding v2/v3 defaults.
 	if c.EmbeddingV2 != nil {
 		if c.EmbeddingV2.Model == "" {
 			c.EmbeddingV2.Model = "google/gemini-embedding-2"
@@ -885,7 +724,6 @@ func (c *ServerConfig) ApplyDefaults() {
 		}
 	}
 
-	// ClickHouse defaults.
 	for i := range c.ClickHouse {
 		if len(c.ClickHouse[i].Variants) > 0 {
 			for j := range c.ClickHouse[i].Variants {
@@ -907,7 +745,6 @@ func (c *ServerConfig) ApplyDefaults() {
 	}
 }
 
-// Validate validates the server config.
 func (c *ServerConfig) Validate() error {
 	if c.Auth.Mode == AuthModeOAuth {
 		if c.Auth.GitHub == nil {
@@ -947,7 +784,6 @@ func (c *ServerConfig) Validate() error {
 		}
 	}
 
-	// Validate embedding config.
 	if c.Embedding != nil {
 		if c.Embedding.APIKey == "" {
 			return fmt.Errorf("embedding.api_key is required when embedding is configured")
@@ -958,14 +794,11 @@ func (c *ServerConfig) Validate() error {
 		}
 	}
 
-	// Validate embedding v2/v3 config.
 	if c.EmbeddingV2 != nil {
 		if c.EmbeddingV2.APIKey == "" {
 			return fmt.Errorf("embedding_v2.api_key is required when embedding_v2 is configured")
 		}
 
-		// Dimensions is embedding-space identity; a non-positive value would
-		// start cleanly, advertise a bad space, then fail every embed request.
 		if c.EmbeddingV2.Dimensions < 1 {
 			return fmt.Errorf("embedding_v2.dimensions must be positive, got %d", c.EmbeddingV2.Dimensions)
 		}
@@ -1008,7 +841,6 @@ func (c *ServerConfig) Validate() error {
 		}
 	}
 
-	// Validate at least one datasource is configured.
 	if len(c.ClickHouse) == 0 && len(c.Prometheus) == 0 && c.EthNode == nil && len(c.Benchmarkoor) == 0 &&
 		c.DevnetServices == nil {
 		return fmt.Errorf("at least one datasource (clickhouse, prometheus, ethnode, benchmarkoor, or devnet_services) must be configured")
@@ -1018,7 +850,6 @@ func (c *ServerConfig) Validate() error {
 		return err
 	}
 
-	// Validate ClickHouse configs.
 	for i, ch := range c.ClickHouse {
 		if ch.Name == "" {
 			return fmt.Errorf("clickhouse[%d].name is required", i)
@@ -1073,7 +904,6 @@ func (c *ServerConfig) Validate() error {
 		}
 	}
 
-	// Validate Prometheus configs.
 	for i, prom := range c.Prometheus {
 		if prom.Name == "" {
 			return fmt.Errorf("prometheus[%d].name is required", i)
@@ -1109,7 +939,6 @@ func (c *ServerConfig) Validate() error {
 		}
 	}
 
-	// Validate benchmarkoor configs.
 	for i, bench := range c.Benchmarkoor {
 		if bench.Name == "" {
 			return fmt.Errorf("benchmarkoor[%d].name is required", i)
@@ -1123,10 +952,8 @@ func (c *ServerConfig) Validate() error {
 	return nil
 }
 
-// devnetDomainSuffix matches a DNS zone such as "ethpandaops.io".
 var devnetDomainSuffix = regexp.MustCompile(`^[a-z0-9-]+(\.[a-z0-9-]+)+$`)
 
-// devnetProviderName matches an authenticatoor provider instance name.
 var devnetProviderName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,31}$`)
 
 func (d *DevnetServicesConfig) validate() error {
@@ -1184,8 +1011,6 @@ func (i *DevnetIdentityConfig) validate() error {
 	return nil
 }
 
-// ToDevnetHandlerConfig converts the devnet_services block to the handler
-// config, or nil when the relay is not configured.
 func (c *ServerConfig) ToDevnetHandlerConfig() *handlers.DevnetConfig {
 	if c.DevnetServices == nil {
 		return nil
@@ -1213,8 +1038,6 @@ func (c *ServerConfig) ToDevnetHandlerConfig() *handlers.DevnetConfig {
 	return cfg
 }
 
-// ToBenchmarkoorHandlerConfigs converts the benchmarkoor instance configs to
-// handler configs.
 func (c *ServerConfig) ToBenchmarkoorHandlerConfigs() []handlers.BenchmarkoorConfig {
 	if len(c.Benchmarkoor) == 0 {
 		return nil
@@ -1233,9 +1056,7 @@ func (c *ServerConfig) ToBenchmarkoorHandlerConfigs() []handlers.BenchmarkoorCon
 	return configs
 }
 
-// ToHandlerConfigs converts the server config to handler configs.
 func (c *ServerConfig) ToHandlerConfigs() ([]handlers.ClickHouseConfig, []handlers.PrometheusConfig, *handlers.EthNodeConfig) {
-	// Convert ClickHouse configs.
 	chConfigs := make([]handlers.ClickHouseConfig, 0, len(c.ClickHouse))
 	for _, ch := range c.ClickHouse {
 		if ch.Autodiscover {
@@ -1276,7 +1097,6 @@ func (c *ServerConfig) ToHandlerConfigs() ([]handlers.ClickHouseConfig, []handle
 		})
 	}
 
-	// Convert Prometheus configs.
 	promConfigs := make([]handlers.PrometheusConfig, 0, len(c.Prometheus))
 	for _, prom := range c.Prometheus {
 		if len(prom.Variants) > 0 {
@@ -1303,7 +1123,6 @@ func (c *ServerConfig) ToHandlerConfigs() ([]handlers.ClickHouseConfig, []handle
 		})
 	}
 
-	// Convert EthNode config.
 	var ethNodeConfig *handlers.EthNodeConfig
 	if c.EthNode != nil && c.EthNode.Username != "" {
 		ethNodeConfig = &handlers.EthNodeConfig{
@@ -1359,10 +1178,8 @@ func metadataValue(key, value string) map[string]string {
 	return map[string]string{key: value}
 }
 
-// envVarWithDefaultPattern matches ${VAR_NAME:-default} patterns.
 var envVarWithDefaultPattern = regexp.MustCompile(`\$\{([^}:]+)(?::-([^}]*))?\}`)
 
-// LoadServerConfig loads a proxy server config from a YAML file.
 func LoadServerConfig(path string) (*ServerConfig, error) {
 	resolvedPath, err := configpath.ResolveProxyConfigPath(path, "")
 	if err != nil {
@@ -1374,7 +1191,6 @@ func LoadServerConfig(path string) (*ServerConfig, error) {
 		return nil, fmt.Errorf("reading config file %s: %w", resolvedPath, err)
 	}
 
-	// Substitute environment variables.
 	substituted, err := substituteEnvVars(string(data))
 	if err != nil {
 		return nil, fmt.Errorf("substituting env vars: %w", err)
@@ -1394,14 +1210,10 @@ func LoadServerConfig(path string) (*ServerConfig, error) {
 	return &cfg, nil
 }
 
-// substituteEnvVars replaces ${VAR_NAME} and ${VAR_NAME:-default} patterns with environment variable values.
-// Lines that are comments (starting with #) are skipped.
-// Missing environment variables without defaults are replaced with empty strings (lenient mode).
 func substituteEnvVars(content string) (string, error) {
 	lines := strings.Split(content, "\n")
 
 	for i, line := range lines {
-		// Skip lines that are YAML comments.
 		trimmed := strings.TrimSpace(line)
 		if strings.HasPrefix(trimmed, "#") {
 			continue
@@ -1417,7 +1229,7 @@ func substituteEnvVars(content string) (string, error) {
 
 			value := os.Getenv(varName)
 			if value == "" {
-				return defaultVal // Use default or empty string
+				return defaultVal
 			}
 
 			return value

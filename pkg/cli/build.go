@@ -102,10 +102,7 @@ func runBuild(cmd *cobra.Command, args []string) error {
 		return printBuildTriggered(resp)
 	}
 
-	// --wait: block until completion.
 	if resp.RunID == 0 {
-		// Trigger succeeded but we couldn't find the run ID.
-		// Fall back to non-wait output.
 		fmt.Fprintf(os.Stderr, "Build triggered but run ID not available, cannot wait for completion\n")
 		return printBuildTriggered(resp)
 	}

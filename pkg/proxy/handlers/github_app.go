@@ -17,31 +17,18 @@ import (
 )
 
 const (
-	// githubAppJWTLifetime is how long the App JWT used for the token exchange
-	// stays valid. GitHub rejects JWTs that live longer than 10 minutes.
-	githubAppJWTLifetime = 9 * time.Minute
-	// githubAppJWTClockSkew backdates the JWT issue time to tolerate clock
-	// drift between this host and GitHub.
-	githubAppJWTClockSkew = time.Minute
-	// githubAppTokenRefreshMargin is how long before expiry a cached
-	// installation token is replaced. Installation tokens last one hour.
+	githubAppJWTLifetime        = 9 * time.Minute
+	githubAppJWTClockSkew       = time.Minute
 	githubAppTokenRefreshMargin = 5 * time.Minute
-	// githubAppTokenMintTimeout bounds one token exchange, which runs while
-	// other callers wait for the cache.
-	githubAppTokenMintTimeout = 10 * time.Second
+	githubAppTokenMintTimeout   = 10 * time.Second
 )
 
-// GitHubAppConfig holds the GitHub App credentials used to mint installation
-// access tokens.
 type GitHubAppConfig struct {
 	AppID          int64
 	InstallationID int64
 	PrivateKey     *rsa.PrivateKey
 }
 
-// githubAppTokenSource mints installation access tokens for a GitHub App and
-// caches them until shortly before they expire. Every token it mints is
-// limited to the configured repositories and permissions.
 type githubAppTokenSource struct {
 	log          logrus.FieldLogger
 	cfg          GitHubAppConfig
@@ -77,10 +64,6 @@ func newGitHubAppTokenSource(
 	}
 }
 
-// Token returns a cached installation token, minting a new one when none is
-// cached or the cached one expires within githubAppTokenRefreshMargin. If
-// minting fails while the cached token is still valid, the cached token is
-// returned.
 func (s *githubAppTokenSource) Token(ctx context.Context) (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -109,7 +92,6 @@ func (s *githubAppTokenSource) Token(ctx context.Context) (string, error) {
 	return token, nil
 }
 
-// appJWT returns a JWT that authenticates as the App itself.
 func (s *githubAppTokenSource) appJWT() (string, error) {
 	now := s.now()
 
@@ -127,7 +109,6 @@ func (s *githubAppTokenSource) appJWT() (string, error) {
 	return signed, nil
 }
 
-// mint exchanges an App JWT for a scoped installation access token.
 func (s *githubAppTokenSource) mint(ctx context.Context) (string, time.Time, error) {
 	appJWT, err := s.appJWT()
 	if err != nil {

@@ -68,8 +68,6 @@ func TestRunAuthStatusNotEnabled(t *testing.T) {
 }
 
 func TestRunAuthStatusServerUnreachable(t *testing.T) {
-	// Point at a closed port so the call fails — the CLI cannot operate without
-	// a running server and must surface an error rather than touch any file.
 	setClientConfig(t, "http://127.0.0.1:1")
 
 	err := runAuthStatus(testCommand(), nil)

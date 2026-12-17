@@ -48,25 +48,21 @@ type RunbookTagProvider interface {
 	Tags() []string
 }
 
-// EIPSearcher provides semantic search over EIPs.
 type EIPSearcher interface {
 	Search(query string, limit int) ([]resource.EIPSearchResult, error)
 }
 
-// EIPMetadataProvider provides filter metadata for EIP search.
 type EIPMetadataProvider interface {
 	Statuses() []string
 	Categories() []string
 	Types() []string
 }
 
-// SpecsSearcher provides semantic search over consensus specs.
 type SpecsSearcher interface {
 	SearchSpecs(query string, limit int) ([]resource.ConsensusSpecSearchResult, error)
 	SearchConstants(query string, limit int) []resource.ConstantSearchResult
 }
 
-// SpecsMetadataProvider provides filter metadata for consensus spec search.
 type SpecsMetadataProvider interface {
 	Forks() []string
 }
@@ -112,7 +108,6 @@ type SearchRunbooksResponse struct {
 	AvailableTags []string               `json:"available_tags"`
 }
 
-// SearchEIPResult represents a single EIP search result.
 type SearchEIPResult struct {
 	Number          int     `json:"number"`
 	Title           string  `json:"title"`
@@ -127,7 +122,6 @@ type SearchEIPResult struct {
 	SimilarityScore float64 `json:"similarity_score"`
 }
 
-// SearchSpecResult represents a single consensus spec search result.
 type SearchSpecResult struct {
 	Fork            string  `json:"fork"`
 	Topic           string  `json:"topic"`
@@ -137,7 +131,6 @@ type SearchSpecResult struct {
 	SimilarityScore float64 `json:"similarity_score"`
 }
 
-// SearchConstantResult represents a single spec constant search result.
 type SearchConstantResult struct {
 	Name            string  `json:"name"`
 	Value           string  `json:"value"`
@@ -145,7 +138,6 @@ type SearchConstantResult struct {
 	SimilarityScore float64 `json:"similarity_score"`
 }
 
-// SearchSpecsResponse is the response for consensus spec search.
 type SearchSpecsResponse struct {
 	Type           string                  `json:"type"`
 	Query          string                  `json:"query"`
@@ -156,7 +148,6 @@ type SearchSpecsResponse struct {
 	AvailableForks []string                `json:"available_forks"`
 }
 
-// SearchAllResponse is the response for searching across all types.
 type SearchAllResponse struct {
 	Type     string                  `json:"type"`
 	Query    string                  `json:"query"`
@@ -166,7 +157,6 @@ type SearchAllResponse struct {
 	Specs    *SearchSpecsResponse    `json:"specs,omitempty"`
 }
 
-// SearchEIPsResponse is the response for EIP search.
 type SearchEIPsResponse struct {
 	Type                string             `json:"type"`
 	Query               string             `json:"query"`
@@ -180,7 +170,6 @@ type SearchEIPsResponse struct {
 	AvailableTypes      []string           `json:"available_types"`
 }
 
-// Service provides search across examples, runbooks, EIPs, and consensus specs.
 type Service struct {
 	exampleIndex ExampleSearcher
 	moduleReg    *module.Registry
@@ -192,7 +181,6 @@ type Service struct {
 	specsReg     SpecsMetadataProvider
 }
 
-// New creates a new search service.
 func New(
 	exampleIndex ExampleSearcher,
 	moduleReg *module.Registry,
@@ -215,7 +203,6 @@ func New(
 	}
 }
 
-// NormalizeSearchType validates and normalizes a search type string.
 func NormalizeSearchType(searchType string) (string, error) {
 	switch strings.TrimSpace(strings.ToLower(searchType)) {
 	case SearchTypeExamples:
@@ -432,7 +419,6 @@ func (s *Service) SearchRunbooks(query, tagFilter string, limit int) (*SearchRun
 	}, nil
 }
 
-// SearchEIPs searches EIPs with optional status, category, and type filters.
 func (s *Service) SearchEIPs(
 	query, statusFilter, categoryFilter, typeFilter string,
 	limit int,
@@ -535,12 +521,6 @@ func (s *Service) SearchEIPs(
 	}, nil
 }
 
-// SearchSpecs searches consensus specs with optional fork filter.
-//
-// It returns two independently-ranked result sets in one response: Specs are
-// semantic matches gated by MinSpecsScore, while Constants are lexical
-// name matches (exact/prefix/substring) and are not score-gated. TotalMatches
-// is the combined count of both.
 func (s *Service) SearchSpecs(
 	query, forkFilter string,
 	limit int,
@@ -551,7 +531,7 @@ func (s *Service) SearchSpecs(
 
 	limit = clampSearchLimit(limit, MaxSpecsSearchLimit)
 
-	availableForks := s.specsReg.Forks() // Already sorted by Registry.Forks().
+	availableForks := s.specsReg.Forks()
 
 	if forkFilter != "" && !slices.Contains(availableForks, forkFilter) {
 		return nil, fmt.Errorf(
@@ -596,7 +576,6 @@ func (s *Service) SearchSpecs(
 		}
 	}
 
-	// Also search constants by name.
 	constantResults := s.specsIndex.SearchConstants(query, limit)
 	constants := make([]*SearchConstantResult, 0, len(constantResults))
 
@@ -626,7 +605,6 @@ func (s *Service) SearchSpecs(
 	}, nil
 }
 
-// SearchAll searches across all available indices and merges results.
 func (s *Service) SearchAll(query string, limit int) (*SearchAllResponse, error) {
 	resp := &SearchAllResponse{
 		Type:  "all",

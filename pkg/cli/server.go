@@ -122,20 +122,16 @@ func runServerRestart(cmd *cobra.Command, _ []string) error {
 }
 
 func runServerStatus(cmd *cobra.Command, _ []string) error {
-	// Show container status.
 	if err := runDockerCompose(resolveComposeFile(), "ps"); err != nil {
 		return err
 	}
 
 	fmt.Println()
 
-	// Show server health.
 	printHealthStatus(commandContext(cmd))
 
-	// Show auth status.
 	printAuthStatus()
 
-	// Show proxy URL from config.
 	printProxyURL()
 
 	return nil
@@ -205,11 +201,6 @@ func checkServerHealth(ctx context.Context) error {
 	return nil
 }
 
-// checkServerReady probes the server's /ready endpoint, which reports 200 only
-// once the proxy layer has completed initial datasource discovery (or is
-// blocked on user auth). /health returns 200 as soon as the HTTP listener is
-// up, so readiness — not liveness — is what 'panda init' and 'panda server
-// start' should wait on before claiming the server is usable.
 func checkServerReady(ctx context.Context) error {
 	if ctx == nil {
 		ctx = context.Background()
@@ -335,8 +326,6 @@ func runServerUpdate(cmd *cobra.Command, _ []string) error {
 	return upgradeServer(commandContext(cmd))
 }
 
-// resolveComposeFile returns the docker-compose file path from
-// the --compose-file flag or the default config directory.
 func resolveComposeFile() string {
 	if composeFile != "" {
 		return composeFile
@@ -348,11 +337,6 @@ func resolveComposeFile() string {
 	)
 }
 
-// composeOverrideFile returns the path to a user-managed
-// docker-compose.override.yaml next to the given compose file, or "" if
-// none exists. The override file is never written by panda, so it is the
-// place for host-specific customizations (e.g. dns) that must survive the
-// compose file regeneration done by 'panda server update'.
 func composeOverrideFile(compose string) string {
 	override := filepath.Join(filepath.Dir(compose), "docker-compose.override.yaml")
 
@@ -363,8 +347,6 @@ func composeOverrideFile(compose string) string {
 	return override
 }
 
-// runDockerCompose executes a docker compose command with the given
-// compose file and arguments, connecting stdout/stderr for live output.
 func runDockerCompose(compose string, args ...string) error {
 	return runDockerComposeContext(context.Background(), compose, args...)
 }
@@ -402,8 +384,6 @@ func runDockerComposeContext(ctx context.Context, compose string, args ...string
 	return nil
 }
 
-// printHealthStatus checks the server's /health endpoint and prints
-// the result.
 func printHealthStatus(ctx context.Context) {
 	err := checkServerHealth(ctx)
 	if err == nil {
@@ -426,8 +406,6 @@ func printHealthStatus(ctx context.Context) {
 	fmt.Println("Health: Unreachable")
 }
 
-// printAuthStatus queries the running server for its credential state. The
-// server owns the credentials, so when it is unreachable the status is unknown.
 func printAuthStatus() {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
@@ -450,7 +428,6 @@ func printAuthStatus() {
 	}
 }
 
-// printProxyURL loads the config and prints the configured proxy URL.
 func printProxyURL() {
 	cfg, err := config.LoadClient(cfgFile)
 	if err != nil {

@@ -1,4 +1,3 @@
-// Package handlers provides reverse proxy handlers for each datasource type.
 package handlers
 
 import (
@@ -12,26 +11,19 @@ import (
 	"github.com/sirupsen/logrus"
 )
 
-// DatasourceHeader is the HTTP header used to specify which datasource to route to.
 const DatasourceHeader = "X-Datasource"
 
 type datasourceRouteContextKey struct{}
 
-// WithDatasourceRoute stores the selected backend route for the current request.
 func WithDatasourceRoute(ctx context.Context, routeName string) context.Context {
 	return context.WithValue(ctx, datasourceRouteContextKey{}, routeName)
 }
 
-// datasourceProxy is a single resolved upstream behind a reverse proxy.
-// timeout, when positive, bounds each proxied request.
 type datasourceProxy struct {
 	proxy   *httputil.ReverseProxy
 	timeout time.Duration
 }
 
-// datasourceHandler is a generic reverse-proxy handler keyed by the X-Datasource
-// header. The concrete ClickHouse/Prometheus handlers build their per-type
-// upstreams and delegate request routing here.
 type datasourceHandler struct {
 	log         logrus.FieldLogger
 	kind        string
@@ -58,8 +50,6 @@ func (e *readEndpoints) allows(method, path string) bool {
 	return method == http.MethodGet || (post && method == http.MethodPost)
 }
 
-// newDatasourceHandler creates a generic datasource handler. kind labels logs and
-// the handler component; pathPrefix is the mount prefix stripped from each request.
 func newDatasourceHandler(log logrus.FieldLogger, kind, pathPrefix string) *datasourceHandler {
 	return &datasourceHandler{
 		log:         log.WithField("handler", kind),
@@ -69,7 +59,6 @@ func newDatasourceHandler(log logrus.FieldLogger, kind, pathPrefix string) *data
 	}
 }
 
-// ServeHTTP routes a request to the upstream named by the X-Datasource header.
 func (h *datasourceHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	datasourceName := r.Header.Get(DatasourceHeader)
 	if datasourceName == "" {
@@ -120,7 +109,6 @@ func (h *datasourceHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	datasource.proxy.ServeHTTP(w, r)
 }
 
-// proxyErrorHandler logs upstream proxy failures and returns a 502 to the caller.
 func (h *datasourceHandler) proxyErrorHandler(datasourceName string) func(http.ResponseWriter, *http.Request, error) {
 	return func(w http.ResponseWriter, _ *http.Request, err error) {
 		h.log.WithError(err).WithField("datasource", datasourceName).Error("Proxy error")

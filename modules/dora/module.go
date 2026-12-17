@@ -9,19 +9,16 @@ import (
 	"github.com/ethpandaops/panda/pkg/types"
 )
 
-// Compile-time interface checks.
 var (
 	_ module.Module             = (*Module)(nil)
 	_ module.CartographoorAware = (*Module)(nil)
 	_ module.ExamplesProvider   = (*Module)(nil)
 )
 
-// Module implements the module.Module interface for the Dora module.
 type Module struct {
 	cartographoorClient cartographoor.CartographoorClient
 }
 
-// New creates a new Dora module.
 func New() *Module {
 	return &Module{}
 }
@@ -43,8 +40,6 @@ func (m *Module) Examples() map[string]types.ExampleCategory {
 	return result
 }
 
-// SetCartographoorClient implements module.CartographoorAware.
-// This is called by the builder to inject the cartographoor client.
 func (m *Module) SetCartographoorClient(client cartographoor.CartographoorClient) {
 	m.cartographoorClient = client
 }

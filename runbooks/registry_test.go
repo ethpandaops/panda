@@ -31,10 +31,6 @@ func TestRunbookRefURISlugifiesNameFallback(t *testing.T) {
 	require.Equal(t, "runbooks://investigate_finality_delay", RefURI(rb))
 }
 
-// runbookRefPattern matches runbook refs wherever they appear. It deliberately
-// includes `.` so a ref written flush against a sentence period (outside
-// backticks) captures the period and fails resolution — enforcing the
-// backticked-ref convention rather than silently ignoring the typo.
 var runbookRefPattern = regexp.MustCompile(`runbooks://([a-zA-Z0-9_.-]+)`)
 
 func TestRunbookCrossReferencesResolve(t *testing.T) {
@@ -52,12 +48,6 @@ func TestRunbookCrossReferencesResolve(t *testing.T) {
 	}
 }
 
-// TestRepoRunbookRefsResolve extends ref checking to the repo surfaces outside
-// the registry that hardcode runbook names — agent skills, project docs, and
-// user-facing CLI help. Same-repo refs are kept hard (deterministic dispatch)
-// precisely because this test makes a rename fail here instead of rotting
-// silently. pkg/server is excluded: its comments use deliberately typo'd refs
-// as resolver examples.
 func TestRepoRunbookRefsResolve(t *testing.T) {
 	reg, err := NewRegistry(testLogger())
 	require.NoError(t, err)
@@ -125,9 +115,6 @@ func TestRunbookRefsAreUnique(t *testing.T) {
 	}
 }
 
-// TestRunbookRetrievalSurface enforces the retrieval-surface rules from
-// AGENTS.md: descriptions fit the embed budget, triggers exist (the loader
-// already rejects missing ones), tags exist, and bodies stay under the size cap.
 func TestRunbookRetrievalSurface(t *testing.T) {
 	reg, err := NewRegistry(testLogger())
 	require.NoError(t, err)

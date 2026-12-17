@@ -41,8 +41,6 @@ def test_record_appends_history_and_renders(tmp_path):
 
 
 def test_record_never_raises_on_render_failure(tmp_path):
-    # An unwritable run dir breaks both the append and the render: record must
-    # swallow it (and surface it via log) instead of killing the loop.
     messages: list[str] = []
     record(tmp_path / "missing" / "nested", round_n=0, label="baseline", accepted=None,
            reason="baseline", result=_result(0.2, 0.8), log=messages.append)

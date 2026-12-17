@@ -137,14 +137,12 @@ func TestForceDownload(t *testing.T) {
 	off := &UploadsHandler{cfg: UploadsConfig{RenderHTML: false}}
 	on := &UploadsHandler{cfg: UploadsConfig{RenderHTML: true}}
 
-	// Inline-safe types never download, regardless of RenderHTML.
 	for _, ct := range []string{"image/png", "application/pdf", "text/plain"} {
 		if off.forceDownload(ct) || on.forceDownload(ct) {
 			t.Errorf("forceDownload(%q) = true, want false", ct)
 		}
 	}
 
-	// HTML downloads by default and renders inline only when RenderHTML is on.
 	for _, ct := range []string{"text/html", "text/html; charset=utf-8"} {
 		if !off.forceDownload(ct) {
 			t.Errorf("forceDownload(%q) with RenderHTML off = false, want true", ct)
@@ -154,7 +152,6 @@ func TestForceDownload(t *testing.T) {
 		}
 	}
 
-	// SVG and other scriptable markup stay download-only even with RenderHTML on.
 	for _, ct := range []string{"image/svg+xml", "text/javascript", "application/xhtml+xml"} {
 		if !on.forceDownload(ct) {
 			t.Errorf("forceDownload(%q) with RenderHTML on = false, want true", ct)
@@ -170,7 +167,6 @@ func TestDestinationForVisibility(t *testing.T) {
 		t.Fatalf("default: (%q, %q, %v)", prefix, base, err)
 	}
 
-	// Team unconfigured → explicit refusal, not a silent public publish.
 	if _, _, err := h.destinationFor("team"); err == nil {
 		t.Fatal("team visibility must fail when team config is absent")
 	}
@@ -204,10 +200,6 @@ func TestDeletableKeyCoversBothPrefixes(t *testing.T) {
 	}
 }
 
-// fakeS3 is a minimal path-style S3 backend: enough of HEAD/PUT/DELETE for the
-// uploads handler, keeping only each object's x-amz-meta-* headers and size.
-// beforePut, when set, runs once ahead of the next PUT to stage a concurrent
-// writer.
 type fakeS3 struct {
 	mu        sync.Mutex
 	objects   map[string]http.Header
@@ -378,7 +370,6 @@ func TestUploadsHandlerRepublishDoesNotAdoptOwnerlessObject(t *testing.T) {
 func TestUploadsHandlerConcurrentFirstPublishKeepsFirstOwner(t *testing.T) {
 	h, backend := fakeS3UploadsHandler(t)
 
-	// alice's identical publish lands between mallory's stat and put.
 	backend.beforePut = func(objects map[string]http.Header, path string) {
 		objects[path] = http.Header{"X-Amz-Meta-Uploader": {"alice"}, "Content-Length": {"13"}}
 	}

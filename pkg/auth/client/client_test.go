@@ -272,9 +272,6 @@ func TestRequestDeviceCodeRequestsOfflineAccessScope(t *testing.T) {
 		t.Errorf("form client_id = %q, want %q", got, "panda-proxy")
 	}
 
-	// offline_access must be requested in the device authorization flow so the
-	// provider issues a refresh token; without it, headless sessions cannot
-	// auto-refresh and must re-run the full device flow on every expiry.
 	if scope := gotForm.Get("scope"); !strings.Contains(scope, "offline_access") {
 		t.Fatalf("device authorization scope must include offline_access, got %q", scope)
 	}

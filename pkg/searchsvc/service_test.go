@@ -82,7 +82,6 @@ type stubSpecsMetadata struct {
 
 func (s *stubSpecsMetadata) Forks() []string { return s.forks }
 
-// exampleModule is a minimal module that contributes query examples.
 type exampleModule struct {
 	categories map[string]types.ExampleCategory
 }

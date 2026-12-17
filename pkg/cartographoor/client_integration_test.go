@@ -9,11 +9,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// TestLiveFetch exercises the real cartographoor endpoint to confirm panda's
-// client pulls and parses live network data correctly. It hits the network, so
-// it is skipped under `go test -short`.
-//
-// Run with: go test ./pkg/cartographoor/ -run TestLiveFetch -v
 func TestLiveFetch(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping live cartographoor fetch in -short mode")
@@ -43,7 +38,6 @@ func TestLiveFetch(t *testing.T) {
 	t.Logf("networks: %d total, %d active, %d devnet groups", len(all), len(active), len(groups))
 	t.Logf("groups: %v", groups)
 
-	// Print a few sample networks so the data can be eyeballed.
 	shown := 0
 	for name, n := range active {
 		t.Logf("  active: %-28s status=%-8s chainID=%d repo=%s",

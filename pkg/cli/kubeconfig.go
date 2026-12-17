@@ -42,8 +42,6 @@ func kubeconfigPath(flag string) (string, error) {
 	return filepath.Join(home, ".kube", "config"), nil
 }
 
-// kubeconfig is a kubeconfig file parsed as YAML nodes, so entries panda
-// doesn't touch keep their order and comments.
 type kubeconfig struct {
 	path     string
 	original []byte
@@ -77,10 +75,6 @@ func readKubeconfig(path string) (*kubeconfig, error) {
 	return &kubeconfig{path: path, original: data, doc: doc}, nil
 }
 
-// checkOwnership fails when an entry with one of the names exists that panda
-// doesn't manage. panda manages a user that runs 'panda kube token', a context
-// that points at that user, and the cluster that context, or with no context
-// that user, stands for.
 func (k *kubeconfig) checkOwnership(entries []kubeconfigEntry) error {
 	var foreign []string
 
@@ -175,9 +169,6 @@ func (k *kubeconfig) list(key string) *yaml.Node {
 	return seq
 }
 
-// writeKubeconfig adds or updates the entries in the kubeconfig at path while
-// holding kubectl's lock, and reports whether the file changed. It writes
-// nothing when an entry's name belongs to an entry panda doesn't manage.
 func writeKubeconfig(path string, entries []kubeconfigEntry) (bool, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return false, fmt.Errorf("creating kubeconfig directory: %w", err)
@@ -221,8 +212,6 @@ func writeKubeconfig(path string, entries []kubeconfigEntry) (bool, error) {
 	return true, nil
 }
 
-// lockKubeconfig takes the lock kubectl takes before writing a kubeconfig:
-// the file <path>.lock, created exclusively.
 func lockKubeconfig(path string) (func(), error) {
 	lock := path + ".lock"
 	deadline := time.Now().Add(kubeconfigLockWait)
@@ -320,8 +309,6 @@ func yamlSet(mapping *yaml.Node, key string, value *yaml.Node) {
 	mapping.Content = append(mapping.Content, yamlString(key), value)
 }
 
-// yamlSetString sets key to value, keeping the existing scalar's style and
-// comments.
 func yamlSetString(mapping *yaml.Node, key, value string) {
 	if existing := yamlChild(mapping, key); existing != nil && existing.Kind == yaml.ScalarNode {
 		existing.Tag = "!!str"

@@ -16,15 +16,12 @@ import (
 	"github.com/ethpandaops/panda/pkg/types"
 )
 
-// TablesListResponse is the response for the table listing resources
-// (clickhouse://tables/{cluster} and .../{cluster}/{database}).
 type TablesListResponse struct {
 	Description string                           `json:"description"`
 	Clusters    map[string]*ClusterTablesSummary `json:"clusters"`
 	Usage       string                           `json:"usage"`
 }
 
-// ClusterTablesSummary is a compact summary of tables in a cluster.
 type ClusterTablesSummary struct {
 	Databases     []*DatabaseSummary `json:"databases,omitempty"`
 	Tables        []*TableSummary    `json:"tables,omitempty"`
@@ -33,21 +30,17 @@ type ClusterTablesSummary struct {
 	LastUpdated   string             `json:"last_updated"`
 }
 
-// DatabaseSummary is a compact overview of a database/table namespace.
 type DatabaseSummary struct {
 	Name       string `json:"name"`
 	TableCount int    `json:"table_count"`
 }
 
-// TableSummary is a compact overview of a table for the list view.
 type TableSummary struct {
 	Database    string `json:"database"`
 	Name        string `json:"name"`
 	ColumnCount int    `json:"column_count"`
 }
 
-// TableDetailResponse is the response for
-// clickhouse://tables/{cluster}/{database}/{table_name}.
 type TableDetailResponse struct {
 	Cluster string       `json:"cluster"`
 	Table   *TableSchema `json:"table"`
@@ -180,8 +173,6 @@ func (m *Module) readTableDetail(ctx context.Context, uri string) (string, error
 	return data, nil
 }
 
-// buildClusterSummary builds a compact summary of a cluster's tables, optionally
-// restricted to a single database.
 func buildClusterSummary(cluster *ClusterTables, databaseFilter string) *ClusterTablesSummary {
 	summary := &ClusterTablesSummary{
 		Tables:      make([]*TableSummary, 0, len(cluster.Tables)),
@@ -216,8 +207,6 @@ func buildClusterSummary(cluster *ClusterTables, databaseFilter string) *Cluster
 	return summary
 }
 
-// buildClusterDatabaseSummary returns a compact view that avoids dumping every
-// table in large multi-network clusters.
 func buildClusterDatabaseSummary(cluster *ClusterTables) *ClusterTablesSummary {
 	counts := make(map[string]int)
 	for _, schema := range cluster.Tables {
@@ -260,7 +249,6 @@ func marshalResource(payload any, what string) (string, error) {
 	return string(data), nil
 }
 
-// SchemaDatasource returns the datasource a clickhouse://tables/ URI reads.
 func SchemaDatasource(uri string) (string, bool) {
 	parts := tableURISegments(uri)
 	if len(parts) == 0 {
@@ -270,8 +258,6 @@ func SchemaDatasource(uri string) (string, bool) {
 	return parts[0], true
 }
 
-// tableURISegments returns the path segments after the clickhouse://tables/
-// prefix, or nil if the URI is malformed (wrong prefix or empty segments).
 func tableURISegments(uri string) []string {
 	const prefix = "clickhouse://tables/"
 

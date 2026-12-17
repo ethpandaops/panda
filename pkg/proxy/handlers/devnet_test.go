@@ -27,22 +27,19 @@ const (
 	outsiderCaller = "outsider-caller-token"
 )
 
-// devnetUpstream stands in for the IdP token endpoint, every devnet
-// authenticatoor and every service: the handler's transport is pointed at
-// it, so URLs, Host headers and headers are exactly what would go on the wire.
 type devnetUpstream struct {
 	mu sync.Mutex
 
 	exchanges     []url.Values
-	exchangeError int // non-zero: the IdP answers this status
+	exchangeError int
 
 	mints      []*http.Request
-	mintStatus map[string]int    // auth host -> status override
-	mintBody   map[string]string // auth host -> 200 body override
+	mintStatus map[string]int
+	mintBody   map[string]string
 
 	seen     []*http.Request
 	upstream int
-	planted  http.Header // response headers the service sends back
+	planted  http.Header
 }
 
 func (u *devnetUpstream) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -130,9 +127,6 @@ func newTestDevnetHandler(cfg DevnetConfig, upstream http.RoundTripper) *DevnetH
 func serveDevnetAs(h http.Handler, caller, method, target string) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(method, target, nil)
 	if caller != "" {
-		// The proxy hands the verified caller token over in the context and
-		// strips the header; a header that slipped through must still not
-		// reach the service.
 		req = req.WithContext(WithCallerToken(req.Context(), caller))
 		req.Header.Set("Authorization", "Bearer "+caller)
 	}
@@ -216,7 +210,6 @@ func TestDevnetHandlerActsAsTheCaller(t *testing.T) {
 	assert.Equal(t, "Bearer jwt-1", out.Header.Get("Authorization"), "caller bearer is replaced")
 	assert.Empty(t, out.Header.Get("Cookie"))
 
-	// A second devnet reuses the exchanged token but mints its own JWT.
 	rec := serveDevnet(h, http.MethodGet, "/devnet/assertoor/glamsterdam-devnet-8/api/v1/tests")
 	require.Equal(t, http.StatusOK, rec.Code)
 	assert.Len(t, upstream.exchanges, 1)
@@ -427,8 +420,6 @@ func TestParseDevnetPath(t *testing.T) {
 	assert.False(t, ok)
 }
 
-// stallingMint blocks mints for one auth host until released; everything
-// else answers immediately.
 type stallingMint struct {
 	devnetUpstream
 	stallHost string

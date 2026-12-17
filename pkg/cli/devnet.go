@@ -12,9 +12,6 @@ import (
 	"github.com/ethpandaops/panda/pkg/proxy/handlers"
 )
 
-// The relay commands live under the existing `devnets` command (pkg/cli/
-// networks.go) rather than a new top-level `devnet`, which that command
-// already claims as an alias.
 var devnetRelayHelp = `The proxy acts as you on the devnet. No devnet cookie or token is needed:
 writes need devnet access (granted by the IdP, e.g. the ethPandaOps team);
 without it requests run anonymously and only public reads succeed.
@@ -173,7 +170,6 @@ func runDevnetServices(cmd *cobra.Command, _ []string) error {
 	return nil
 }
 
-// devnetRequestArgs builds the devnet.request operation args from CLI input.
 func devnetRequestArgs(args []string, data string, query []string) (map[string]any, error) {
 	opArgs := map[string]any{
 		"network": args[0],

@@ -17,34 +17,27 @@ const (
 	substringConstantScore = 0.5
 )
 
-// ConsensusSpecSearchResult includes a spec and its similarity score.
 type ConsensusSpecSearchResult struct {
 	Spec  types.ConsensusSpec `json:"spec"`
 	Score float64             `json:"similarity_score"`
 }
 
-// ConstantSearchResult includes a constant and its similarity score.
 type ConstantSearchResult struct {
 	Constant types.SpecConstant `json:"constant"`
 	Score    float64            `json:"similarity_score"`
 }
 
-// indexedSpecChunk holds a reference to a spec and its embedding vector.
 type indexedSpecChunk struct {
 	SpecIdx int
 	Vector  []float32
 }
 
-// specSearchText holds pre-lowercased text for a spec to avoid repeated
-// strings.ToLower calls on potentially large content during search.
 type specSearchText struct {
 	title   string
 	topic   string
 	content string
 }
 
-// ConsensusSpecIndex provides semantic search over consensus specs with
-// hybrid scoring and exact constant name matching.
 type ConsensusSpecIndex struct {
 	embedder   embedding.Embedder
 	chunks     []indexedSpecChunk
@@ -53,7 +46,6 @@ type ConsensusSpecIndex struct {
 	constants  []types.SpecConstant
 }
 
-// NewConsensusSpecIndex creates a semantic search index from consensus specs.
 func NewConsensusSpecIndex(
 	log logrus.FieldLogger,
 	embedder embedding.Embedder,
@@ -91,8 +83,6 @@ func NewConsensusSpecIndex(
 		}
 	}
 
-	// Pre-compute lowercased text for text-match boosting so we don't call
-	// strings.ToLower on potentially large spec content on every search query.
 	searchText := make([]specSearchText, len(specs))
 	for i, spec := range specs {
 		searchText[i] = specSearchText{
@@ -116,7 +106,6 @@ func NewConsensusSpecIndex(
 	}, nil
 }
 
-// SearchSpecs returns the top-k semantically similar specs for a query.
 func (idx *ConsensusSpecIndex) SearchSpecs(
 	query string,
 	limit int,
@@ -139,7 +128,6 @@ func (idx *ConsensusSpecIndex) SearchSpecs(
 		})
 	}
 
-	// Deduplicate: keep best score per spec.
 	bestBySpec := make(map[int]float64, len(idx.specs))
 	for _, s := range chunkScores {
 		if s.score > bestBySpec[s.specIdx] {
@@ -147,7 +135,6 @@ func (idx *ConsensusSpecIndex) SearchSpecs(
 		}
 	}
 
-	// Text match boost for queries > 4 chars using pre-lowercased text.
 	if len(query) > 4 {
 		lowerQuery := strings.ToLower(query)
 
@@ -188,8 +175,6 @@ func (idx *ConsensusSpecIndex) SearchSpecs(
 	return out, nil
 }
 
-// SearchConstants returns constants matching the query by exact name match,
-// prefix match, or substring match.
 func (idx *ConsensusSpecIndex) SearchConstants(
 	query string,
 	limit int,
@@ -244,7 +229,6 @@ func (idx *ConsensusSpecIndex) SearchConstants(
 	return out
 }
 
-// chunkSpec splits a consensus spec into chunks suitable for embedding.
 func chunkSpec(spec types.ConsensusSpec) []string {
 	body := stripForEmbedding(spec.Content)
 	prefix := spec.Title + " (" + spec.Fork + "/" + spec.Topic + "). "

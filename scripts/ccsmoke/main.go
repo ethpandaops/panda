@@ -1,8 +1,3 @@
-// Pre-merge smoke test: exercise the client_credentials proxy client against a
-// real proxy and its issuer. Run with:
-//
-//	PANDA_SMOKE_PROXY_URL=<proxy URL> PANDA_SMOKE_ISSUER_URL=<issuer URL> \
-//	PANDA_SMOKE_USERNAME=<service account> PANDA_SMOKE_PASSWORD=<app password> go run ./scripts/ccsmoke
 package main
 
 import (
@@ -46,7 +41,6 @@ func main() {
 
 	fmt.Println("discovered:", c.Ready())
 
-	// Token mint + cache: two RegisterTokens should reuse the cached token.
 	t1 := c.RegisterToken()
 	c.RevokeToken()
 	t2 := c.RegisterToken()

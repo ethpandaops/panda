@@ -11,7 +11,6 @@ func TestLoad(t *testing.T) {
 	require.NoError(t, err)
 	require.NotEmpty(t, runbooks, "expected at least one runbook to be loaded")
 
-	// Verify all runbooks have required fields.
 	for _, rb := range runbooks {
 		t.Run(rb.FilePath, func(t *testing.T) {
 			require.NotEmpty(t, rb.Name, "runbook must have a name")

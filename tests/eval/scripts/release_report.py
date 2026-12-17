@@ -106,8 +106,6 @@ def build_payload(*, record: dict, runs: list[dict], history: list[dict]) -> dic
         m = meta.get(run["id"], {})
         out = {k: v for k, v in run.items() if k != "trace_url"}
         out["tags"] = m.get("tags", [])
-        # Older eval.json files predate per-run prompt capture: fall back to the
-        # case's canonical wording and say so (paraphrase runs differ from it).
         if not out.get("question"):
             out["question"] = m.get("input", "")
             out["question_canonical"] = True
@@ -117,8 +115,6 @@ def build_payload(*, record: dict, runs: list[dict], history: list[dict]) -> dic
 
 def render_template(payload: dict) -> str:
     """Inject a payload into the report template, producing the self-contained page."""
-    # ``<\/`` is a valid JSON string escape, and breaking up ``</`` guarantees the
-    # blob can never close the surrounding <script> tag (or open an HTML comment).
     blob = json.dumps(payload, separators=(",", ":")).replace("</", "<\\/")
     template = _TEMPLATE.read_text()
     if _PLACEHOLDER not in template:

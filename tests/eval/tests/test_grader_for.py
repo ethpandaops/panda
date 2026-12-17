@@ -13,7 +13,6 @@ def test_ef_prefix_uses_ef_inference_with_reasoning_on():
     assert g["id"] == "openai:chat:deepseek-v4.1-flash"
     assert g["config"]["apiBaseUrl"] == "https://inference.ethereum.foundation/v1"
     assert g["config"]["apiKeyEnvar"] == "EF_INFERENCE_API_KEY"
-    # promptfoo drops a top-level reasoning_effort for non-OpenAI models; passthrough reaches the body.
     assert g["config"]["passthrough"] == {"reasoning_effort": "high"}
 
 
@@ -21,7 +20,6 @@ def test_bare_model_uses_opencode_go_gateway():
     g = grader_for("qwen3.7-plus")
     assert g["id"] == "openai:chat:qwen3.7-plus"
     assert g["config"]["apiBaseUrl"].endswith("/zen/go/v1")
-    # opencode-go path is keyed off an API key, not a file provider.
     assert "apiKeyEnvar" in g["config"]
     headers = g["config"]["headers"]
     assert headers["User-Agent"]

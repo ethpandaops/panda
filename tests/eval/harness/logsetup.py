@@ -23,12 +23,12 @@ def setup_logging(level: int = logging.INFO) -> logging.Logger:
             show_path=False,
             markup=True,
             rich_tracebacks=True,
-            omit_repeated_times=True,  # don't reprint the timestamp on same-second lines
+            omit_repeated_times=True,
             log_time_format="[%H:%M:%S]",
         )
         logger.addHandler(handler)
         logger.setLevel(level)
-        logger.propagate = False  # don't double-log via root
+        logger.propagate = False
     return logger
 
 

@@ -1,5 +1,3 @@
-// Package github provides a client for checking GitHub releases and
-// a file-based cache for update notifications.
 package github
 
 import (
@@ -16,16 +14,13 @@ import (
 )
 
 const (
-	// RepoOwner is the GitHub organization that owns the panda repository.
 	RepoOwner = "ethpandaops"
 
-	// RepoName is the GitHub repository name.
 	RepoName = "panda"
 
 	apiTimeout = 10 * time.Second
 )
 
-// Release represents a GitHub release.
 type Release struct {
 	TagName    string  `json:"tag_name"`
 	HTMLURL    string  `json:"html_url"`
@@ -34,20 +29,17 @@ type Release struct {
 	Assets     []Asset `json:"assets"`
 }
 
-// Asset represents a downloadable file attached to a release.
 type Asset struct {
 	Name               string `json:"name"`
 	BrowserDownloadURL string `json:"browser_download_url"`
 }
 
-// ReleaseChecker fetches release information from the GitHub API.
 type ReleaseChecker struct {
 	owner      string
 	repo       string
 	httpClient *http.Client
 }
 
-// NewReleaseChecker creates a checker for the given GitHub owner/repo.
 func NewReleaseChecker(owner, repo string) *ReleaseChecker {
 	return &ReleaseChecker{
 		owner: owner,
@@ -59,7 +51,6 @@ func NewReleaseChecker(owner, repo string) *ReleaseChecker {
 	}
 }
 
-// LatestRelease fetches the most recent non-prerelease release.
 func (r *ReleaseChecker) LatestRelease(ctx context.Context) (*Release, error) {
 	url := fmt.Sprintf(
 		"https://api.github.com/repos/%s/%s/releases/latest",
@@ -105,9 +96,6 @@ func (r *ReleaseChecker) LatestReleaseIncludingPrereleases(ctx context.Context) 
 	return release, nil
 }
 
-// FindAsset returns the binary asset for the given OS, architecture, and
-// binary name. Asset names follow the goreleaser pattern:
-// {binaryName}_{version}_{os}_{arch}.tar.gz
 func (r *Release) FindAsset(goos, goarch, binaryName string) (*Asset, error) {
 	version := strings.TrimPrefix(r.TagName, "v")
 	name := fmt.Sprintf("%s_%s_%s_%s.tar.gz", binaryName, version, goos, goarch)
@@ -124,15 +112,10 @@ func (r *Release) FindAsset(goos, goarch, binaryName string) (*Asset, error) {
 	)
 }
 
-// FindCurrentPlatformAsset returns the asset for the CLI binary
-// matching the current runtime.
 func (r *Release) FindCurrentPlatformAsset() (*Asset, error) {
 	return r.FindAsset(runtime.GOOS, runtime.GOARCH, RepoName)
 }
 
-// AssetsReady reports whether the current-platform CLI archive and
-// checksums.txt are both present. goreleaser publishes the release before
-// uploading assets, so a just-published release may briefly lack them.
 func (r *Release) AssetsReady() bool {
 	if _, err := r.FindCurrentPlatformAsset(); err != nil {
 		return false
@@ -145,7 +128,6 @@ func (r *Release) AssetsReady() bool {
 	return true
 }
 
-// ChecksumsAsset returns the checksums.txt asset from the release.
 func (r *Release) ChecksumsAsset() (*Asset, error) {
 	for i := range r.Assets {
 		if r.Assets[i].Name == "checksums.txt" {
@@ -156,8 +138,6 @@ func (r *Release) ChecksumsAsset() (*Asset, error) {
 	return nil, fmt.Errorf("no checksums.txt asset found in release %s", r.TagName)
 }
 
-// assetsPendingError describes a release that is published but whose
-// current-platform assets have not finished uploading yet.
 func (r *Release) assetsPendingError() error {
 	return fmt.Errorf(
 		"release %s is published but its %s/%s assets are not available yet "+
@@ -166,8 +146,6 @@ func (r *Release) assetsPendingError() error {
 	)
 }
 
-// getJSON performs an authenticated GitHub API GET and decodes the JSON
-// response into target.
 func (r *ReleaseChecker) getJSON(ctx context.Context, url string, target any) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
@@ -197,8 +175,6 @@ func (r *ReleaseChecker) getJSON(ctx context.Context, url string, target any) er
 	return nil
 }
 
-// firstPublished returns the first non-draft release in GitHub's
-// newest-first listing, i.e. the most recently published one.
 func firstPublished(releases []Release) *Release {
 	for i := range releases {
 		if !releases[i].Draft {

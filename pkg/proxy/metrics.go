@@ -16,9 +16,7 @@ const (
 	proxyMetricsSubsystem = "proxy"
 )
 
-// Request metrics.
 var (
-	// ProxyRequestsTotal counts proxy requests by datasource, method, and status.
 	ProxyRequestsTotal = prometheus.NewCounterVec(
 		prometheus.CounterOpts{
 			Namespace: proxyMetricsNamespace,
@@ -29,7 +27,6 @@ var (
 		[]string{"datasource_type", "datasource", "method", "status_code"},
 	)
 
-	// ProxyRequestDurationSeconds measures proxy request duration.
 	ProxyRequestDurationSeconds = prometheus.NewHistogramVec(
 		prometheus.HistogramOpts{
 			Namespace: proxyMetricsNamespace,
@@ -41,7 +38,6 @@ var (
 		[]string{"datasource_type", "datasource", "method"},
 	)
 
-	// ProxyResponseSizeBytes measures proxy response sizes.
 	ProxyResponseSizeBytes = prometheus.NewHistogramVec(
 		prometheus.HistogramOpts{
 			Namespace: proxyMetricsNamespace,
@@ -53,7 +49,6 @@ var (
 		[]string{"datasource_type"},
 	)
 
-	// ProxyActiveRequests tracks currently in-flight requests.
 	ProxyActiveRequests = prometheus.NewGaugeVec(
 		prometheus.GaugeOpts{
 			Namespace: proxyMetricsNamespace,
@@ -64,7 +59,6 @@ var (
 		[]string{"datasource_type"},
 	)
 
-	// ProxyRateLimitRejectionsTotal counts rate limit rejections.
 	ProxyRateLimitRejectionsTotal = prometheus.NewCounterVec(
 		prometheus.CounterOpts{
 			Namespace: proxyMetricsNamespace,
@@ -76,9 +70,7 @@ var (
 	)
 )
 
-// Embedding metrics.
 var (
-	// EmbeddingRequestsTotal counts OpenRouter embedding API calls.
 	EmbeddingRequestsTotal = prometheus.NewCounterVec(
 		prometheus.CounterOpts{
 			Namespace: proxyMetricsNamespace,
@@ -89,7 +81,6 @@ var (
 		[]string{"status"},
 	)
 
-	// EmbeddingRequestDurationSeconds measures OpenRouter API call duration.
 	EmbeddingRequestDurationSeconds = prometheus.NewHistogram(
 		prometheus.HistogramOpts{
 			Namespace: proxyMetricsNamespace,
@@ -100,7 +91,6 @@ var (
 		},
 	)
 
-	// EmbeddingTokensTotal tracks token consumption from the embedding API.
 	EmbeddingTokensTotal = prometheus.NewCounterVec(
 		prometheus.CounterOpts{
 			Namespace: proxyMetricsNamespace,
@@ -111,7 +101,6 @@ var (
 		[]string{"type"},
 	)
 
-	// EmbeddingCostUSD tracks estimated cost in USD from the embedding API.
 	EmbeddingCostUSD = prometheus.NewCounter(
 		prometheus.CounterOpts{
 			Namespace: proxyMetricsNamespace,
@@ -121,7 +110,6 @@ var (
 		},
 	)
 
-	// EmbeddingItemsTotal counts embedding items by resolution source.
 	EmbeddingItemsTotal = prometheus.NewCounterVec(
 		prometheus.CounterOpts{
 			Namespace: proxyMetricsNamespace,
@@ -148,8 +136,6 @@ func init() {
 	)
 }
 
-// metricsMiddleware returns an HTTP middleware that records request metrics.
-// It runs outside the auth/rate-limit chain so rate-limited requests (429s) are counted.
 func (s *server) metricsMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
@@ -217,24 +203,18 @@ func (s *server) metricsDatasourceLabel(dsType, candidate string) string {
 	return "unknown"
 }
 
-// responseCapture wraps http.ResponseWriter to capture status code and bytes written.
-// Used by both the metrics middleware and the auditor.
 type responseCapture struct {
 	http.ResponseWriter
 	statusCode   int
 	bytesWritten int
-	// bodyCapture, when non-nil, accumulates a capped copy of the response body
-	// for audit logging.
-	bodyCapture *cappedBuffer
+	bodyCapture  *cappedBuffer
 }
 
-// WriteHeader captures the status code.
 func (w *responseCapture) WriteHeader(code int) {
 	w.statusCode = code
 	w.ResponseWriter.WriteHeader(code)
 }
 
-// Write captures the number of bytes written.
 func (w *responseCapture) Write(b []byte) (int, error) {
 	n, err := w.ResponseWriter.Write(b)
 	w.bytesWritten += n
@@ -246,14 +226,12 @@ func (w *responseCapture) Write(b []byte) (int, error) {
 	return n, err
 }
 
-// Flush implements http.Flusher for streaming response support via reverse proxies.
 func (w *responseCapture) Flush() {
 	if f, ok := w.ResponseWriter.(http.Flusher); ok {
 		f.Flush()
 	}
 }
 
-// extractDatasourceType extracts the datasource type from the request path.
 func extractDatasourceType(path string) string {
 	trimmed := strings.TrimPrefix(path, "/")
 

@@ -269,9 +269,6 @@ func (c *routingProxyClient) listsDatasources() bool {
 	return c.clickhouse != nil || c.prometheus != nil || c.benchmarkoor != nil || c.devnet != nil || c.ethnode
 }
 
-// listingTransport answers GET /datasources for fake proxies that list
-// datasources, as those proxies would for any caller, and passes every other
-// request to next.
 type listingTransport struct {
 	next    http.RoundTripper
 	proxies map[string]*routingProxyClient
@@ -372,10 +369,6 @@ func TestAttributionMiddlewareLiftsHeader(t *testing.T) {
 	}
 }
 
-// TestProxyRequestRetriesOnlyOnProxyRejection pins that, on the devnet relay,
-// an invalidate-and-retry happens for the proxy's own credential rejections,
-// not for upstream 401/403s relayed through it (a devnet refusing an
-// anonymous write, say). Other routes keep retrying on any 401/403.
 func TestProxyRequestRetriesOnlyOnProxyRejection(t *testing.T) {
 	tests := []struct {
 		name              string
@@ -414,8 +407,6 @@ func TestProxyRequestRetriesOnlyOnProxyRejection(t *testing.T) {
 	}
 }
 
-// infrastructureTransport answers GET /infrastructure per proxy host with a
-// status and body, and records the Authorization header each host received.
 type infrastructureTransport struct {
 	responses map[string]*recordingTransport
 	auth      map[string]string

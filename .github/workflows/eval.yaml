@@ -1,13 +1,5 @@
 name: LLM Evaluation
 
-# Full eval: run the cases suite (all of cases/*.yaml by default; narrow with the tags
-# input) through the unified harness (scripts.eval) against the opencode agent over
-# the panda CLI route, graded by promptfoo llm-rubric asserts.
-# Runs against the hosted production proxy as the external-scoped `panda-ci` service
-# account — the same data plane as eval-smoke and release-eval, so results are
-# comparable and no upstream credentials exist in this repo. Opt-in per PR via the
-# `run-evals` label; also runs on manual dispatch. Release tags run the full-suite
-# scorecard in release-eval.yaml instead.
 
 on:
   pull_request:
@@ -53,24 +45,19 @@ on:
 
 permissions:
   contents: read
-  checks: write          # publish-unit-test-result-action creates a check run
-  pull-requests: write   # ...and posts results on PRs
+  checks: write
+  pull-requests: write
 
 env:
-  # Hosted proxy, and the OIDC issuer the CI service account signs in to it with.
   PANDA_PROXY_URL: ${{ vars.PANDA_PROXY_URL || 'https://panda-proxy.ethpandaops.io' }}
   PANDA_PROXY_OIDC_ISSUER: ${{ vars.PANDA_PROXY_OIDC_ISSUER }}
 
 jobs:
   evaluate:
-    # On a PR, only run when the `run-evals` label is present. Manual dispatch and
-    # workflow_call always run.
     if: >-
       github.event_name != 'pull_request' ||
       contains(github.event.pull_request.labels.*.name, 'run-evals')
     runs-on: ubuntu-latest
-    # The full suite with paraphrase variations (~180 runs) at --concurrency 6 with a
-    # 900s per-question ceiling needs real headroom.
     timeout-minutes: 150
 
     steps:
@@ -86,7 +73,7 @@ jobs:
       - name: Build binaries (server + panda CLI)
         run: |
           make build
-          echo "$GITHUB_WORKSPACE" >> "$GITHUB_PATH"   # put `panda` on PATH for the CLI route
+          echo "$GITHUB_WORKSPACE" >> "$GITHUB_PATH"
 
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -109,8 +96,6 @@ jobs:
         with:
           node-version: '22'
 
-      # npm ci against the committed lockfile: transitive deps and the platform
-      # binary are integrity-hashed, so nothing resolves live from the registry.
       - name: Install opencode (locked)
         working-directory: .github/opencode
         run: |
@@ -134,9 +119,6 @@ jobs:
           proxy:
             url: "${PANDA_PROXY_URL}"
             auth:
-              # oidc mode = externally-minted token (ci_auth), empty resource. Without
-              # this the server defaults resource to the proxy URL, changing the
-              # credential-store digest so it never finds the token ci_auth wrote.
               mode: "oidc"
               issuer_url: "${PANDA_PROXY_OIDC_ISSUER}"
               client_id: "panda-proxy"
@@ -160,9 +142,6 @@ jobs:
       - name: Start server
         run: |
           ./panda-server serve --config config.ci.yaml > server.log 2>&1 &
-          # Cold runners (no embedding cache) build the semantic-search indexes via
-          # the proxy at startup (~2-3 min) before /health is ready, so wait up to 4m
-          # and fail fast (don't run the eval against a not-ready server).
           for i in $(seq 1 120); do
             if curl -sf http://localhost:2480/health >/dev/null 2>&1; then echo "server ready after $((i*2))s"; break; fi
             echo "waiting for server... ($i/120)"; sleep 2
@@ -174,12 +153,8 @@ jobs:
       - name: Run evaluation
         working-directory: tests/eval
         env:
-          # The subjects ride the LiteLLM proxy: zen's deepseek-v4-flash went opt-in
-          # provider-side and returns nothing.
           LITELLM_PROXY_URL: ${{ vars.LITELLM_PROXY_URL }}
           LITELLM_PROXY_API_KEY: ${{ secrets.LITELLM_PROXY_API_KEY }}
-          # promptfoo grades each case's llm-rubric asserts via the judge model on EF
-          # inference: a separate gateway and family from the subjects.
           EF_INFERENCE_API_KEY: ${{ secrets.EF_INFERENCE_API_KEY }}
           MCP_EVAL_REASONING_EFFORT: high
           MCP_EVAL_OPENCODE_TIMEOUT: "180"
@@ -189,11 +164,6 @@ jobs:
           MCP_EVAL_LANGFUSE_PUBLIC_KEY: ${{ secrets.LANGFUSE_PUBLIC_KEY }}
           MCP_EVAL_LANGFUSE_SECRET_KEY: ${{ secrets.LANGFUSE_SECRET_KEY }}
         run: |
-          # --subject + --judge-model default to the harness defaults (config/settings.py);
-          # only override --subject when the dispatch input is set. --concurrency 1 runs
-          # the agent sessions one at a time. --save-dir reports/run puts the
-          # per-run trace files inside the uploaded artifact, so failing runs are
-          # diagnosable from CI without Langfuse access.
           ARGS=(--repeat "${{ inputs.repeat || '1' }}")
           [ -n "${{ inputs.cases }}" ] && ARGS+=(--cases "${{ inputs.cases }}")
           [ -n "${{ inputs.tags }}" ] && ARGS+=(--tags "${{ inputs.tags }}")
@@ -203,16 +173,13 @@ jobs:
             --subject-timeout 900 \
             --save-dir reports/run \
             --junit reports/junit.xml --json reports/eval.json \
-            || true   # don't fail the job before uploading results
+            || true
 
       - name: Server log
         if: always()
         run: |
           echo "===== panda-server log (last 150 lines) ====="
           tail -150 server.log 2>/dev/null || echo "(no server.log)"
-          # Full log into the uploaded artifact: agents intermittently hit
-          # connection-refused against the server mid-eval, and diagnosing that
-          # needs the server's own view of the run.
           mkdir -p tests/eval/reports
           if [ -f server.log ]; then cp server.log tests/eval/reports/server.log; fi
 

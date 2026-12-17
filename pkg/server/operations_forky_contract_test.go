@@ -10,11 +10,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// These tests decode the request bodies panda builds with Forky's own
-// ogen-generated spec types. The runtime path stays loosely typed on purpose
-// (drift tolerance across mixed forky versions); these catch panda drifting
-// from the spec when the forky dependency is bumped.
-
 func TestForkyMetadataQueryMatchesSpec(t *testing.T) {
 	t.Parallel()
 
@@ -73,8 +68,6 @@ func TestForkyMetadataQueryDefaultsMatchSpec(t *testing.T) {
 	assert.Equal(t, defaultForkyListLimit, pagination.GetLimit().Value)
 }
 
-// TestForkyResponseUnwrapMatchesSpec encodes a response with the generated
-// spec types and asserts panda's envelope unwrapping reads it correctly.
 func TestForkyResponseUnwrapMatchesSpec(t *testing.T) {
 	t.Parallel()
 

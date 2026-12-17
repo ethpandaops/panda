@@ -10,7 +10,6 @@ import (
 	"github.com/ethpandaops/panda/pkg/operations"
 )
 
-// networkListItem is the compact shape for the network/devnet listing.
 type networkListItem struct {
 	ID          string `json:"id"`
 	Name        string `json:"name"`
@@ -20,41 +19,33 @@ type networkListItem struct {
 	DevnetGroup string `json:"devnet_group,omitempty"`
 }
 
-// networkListResponse is the data payload for network.list.
 type networkListResponse struct {
 	Networks           []networkListItem   `json:"networks"`
 	Groups             []string            `json:"groups"`
 	ActiveDevnetGroups map[string][]string `json:"active_devnet_groups"`
 }
 
-// networkForkConsensus describes a consensus-layer fork activation.
 type networkForkConsensus struct {
 	Epoch             uint64            `json:"epoch"`
 	Timestamp         uint64            `json:"timestamp,omitempty"`
 	MinClientVersions map[string]string `json:"min_client_versions,omitempty"`
 }
 
-// networkForkExecution describes an execution-layer fork activation.
 type networkForkExecution struct {
 	Block     uint64 `json:"block"`
 	Timestamp uint64 `json:"timestamp,omitempty"`
 }
 
-// networkForks groups consensus and execution fork schedules.
 type networkForks struct {
 	Consensus map[string]networkForkConsensus `json:"consensus,omitempty"`
 	Execution map[string]networkForkExecution `json:"execution,omitempty"`
 }
 
-// networkImage is a client or tool image name/version pair.
 type networkImage struct {
 	Name    string `json:"name"`
 	Version string `json:"version"`
 }
 
-// networkDetail is the curated devnet descriptor returned by network.get. It
-// normalizes the upstream Cartographoor model into snake_case, devnet-focused
-// fields (forks, client images, service endpoints, genesis).
 type networkDetail struct {
 	ID               string                   `json:"id"`
 	Name             string                   `json:"name"`
@@ -76,7 +67,6 @@ type networkDetail struct {
 	HiveURL          string                   `json:"hive_url,omitempty"`
 }
 
-// networkGroupResponse is the data payload for network.group.
 type networkGroupResponse struct {
 	Group    string            `json:"group"`
 	Networks []networkListItem `json:"networks"`
@@ -244,7 +234,6 @@ func (s *service) handleNetworkGroup(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// networkGroupIndex builds an id -> devnet-group lookup across all known groups.
 func (s *service) networkGroupIndex() map[string]string {
 	index := make(map[string]string)
 
@@ -262,8 +251,6 @@ func (s *service) networkGroupIndex() map[string]string {
 	return index
 }
 
-// buildNetworkDetail normalizes a Cartographoor network into the curated,
-// devnet-focused detail shape.
 func buildNetworkDetail(id, group string, network discovery.Network) networkDetail {
 	detail := networkDetail{
 		ID:               id,
@@ -358,8 +345,6 @@ func networkImages[T discovery.ClientImage | discovery.ToolImage](images []T) []
 	return result
 }
 
-// networkEndpoints flattens the non-empty service URLs into a friendly,
-// snake_case map keyed by role.
 func networkEndpoints(urls *discovery.ServiceURLs) map[string]string {
 	if urls == nil {
 		return nil
@@ -404,7 +389,6 @@ func networkEndpoints(urls *discovery.ServiceURLs) map[string]string {
 	return result
 }
 
-// networkNodeInventoryURL extracts the node inventory API URL, when advertised.
 func networkNodeInventoryURL(network discovery.Network) string {
 	if network.GenesisConfig == nil {
 		return ""

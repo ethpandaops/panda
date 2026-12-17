@@ -29,10 +29,8 @@ import (
 )
 
 const (
-	// binaryName is the name of the CLI binary inside release archives.
 	binaryName = "panda"
 
-	// downloadTimeout is the maximum time for downloading release assets.
 	downloadTimeout = 5 * time.Minute
 )
 
@@ -132,9 +130,6 @@ func runUpgrade(cmd *cobra.Command, _ []string) error {
 	}
 
 	if doServer {
-		// A full upgrade pins containers to the new release: the freshly
-		// installed binary does the pinning when it execs "server update".
-		// --server-only keeps containers in lockstep with the current CLI.
 		targetVersion := version.Version
 		if doCLI {
 			targetVersion = latest
@@ -162,11 +157,6 @@ func runUpgrade(cmd *cobra.Command, _ []string) error {
 	}
 
 	if doServer {
-		// If we just replaced the CLI binary, shell out to the new
-		// binary for the server upgrade. The running process still has
-		// the old code in memory, so calling upgradeServer() in-process
-		// would use the old compose template — missing any fixes the
-		// new version added (e.g. group_add for Docker socket perms).
 		if doCLI {
 			err = execNewBinary(baseCtx, "server", "update")
 		} else {
@@ -184,8 +174,6 @@ func runUpgrade(cmd *cobra.Command, _ []string) error {
 	return nil
 }
 
-// downloadAndReplaceBinary downloads the latest CLI binary from a GitHub
-// release and atomically replaces the currently running binary.
 func downloadAndReplaceBinary(ctx context.Context, release *github.Release) error {
 	asset, err := release.FindAsset(runtime.GOOS, runtime.GOARCH, binaryName)
 	if err != nil {
@@ -219,7 +207,6 @@ func downloadAndReplaceBinary(ctx context.Context, release *github.Release) erro
 		return fmt.Errorf("resolving binary path: %w", err)
 	}
 
-	// Write the new binary next to the current one, then swap.
 	newPath := currentBinary + ".new"
 
 	if err := os.WriteFile(newPath, binaryData, 0o755); err != nil {
@@ -227,7 +214,6 @@ func downloadAndReplaceBinary(ctx context.Context, release *github.Release) erro
 	}
 
 	if err := os.Rename(newPath, currentBinary); err != nil {
-		// Rename can fail across filesystems — fall back to direct write.
 		_ = os.Remove(newPath)
 
 		if writeErr := os.WriteFile(currentBinary, binaryData, 0o755); writeErr != nil {
@@ -240,11 +226,6 @@ func downloadAndReplaceBinary(ctx context.Context, release *github.Release) erro
 	return nil
 }
 
-// upgradeServer pulls this version's server image, then swaps in its compose
-// file and restarts the server. Until the swap the old compose file and
-// server stay as they were, so an interrupted pull changes nothing. Before
-// the swap it moves a proxy login the proxy no longer uses onto the one it
-// advertises, so the restarted server loads it.
 func upgradeServer(ctx context.Context) error {
 	compose := resolveComposeFile()
 
@@ -304,7 +285,6 @@ func stageComposeFile(compose string) (string, error) {
 		return "", err
 	}
 
-	// The compose bind mount requires the user config file to exist.
 	userConfigPath := filepath.Join(filepath.Dir(compose), config.UserConfigFilename)
 	if _, err := os.Stat(userConfigPath); os.IsNotExist(err) {
 		if writeErr := os.WriteFile(userConfigPath, []byte(config.UserConfigPlaceholder()), 0o644); writeErr != nil {
@@ -389,10 +369,6 @@ func listServerContainers(ctx context.Context) ([]container.Summary, error) {
 	return list.Items, nil
 }
 
-// execNewBinary runs the newly installed panda binary with the given
-// arguments. This is used after a CLI self-update so that server-side
-// operations (like compose regeneration) use the new binary's code
-// rather than the old process still in memory.
 func execNewBinary(ctx context.Context, args ...string) error {
 	if ctx == nil {
 		ctx = context.Background()
@@ -416,7 +392,6 @@ func execNewBinary(ctx context.Context, args ...string) error {
 	return cmd.Run()
 }
 
-// promptConfirm prints a prompt and waits for Y/n input.
 func promptConfirm(prompt string) bool {
 	fmt.Printf("%s [Y/n] ", prompt)
 
@@ -430,7 +405,6 @@ func promptConfirm(prompt string) bool {
 	return answer == "" || answer == "y" || answer == "yes"
 }
 
-// downloadURL fetches the content at the given URL.
 func downloadURL(ctx context.Context, url string) ([]byte, error) {
 	if ctx == nil {
 		ctx = context.Background()
@@ -457,9 +431,6 @@ func downloadURL(ctx context.Context, url string) ([]byte, error) {
 	return io.ReadAll(resp.Body)
 }
 
-// verifyChecksum downloads checksums.txt from the release and verifies
-// the SHA256 of the given data matches the expected checksum for the
-// given filename.
 func verifyChecksum(
 	ctx context.Context,
 	release *github.Release,
@@ -497,8 +468,6 @@ func verifyChecksum(
 	return nil
 }
 
-// findChecksum parses a checksums.txt file and returns the hex digest
-// for the given filename. Format: "<hex>  <filename>".
 func findChecksum(checksums, filename string) (string, error) {
 	for line := range strings.SplitSeq(checksums, "\n") {
 		line = strings.TrimSpace(line)
@@ -515,7 +484,6 @@ func findChecksum(checksums, filename string) (string, error) {
 	return "", fmt.Errorf("no checksum found for %s", filename)
 }
 
-// extractFromTarGz extracts a single file by name from a gzipped tar archive.
 func extractFromTarGz(data []byte, targetName string) ([]byte, error) {
 	gr, err := gzip.NewReader(bytes.NewReader(data))
 	if err != nil {

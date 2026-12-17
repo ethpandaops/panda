@@ -62,9 +62,6 @@ jobs:
         uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
           version: '~> v2'
-          # Skip sign/sbom in the dry-run: keyless signing needs OIDC (only on
-          # tag releases) and SBOMs need syft, neither of which this check job
-          # provides. The release workflow runs both for real.
           args: release --snapshot --skip=publish,sign,sbom --clean
         env:
           LATEST_TAG: latest
@@ -88,8 +85,6 @@ jobs:
             url: "http://localhost:19999"
           CONFIG
 
-          # The server keeps running when the proxy is unreachable (initial
-          # discovery is non-fatal), so poll /health instead of waiting for exit.
           CID=$(docker run -d \
             -p 127.0.0.1:2480:2480 \
             -v /tmp/smoke-config.yaml:/app/config.yaml:ro \

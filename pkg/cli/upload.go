@@ -213,8 +213,6 @@ gets its own URL, and links to the old version may already be shared.`,
 	},
 }
 
-// confirmDelete asks before a permanent delete; anything but y/yes (including
-// EOF) keeps the object.
 func confirmDelete(in *bufio.Scanner, key string) bool {
 	fmt.Fprintf(os.Stderr, "Permanently delete %s? Shared links will break and it cannot be restored. [y/N] ", key)
 
@@ -227,8 +225,6 @@ func confirmDelete(in *bufio.Scanner, key string) bool {
 	return answer == "y" || answer == "yes"
 }
 
-// uploadKeyFromArg accepts either an object key or the full public URL and
-// reduces it to the key (the URL path minus its leading slash).
 func uploadKeyFromArg(arg string) string {
 	if u, err := url.Parse(arg); err == nil && u.Scheme != "" && u.Host != "" {
 		return strings.TrimPrefix(u.Path, "/")
@@ -237,8 +233,6 @@ func uploadKeyFromArg(arg string) string {
 	return strings.TrimPrefix(strings.TrimSpace(arg), "/")
 }
 
-// openBrowser best-effort opens a URL in the default browser; errors are ignored
-// by callers (e.g. headless environments).
 func openBrowser(target string) error {
 	switch runtime.GOOS {
 	case "darwin":

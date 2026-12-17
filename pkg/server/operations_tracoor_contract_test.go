@@ -20,14 +20,6 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
-// These contract tests mount Tracoor's own generated grpc-gateway handlers
-// (the exact code its production HTTP API runs) over a recording fake server
-// and drive panda's tracoor.* operations at it. They prove every route panda
-// calls exists and every request body panda builds decodes losslessly into
-// Tracoor's proto request types — the gateway's strict protojson decoding
-// rejects unknown fields, so silent drift fails loudly when the tracoor
-// dependency is bumped.
-
 const (
 	tracoorContractBefore = "2026-06-12T00:00:00Z"
 	tracoorContractAfter  = "2026-06-01T00:00:00Z"
@@ -117,8 +109,6 @@ func TestTracoorListUniqueValuesMatchesGatewayContract(t *testing.T) {
 			require.Equal(t, http.StatusOK, rec.Code, "gateway rejected panda's request: %s", rec.Body.String())
 			require.NotNil(t, fake.last, "the fake Tracoor server never received the request")
 
-			// Every field name panda declares for the artifact must round-trip
-			// into Tracoor's per-type Field enum.
 			msg := fake.last.ProtoReflect()
 			fd := msg.Descriptor().Fields().ByName("fields")
 			require.NotNil(t, fd)
@@ -153,8 +143,6 @@ func TestTracoorGetConfigMatchesGatewayContract(t *testing.T) {
 	require.IsType(t, &tracoorapi.GetConfigRequest{}, fake.last)
 }
 
-// tracoorContractFilterArgs builds operation args exercising every filter
-// the artifact spec declares.
 func tracoorContractFilterArgs(artifact string, spec tracoorArtifact) map[string]any {
 	args := map[string]any{"network": "testnet", "artifact": artifact}
 
@@ -176,8 +164,6 @@ func tracoorContractFilterArgs(artifact string, spec tracoorArtifact) map[string
 	return args
 }
 
-// assertTracoorContractFilters verifies every filter panda sent landed in
-// the decoded proto request with its exact value.
 func assertTracoorContractFilters(t *testing.T, msg protoreflect.Message, spec tracoorArtifact) {
 	t.Helper()
 
@@ -202,8 +188,6 @@ func assertTracoorContractFilters(t *testing.T, msg protoreflect.Message, spec t
 		fd := msg.Descriptor().Fields().ByName(protoreflect.Name(key))
 		require.NotNil(t, fd, "field %s missing from Tracoor request type", key)
 
-		// Tracoor mixes integer shapes: slot/epoch are plain uint64,
-		// block_number is int64, and index is a UInt64Value wrapper.
 		switch fd.Kind() {
 		case protoreflect.Int64Kind, protoreflect.Sint64Kind, protoreflect.Sfixed64Kind,
 			protoreflect.Int32Kind, protoreflect.Sint32Kind, protoreflect.Sfixed32Kind:
@@ -236,8 +220,6 @@ func tracoorProtoMessage(t *testing.T, msg protoreflect.Message, name string) pr
 	return msg.Get(fd).Message()
 }
 
-// newTracoorContractService starts Tracoor's generated gateway over the fake
-// server and returns a panda service whose testnet Tracoor URL points at it.
 func newTracoorContractService(t *testing.T, fake *tracoorContractServer) *service {
 	t.Helper()
 
@@ -265,7 +247,6 @@ func newTracoorContractService(t *testing.T, fake *tracoorContractServer) *servi
 	}
 }
 
-// tracoorContractServer records the last decoded request for assertions.
 type tracoorContractServer struct {
 	tracoorapi.UnimplementedAPIServer
 

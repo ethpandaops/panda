@@ -11,18 +11,6 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// tryFileLock attempts a non-blocking exclusive lock on path+".lock" so that
-// only one process drives a credential refresh at a time when several panda
-// processes share one credentials file.
-//
-// It returns (release, true, nil) when this process holds the lock,
-// (nil, false, nil) when another process currently holds it, and
-// (no-op release, true, err) when the lock file itself cannot be created — in
-// which case the caller proceeds relying on process-local serialization, so a
-// single process is never blocked by lock-file errors.
-//
-// The lock is advisory and released automatically by the OS when the holding
-// process exits, so a crashed holder never leaves a stale lock.
 func tryFileLock(path string) (release func(), acquired bool, err error) {
 	lockPath := path + ".lock"
 
@@ -36,10 +24,6 @@ func tryFileLock(path string) (release func(), acquired bool, err error) {
 	}
 
 	if flockErr := unix.Flock(int(f.Fd()), unix.LOCK_EX|unix.LOCK_NB); flockErr != nil {
-		// EWOULDBLOCK/EAGAIN is genuine contention: another process holds the
-		// lock, so back off and reuse what it writes. Any other flock error is
-		// unexpected — fail open and refresh without cross-process coordination
-		// rather than risk being unable to refresh at all.
 		if errors.Is(flockErr, unix.EWOULDBLOCK) || errors.Is(flockErr, unix.EAGAIN) {
 			_ = f.Close()
 

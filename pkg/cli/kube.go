@@ -128,10 +128,6 @@ func runKubeToken(cmd *cobra.Command, _ []string) error {
 	return writeExecCredential(cmd.OutOrStdout(), tokens)
 }
 
-// session gets subject tokens for one sign-in, an issuer and client, and
-// exchanges them (RFC 8693) for tokens with other audiences. With a subject
-// token command it runs the command for every token and keeps nothing;
-// without one it uses the device login it keeps for this machine.
 type session struct {
 	issuer         string
 	clientID       string
@@ -141,9 +137,6 @@ type session struct {
 	openBrowser    bool
 }
 
-// SubjectToken returns a token to exchange and its RFC 8693 type: the subject
-// token command's output, or the stored device login, refreshed when it can
-// be, or a new device login when it can't.
 func (s *session) SubjectToken(ctx context.Context) (token, tokenType string, err error) {
 	if s.subjectCommand != "" {
 		token, err = s.runSubjectTokenCommand(ctx)
@@ -167,8 +160,6 @@ func openSignInURL(w io.Writer, target string) {
 	}
 }
 
-// SignIn runs the device flow now, replaces the stored login with the new
-// one, and returns its access token.
 func (s *session) SignIn(ctx context.Context) (string, error) {
 	device := s.deviceClient()
 
@@ -209,9 +200,6 @@ func (s *session) SignIn(ctx context.Context) (string, error) {
 	return tokens.AccessToken, nil
 }
 
-// Exchange trades a subject token for a token whose audience is audience,
-// without caching it. When the issuer refuses the stored device login, it
-// signs in again and retries once.
 func (s *session) Exchange(ctx context.Context, audience string) (*client.Tokens, error) {
 	if s.subjectCommand == "" {
 		if stored, err := s.logins().GetAccessToken(); err == nil {

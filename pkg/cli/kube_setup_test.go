@@ -19,8 +19,6 @@ import (
 	"github.com/ethpandaops/panda/pkg/serverapi"
 )
 
-// pandaOnPath puts this test binary on PATH as "panda", so kube setup writes
-// "panda" as the kubeconfig command, as an installed CLI does.
 func pandaOnPath(t *testing.T) {
 	t.Helper()
 

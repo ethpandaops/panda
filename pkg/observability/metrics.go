@@ -4,12 +4,9 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 )
 
-// Metrics namespace for all ethpandaops-panda metrics.
 const metricsNamespace = "panda"
 
-// Tool call metrics.
 var (
-	// ToolCallsTotal counts the total number of tool calls by tool name and status.
 	ToolCallsTotal = prometheus.NewCounterVec(
 		prometheus.CounterOpts{
 			Namespace: metricsNamespace,
@@ -19,7 +16,6 @@ var (
 		[]string{"tool", "status"},
 	)
 
-	// ToolCallDuration measures the duration of tool calls in seconds.
 	ToolCallDuration = prometheus.NewHistogramVec(
 		prometheus.HistogramOpts{
 			Namespace: metricsNamespace,
@@ -31,9 +27,7 @@ var (
 	)
 )
 
-// Connection metrics.
 var (
-	// ActiveConnections tracks the number of active MCP connections.
 	ActiveConnections = prometheus.NewGauge(
 		prometheus.GaugeOpts{
 			Namespace: metricsNamespace,
@@ -44,7 +38,6 @@ var (
 )
 
 func init() {
-	// Register all metrics with the default registry.
 	prometheus.MustRegister(
 		ToolCallsTotal,
 		ToolCallDuration,

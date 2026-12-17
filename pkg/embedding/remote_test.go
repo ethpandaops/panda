@@ -14,8 +14,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// newMockProxy creates a test server that handles /v3/embedding and /v3/embedding/check.
-// checkHandler can be nil if the test doesn't expect a check call.
 func newMockProxy(
 	t *testing.T,
 	embedHandler http.HandlerFunc,
@@ -31,7 +29,6 @@ func newMockProxy(
 			return
 		}
 
-		// Default: nothing cached.
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(embedCheckResponse{Dimensions: 8})
 	})
@@ -48,7 +45,6 @@ func TestRemoteEmbedder_Embed(t *testing.T) {
 
 	fakeVector := []float32{0.1, 0.2, 0.3}
 
-	// Single embed goes directly to /v3/embedding, no /v3/embedding/check call.
 	srv := newMockProxy(t, func(w http.ResponseWriter, r *http.Request) {
 		require.Equal(t, http.MethodPost, r.Method)
 
@@ -189,7 +185,6 @@ func TestRemoteEmbedder_EmbedBatch_AllMisses(t *testing.T) {
 		},
 		func(w http.ResponseWriter, r *http.Request) {
 			checkCalled.Store(true)
-			// Nothing cached.
 			w.Header().Set("Content-Type", "application/json")
 			_ = json.NewEncoder(w).Encode(embedCheckResponse{Dimensions: 8})
 		},
@@ -304,7 +299,6 @@ func TestRemoteEmbedder_EmbedBatch_PartialCache(t *testing.T) {
 		func(w http.ResponseWriter, r *http.Request) {
 			var req embedRequest
 			require.NoError(t, json.NewDecoder(r.Body).Decode(&req))
-			// Only the uncached item should be sent.
 			require.Len(t, req.Items, 1)
 			assert.Equal(t, "uncached-text", req.Items[0].Text)
 
@@ -315,7 +309,6 @@ func TestRemoteEmbedder_EmbedBatch_PartialCache(t *testing.T) {
 			})
 		},
 		func(w http.ResponseWriter, _ *http.Request) {
-			// Only "cached-text" is cached.
 			w.Header().Set("Content-Type", "application/json")
 			_ = json.NewEncoder(w).Encode(embedCheckResponse{Dimensions: 8,
 				Cached: []embedResult{{Hash: cachedHash, Vector: cachedVec}},
