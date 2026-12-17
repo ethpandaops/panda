@@ -189,6 +189,7 @@ func TestAgentCallsAreLimitedPerPerson(t *testing.T) {
 	t.Parallel()
 
 	env := newTestEnv(t)
+	env.svc.limits.calls = newRateLimiter(0, callsBurst)
 	env.idp.addUser("alice")
 	env.idp.addUser("bob")
 	alice := env.deviceTokens(env.login("alice"), allData).AccessToken

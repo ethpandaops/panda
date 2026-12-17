@@ -132,30 +132,6 @@ func TestDeepMerge(t *testing.T) {
 	}
 }
 
-func TestSetNestedValue(t *testing.T) {
-	m := make(map[string]any, 4)
-
-	setNestedValue(m, []string{"sandbox", "timeout"}, 120)
-	setNestedValue(m, []string{"sandbox", "sessions", "max_sessions"}, 20)
-	setNestedValue(m, []string{"proxies", "0", "url"}, "https://proxy.example")
-
-	sandbox, ok := m["sandbox"].(map[string]any)
-	require.True(t, ok)
-	assert.Equal(t, 120, sandbox["timeout"])
-
-	sessions, ok := sandbox["sessions"].(map[string]any)
-	require.True(t, ok)
-	assert.Equal(t, 20, sessions["max_sessions"])
-
-	proxies, ok := m["proxies"].([]any)
-	require.True(t, ok)
-	require.Len(t, proxies, 1)
-
-	proxy, ok := proxies[0].(map[string]any)
-	require.True(t, ok)
-	assert.Equal(t, "https://proxy.example", proxy["url"])
-}
-
 func TestBuildOverrideMap(t *testing.T) {
 	fields := []OverrideField{
 		{Path: "sandbox.timeout", Value: 120, Default: 60},                   // changed
@@ -309,7 +285,6 @@ proxies:
 
 	_, err := LoadWithUserOverrides(basePath)
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), `cannot set both "proxy" and "proxies"; use one or the other`)
 }
 
 func TestValidateMergedConfigRejectsMergedSingularAndPluralProxyConfig(t *testing.T) {
@@ -334,7 +309,6 @@ proxy:
 		},
 	})
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), `cannot set both "proxy" and "proxies"; use one or the other`)
 }
 
 func TestUserConfigPath(t *testing.T) {

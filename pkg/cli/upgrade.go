@@ -368,9 +368,7 @@ func localServerBehind(ctx context.Context) bool {
 	return false
 }
 
-var listServerContainers = dockerServerContainers
-
-func dockerServerContainers(ctx context.Context) ([]container.Summary, error) {
+func listServerContainers(ctx context.Context) ([]container.Summary, error) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 

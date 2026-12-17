@@ -23,9 +23,8 @@ import (
 	"github.com/ethpandaops/panda/pkg/operations"
 )
 
-const serverDialTimeout = 5 * time.Second
-
-var (
+const (
+	serverDialTimeout   = 5 * time.Second
 	serverProbeInterval = 10 * time.Second
 	serverProbeTimeout  = 5 * time.Second
 )

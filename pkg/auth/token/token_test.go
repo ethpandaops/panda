@@ -4,13 +4,16 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/sirupsen/logrus"
+	"github.com/stretchr/testify/require"
 
 	"github.com/ethpandaops/panda/pkg/auth/client"
+	"github.com/ethpandaops/panda/pkg/auth/store"
 )
 
 func discardLog() logrus.FieldLogger {
@@ -41,8 +44,24 @@ func (f *fakeAuthClient) PollDeviceLogin(_ context.Context, _ *client.DeviceAuth
 	return nil, errors.New("not implemented")
 }
 
-func (f *fakeAuthClient) Refresh(_ context.Context, _ string) (*client.Tokens, error) {
-	return nil, errors.New("not implemented")
+func (f *fakeAuthClient) Refresh(_ context.Context, refresh string) (*client.Tokens, error) {
+	if refresh != "refresh" {
+		return nil, errors.New("invalid refresh token")
+	}
+	return &client.Tokens{AccessToken: "replacement", ExpiresIn: 3600, ExpiresAt: time.Now().Add(time.Hour)}, nil
+}
+
+func TestInteractiveInvalidation(t *testing.T) {
+	credentials := store.New(discardLog(), store.Config{Path: filepath.Join(t.TempDir(), "tokens.json"), AuthClient: &fakeAuthClient{}})
+	require.NoError(t, credentials.Save(&client.Tokens{AccessToken: "original", RefreshToken: "refresh", ExpiresIn: 3600, ExpiresAt: time.Now().Add(time.Hour)}))
+	source := NewRefreshSource(credentials)
+	before, err := source.Token(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, "original", before)
+	source.Invalidate()
+	after, err := source.Token(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, "replacement", after)
 }
 
 func (f *fakeAuthClient) ExchangeToken(_ context.Context, _ client.TokenExchange) (*client.Tokens, error) {
@@ -170,8 +189,7 @@ func TestClientCredentialsSourceServesCachedTokenAcrossMintOutage(t *testing.T) 
 
 // fakeStore is a minimal store.Store for exercising the refresh source.
 type fakeStore struct {
-	token       string
-	invalidated bool
+	token string
 }
 
 func (f *fakeStore) Path() string              { return "" }
@@ -187,29 +205,8 @@ func (f *fakeStore) Load() (*client.Tokens, error) {
 
 func (f *fakeStore) Clear() error                    { return nil }
 func (f *fakeStore) GetAccessToken() (string, error) { return f.token, nil }
-func (f *fakeStore) Invalidate()                     { f.invalidated = true }
+func (f *fakeStore) Invalidate()                     {}
 func (f *fakeStore) IsAuthenticated() bool           { return f.token != "" }
-
-func TestRefreshSourceDelegatesToStore(t *testing.T) {
-	t.Parallel()
-
-	fs := &fakeStore{token: "access-123"}
-	src := NewRefreshSource(fs)
-
-	tok, err := src.Token(context.Background())
-	if err != nil {
-		t.Fatalf("Token error: %v", err)
-	}
-
-	if tok != "access-123" {
-		t.Fatalf("Token = %q, want access-123", tok)
-	}
-
-	src.Invalidate()
-	if !fs.invalidated {
-		t.Fatal("Invalidate did not propagate to the store")
-	}
-}
 
 func TestRefreshSourceDetectsLogoutOnReload(t *testing.T) {
 	t.Parallel()
@@ -217,8 +214,8 @@ func TestRefreshSourceDetectsLogoutOnReload(t *testing.T) {
 	fs := &fakeStore{token: "access-123"}
 	src := NewRefreshSource(fs)
 
-	if _, err := src.Token(context.Background()); err != nil {
-		t.Fatalf("Token error while authenticated: %v", err)
+	if tok, err := src.Token(context.Background()); err != nil || tok != "access-123" {
+		t.Fatalf("Token before logout = %q, %v", tok, err)
 	}
 
 	// Simulate a logout (credentials file cleared) under a running server.

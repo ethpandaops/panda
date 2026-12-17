@@ -146,36 +146,50 @@ func TestFaucetJobsExplicitRejection(t *testing.T) {
 }
 
 func TestFaucetStatusRecoversReceiptAfterBackgroundDeadline(t *testing.T) {
-	transport := &recordingTransport{body: `{"jsonrpc":"2.0","id":1,"result":null}`, contentType: "application/json"}
-	s := newEthNodeOperationService(t, true, transport)
-	s.credentials = authedService(t).credentials
-	result := &faucet.Result{Session: "session", Target: "0x1111111111111111111111111111111111111111", ClaimHash: "0xdelayed", AmountWei: "1"}
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
-	defer cancel()
-	require.NoError(t, s.awaitFaucetReceipt(ctx, "fusaka-devnet-3", result))
-	require.False(t, result.Confirmed)
-	require.Equal(t, "0xdelayed", result.ClaimHash)
-	j := newFaucetJobs(func(_ context.Context, _, _ string, _ *big.Int, update func(faucet.Progress)) error {
-		update(faucet.Progress{Session: result.Session, Submitted: true, Result: result})
-		return context.DeadlineExceeded
-	})
-	t.Cleanup(j.stop)
-	s.faucetJobsOnce.Do(func() { s.faucetJobsInst = j })
-	job, _, err := j.start(context.Background(), "fusaka-devnet-3", result.Target, big.NewInt(1), "")
-	require.NoError(t, err)
-	require.Eventually(t, func() bool { v, _ := j.get(job.ID); return v.Terminal }, time.Second, time.Millisecond)
-	transport.body = `{"jsonrpc":"2.0","id":1,"result":{"status":"0x1","blockNumber":"0x2a"}}`
-	rec := httptest.NewRecorder()
-	s.handleEVMFaucetStatus(rec, newNetworkOpRequest(t, map[string]any{"job_id": job.ID}))
-	require.Equal(t, http.StatusOK, rec.Code)
-	var response operations.Response
-	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &response))
-	data, ok := response.Data.(map[string]any)
-	require.True(t, ok)
-	require.Equal(t, "confirmed", data["state"])
-	require.Equal(t, float64(42), data["block_number"])
-	require.Equal(t, "/execution/fusaka-devnet-3/lb/", transport.last.URL.Path)
-	recovered, _, err := j.start(context.Background(), "fusaka-devnet-3", result.Target, big.NewInt(1), "")
-	require.NoError(t, err)
-	require.Equal(t, job.ID, recovered.ID, "receipt recovery must not start a second claim")
+	for _, tc := range []struct{ receipt, state string }{
+		{`{"status":"0x1","blockNumber":"0x2a"}`, "confirmed"},
+		{`{"blockNumber":"0x2a"}`, "confirmed"},
+		{`{"status":"0x0","blockNumber":"0x2a"}`, "failed"},
+		{`{"blockNumber":"invalid"}`, "failed"},
+		{`{}`, "failed"},
+	} {
+		t.Run(tc.receipt, func(t *testing.T) {
+			transport := &recordingTransport{body: `{"jsonrpc":"2.0","id":1,"result":null}`, contentType: "application/json"}
+			s := newEthNodeOperationService(t, true, transport)
+			s.credentials = authedService(t).credentials
+			result := &faucet.Result{Session: "session", Target: "0x1111111111111111111111111111111111111111", ClaimHash: "0xdelayed", AmountWei: "1"}
+			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+			defer cancel()
+			require.NoError(t, s.awaitFaucetReceipt(ctx, "fusaka-devnet-3", result))
+			require.False(t, result.Confirmed)
+			require.Equal(t, "0xdelayed", result.ClaimHash)
+			j := newFaucetJobs(func(_ context.Context, _, _ string, _ *big.Int, update func(faucet.Progress)) error {
+				update(faucet.Progress{Session: result.Session, Submitted: true, Result: result})
+				return context.DeadlineExceeded
+			})
+			t.Cleanup(j.stop)
+			s.faucetJobsOnce.Do(func() { s.faucetJobsInst = j })
+			job, _, err := j.start(context.Background(), "fusaka-devnet-3", result.Target, big.NewInt(1), "")
+			require.NoError(t, err)
+			require.Eventually(t, func() bool { v, _ := j.get(job.ID); return v.Terminal }, time.Second, time.Millisecond)
+			transport.body = `{"jsonrpc":"2.0","id":1,"result":` + tc.receipt + `}`
+			rec := httptest.NewRecorder()
+			s.handleEVMFaucetStatus(rec, newNetworkOpRequest(t, map[string]any{"job_id": job.ID}))
+			require.Equal(t, http.StatusOK, rec.Code)
+			var response operations.Response
+			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &response))
+			data, ok := response.Data.(map[string]any)
+			require.True(t, ok)
+			require.Equal(t, tc.state, data["state"])
+			if tc.state == "failed" {
+				require.NotEmpty(t, data["error"])
+				return
+			}
+			require.Equal(t, float64(42), data["block_number"])
+			require.Equal(t, "/execution/fusaka-devnet-3/lb/", transport.last.URL.Path)
+			recovered, _, err := j.start(context.Background(), "fusaka-devnet-3", result.Target, big.NewInt(1), "")
+			require.NoError(t, err)
+			require.Equal(t, job.ID, recovered.ID, "receipt recovery must not start a second claim")
+		})
+	}
 }

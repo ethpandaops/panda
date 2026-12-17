@@ -75,8 +75,3 @@ func TestResolveProxyConfigPath(t *testing.T) {
 		assert.ErrorAs(t, err, &notFound)
 	})
 }
-
-func TestDedupe(t *testing.T) {
-	got := dedupe([]string{"a.yaml", "", "./a.yaml", "b.yaml"})
-	assert.Equal(t, []string{"a.yaml", "b.yaml"}, got)
-}

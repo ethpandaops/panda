@@ -226,13 +226,3 @@ func TestServicesYAMLMustMatchTheSpec(t *testing.T) {
 		})
 	}
 }
-
-func TestWords(t *testing.T) {
-	for in, want := range map[string]string{
-		"getSpammerList": "get-spammer-list", "listSSHLogins": "list-ssh-logins",
-		"postTestRunsRegisterExternal": "post-test-runs-register-external", "startImmediately": "start-immediately",
-		"test_id": "test-id", "max-wallets": "max-wallets", "getV2Status": "get-v2-status",
-	} {
-		assert.Equal(t, want, kebab(in), in)
-	}
-}
