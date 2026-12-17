@@ -152,11 +152,7 @@ func (s *service) trustedHandler(guards ...func(http.Handler) http.Handler) (htt
 	r := chi.NewRouter()
 	r.Use(attributionMiddleware)
 
-	if err := mountRoutes(r, s.trustedRoutes(), listenerAuth{
-		credAnyone:     passThrough,
-		credOperator:   asOperator,
-		credUploadLink: passThrough,
-	}); err != nil {
+	if err := mountRoutes(r, s.trustedRoutes(), trustedCredentials()); err != nil {
 		return nil, err
 	}
 
@@ -166,6 +162,14 @@ func (s *service) trustedHandler(guards ...func(http.Handler) http.Handler) (htt
 	}
 
 	return handler, nil
+}
+
+func trustedCredentials() listenerAuth {
+	return listenerAuth{
+		credAnyone:     passThrough,
+		credOperator:   asOperator,
+		credUploadLink: passThrough,
+	}
 }
 
 type publicAuth struct {
@@ -179,6 +183,18 @@ func (s *service) hostedAuth() publicAuth {
 }
 
 func (s *service) publicHandler(auth publicAuth) (http.Handler, error) {
+	r := chi.NewRouter()
+
+	if err := mountRoutes(r, s.publicRoutes(), s.publicCredentials(auth)); err != nil {
+		return nil, err
+	}
+
+	auth.ownRoutes(r)
+
+	return r, nil
+}
+
+func (s *service) publicCredentials(auth publicAuth) listenerAuth {
 	limit := limitRequestBody(hostedRequestBodyLimit)
 	chain := func(middlewares ...func(http.Handler) http.Handler) func(http.Handler) http.Handler {
 		return func(next http.Handler) http.Handler {
@@ -190,20 +206,12 @@ func (s *service) publicHandler(auth publicAuth) (http.Handler, error) {
 		}
 	}
 
-	r := chi.NewRouter()
-
-	if err := mountRoutes(r, s.publicRoutes(), listenerAuth{
+	return listenerAuth{
 		credAnyone:     passThrough,
 		credConnection: chain(limit, auth.agent, s.asConnection),
 		credSession:    chain(limit, auth.person, asPerson),
 		credUploadLink: passThrough,
-	}); err != nil {
-		return nil, err
 	}
-
-	auth.ownRoutes(r)
-
-	return r, nil
 }
 
 func asOperator(next http.Handler) http.Handler {

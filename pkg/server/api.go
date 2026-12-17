@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -661,6 +662,15 @@ func (s *service) proxyServiceForDatasource(ctx context.Context, datasourceType,
 	datasourceName = strings.TrimSpace(datasourceName)
 	if datasourceType == "" || datasourceName == "" {
 		return nil, http.StatusBadRequest, fmt.Errorf("datasource type and name are required")
+	}
+
+	auth, ok := authorityFrom(ctx)
+	if !ok {
+		return nil, http.StatusUnauthorized, errNoAuthority
+	}
+
+	if !auth.mayQuery(datasourceType, datasourceName) {
+		return nil, http.StatusForbidden, errors.New(auth.queryRefusal(datasourceType, datasourceName))
 	}
 
 	view, err := s.view(ctx)

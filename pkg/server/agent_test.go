@@ -45,7 +45,7 @@ func localAgentService(t *testing.T, transport http.RoundTripper) *service {
 func localMCPHandler(svc *service) http.Handler {
 	svc.buildLocalMCP()
 
-	handler, err := svc.trustedHandler(svc.refuseWebPages)
+	handler, err := svc.listener()
 	if err != nil {
 		panic(err)
 	}

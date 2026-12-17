@@ -134,6 +134,44 @@ var (
 	errProxyRefusesAgents = errors.New("this proxy does not accept agents")
 )
 
+func (a *authority) mayQuery(typ, name string) bool {
+	switch {
+	case a.kind == principalOperator:
+		return true
+	case a.kind != principalConnection:
+		return false
+	case typ == "devnet":
+		return a.grant.Feature(name)
+	default:
+		return a.grant.Datasource(typ + "/" + name)
+	}
+}
+
+func (a *authority) queryRefusal(typ, name string) string {
+	if a.kind != principalConnection {
+		return "this request may not query datasources"
+	}
+
+	if typ == "devnet" {
+		return fmt.Sprintf("this connection may not use %s; %s", name, askYourPerson)
+	}
+
+	return fmt.Sprintf("this connection may not query %s datasource %q; it may query %s. To use another, %s",
+		typ, name, orNone(a.grant.DatasourcesOfType(typ)), askYourPerson)
+}
+
+func requestedWorkflow(args map[string]any) string {
+	var req struct {
+		Workflow string `json:"workflow"`
+	}
+
+	if data, err := json.Marshal(args); err == nil {
+		_ = json.Unmarshal(data, &req)
+	}
+
+	return req.Workflow
+}
+
 const askYourPerson = "ask your person to allow it on their connections page"
 
 func (a *authority) offers(def operations.Definition) bool {
@@ -197,12 +235,11 @@ func (a *authority) refusal(def operations.Definition, args map[string]any) (int
 		name = ""
 	}
 
-	if name != "" && !p.Datasource(typ+"/"+name) {
-		return http.StatusForbidden, fmt.Sprintf("this connection may not query %s datasource %q; it may query %s. To use another, %s",
-			typ, name, orNone(p.DatasourcesOfType(typ)), askYourPerson)
+	if name != "" && !a.mayQuery(typ, name) {
+		return http.StatusForbidden, a.queryRefusal(typ, name)
 	}
 
-	if workflow := stringArg(args, "workflow"); needs.Kind == operations.RequiresWorkflow && workflow != "" && !p.Workflow(workflow) {
+	if workflow := requestedWorkflow(args); needs.Kind == operations.RequiresWorkflow && workflow != "" && !p.Workflow(workflow) {
 		return http.StatusForbidden, fmt.Sprintf("this connection may not use workflow %q; it may use %s. To use another, %s",
 			workflow, orNone(p.Workflows), askYourPerson)
 	}
