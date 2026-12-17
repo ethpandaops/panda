@@ -589,11 +589,11 @@ func TestOperationsKeepTheirRoutesResultsAndUsage(t *testing.T) {
 		}
 
 		got.Calls[name] = parityRecord{
-			HTTP:       parityHTTPCall(t, localHandler, "/api/v1/operations/"+id, body, localUpstream, nil),
+			HTTP:       parityHTTPCall(t, localHandler, "/api/v2/operations/"+id, body, localUpstream, nil),
 			MCP:        parityToolCall(t, localMCP, id, args, localUpstream, nil),
 			AgentAll:   parityToolCall(t, agentAll, id, args, hostedUpstream, allUsage),
 			AgentNone:  parityToolCall(t, agentNone, id, args, hostedUpstream, noneUsage),
-			HostedHTTP: parityHTTPCall(t, hostedHTTP, "/api/v1/operations/"+id, body, hostedUpstream, hostedHTTPUsage),
+			HostedHTTP: parityHTTPCall(t, hostedHTTP, "/api/v2/operations/"+id, body, hostedUpstream, hostedHTTPUsage),
 		}
 	}
 
@@ -673,7 +673,7 @@ func TestOnlyPOSTRunsATriggerOnTheLocalRoute(t *testing.T) {
 		}
 
 		for _, method := range []string{http.MethodGet, http.MethodHead, http.MethodPut, http.MethodDelete} {
-			req := httptest.NewRequest(method, "http://localhost/api/v1/operations/"+def.ID, bytes.NewReader(body))
+			req := httptest.NewRequest(method, "http://localhost/api/v2/operations/"+def.ID, bytes.NewReader(body))
 			req.Header.Set("Content-Type", "application/json")
 
 			rec := httptest.NewRecorder()
@@ -690,5 +690,46 @@ func TestOnlyPOSTRunsATriggerOnTheLocalRoute(t *testing.T) {
 				t.Errorf("%s %s: status %d, Allow %q, upstream %v", method, def.ID, rec.Code, rec.Header().Get("Allow"), calls)
 			}
 		}
+	}
+}
+
+func TestOlderCLIsAreToldToUpgradePanda(t *testing.T) {
+	upstream := &parityUpstream{}
+	local := localMCPHandler(parityService(t, upstream, false))
+
+	for _, tc := range []struct {
+		method, path string
+	}{
+		{http.MethodPost, "/api/v1/operations/" + operations.NetworkList.ID},
+		{http.MethodGet, "/api/v1/operations/" + operations.NetworkList.ID},
+		{http.MethodGet, "/api/v1/datasources"},
+		{http.MethodGet, "/api/v1/resources"},
+		{http.MethodGet, "/api/v1/resources/read"},
+		{http.MethodGet, "/api/v1/workflows"},
+		{http.MethodPost, "/api/v1/workflows/dispatch"},
+		{http.MethodPost, "/api/v1/workflows/run-status"},
+		{http.MethodPost, "/api/v1/uploads"},
+	} {
+		rec := httptest.NewRecorder()
+		local.ServeHTTP(rec, httptest.NewRequest(tc.method, "http://localhost"+tc.path, strings.NewReader(`{"args":{}}`)))
+
+		var answer struct {
+			Error string `json:"error"`
+		}
+
+		if rec.Code != http.StatusUpgradeRequired || json.Unmarshal(rec.Body.Bytes(), &answer) != nil || !strings.Contains(answer.Error, "run panda upgrade") {
+			t.Errorf("%s %s: status %d, body %s; want 426 telling the client to run panda upgrade", tc.method, tc.path, rec.Code, rec.Body.String())
+		}
+
+		if calls := upstream.take(); len(calls) > 0 {
+			t.Errorf("%s %s reached the upstream: %v", tc.method, tc.path, calls)
+		}
+	}
+
+	rec := httptest.NewRecorder()
+	local.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "http://localhost/api/v2/operations/"+operations.NetworkList.ID, strings.NewReader(`{"args":{}}`)))
+
+	if rec.Code != http.StatusOK {
+		t.Errorf("POST /api/v2/operations/%s: status %d, body %s; want the operation to run", operations.NetworkList.ID, rec.Code, rec.Body.String())
 	}
 }

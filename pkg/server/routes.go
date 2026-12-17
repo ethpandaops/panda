@@ -6,6 +6,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	mcpserver "github.com/mark3labs/mcp-go/server"
+	"github.com/sirupsen/logrus"
 
 	"github.com/ethpandaops/panda/pkg/hosted"
 )
@@ -49,7 +50,15 @@ func (s *service) trustedRoutes() []route {
 		{http.MethodGet, "/api/v1/search/operations", credOperator, http.HandlerFunc(s.handleAPISearchOperations)},
 		{http.MethodPost, "/api/v1/build/trigger", credOperator, http.HandlerFunc(s.handleAPIBuildTrigger)},
 		{http.MethodPost, "/api/v1/build/status", credOperator, http.HandlerFunc(s.handleAPIBuildStatus)},
-		{anyMethod, "/api/v1/operations/{operationID}", credOperator, http.HandlerFunc(s.handleAPIOperation)},
+		{anyMethod, "/api/v2/operations/{operationID}", credOperator, http.HandlerFunc(s.handleAPIOperation)},
+		{anyMethod, "/api/v1/operations/{operationID}", credOperator, http.HandlerFunc(handleRetiredRoute)},
+		{anyMethod, "/api/v1/datasources", credOperator, http.HandlerFunc(handleRetiredRoute)},
+		{anyMethod, "/api/v1/resources", credOperator, http.HandlerFunc(handleRetiredRoute)},
+		{anyMethod, "/api/v1/resources/read", credOperator, http.HandlerFunc(handleRetiredRoute)},
+		{anyMethod, "/api/v1/workflows", credOperator, http.HandlerFunc(handleRetiredRoute)},
+		{anyMethod, "/api/v1/workflows/dispatch", credOperator, http.HandlerFunc(handleRetiredRoute)},
+		{anyMethod, "/api/v1/workflows/run-status", credOperator, http.HandlerFunc(handleRetiredRoute)},
+		{anyMethod, "/api/v1/uploads", credOperator, http.HandlerFunc(handleRetiredRoute)},
 		{anyMethod, "/sse", credOperator, sse},
 		{anyMethod, "/sse/*", credOperator, sse},
 		{anyMethod, "/message", credOperator, sse},
@@ -79,6 +88,8 @@ func (s *service) publicRoutes() []route {
 		{http.MethodGet, "/ready", credAnyone, http.HandlerFunc(s.handleReady)},
 		{http.MethodGet, "/skills/*", credAnyone, http.HandlerFunc(handleSkillFile)},
 		{anyMethod, "/mcp", credConnection, s.buildHostedMCP()},
+		{http.MethodGet, "/api/v2/search", credConnection, http.HandlerFunc(s.handleHostedSearch)},
+		{http.MethodPost, "/api/v2/operations/{operationID}", credConnection, http.HandlerFunc(s.handleHostedOperation)},
 		{http.MethodGet, "/api/v1/search", credConnection, http.HandlerFunc(s.handleHostedSearch)},
 		{http.MethodPost, "/api/v1/operations/{operationID}", credConnection, http.HandlerFunc(s.handleHostedOperation)},
 	}
@@ -93,6 +104,21 @@ func (s *service) publicRoutes() []route {
 		route{http.MethodPost, "/api/v1/uploads/publish", credSession, http.HandlerFunc(s.handleUploadPublish)},
 		route{http.MethodPut, "/upload/{token}", credUploadLink, http.HandlerFunc(s.handleUploadLink)},
 	)
+}
+
+func (s *service) logRequest(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/health" && r.URL.Path != "/ready" {
+			s.log.WithFields(logrus.Fields{"method": r.Method, "path": r.URL.Path, "user_agent": r.UserAgent()}).Info("Request")
+		}
+
+		next.ServeHTTP(w, r)
+	})
+}
+
+func handleRetiredRoute(w http.ResponseWriter, _ *http.Request) {
+	writeAPIError(w, http.StatusUpgradeRequired,
+		"this client is older than the panda server, whose operations now answer at /api/v2/operations/{id} with typed results; run panda upgrade")
 }
 
 type listenerAuth map[credential]func(http.Handler) http.Handler
@@ -126,7 +152,7 @@ func (s *service) trustedHandler(guards ...func(http.Handler) http.Handler) (htt
 	s.streamableHTTPServer = mcpserver.NewStreamableHTTPServer(s.mcpServer)
 
 	r := chi.NewRouter()
-	r.Use(attributionMiddleware)
+	r.Use(s.logRequest, attributionMiddleware)
 
 	if err := mountRoutes(r, s.trustedRoutes(), trustedCredentials()); err != nil {
 		return nil, err
@@ -160,6 +186,7 @@ func (s *service) hostedAuth() publicAuth {
 
 func (s *service) publicHandler(auth publicAuth) (http.Handler, error) {
 	r := chi.NewRouter()
+	r.Use(s.logRequest)
 
 	if err := mountRoutes(r, s.publicRoutes(), s.publicCredentials(auth)); err != nil {
 		return nil, err

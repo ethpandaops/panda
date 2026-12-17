@@ -44,7 +44,7 @@ func TestClickHouseQueryRoutesToDatasourceOwnerProxy(t *testing.T) {
 		},
 	})
 
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/operations/clickhouse.query", strings.NewReader(`{
+	req := httptest.NewRequest(http.MethodPost, "/api/v2/operations/clickhouse.query", strings.NewReader(`{
 		"args": {
 			"datasource": "local-kurtosis",
 			"sql": "SELECT 1"
@@ -361,7 +361,7 @@ func TestAttributionMiddlewareLiftsHeader(t *testing.T) {
 		seen = attribution.FromContext(r.Context())
 	}))
 
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/operations/datasources.list", nil)
+	req := httptest.NewRequest(http.MethodPost, "/api/v2/operations/datasources.list", nil)
 	req.Header.Set(attribution.Header, "discord:sam")
 	handler.ServeHTTP(httptest.NewRecorder(), req)
 

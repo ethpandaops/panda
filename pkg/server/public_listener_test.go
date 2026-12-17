@@ -108,7 +108,7 @@ func (l *hostedListener) operation(token, id string, args map[string]any) *httpt
 	body, err := json.Marshal(map[string]any{"args": args})
 	require.NoError(l.t, err)
 
-	r := httptest.NewRequest(http.MethodPost, "/api/v1/operations/"+id, strings.NewReader(string(body)))
+	r := httptest.NewRequest(http.MethodPost, "/api/v2/operations/"+id, strings.NewReader(string(body)))
 	r.Header.Set("Content-Type", "application/json")
 	r.Header.Set("Authorization", "Bearer "+token)
 
@@ -234,6 +234,7 @@ func TestThePublicListenerAcceptsEachRouteOnlyWithItsCredential(t *testing.T) {
 	assert.Equal(t, []string{
 		"* /mcp connection",
 		"GET /api/v1/search connection",
+		"GET /api/v2/search connection",
 		"GET /health anyone",
 		"GET /ready anyone",
 		"GET /skills/* anyone",
@@ -241,6 +242,7 @@ func TestThePublicListenerAcceptsEachRouteOnlyWithItsCredential(t *testing.T) {
 		"GET /u/{id}/raw session",
 		"POST /api/v1/operations/{operationID} connection",
 		"POST /api/v1/uploads/publish session",
+		"POST /api/v2/operations/{operationID} connection",
 		"PUT /upload/{token} upload link",
 	}, got)
 
@@ -248,7 +250,7 @@ func TestThePublicListenerAcceptsEachRouteOnlyWithItsCredential(t *testing.T) {
 		assert.Equal(t, http.StatusNotFound, l.serve(httptest.NewRequest(http.MethodGet, target, nil)).Code, "the public listener served operator route %s", target)
 	}
 
-	unauthenticated := l.serve(httptest.NewRequest(http.MethodPost, "/api/v1/operations/network.list", strings.NewReader(`{}`)))
+	unauthenticated := l.serve(httptest.NewRequest(http.MethodPost, "/api/v2/operations/network.list", strings.NewReader(`{}`)))
 	assert.Equal(t, http.StatusUnauthorized, unauthenticated.Code)
 	assert.NotEmpty(t, unauthenticated.Header().Get("WWW-Authenticate"))
 }
@@ -288,7 +290,7 @@ func TestConnectionsActWithTheirOwnGrantThroughThePublicListener(t *testing.T) {
 		assert.Empty(t, l.upstream.take(), "%s reached the proxy", id)
 	}
 
-	malformed := httptest.NewRequest(http.MethodPost, "/api/v1/operations/clickhouse.query", strings.NewReader("{"))
+	malformed := httptest.NewRequest(http.MethodPost, "/api/v2/operations/clickhouse.query", strings.NewReader("{"))
 	malformed.Header.Set("Authorization", "Bearer "+token)
 	assert.Equal(t, http.StatusBadRequest, l.serve(malformed).Code)
 
@@ -405,4 +407,51 @@ func TestUploadsActForTheConnectionThatMadeThem(t *testing.T) {
 	assert.Equal(t, http.StatusForbidden, put(waiting), "an upload link worked after its connection was revoked")
 	assert.Equal(t, http.StatusForbidden, publish(alice), "an upload was published after its connection was revoked")
 	assert.Empty(t, l.upstream.take(), "a revoked connection's upload reached the proxy")
+}
+
+func TestHostedV1AnswersExactlyLikeV2(t *testing.T) {
+	t.Parallel()
+
+	l := newHostedListener(t)
+	token := l.connect(l.person("alice"), hosted.Permissions{Datasources: []string{"clickhouse/xatu"}})
+	l.upstream.take()
+	l.calls()
+
+	send := func(method, target, body string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(method, target, strings.NewReader(body))
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("Authorization", "Bearer "+token)
+		r.Header.Set("User-Agent", "cached-agent/0.9")
+
+		return l.serve(r)
+	}
+
+	for _, tc := range []struct {
+		name, method, path, body string
+		status                   int
+	}{
+		{"allowed", http.MethodPost, "/operations/clickhouse.query", `{"args":{"datasource":"xatu","sql":"SELECT 1"}}`, http.StatusOK},
+		{"denied", http.MethodPost, "/operations/prometheus.query", `{"args":{"datasource":"metrics","query":"up"}}`, http.StatusForbidden},
+		{"search", http.MethodGet, "/search?q=blocks", "", http.StatusOK},
+	} {
+		v2 := send(tc.method, "/api/v2"+tc.path, tc.body)
+		v2Upstream, v2Calls := l.upstream.take(), l.calls()
+
+		v1 := send(tc.method, "/api/v1"+tc.path, tc.body)
+		v1Upstream, v1Calls := l.upstream.take(), l.calls()
+
+		assert.Equal(t, tc.status, v2.Code, "%s on v2: %s", tc.name, v2.Body.String())
+		assert.Equal(t, v2.Code, v1.Code, tc.name)
+		assert.Equal(t, v2.Body.String(), v1.Body.String(), tc.name)
+		assert.Equal(t, v2.Header().Get("WWW-Authenticate"), v1.Header().Get("WWW-Authenticate"), tc.name)
+		assert.Len(t, v2Calls, 1, tc.name)
+		assert.Equal(t, v2Calls, v1Calls, "%s records the same usage row", tc.name)
+		assert.Len(t, v1Upstream, len(v2Upstream), tc.name)
+	}
+
+	var agent string
+
+	require.NoError(t, l.db.QueryRow(context.Background(),
+		"SELECT detail->>'user_agent' FROM hosted_events WHERE kind = 'call' ORDER BY id DESC LIMIT 1").Scan(&agent))
+	assert.Equal(t, "cached-agent/0.9", agent, "a call's usage row keeps the client's User-Agent")
 }

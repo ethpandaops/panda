@@ -34,7 +34,7 @@ func TestDevnetTokenPrintsOnlyTheToken(t *testing.T) {
 		`"user":"alice@example.com","expires_at":"2026-12-17T13:00:00Z"}`, &recorded)
 
 	assert.Equal(t, "eyJ.minted.jwt\n", runDevnetCommand(t, "devnets", "token", "devnet-a"))
-	assert.Equal(t, "/api/v1/operations/devnet.token", recorded.id)
+	assert.Equal(t, "/api/v2/operations/devnet.token", recorded.id)
 	assert.Equal(t, map[string]any{"network": "devnet-a"}, recorded.args)
 
 	t.Cleanup(func() { outputFormat = "text" })
@@ -94,7 +94,7 @@ func TestDevnetRequestPayload(t *testing.T) {
 	var requests atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requests.Add(1)
-		assert.Equal(t, "/api/v1/operations/devnet.request", r.URL.Path)
+		assert.Equal(t, "/api/v2/operations/devnet.request", r.URL.Path)
 		body, err := io.ReadAll(r.Body)
 		assert.NoError(t, err)
 		assert.JSONEq(t, `{"args":{"network":"net","service":"spamoor","method":"POST","path":"/api/items","query":{"filter":"a=b"},"body":{"active":false,"count":18446744073709551615}}}`, string(body))

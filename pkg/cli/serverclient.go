@@ -17,6 +17,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/ethpandaops/panda/internal/version"
 	clickhousemodule "github.com/ethpandaops/panda/modules/clickhouse"
 	"github.com/ethpandaops/panda/pkg/attribution"
 	"github.com/ethpandaops/panda/pkg/config"
@@ -29,7 +30,7 @@ const (
 	serverProbeTimeout  = 5 * time.Second
 )
 
-var serverHTTP = &http.Client{Transport: serverTransport()}
+var serverHTTP = &http.Client{Transport: &version.Transport{Base: serverTransport()}}
 
 func serverTransport() *http.Transport {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
@@ -260,7 +261,7 @@ func serverOperationRaw(ctx context.Context, operationID string, args map[string
 	data, status, responseHeaders, err := serverDo(
 		ctx,
 		http.MethodPost,
-		"/api/v1/operations/"+operationID,
+		"/api/v2/operations/"+operationID,
 		bytes.NewReader(body),
 		nil,
 		map[string]string{"Content-Type": "application/json"},

@@ -697,7 +697,7 @@ func TestWorkflowRunStatusPassesLargeRunIDsUnchanged(t *testing.T) {
 	hostedSvc := parityService(t, upstream, true)
 	connection := asTestConnection(testConnection(hostedSvc, hosted.Permissions{Workflows: []string{"deploy"}}, nil))
 
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/operations/workflows.run_status",
+	req := httptest.NewRequest(http.MethodPost, "/api/v2/operations/workflows.run_status",
 		strings.NewReader(`{"args":{"workflow":"deploy","run_id":9007199254740993}}`))
 	req.Header.Set("Content-Type", "application/json")
 

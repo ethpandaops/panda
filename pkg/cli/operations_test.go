@@ -2,19 +2,23 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ethpandaops/panda/internal/version"
 	"github.com/ethpandaops/panda/pkg/operations"
 )
 
@@ -275,7 +279,7 @@ func operationServer(t *testing.T, answers map[string]operationAnswer) *[]record
 	var calls []recordedOperation
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		id := strings.TrimPrefix(r.URL.Path, "/api/v1/operations/")
+		id := strings.TrimPrefix(r.URL.Path, "/api/v2/operations/")
 
 		var req operations.Request
 		require.NoError(t, json.NewDecoder(r.Body).Decode(&req))
@@ -628,5 +632,40 @@ func TestSearchOperationsShowsTheCommandAndTheMCPCall(t *testing.T) {
 		"    network (string, required): Network name\n  CLI: panda query example.get_thing '{\"network\":\"<network>\"}'\n",
 	} {
 		assert.Contains(t, out, want)
+	}
+}
+
+func TestTheCLITellsTheServerItsVersion(t *testing.T) {
+	var (
+		mu     sync.Mutex
+		agents = map[string]string{}
+	)
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		agents[r.Method+" "+r.URL.Path] = r.UserAgent()
+		mu.Unlock()
+
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"networks":[],"groups":[],"results":[]}`))
+	}))
+	t.Cleanup(server.Close)
+
+	setClientConfig(t, server.URL)
+
+	_, err := call(context.Background(), operations.NetworkList, operations.NetworkListArgs{})
+	require.NoError(t, err)
+	require.NoError(t, serverGetJSON(context.Background(), "/api/v1/search/examples", nil, &map[string]any{}))
+
+	want := "panda/" + version.Version + " (" + runtime.GOOS + "/" + runtime.GOARCH + ")"
+
+	mu.Lock()
+	defer mu.Unlock()
+
+	require.Contains(t, agents, "POST /api/v2/operations/"+operations.NetworkList.ID)
+	require.Contains(t, agents, "GET /api/v1/search/examples")
+
+	for request, agent := range agents {
+		assert.Equal(t, want, agent, request)
 	}
 }

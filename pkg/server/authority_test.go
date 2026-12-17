@@ -112,7 +112,7 @@ func TestTheRouteMatrixListsEveryRouteEachListenerServes(t *testing.T) {
 
 	slices.Sort(shared)
 
-	want := []string{"/api/v1/operations/{operationID}", "/api/v1/uploads/publish", "/health", "/mcp", "/ready", "/u/{id}", "/u/{id}/raw", "/upload/{token}"}
+	want := []string{"/api/v1/operations/{operationID}", "/api/v1/uploads/publish", "/api/v2/operations/{operationID}", "/health", "/mcp", "/ready", "/u/{id}", "/u/{id}/raw", "/upload/{token}"}
 	if !slices.Equal(shared, want) {
 		t.Fatalf("paths on both listeners = %v, want %v", shared, want)
 	}
@@ -433,7 +433,7 @@ func TestExecutionRPCOnlyPassesReadMethods(t *testing.T) {
 
 	call := func(method string) int {
 		body, _ := json.Marshal(operations.Request{Args: map[string]any{"network": "testnet", "instance": "node-1", "method": method, "params": []any{"0x00"}}})
-		req := httptest.NewRequest(http.MethodPost, "http://localhost/api/v1/operations/ethnode.execution_rpc", strings.NewReader(string(body)))
+		req := httptest.NewRequest(http.MethodPost, "http://localhost/api/v2/operations/ethnode.execution_rpc", strings.NewReader(string(body)))
 		rec := httptest.NewRecorder()
 		trusted.ServeHTTP(rec, req)
 
@@ -483,7 +483,7 @@ func TestGrantsAreCheckedAgainstTheTargetTheOperationResolves(t *testing.T) {
 
 	call := func(perms hosted.Permissions, id, args string) int {
 		h := publicTestHandler(svc, asTestConnection(testConnection(svc, perms, nil)))
-		req := httptest.NewRequest(http.MethodPost, "/api/v1/operations/"+id, strings.NewReader(`{"args":`+args+`}`))
+		req := httptest.NewRequest(http.MethodPost, "/api/v2/operations/"+id, strings.NewReader(`{"args":`+args+`}`))
 		req.Header.Set("Content-Type", "application/json")
 
 		rec := httptest.NewRecorder()
@@ -552,7 +552,7 @@ func TestBenchmarkoorLinksAreCheckedAgainstTheDatasourceTheyResolve(t *testing.T
 			{"datasource that is not a string", other, `{"datasource":5,` + idArg + `}`, http.StatusBadRequest},
 		} {
 			h := publicTestHandler(svc, asTestConnection(testConnection(svc, tc.perms, nil)))
-			req := httptest.NewRequest(http.MethodPost, "/api/v1/operations/"+id, strings.NewReader(`{"args":`+tc.args+`}`))
+			req := httptest.NewRequest(http.MethodPost, "/api/v2/operations/"+id, strings.NewReader(`{"args":`+tc.args+`}`))
 			req.Header.Set("Content-Type", "application/json")
 
 			rec := httptest.NewRecorder()

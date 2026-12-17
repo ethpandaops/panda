@@ -27,8 +27,8 @@ func TestLocalServerRefusesWebPagesButNotItsClients(t *testing.T) {
 	require.NoError(t, err)
 
 	const (
-		resume = "/api/v1/operations/devnet.request"
-		mint   = "/api/v1/operations/devnet.token"
+		resume = "/api/v2/operations/devnet.request"
+		mint   = "/api/v2/operations/devnet.token"
 	)
 
 	send := func(method, path, host, contentType string, header map[string]string) int {

@@ -382,7 +382,7 @@ func TestHostedClickHouseQueryForwardsParametersOnlyAsQueryParameters(t *testing
 	}})
 
 	rec := httptest.NewRecorder()
-	svc.serveOperation(operations.ClickHouseQuery.ID, rec, httptest.NewRequest(http.MethodPost, "/api/v1/operations/clickhouse.query", bytes.NewReader(body)).WithContext(connectionContext(svc)))
+	svc.serveOperation(operations.ClickHouseQuery.ID, rec, httptest.NewRequest(http.MethodPost, "/api/v2/operations/clickhouse.query", bytes.NewReader(body)).WithContext(connectionContext(svc)))
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, body = %q", rec.Code, rec.Body.String())
@@ -416,7 +416,7 @@ func TestHostedAgentRoutesLimitRequestBodies(t *testing.T) {
 	huge := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"search","arguments":{"query":"` +
 		strings.Repeat("a", hostedRequestBodyLimit) + `"}}}`
 
-	for _, target := range []string{"/mcp", "/api/v1/operations/network.list"} {
+	for _, target := range []string{"/mcp", "/api/v2/operations/network.list"} {
 		req := httptest.NewRequest(http.MethodPost, target, strings.NewReader(huge))
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("Accept", "application/json, text/event-stream")
@@ -429,7 +429,7 @@ func TestHostedAgentRoutesLimitRequestBodies(t *testing.T) {
 		}
 	}
 
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/operations/network.list",
+	req := httptest.NewRequest(http.MethodPost, "/api/v2/operations/network.list",
 		io.MultiReader(strings.NewReader(`{"args":{"pad":"`), strings.NewReader(strings.Repeat("a", hostedRequestBodyLimit)), strings.NewReader(`"}}`)))
 	req.ContentLength = -1
 
@@ -470,7 +470,7 @@ func TestEachGrantSeesItsOwnDatasources(t *testing.T) {
 			return http.Header{"Authorization": {"Bearer " + personToken}, "X-Test-Lists": {datasource}}, nil
 		}
 
-		req := httptest.NewRequest(http.MethodPost, "/api/v1/operations/datasources.list", strings.NewReader(`{}`))
+		req := httptest.NewRequest(http.MethodPost, "/api/v2/operations/datasources.list", strings.NewReader(`{}`))
 		req.Header.Set("Content-Type", "application/json")
 
 		rec := httptest.NewRecorder()
