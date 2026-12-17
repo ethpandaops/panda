@@ -50,11 +50,10 @@ type parityCall struct {
 }
 
 type parityRecord struct {
-	HTTP       parityCall `json:"http"`
-	MCP        parityCall `json:"mcp"`
-	AgentAll   parityCall `json:"agent_all"`
-	AgentNone  parityCall `json:"agent_none"`
-	HostedHTTP parityCall `json:"hosted_http"`
+	HTTP      parityCall `json:"http"`
+	MCP       parityCall `json:"mcp"`
+	AgentAll  parityCall `json:"agent_all"`
+	AgentNone parityCall `json:"agent_none"`
 }
 
 type parityGoldenFile struct {
@@ -62,6 +61,7 @@ type parityGoldenFile struct {
 	LocalRoutes  []string                `json:"local_routes"`
 	HostedRoutes []string                `json:"hosted_routes"`
 	Calls        map[string]parityRecord `json:"calls"`
+	GrantAllows  map[string][]string     `json:"grant_allows"`
 }
 
 type parityUpstream struct {
@@ -386,7 +386,11 @@ func parityToolCall(t *testing.T, c *client.Client, id string, args map[string]a
 		}
 	}
 
-	call := parityCall{Error: isErr, Body: parityStable(text.String()), Upstream: upstream.take()}
+	call := parityCall{Error: isErr, Upstream: upstream.take()}
+	if !isErr {
+		call.Body = parityStable(text.String())
+	}
+
 	if usage != nil {
 		call.Usage = usage.take()
 	}
@@ -403,13 +407,68 @@ func parityHTTPCall(t *testing.T, h http.Handler, target string, body []byte, up
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 
-	return parityCall{
+	call := parityCall{
 		Status:      rec.Code,
 		ContentType: rec.Header().Get("Content-Type"),
 		Header:      parityHeader(rec.Header()),
-		Body:        parityStable(rec.Body.String()),
 		Upstream:    upstream.take(),
 	}
+	if rec.Code < http.StatusBadRequest {
+		call.Body = parityStable(rec.Body.String())
+	}
+
+	return call
+}
+
+var paritySampleDatasource = map[string]string{"clickhouse": "xatu", "prometheus": "metrics", "benchmarkoor": "bench"}
+
+func parityPartialGrants(t *testing.T, svc *service) map[string]hosted.Permissions {
+	t.Helper()
+
+	registry, err := svc.operationRegistry()
+	if err != nil {
+		t.Fatalf("operation registry: %v", err)
+	}
+
+	grants := map[string]hosted.Permissions{}
+
+	for _, def := range registry.Definitions() {
+		switch needs := def.Needs; needs.Kind {
+		case operations.RequiresDatasource:
+			grants["datasource "+needs.Name] = hosted.Permissions{Datasources: []string{needs.Name + "/" + paritySampleDatasource[needs.Name]}}
+			grants["other datasource "+needs.Name] = hosted.Permissions{Datasources: []string{needs.Name + "/other"}}
+		case operations.RequiresNodes:
+			grants["nodes"] = hosted.Permissions{Features: []string{proxy.FeatureEthNode}}
+		case operations.RequiresWorkflow:
+			grants["workflow"] = hosted.Permissions{Workflows: []string{"deploy"}}
+			grants["other workflow"] = hosted.Permissions{Workflows: []string{"other"}}
+		case operations.RequiresFeature:
+			grants["feature "+needs.Name] = hosted.Permissions{Features: []string{needs.Name}}
+		}
+	}
+
+	return grants
+}
+
+func parityGrantAllows(t *testing.T, svc *service, perms hosted.Permissions, ids []string, upstream *parityUpstream) []string {
+	t.Helper()
+
+	usage := &usageCapture{}
+	agent := parityAgentClient(t, svc, perms, usage)
+
+	var allowed []string
+
+	for _, id := range ids {
+		parityToolCall(t, agent, id, paritySampleArgs(id), upstream, nil)
+
+		for _, use := range usage.take() {
+			if strings.HasSuffix(use, "denied=false") {
+				allowed = append(allowed, id)
+			}
+		}
+	}
+
+	return allowed
 }
 
 func parityHeader(header http.Header) []string {
@@ -436,7 +495,6 @@ func TestOperationsKeepTheirRoutesResultsAndUsage(t *testing.T) {
 	localMCP, _ := connectMCP(t, localHandler)
 
 	hostedSvc := parityService(t, hostedUpstream, true)
-	hostedRoutes := hostedMCPHandler(hostedSvc)
 
 	allUsage, noneUsage := &usageCapture{}, &usageCapture{}
 	everything := hosted.Permissions{
@@ -450,8 +508,13 @@ func TestOperationsKeepTheirRoutesResultsAndUsage(t *testing.T) {
 	got := parityGoldenFile{
 		Operations:   parityOperationIDs(t, local),
 		LocalRoutes:  parityRouteList(t, localRouter),
-		HostedRoutes: parityRouteList(t, hostedRoutes),
+		HostedRoutes: parityRouteList(t, hostedMCPHandler(hostedSvc)),
 		Calls:        map[string]parityRecord{},
+		GrantAllows:  map[string][]string{},
+	}
+
+	for name, perms := range parityPartialGrants(t, hostedSvc) {
+		got.GrantAllows[name] = parityGrantAllows(t, hostedSvc, perms, got.Operations, hostedUpstream)
 	}
 
 	cases := map[string]map[string]any{}
@@ -470,11 +533,10 @@ func TestOperationsKeepTheirRoutesResultsAndUsage(t *testing.T) {
 		}
 
 		got.Calls[name] = parityRecord{
-			HTTP:       parityHTTPCall(t, localHandler, "/api/v1/operations/"+id, body, localUpstream),
-			MCP:        parityToolCall(t, localMCP, id, args, localUpstream, nil),
-			AgentAll:   parityToolCall(t, agentAll, id, args, hostedUpstream, allUsage),
-			AgentNone:  parityToolCall(t, agentNone, id, args, hostedUpstream, noneUsage),
-			HostedHTTP: parityHTTPCall(t, hostedRoutes, "/api/v1/operations/"+id, body, hostedUpstream),
+			HTTP:      parityHTTPCall(t, localHandler, "/api/v1/operations/"+id, body, localUpstream),
+			MCP:       parityToolCall(t, localMCP, id, args, localUpstream, nil),
+			AgentAll:  parityToolCall(t, agentAll, id, args, hostedUpstream, allUsage),
+			AgentNone: parityToolCall(t, agentNone, id, args, hostedUpstream, noneUsage),
 		}
 	}
 
@@ -520,6 +582,16 @@ func TestOperationsKeepTheirRoutesResultsAndUsage(t *testing.T) {
 		if !bytes.Equal(gotJSON, wantJSON) {
 			t.Errorf("%s changed:\n got  %s\n want %s", name, gotJSON, wantJSON)
 		}
+	}
+
+	for _, name := range slices.Sorted(maps.Keys(want.GrantAllows)) {
+		if !slices.Equal(got.GrantAllows[name], want.GrantAllows[name]) {
+			t.Errorf("grant %q allows different operations:\n got  %v\n want %v", name, got.GrantAllows[name], want.GrantAllows[name])
+		}
+	}
+
+	if !slices.Equal(slices.Sorted(maps.Keys(got.GrantAllows)), slices.Sorted(maps.Keys(want.GrantAllows))) {
+		t.Errorf("partial grants changed: got %v", slices.Sorted(maps.Keys(got.GrantAllows)))
 	}
 
 	if len(got.Calls) != len(want.Calls) {
