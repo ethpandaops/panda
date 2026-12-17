@@ -230,11 +230,17 @@ func runDevnetToken(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("the server answered without a devnet token")
 	}
 
+	out := minted.Token
 	if isJSON() {
-		return printJSON(minted)
+		encoded, err := json.MarshalIndent(minted, "", "  ")
+		if err != nil {
+			return fmt.Errorf("encoding devnet token: %w", err)
+		}
+
+		out = string(encoded)
 	}
 
-	_, err = fmt.Println(minted.Token)
+	_, err = fmt.Println(out)
 
 	return err
 }

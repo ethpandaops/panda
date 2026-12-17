@@ -3,6 +3,7 @@ package cli
 import (
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -91,5 +92,23 @@ func TestDevnetTokenFailsWithoutPrintingAToken(t *testing.T) {
 			assert.Contains(t, err.Error(), tc.message)
 			assert.Empty(t, out)
 		})
+	}
+}
+
+func TestDevnetTokenFailsWhenItCannotWriteTheToken(t *testing.T) {
+	var recorded recordedOperation
+	devnetOperationServer(t, `{"kind":"object","data":{"network":"devnet-a","token":"eyJ.minted.jwt"}}`, &recorded)
+
+	closed, err := os.CreateTemp(t.TempDir(), "stdout")
+	require.NoError(t, err)
+	require.NoError(t, closed.Close())
+
+	original := os.Stdout
+	os.Stdout = closed
+	t.Cleanup(func() { os.Stdout = original; outputFormat = "text" })
+
+	for _, format := range []string{"text", "json"} {
+		outputFormat = format
+		assert.Error(t, runDevnetToken(devnetTokenCmd, []string{"devnet-a"}), format)
 	}
 }

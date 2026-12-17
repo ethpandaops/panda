@@ -574,6 +574,7 @@ func TestDevnetTokenRejectsRequestsBeforeAcquiringAnything(t *testing.T) {
 		{"empty label", http.MethodPost, "/devnet/token/", coreCaller, DevnetConfig{Identity: testIdentity()}, http.StatusBadRequest, "invalid devnet label"},
 		{"uppercase label", http.MethodPost, "/devnet/token/Dev-1", coreCaller, DevnetConfig{Identity: testIdentity()}, http.StatusBadRequest, "invalid devnet label"},
 		{"leading hyphen", http.MethodPost, "/devnet/token/-dev", coreCaller, DevnetConfig{Identity: testIdentity()}, http.StatusBadRequest, "invalid devnet label"},
+		{"label longer than DNS allows", http.MethodPost, "/devnet/token/" + strings.Repeat("a", 64), coreCaller, DevnetConfig{Identity: testIdentity()}, http.StatusBadRequest, "invalid devnet label"},
 		{"no identity configured", http.MethodPost, "/devnet/token/dev-1", coreCaller, DevnetConfig{}, http.StatusNotFound, "no devnet identity exchange"},
 		{"no caller token", http.MethodPost, "/devnet/token/dev-1", "", DevnetConfig{Identity: testIdentity()}, http.StatusForbidden, "no caller token"},
 	}

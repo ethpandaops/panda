@@ -54,6 +54,8 @@ const (
 	// refusal by the IdP or the devnet is a 403, never an anonymous or empty
 	// token.
 	DevnetTokenRoute = "token"
+
+	maxDNSLabelLength = 63
 )
 
 // DevnetToken is the body of a successful POST /devnet/token/{label}.
@@ -343,8 +345,8 @@ func (h *DevnetHandler) serveToken(w http.ResponseWriter, r *http.Request, label
 		return
 	}
 
-	if !validSegment.MatchString(label) {
-		http.Error(w, "invalid devnet label: must match [a-z0-9-]", http.StatusBadRequest)
+	if !validSegment.MatchString(label) || len(label) > maxDNSLabelLength {
+		http.Error(w, "invalid devnet label: must be a DNS label of [a-z0-9-]", http.StatusBadRequest)
 
 		return
 	}

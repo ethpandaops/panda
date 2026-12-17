@@ -333,7 +333,7 @@ var devnetTestToken = types.DatasourceInfo{
 	Type: "devnet", Name: handlers.DevnetTokenRoute, Metadata: map[string]string{"domain_suffix": "ethpandaops.io"},
 }
 
-const devnetTestMinted = `{"token":"eyJ.minted.jwt","user":"alice@example.com","expires_at":"2026-12-17T13:00:00Z"}`
+const devnetTestMinted = `{"token":"eyJ.minted.jwt","user":"alice@example.com","expires_at":"2099-01-01T00:00:00Z"}`
 
 func devnetTokenTestService(t *testing.T, transport http.RoundTripper, relayed ...types.DatasourceInfo) *service {
 	t.Helper()
@@ -367,7 +367,7 @@ func TestDevnetTokenMintsThroughTheOwningProxy(t *testing.T) {
 			require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 			assert.Equal(t, "no-store", rec.Header().Get("Cache-Control"))
 			assert.JSONEq(t, `{"kind":"object","data":{"network":"`+network+`","token":"eyJ.minted.jwt",`+
-				`"user":"alice@example.com","expires_at":"2026-12-17T13:00:00Z"}}`, rec.Body.String())
+				`"user":"alice@example.com","expires_at":"2099-01-01T00:00:00Z"}}`, rec.Body.String())
 
 			out := transport.last
 			assert.Equal(t, http.MethodPost, out.Method)
@@ -432,7 +432,9 @@ func TestDevnetTokenPassesOnTheProxysRefusal(t *testing.T) {
 			http.StatusBadGateway, "returned HTTP 500"},
 		{"answer without a token", `{"user":"alice@example.com"}`, http.StatusOK, http.StatusBadGateway, "without a token"},
 		{"token with a line break", `{"token":"eyJ.a\nb","user":"alice@example.com"}`, http.StatusOK, http.StatusBadGateway, "without a token"},
-		{"accepted", `{}`, http.StatusAccepted, http.StatusBadGateway, "{}"},
+		{"accepted", devnetTestMinted, http.StatusAccepted, http.StatusBadGateway, "HTTP 202 and no token"},
+		{"expired token", `{"token":"eyJ.minted.jwt","user":"alice@example.com","expires_at":"2001-01-01T00:00:00Z"}`,
+			http.StatusOK, http.StatusBadGateway, "without a token"},
 		{"no content", ``, http.StatusNoContent, http.StatusBadGateway, `"error"`},
 	}
 
@@ -443,9 +445,21 @@ func TestDevnetTokenPassesOnTheProxysRefusal(t *testing.T) {
 
 			assert.Equal(t, tt.want, rec.Code)
 			assert.Contains(t, rec.Body.String(), tt.message)
+			assert.NotContains(t, rec.Body.String(), "eyJ.minted.jwt")
 			assert.Equal(t, "no-store", rec.Header().Get("Cache-Control"))
 		})
 	}
+}
+
+func TestDevnetTokenReportsAnUnreachableProxyAsSuch(t *testing.T) {
+	transport := &recordingTransport{status: http.StatusServiceUnavailable, body: "upstream down"}
+	svc := devnetTokenTestService(t, transport)
+	svc.proxyService = proxy.NewRouter(svc.log, []proxy.ClientRoute{{Name: "hosted", Client: &routingProxyClient{url: "https://hosted.proxy"}}})
+
+	rec := postDevnetOperation(svc, "devnet.token", `{"network":"focil-devnet-2"}`)
+	assert.Equal(t, http.StatusBadGateway, rec.Code)
+	assert.Contains(t, rec.Body.String(), "could not list your datasources")
+	assert.Equal(t, "/datasources", transport.last.URL.Path, "nothing is minted")
 }
 
 // TestDevnetTokenIsNotAnAgentOperation pins that agents, local or hosted,

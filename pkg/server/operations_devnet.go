@@ -365,6 +365,11 @@ func (s *service) handleDevnetToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if _, err := s.view(r.Context()); err != nil {
+		writeAPIError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+
 	suffix, available := s.relayedDevnetServices(r.Context())[handlers.DevnetTokenRoute]
 	if !available {
 		writeAPIError(w, http.StatusForbidden, "no proxy mints devnet tokens for you: none has a devnet identity exchange, "+
@@ -394,11 +399,13 @@ func (s *service) handleDevnetToken(w http.ResponseWriter, r *http.Request) {
 		http.MethodPost, "/devnet/"+handlers.DevnetTokenRoute+"/"+label, nil, nil)
 	if err != nil || status != http.StatusOK {
 		message := strings.TrimSpace(string(data))
-		if err != nil {
-			message = err.Error()
-		}
 
-		if status == http.StatusForbidden && strings.HasPrefix(message, "forbidden: insufficient org membership") {
+		switch {
+		case err != nil:
+			message = err.Error()
+		case status < http.StatusBadRequest:
+			message = fmt.Sprintf("the proxy answered devnet.token with HTTP %d and no token", status)
+		case status == http.StatusForbidden && strings.HasPrefix(message, "forbidden: insufficient org membership"):
 			message = `no authorization policy on the proxy grants you Feature::"devnet-token"`
 		}
 
@@ -412,7 +419,7 @@ func (s *service) handleDevnetToken(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var minted handlers.DevnetToken
-	if err := json.Unmarshal(data, &minted); err != nil || !handlers.IsBearerToken(minted.Token) {
+	if err := json.Unmarshal(data, &minted); err != nil || !handlers.IsBearerToken(minted.Token) || !minted.ExpiresAt.After(time.Now()) {
 		writeAPIError(w, http.StatusBadGateway, "the proxy answered devnet.token without a token")
 		return
 	}
