@@ -4,6 +4,8 @@ import (
 	"context"
 
 	"github.com/spf13/cobra"
+
+	"github.com/ethpandaops/panda/pkg/operations"
 )
 
 func completeDatasourceNames(dsType string) func(*cobra.Command, []string, string) ([]string, cobra.ShellCompDirective) {
@@ -67,20 +69,14 @@ func completeEthNodeArgs(cmd *cobra.Command, args []string, _ string) ([]string,
 		return nil, cobra.ShellCompDirectiveNoFileComp
 	}
 
-	response, err := runServerOperation(cmd, "ethnode.list_networks", map[string]any{})
+	list, err := call(commandContext(cmd), operations.EthNodeListNetworks, operations.EthNodeListNetworksArgs{})
 	if err != nil {
 		return nil, cobra.ShellCompDirectiveNoFileComp
 	}
 
-	data, _ := response.Data.(map[string]any)
-	items, _ := data["networks"].([]any)
-
-	names := make([]string, 0, len(items))
-	for _, item := range items {
-		network, _ := item.(map[string]any)
-		if name, _ := network["name"].(string); name != "" {
-			names = append(names, name)
-		}
+	names := make([]string, 0, len(list.value.Networks))
+	for _, network := range list.value.Networks {
+		names = append(names, network.Name)
 	}
 
 	return names, cobra.ShellCompDirectiveNoFileComp
