@@ -1,0 +1,27 @@
+{
+  "validators": [
+    {
+      "index": 1,
+      "name": "ethpandaops",
+      "public_key": "0xa85e33ca0737c84dc947006226462a6eba8a96c41962248031980326ee1d119b5e64bb868c9c279ca9424799dda52698",
+      "balance": 2039819424670,
+      "effective_balance": 2039000000000,
+      "status": "Active",
+      "activation_time": 1742213400,
+      "slashed": false,
+      "withdrawable_epoch": 18446744073709551615,
+      "withdrawal_address": "0x26c5f25a969bf63804701db7f16e931d91d17a32",
+      "withdrawal_credentials": "0x02000000000000000000000026c5f25a969bf63804701db7f16e931d91d17a32",
+      "validator_liveness": 3,
+      "validator_liveness_max": 3
+    }
+  ],
+  "count": 1,
+  "total_count": 1751517,
+  "page_index": 1,
+  "total_pages": 583839,
+  "first_validator": 0,
+  "last_validator": 3,
+  "current_epoch": 144078,
+  "finalized_epoch": 144076
+}

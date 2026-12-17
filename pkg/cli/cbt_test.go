@@ -18,9 +18,11 @@ func TestCBTCommandsCallTheirOperations(t *testing.T) {
 		operations.CBTGetExternalBounds.ID: {contentType: "application/json", body: `{"bounds":[{"id":"default.canonical_beacon_block","min":1606824023,` +
 			`"max":1797540035,"last_incremental_scan":"2026-12-17T20:36:57.523308722Z"}],"total":1}`},
 		operations.CBTGetTransformationCoverage.ID: {contentType: "application/json", body: cbtCoverageJSON},
-		operations.CBTDebugCoverage.ID:             {contentType: "application/json", body: `{"model_id":"mainnet.fct_block","position":1749600000,"can_process":true}`},
-		operations.CBTGetExternalModel.ID:          {contentType: "application/json", body: `{"id":"default.canonical_beacon_block","database":"default","table":"canonical_beacon_block"}`},
-		operations.CBTLinkModel.ID:                 {contentType: "application/json", body: `{"url":"https://cbt.mainnet.ethpandaops.io/models/mainnet/fct_block"}`},
+		operations.CBTDebugCoverage.ID: {contentType: "application/json", body: `{"model_id":"mainnet.fct_block","position":1749600000,"interval":12,"can_process":true,` +
+			`"model_coverage":{"has_data":true,"first_position":1606824023,"last_end_position":1797540035},"dependencies":[],` +
+			`"validation":{"in_bounds":true,"has_dependency_gaps":false}}`},
+		operations.CBTGetExternalModel.ID: {contentType: "application/json", body: `{"id":"default.canonical_beacon_block","database":"default","table":"canonical_beacon_block"}`},
+		operations.CBTLinkModel.ID:        {contentType: "application/json", body: `{"url":"https://cbt.mainnet.ethpandaops.io/models/mainnet/fct_block"}`},
 	})
 
 	for _, tc := range []struct {

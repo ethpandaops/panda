@@ -219,8 +219,9 @@ func sampleInvocation(cmd *cobra.Command, id string) ([]string, bool) {
 
 func TestEveryCommandRunsTheOperationsItCovers(t *testing.T) {
 	answers := map[string]operationAnswer{
-		operations.EVMFaucetStart.ID:  {contentType: "application/json", body: `{"job_id":"job-1","state":"mining","terminal":false}`},
-		operations.EVMFaucetStatus.ID: {contentType: "application/json", body: `{"job_id":"job-1","state":"confirmed","terminal":true}`},
+		operations.EVMFaucetStart.ID:        {contentType: "application/json", body: `{"job_id":"job-1","state":"mining","terminal":false}`},
+		operations.EVMFaucetStatus.ID:       {contentType: "application/json", body: `{"job_id":"job-1","state":"confirmed","terminal":true}`},
+		operations.EthNodeGetNodeVersion.ID: {contentType: "application/json", body: `{"data":{"version":"Lighthouse/v8.4.0"}}`},
 	}
 
 	for _, def := range knownOperations() {
@@ -327,6 +328,46 @@ func runCommand(t *testing.T, format string, args ...string) (string, error) {
 const doraValidatorJSON = `{"validatorindex":1,"pubkey":"0x93","name":"ethpandaops","status":"active_ongoing","isonline":true,"slashed":false,` +
 	`"balance":2039800834525,"effectivebalance":2039000000000,"activationeligibilityepoch":0,"activationepoch":0,` +
 	`"exitepoch":18446744073709551615,"withdrawableepoch":18446744073709551615,"withdrawalcredentials":"0x02"}`
+
+func TestCommandsRefuseAResultInAnOlderShape(t *testing.T) {
+	older := map[string]string{
+		operations.NetworkList.ID: `{"kind":"object","data":{"networks":[{"id":"hoodi","name":"","status":"active","is_devnet":false}],` +
+			`"groups":[],"active_devnet_groups":null}}`,
+		operations.CBTListNetworks.ID:     `{"kind":"object","data":{"networks":[{"name":"mainnet","description":"","url":"https://cbt.mainnet.ethpandaops.io","type":"cbt"}]}}`,
+		operations.TracoorListNetworks.ID: `{"kind":"object","data":{"networks":[{"name":"mainnet","description":"","url":"https://tracoor.mainnet.example","type":"tracoor"}]}}`,
+		operations.EthNodeListNetworks.ID: `{"kind":"object","data":{"networks":[{"name":"hoodi","description":"","url":"","type":""}]}}`,
+		operations.EthNodeGetNodeSyncing.ID: `{"kind":"object","data":{"data":{"head_slot":"4610521","sync_distance":"0","is_syncing":false,` +
+			`"is_optimistic":false,"el_offline":false}},"meta":{"instance":"lb","network":"hoodi","path":"/eth/v1/node/syncing"}}`,
+		operations.BlockArchiveListNetworks.ID: `{"kind":"object","data":{"networks":[{"name":"hoodi","extra":{"polling":true}}]}}`,
+		operations.DoraGetValidator.ID:         `{"status":"OK","data":` + doraValidatorJSON + `}`,
+	}
+
+	answers := map[string]operationAnswer{}
+	for id, body := range older {
+		answers[id] = operationAnswer{contentType: "application/json", body: body}
+	}
+
+	operationServer(t, answers)
+
+	for _, tc := range []struct {
+		format, id string
+		command    []string
+	}{
+		{"text", operations.NetworkList.ID, []string{"networks", "list"}},
+		{"text", operations.CBTListNetworks.ID, []string{"cbt", "networks"}},
+		{"text", operations.TracoorListNetworks.ID, []string{"tracoor", "networks"}},
+		{"text", operations.EthNodeListNetworks.ID, []string{"ethnode", "networks"}},
+		{"text", operations.EthNodeGetNodeSyncing.ID, []string{"ethnode", "syncing", "hoodi", "lb"}},
+		{"json", operations.BlockArchiveListNetworks.ID, []string{"block-archive", "networks"}},
+		{"text", operations.DoraGetValidator.ID, []string{"dora", "validator", "hoodi", "1"}},
+	} {
+		out, err := runCommand(t, tc.format, tc.command...)
+
+		require.Error(t, err, tc.command)
+		assert.Contains(t, err.Error(), "the server answered "+tc.id+" in a shape this panda does not read", tc.command)
+		assert.Empty(t, out, "%v prints nothing from an answer it cannot read", tc.command)
+	}
+}
 
 func TestDoraValidatorCallsDoraGetValidator(t *testing.T) {
 	calls := operationServer(t, map[string]operationAnswer{

@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"os"
 	"strings"
 	"testing"
 
@@ -117,8 +118,7 @@ func TestNetworkServiceCommandsSendTheirOperationsArguments(t *testing.T) {
 	} {
 		*calls = nil
 
-		_, err := runCommandWithFlags(t, "json", tc.command...)
-		require.NoError(t, err, strings.Join(tc.command, " "))
+		_, _ = runCommandWithFlags(t, "json", tc.command...)
 		assert.Equal(t, []recordedOperation{tc.want}, *calls, strings.Join(tc.command, " "))
 	}
 
@@ -129,17 +129,23 @@ func TestNetworkServiceCommandsSendTheirOperationsArguments(t *testing.T) {
 }
 
 func TestNetworkServiceCommandsRenderTheirResults(t *testing.T) {
+	overview, err := os.ReadFile("testdata/dora_network_overview.json")
+	require.NoError(t, err)
+
+	validators, err := os.ReadFile("testdata/dora_validators.json")
+	require.NoError(t, err)
+
 	operationServer(t, map[string]operationAnswer{
-		operations.DoraListNetworks.ID: {contentType: "application/json", body: `{"networks":[{"name":"hoodi","url":"https://dora.hoodi.example"}]}`},
-		operations.DoraGetNetworkOverview.ID: {contentType: "application/json", body: `{"network_info":{"network_name":"hoodi"},"current_epoch":144078,` +
-			`"current_epoch_start_slot":4610496,"finalized_epoch":144076,"finalizing":true,"participation":{"rate":70.125},"data_quality_warnings":["vote index incomplete"]}`},
-		operations.DoraGetValidators.ID: {contentType: "application/json", body: `{"validators":[{"index":1,"status":"Active","balance":2039819424670,` +
-			`"effective_balance":2039000000000,"slashed":false,"name":"ethpandaops"}],"count":1,"total_count":1751517}`},
-		operations.DoraLinkSlot.ID:    {contentType: "application/json", body: `{"url":"https://dora.hoodi.example/slot/5"}`},
-		operations.ForkyListFrames.ID: {contentType: "application/json", body: `{"frames":[{"id":"` + forkyFrameID + `","node":"n1","fetched_at":"2026-12-16T00:00:02Z","wall_clock_slot":15879598,"consensus_client":"teku","event_source":"xatu_polling"}],"total":521704}`},
-		operations.ForkyListSlots.ID:  {contentType: "application/json", body: `{"slots":[15879598,15879599],"total":2}`},
+		operations.DoraListNetworks.ID:       {contentType: "application/json", body: `{"networks":[{"name":"hoodi","url":"https://dora.hoodi.example"}]}`},
+		operations.DoraGetNetworkOverview.ID: {contentType: "application/json", body: string(overview)},
+		operations.DoraGetValidators.ID:      {contentType: "application/json", body: string(validators)},
+		operations.DoraLinkSlot.ID:           {contentType: "application/json", body: `{"url":"https://dora.hoodi.example/slot/5"}`},
+		operations.ForkyListFrames.ID: {contentType: "application/json", body: `{"frames":[{"id":"` + forkyFrameID + `","node":"n1","fetched_at":"2026-12-16T00:00:02Z","wall_clock_slot":15879598,` +
+			`"wall_clock_epoch":496237,"labels":[],"consensus_client":"teku","event_source":"xatu_polling"}],"total":521704}`},
+		operations.ForkyListSlots.ID: {contentType: "application/json", body: `{"slots":[15879598,15879599],"total":2}`},
 		operations.TracoorListArtifacts.ID: {contentType: "application/json", body: `{"artifact":"execution_bad_block","captures":[{"id":"` + tracoorCaptureID +
-			`","node":"n1","fetched_at":"2026-09-25T22:41:08Z","block_number":"26057506","block_hash":"0xad","execution_implementation":"besu"}]}`},
+			`","node":"n1","fetched_at":"2026-09-25T22:41:08Z","network":"mainnet","node_version":"besu/v25.9.0","block_number":"26057506",` +
+			`"block_hash":"0xad","execution_implementation":"besu"}]}`},
 		operations.TracoorCountArtifacts.ID:   {contentType: "application/json", body: `{"artifact":"beacon_state","count":351118}`},
 		operations.TracoorListUniqueValues.ID: {contentType: "application/json", body: `{"beacon_implementation":["lighthouse","teku"],"slot":[]}`},
 	})

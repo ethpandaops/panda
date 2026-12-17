@@ -3,15 +3,19 @@ package operations
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"reflect"
 	"strings"
 )
 
-// DecodeResult decodes upstream JSON into R. It rejects null results, null
-// list entries, missing or null required fields and objects with no known
+// DecodeResult decodes upstream or server JSON into R. It rejects null results,
+// null list entries, missing or null required fields and objects with no known
 // fields. A required field tagged nullable:"true" may be null. A required
 // object may be empty if all its children are optional.
+// Fields R does not name are dropped, and numbers in fields of type any keep
+// every digit.
 func DecodeResult[R any](data []byte) (R, error) {
 	var result R
 
@@ -19,8 +23,15 @@ func DecodeResult[R any](data []byte) (R, error) {
 		return result, err
 	}
 
-	if err := json.Unmarshal(data, &result); err != nil {
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.UseNumber()
+
+	if err := decoder.Decode(&result); err != nil {
 		return result, err
+	}
+
+	if _, err := decoder.Token(); !errors.Is(err, io.EOF) {
+		return result, errors.New("the answer has data after its JSON value")
 	}
 
 	return result, nil

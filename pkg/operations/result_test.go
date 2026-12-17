@@ -1,6 +1,7 @@
 package operations_test
 
 import (
+	"encoding/json"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -35,4 +36,20 @@ func TestDecodeResultChecksTheValuesOfAMap(t *testing.T) {
 	free, err := operations.DecodeResult[map[string]any]([]byte(`{"a":null,"b":{"c":1}}`))
 	require.NoError(t, err, "a free-form object may hold null")
 	assert.Nil(t, free["a"])
+}
+
+func TestDecodeResultKeepsEveryDigitAndRefusesTrailingData(t *testing.T) {
+	t.Parallel()
+
+	got, err := operations.DecodeResult[struct {
+		Detail map[string]any `json:"detail"`
+	}]([]byte(`{"detail":{"slot":18446744073709551615}}`))
+	require.NoError(t, err)
+
+	encoded, err := json.Marshal(got)
+	require.NoError(t, err)
+	assert.Equal(t, `{"detail":{"slot":18446744073709551615}}`, string(encoded))
+
+	_, err = operations.DecodeResult[durations]([]byte(`{"runs":[]} {"runs":[]}`))
+	assert.Error(t, err, "an answer with a second JSON value is not one result")
 }
