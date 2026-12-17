@@ -66,7 +66,6 @@
   "devnet.list_networks",
   "devnet.request",
   "devnet.token",
-  "dora.get_base_url",
   "dora.get_epoch",
   "dora.get_network_overview",
   "dora.get_slot",
@@ -102,7 +101,6 @@
   "evm.faucet",
   "evm.faucet_start",
   "evm.faucet_status",
-  "forky.get_base_url",
   "forky.get_frame",
   "forky.get_now",
   "forky.get_spec",
@@ -166,7 +164,6 @@
   "specs.list_constants",
   "tracoor.count_artifacts",
   "tracoor.download_url",
-  "tracoor.get_base_url",
   "tracoor.get_config",
   "tracoor.link_artifact",
   "tracoor.list_artifacts",
@@ -5528,72 +5525,6 @@
     ]
    }
   },
-  "dora.get_base_url empty": {
-   "http": {
-    "status": 400,
-    "content_type": "application/json",
-    "body": ""
-   },
-   "mcp": {
-    "error": true,
-    "body": ""
-   },
-   "agent_all": {
-    "error": true,
-    "body": "",
-    "usage": [
-     "unknown failed=true denied=false"
-    ]
-   },
-   "agent_none": {
-    "error": true,
-    "body": "",
-    "usage": [
-     "unknown failed=true denied=false"
-    ]
-   },
-   "hosted_http": {
-    "status": 404,
-    "content_type": "application/json",
-    "body": "",
-    "usage": [
-     "unknown failed=true denied=false"
-    ]
-   }
-  },
-  "dora.get_base_url sample": {
-   "http": {
-    "status": 200,
-    "content_type": "application/json",
-    "body": "{\"kind\":\"object\",\"data\":{\"base_url\":\"https://dora.testnet.example\"}}\n"
-   },
-   "mcp": {
-    "error": true,
-    "body": ""
-   },
-   "agent_all": {
-    "error": true,
-    "body": "",
-    "usage": [
-     "unknown failed=true denied=false"
-    ]
-   },
-   "agent_none": {
-    "error": true,
-    "body": "",
-    "usage": [
-     "unknown failed=true denied=false"
-    ]
-   },
-   "hosted_http": {
-    "status": 404,
-    "content_type": "application/json",
-    "body": "",
-    "usage": [
-     "unknown failed=true denied=false"
-    ]
-   }
-  },
   "dora.get_epoch empty": {
    "http": {
     "status": 400,
@@ -5631,19 +5562,19 @@
    "http": {
     "status": 200,
     "content_type": "application/json",
-    "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /api/v1/epoch/1\"}}",
+    "body": "{\"epoch\":1,\"ts\":1742213784,\"attestationscount\":64,\"attesterslashingscount\":0,\"averagevalidatorbalance\":32000000000,\"blockscount\":32,\"depositscount\":0,\"eligibleether\":64000000000,\"finalized\":false,\"globalparticipationrate\":100,\"missedblocks\":0,\"orphanedblocks\":0,\"proposedblocks\":32,\"proposedpayloads\":32,\"missedpayloads\":0,\"proposerslashingscount\":0,\"scheduledblocks\":0,\"totalvalidatorbalance\":64000000000,\"validatorscount\":2,\"voluntaryexitscount\":0,\"votedether\":64000000000,\"rewards_exported\":0,\"withdrawalcount\":0}",
     "upstream": [
      "GET dora.testnet.example/api/v1/epoch/1? auth=\"\" delegation=\"\" datasource=\"\" body=\"\""
     ]
    },
    "mcp": {
-    "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /api/v1/epoch/1\"}}",
+    "body": "{\"epoch\":1,\"ts\":1742213784,\"attestationscount\":64,\"attesterslashingscount\":0,\"averagevalidatorbalance\":32000000000,\"blockscount\":32,\"depositscount\":0,\"eligibleether\":64000000000,\"finalized\":false,\"globalparticipationrate\":100,\"missedblocks\":0,\"orphanedblocks\":0,\"proposedblocks\":32,\"proposedpayloads\":32,\"missedpayloads\":0,\"proposerslashingscount\":0,\"scheduledblocks\":0,\"totalvalidatorbalance\":64000000000,\"validatorscount\":2,\"voluntaryexitscount\":0,\"votedether\":64000000000,\"rewards_exported\":0,\"withdrawalcount\":0}",
     "upstream": [
      "GET dora.testnet.example/api/v1/epoch/1? auth=\"\" delegation=\"\" datasource=\"\" body=\"\""
     ]
    },
    "agent_all": {
-    "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /api/v1/epoch/1\"}}",
+    "body": "{\"epoch\":1,\"ts\":1742213784,\"attestationscount\":64,\"attesterslashingscount\":0,\"averagevalidatorbalance\":32000000000,\"blockscount\":32,\"depositscount\":0,\"eligibleether\":64000000000,\"finalized\":false,\"globalparticipationrate\":100,\"missedblocks\":0,\"orphanedblocks\":0,\"proposedblocks\":32,\"proposedpayloads\":32,\"missedpayloads\":0,\"proposerslashingscount\":0,\"scheduledblocks\":0,\"totalvalidatorbalance\":64000000000,\"validatorscount\":2,\"voluntaryexitscount\":0,\"votedether\":64000000000,\"rewards_exported\":0,\"withdrawalcount\":0}",
     "upstream": [
      "GET dora.testnet.example/api/v1/epoch/1? auth=\"\" delegation=\"\" datasource=\"\" body=\"\""
     ],
@@ -5652,7 +5583,7 @@
     ]
    },
    "agent_none": {
-    "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /api/v1/epoch/1\"}}",
+    "body": "{\"epoch\":1,\"ts\":1742213784,\"attestationscount\":64,\"attesterslashingscount\":0,\"averagevalidatorbalance\":32000000000,\"blockscount\":32,\"depositscount\":0,\"eligibleether\":64000000000,\"finalized\":false,\"globalparticipationrate\":100,\"missedblocks\":0,\"orphanedblocks\":0,\"proposedblocks\":32,\"proposedpayloads\":32,\"missedpayloads\":0,\"proposerslashingscount\":0,\"scheduledblocks\":0,\"totalvalidatorbalance\":64000000000,\"validatorscount\":2,\"voluntaryexitscount\":0,\"votedether\":64000000000,\"rewards_exported\":0,\"withdrawalcount\":0}",
     "upstream": [
      "GET dora.testnet.example/api/v1/epoch/1? auth=\"\" delegation=\"\" datasource=\"\" body=\"\""
     ],
@@ -5667,7 +5598,7 @@
      "Content-Security-Policy: sandbox",
      "X-Content-Type-Options: nosniff"
     ],
-    "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /api/v1/epoch/1\"}}",
+    "body": "{\"epoch\":1,\"ts\":1742213784,\"attestationscount\":64,\"attesterslashingscount\":0,\"averagevalidatorbalance\":32000000000,\"blockscount\":32,\"depositscount\":0,\"eligibleether\":64000000000,\"finalized\":false,\"globalparticipationrate\":100,\"missedblocks\":0,\"orphanedblocks\":0,\"proposedblocks\":32,\"proposedpayloads\":32,\"missedpayloads\":0,\"proposerslashingscount\":0,\"scheduledblocks\":0,\"totalvalidatorbalance\":64000000000,\"validatorscount\":2,\"voluntaryexitscount\":0,\"votedether\":64000000000,\"rewards_exported\":0,\"withdrawalcount\":0}",
     "upstream": [
      "GET dora.testnet.example/api/v1/epoch/1? auth=\"\" delegation=\"\" datasource=\"\" body=\"\""
     ],
@@ -5711,49 +5642,50 @@
   },
   "dora.get_network_overview sample": {
    "http": {
-    "status": 502,
+    "status": 200,
     "content_type": "application/json",
-    "body": "",
+    "body": "{\"network_info\":{\"network_name\":\"testnet\",\"config_name\":\"testnet\",\"deposit_contract\":\"0x00\",\"withdrawal_contract\":\"0x01\",\"consolidation_contract\":\"0x02\",\"genesis_time\":1742213400,\"genesis_root\":\"0x03\",\"genesis_validators_root\":\"0x03\"},\"current_state\":{\"current_slot\":65,\"current_epoch\":2,\"current_epoch_progress\":3.125,\"slots_per_epoch\":32,\"slot_duration_ms\":12000,\"epoch_duration_ms\":384000},\"checkpoints\":{\"finalized_epoch\":0,\"justified_epoch\":1},\"validator_stats\":{\"total_balance\":64000000000,\"total_active_balance\":64000000000,\"active_validator_count\":2,\"average_balance\":32000000000,\"total_eligible_ether\":64000000000},\"forks\":[{\"name\":\"Phase0\",\"version\":\"0x10000910\",\"epoch\":0,\"active\":true,\"scheduled\":true,\"type\":\"consensus\",\"fork_digest\":\"0x5df5c106\"}],\"is_synced\":true,\"current_slot\":65,\"current_epoch\":2,\"current_epoch_start_slot\":64,\"finalized_epoch\":0,\"finalized_epoch_start_slot\":0,\"epochs_since_finality\":2,\"finalizing\":true,\"active_validator_count\":2,\"total_validator_count\":2,\"pending_validator_count\":0,\"exited_validator_count\":0,\"data_quality_warnings\":[],\"participation\":{\"rate\":null,\"source\":\"attestation_index\",\"complete\":false,\"indexed_slots\":1,\"expected_slots\":32},\"metadata\":{\"slots_per_epoch\":32}}",
     "upstream": [
      "GET dora.testnet.example/api/v1/network/overview? auth=\"\" delegation=\"\" datasource=\"\" body=\"\""
     ]
    },
    "mcp": {
-    "error": true,
-    "body": "",
+    "body": "{\"network_info\":{\"network_name\":\"testnet\",\"config_name\":\"testnet\",\"deposit_contract\":\"0x00\",\"withdrawal_contract\":\"0x01\",\"consolidation_contract\":\"0x02\",\"genesis_time\":1742213400,\"genesis_root\":\"0x03\",\"genesis_validators_root\":\"0x03\"},\"current_state\":{\"current_slot\":65,\"current_epoch\":2,\"current_epoch_progress\":3.125,\"slots_per_epoch\":32,\"slot_duration_ms\":12000,\"epoch_duration_ms\":384000},\"checkpoints\":{\"finalized_epoch\":0,\"justified_epoch\":1},\"validator_stats\":{\"total_balance\":64000000000,\"total_active_balance\":64000000000,\"active_validator_count\":2,\"average_balance\":32000000000,\"total_eligible_ether\":64000000000},\"forks\":[{\"name\":\"Phase0\",\"version\":\"0x10000910\",\"epoch\":0,\"active\":true,\"scheduled\":true,\"type\":\"consensus\",\"fork_digest\":\"0x5df5c106\"}],\"is_synced\":true,\"current_slot\":65,\"current_epoch\":2,\"current_epoch_start_slot\":64,\"finalized_epoch\":0,\"finalized_epoch_start_slot\":0,\"epochs_since_finality\":2,\"finalizing\":true,\"active_validator_count\":2,\"total_validator_count\":2,\"pending_validator_count\":0,\"exited_validator_count\":0,\"data_quality_warnings\":[],\"participation\":{\"rate\":null,\"source\":\"attestation_index\",\"complete\":false,\"indexed_slots\":1,\"expected_slots\":32},\"metadata\":{\"slots_per_epoch\":32}}",
     "upstream": [
      "GET dora.testnet.example/api/v1/network/overview? auth=\"\" delegation=\"\" datasource=\"\" body=\"\""
     ]
    },
    "agent_all": {
-    "error": true,
-    "body": "",
+    "body": "{\"network_info\":{\"network_name\":\"testnet\",\"config_name\":\"testnet\",\"deposit_contract\":\"0x00\",\"withdrawal_contract\":\"0x01\",\"consolidation_contract\":\"0x02\",\"genesis_time\":1742213400,\"genesis_root\":\"0x03\",\"genesis_validators_root\":\"0x03\"},\"current_state\":{\"current_slot\":65,\"current_epoch\":2,\"current_epoch_progress\":3.125,\"slots_per_epoch\":32,\"slot_duration_ms\":12000,\"epoch_duration_ms\":384000},\"checkpoints\":{\"finalized_epoch\":0,\"justified_epoch\":1},\"validator_stats\":{\"total_balance\":64000000000,\"total_active_balance\":64000000000,\"active_validator_count\":2,\"average_balance\":32000000000,\"total_eligible_ether\":64000000000},\"forks\":[{\"name\":\"Phase0\",\"version\":\"0x10000910\",\"epoch\":0,\"active\":true,\"scheduled\":true,\"type\":\"consensus\",\"fork_digest\":\"0x5df5c106\"}],\"is_synced\":true,\"current_slot\":65,\"current_epoch\":2,\"current_epoch_start_slot\":64,\"finalized_epoch\":0,\"finalized_epoch_start_slot\":0,\"epochs_since_finality\":2,\"finalizing\":true,\"active_validator_count\":2,\"total_validator_count\":2,\"pending_validator_count\":0,\"exited_validator_count\":0,\"data_quality_warnings\":[],\"participation\":{\"rate\":null,\"source\":\"attestation_index\",\"complete\":false,\"indexed_slots\":1,\"expected_slots\":32},\"metadata\":{\"slots_per_epoch\":32}}",
     "upstream": [
      "GET dora.testnet.example/api/v1/network/overview? auth=\"\" delegation=\"\" datasource=\"\" body=\"\""
     ],
     "usage": [
-     "dora.get_network_overview failed=true denied=false"
+     "dora.get_network_overview failed=false denied=false"
     ]
    },
    "agent_none": {
-    "error": true,
-    "body": "",
+    "body": "{\"network_info\":{\"network_name\":\"testnet\",\"config_name\":\"testnet\",\"deposit_contract\":\"0x00\",\"withdrawal_contract\":\"0x01\",\"consolidation_contract\":\"0x02\",\"genesis_time\":1742213400,\"genesis_root\":\"0x03\",\"genesis_validators_root\":\"0x03\"},\"current_state\":{\"current_slot\":65,\"current_epoch\":2,\"current_epoch_progress\":3.125,\"slots_per_epoch\":32,\"slot_duration_ms\":12000,\"epoch_duration_ms\":384000},\"checkpoints\":{\"finalized_epoch\":0,\"justified_epoch\":1},\"validator_stats\":{\"total_balance\":64000000000,\"total_active_balance\":64000000000,\"active_validator_count\":2,\"average_balance\":32000000000,\"total_eligible_ether\":64000000000},\"forks\":[{\"name\":\"Phase0\",\"version\":\"0x10000910\",\"epoch\":0,\"active\":true,\"scheduled\":true,\"type\":\"consensus\",\"fork_digest\":\"0x5df5c106\"}],\"is_synced\":true,\"current_slot\":65,\"current_epoch\":2,\"current_epoch_start_slot\":64,\"finalized_epoch\":0,\"finalized_epoch_start_slot\":0,\"epochs_since_finality\":2,\"finalizing\":true,\"active_validator_count\":2,\"total_validator_count\":2,\"pending_validator_count\":0,\"exited_validator_count\":0,\"data_quality_warnings\":[],\"participation\":{\"rate\":null,\"source\":\"attestation_index\",\"complete\":false,\"indexed_slots\":1,\"expected_slots\":32},\"metadata\":{\"slots_per_epoch\":32}}",
     "upstream": [
      "GET dora.testnet.example/api/v1/network/overview? auth=\"\" delegation=\"\" datasource=\"\" body=\"\""
     ],
     "usage": [
-     "dora.get_network_overview failed=true denied=false"
+     "dora.get_network_overview failed=false denied=false"
     ]
    },
    "hosted_http": {
-    "status": 502,
+    "status": 200,
     "content_type": "application/json",
-    "body": "",
+    "header": [
+     "Content-Security-Policy: sandbox",
+     "X-Content-Type-Options: nosniff"
+    ],
+    "body": "{\"network_info\":{\"network_name\":\"testnet\",\"config_name\":\"testnet\",\"deposit_contract\":\"0x00\",\"withdrawal_contract\":\"0x01\",\"consolidation_contract\":\"0x02\",\"genesis_time\":1742213400,\"genesis_root\":\"0x03\",\"genesis_validators_root\":\"0x03\"},\"current_state\":{\"current_slot\":65,\"current_epoch\":2,\"current_epoch_progress\":3.125,\"slots_per_epoch\":32,\"slot_duration_ms\":12000,\"epoch_duration_ms\":384000},\"checkpoints\":{\"finalized_epoch\":0,\"justified_epoch\":1},\"validator_stats\":{\"total_balance\":64000000000,\"total_active_balance\":64000000000,\"active_validator_count\":2,\"average_balance\":32000000000,\"total_eligible_ether\":64000000000},\"forks\":[{\"name\":\"Phase0\",\"version\":\"0x10000910\",\"epoch\":0,\"active\":true,\"scheduled\":true,\"type\":\"consensus\",\"fork_digest\":\"0x5df5c106\"}],\"is_synced\":true,\"current_slot\":65,\"current_epoch\":2,\"current_epoch_start_slot\":64,\"finalized_epoch\":0,\"finalized_epoch_start_slot\":0,\"epochs_since_finality\":2,\"finalizing\":true,\"active_validator_count\":2,\"total_validator_count\":2,\"pending_validator_count\":0,\"exited_validator_count\":0,\"data_quality_warnings\":[],\"participation\":{\"rate\":null,\"source\":\"attestation_index\",\"complete\":false,\"indexed_slots\":1,\"expected_slots\":32},\"metadata\":{\"slots_per_epoch\":32}}",
     "upstream": [
      "GET dora.testnet.example/api/v1/network/overview? auth=\"\" delegation=\"\" datasource=\"\" body=\"\""
     ],
     "usage": [
-     "dora.get_network_overview failed=true denied=false"
+     "dora.get_network_overview failed=false denied=false"
     ]
    }
   },
@@ -5794,19 +5726,19 @@
    "http": {
     "status": 200,
     "content_type": "application/json",
-    "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /api/v1/slot/1\"}}",
+    "body": "{\"attestationscount\":1,\"attesterslashingscount\":0,\"blockroot\":\"0xaa\",\"depositscount\":0,\"epoch\":0,\"exec_base_fee_per_gas\":7,\"exec_block_hash\":\"0xbb\",\"exec_block_number\":1,\"exec_extra_data\":\"0x\",\"exec_fee_recipient\":\"0xcc\",\"exec_gas_limit\":60000000,\"exec_gas_used\":21000,\"exec_transactions_count\":1,\"graffiti\":\"0x00\",\"graffiti_text\":\"\",\"parentroot\":\"0xdd\",\"proposer\":1,\"proposerslashingscount\":0,\"slot\":1,\"stateroot\":\"0xee\",\"status\":\"Canonical\",\"syncaggregate_participation\":1,\"voluntaryexitscount\":0,\"withdrawalcount\":0,\"blob_count\":0}",
     "upstream": [
      "GET dora.testnet.example/api/v1/slot/1? auth=\"\" delegation=\"\" datasource=\"\" body=\"\""
     ]
    },
    "mcp": {
-    "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /api/v1/slot/1\"}}",
+    "body": "{\"attestationscount\":1,\"attesterslashingscount\":0,\"blockroot\":\"0xaa\",\"depositscount\":0,\"epoch\":0,\"exec_base_fee_per_gas\":7,\"exec_block_hash\":\"0xbb\",\"exec_block_number\":1,\"exec_extra_data\":\"0x\",\"exec_fee_recipient\":\"0xcc\",\"exec_gas_limit\":60000000,\"exec_gas_used\":21000,\"exec_transactions_count\":1,\"graffiti\":\"0x00\",\"graffiti_text\":\"\",\"parentroot\":\"0xdd\",\"proposer\":1,\"proposerslashingscount\":0,\"slot\":1,\"stateroot\":\"0xee\",\"status\":\"Canonical\",\"syncaggregate_participation\":1,\"voluntaryexitscount\":0,\"withdrawalcount\":0,\"blob_count\":0}",
     "upstream": [
      "GET dora.testnet.example/api/v1/slot/1? auth=\"\" delegation=\"\" datasource=\"\" body=\"\""
     ]
    },
    "agent_all": {
-    "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /api/v1/slot/1\"}}",
+    "body": "{\"attestationscount\":1,\"attesterslashingscount\":0,\"blockroot\":\"0xaa\",\"depositscount\":0,\"epoch\":0,\"exec_base_fee_per_gas\":7,\"exec_block_hash\":\"0xbb\",\"exec_block_number\":1,\"exec_extra_data\":\"0x\",\"exec_fee_recipient\":\"0xcc\",\"exec_gas_limit\":60000000,\"exec_gas_used\":21000,\"exec_transactions_count\":1,\"graffiti\":\"0x00\",\"graffiti_text\":\"\",\"parentroot\":\"0xdd\",\"proposer\":1,\"proposerslashingscount\":0,\"slot\":1,\"stateroot\":\"0xee\",\"status\":\"Canonical\",\"syncaggregate_participation\":1,\"voluntaryexitscount\":0,\"withdrawalcount\":0,\"blob_count\":0}",
     "upstream": [
      "GET dora.testnet.example/api/v1/slot/1? auth=\"\" delegation=\"\" datasource=\"\" body=\"\""
     ],
@@ -5815,7 +5747,7 @@
     ]
    },
    "agent_none": {
-    "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /api/v1/slot/1\"}}",
+    "body": "{\"attestationscount\":1,\"attesterslashingscount\":0,\"blockroot\":\"0xaa\",\"depositscount\":0,\"epoch\":0,\"exec_base_fee_per_gas\":7,\"exec_block_hash\":\"0xbb\",\"exec_block_number\":1,\"exec_extra_data\":\"0x\",\"exec_fee_recipient\":\"0xcc\",\"exec_gas_limit\":60000000,\"exec_gas_used\":21000,\"exec_transactions_count\":1,\"graffiti\":\"0x00\",\"graffiti_text\":\"\",\"parentroot\":\"0xdd\",\"proposer\":1,\"proposerslashingscount\":0,\"slot\":1,\"stateroot\":\"0xee\",\"status\":\"Canonical\",\"syncaggregate_participation\":1,\"voluntaryexitscount\":0,\"withdrawalcount\":0,\"blob_count\":0}",
     "upstream": [
      "GET dora.testnet.example/api/v1/slot/1? auth=\"\" delegation=\"\" datasource=\"\" body=\"\""
     ],
@@ -5830,7 +5762,7 @@
      "Content-Security-Policy: sandbox",
      "X-Content-Type-Options: nosniff"
     ],
-    "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /api/v1/slot/1\"}}",
+    "body": "{\"attestationscount\":1,\"attesterslashingscount\":0,\"blockroot\":\"0xaa\",\"depositscount\":0,\"epoch\":0,\"exec_base_fee_per_gas\":7,\"exec_block_hash\":\"0xbb\",\"exec_block_number\":1,\"exec_extra_data\":\"0x\",\"exec_fee_recipient\":\"0xcc\",\"exec_gas_limit\":60000000,\"exec_gas_used\":21000,\"exec_transactions_count\":1,\"graffiti\":\"0x00\",\"graffiti_text\":\"\",\"parentroot\":\"0xdd\",\"proposer\":1,\"proposerslashingscount\":0,\"slot\":1,\"stateroot\":\"0xee\",\"status\":\"Canonical\",\"syncaggregate_participation\":1,\"voluntaryexitscount\":0,\"withdrawalcount\":0,\"blob_count\":0}",
     "upstream": [
      "GET dora.testnet.example/api/v1/slot/1? auth=\"\" delegation=\"\" datasource=\"\" body=\"\""
     ],
@@ -5958,19 +5890,19 @@
    "http": {
     "status": 200,
     "content_type": "application/json",
-    "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /api/v1/validators\"}}",
+    "body": "{\"validators\":[{\"index\":1,\"public_key\":\"0xab\",\"balance\":32000000000,\"effective_balance\":32000000000,\"status\":\"Active\",\"slashed\":false,\"withdrawable_epoch\":18446744073709551615,\"withdrawal_credentials\":\"0x01\"}],\"count\":1,\"total_count\":2,\"page_index\":1,\"total_pages\":2,\"first_validator\":0,\"last_validator\":1,\"current_epoch\":2,\"finalized_epoch\":0}",
     "upstream": [
      "GET dora.testnet.example/api/v1/validators?limit=100 auth=\"\" delegation=\"\" datasource=\"\" body=\"\""
     ]
    },
    "mcp": {
-    "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /api/v1/validators\"}}",
+    "body": "{\"validators\":[{\"index\":1,\"public_key\":\"0xab\",\"balance\":32000000000,\"effective_balance\":32000000000,\"status\":\"Active\",\"slashed\":false,\"withdrawable_epoch\":18446744073709551615,\"withdrawal_credentials\":\"0x01\"}],\"count\":1,\"total_count\":2,\"page_index\":1,\"total_pages\":2,\"first_validator\":0,\"last_validator\":1,\"current_epoch\":2,\"finalized_epoch\":0}",
     "upstream": [
      "GET dora.testnet.example/api/v1/validators?limit=100 auth=\"\" delegation=\"\" datasource=\"\" body=\"\""
     ]
    },
    "agent_all": {
-    "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /api/v1/validators\"}}",
+    "body": "{\"validators\":[{\"index\":1,\"public_key\":\"0xab\",\"balance\":32000000000,\"effective_balance\":32000000000,\"status\":\"Active\",\"slashed\":false,\"withdrawable_epoch\":18446744073709551615,\"withdrawal_credentials\":\"0x01\"}],\"count\":1,\"total_count\":2,\"page_index\":1,\"total_pages\":2,\"first_validator\":0,\"last_validator\":1,\"current_epoch\":2,\"finalized_epoch\":0}",
     "upstream": [
      "GET dora.testnet.example/api/v1/validators?limit=100 auth=\"\" delegation=\"\" datasource=\"\" body=\"\""
     ],
@@ -5979,7 +5911,7 @@
     ]
    },
    "agent_none": {
-    "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /api/v1/validators\"}}",
+    "body": "{\"validators\":[{\"index\":1,\"public_key\":\"0xab\",\"balance\":32000000000,\"effective_balance\":32000000000,\"status\":\"Active\",\"slashed\":false,\"withdrawable_epoch\":18446744073709551615,\"withdrawal_credentials\":\"0x01\"}],\"count\":1,\"total_count\":2,\"page_index\":1,\"total_pages\":2,\"first_validator\":0,\"last_validator\":1,\"current_epoch\":2,\"finalized_epoch\":0}",
     "upstream": [
      "GET dora.testnet.example/api/v1/validators?limit=100 auth=\"\" delegation=\"\" datasource=\"\" body=\"\""
     ],
@@ -5994,7 +5926,7 @@
      "Content-Security-Policy: sandbox",
      "X-Content-Type-Options: nosniff"
     ],
-    "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /api/v1/validators\"}}",
+    "body": "{\"validators\":[{\"index\":1,\"public_key\":\"0xab\",\"balance\":32000000000,\"effective_balance\":32000000000,\"status\":\"Active\",\"slashed\":false,\"withdrawable_epoch\":18446744073709551615,\"withdrawal_credentials\":\"0x01\"}],\"count\":1,\"total_count\":2,\"page_index\":1,\"total_pages\":2,\"first_validator\":0,\"last_validator\":1,\"current_epoch\":2,\"finalized_epoch\":0}",
     "upstream": [
      "GET dora.testnet.example/api/v1/validators?limit=100 auth=\"\" delegation=\"\" datasource=\"\" body=\"\""
     ],
@@ -6038,35 +5970,34 @@
   },
   "dora.link_address sample": {
    "http": {
-    "status": 200,
+    "status": 400,
     "content_type": "application/json",
-    "body": "{\"kind\":\"object\",\"data\":{\"url\":\"https://dora.testnet.example/address/not-an-address\"},\"meta\":{\"network\":\"testnet\"}}\n"
+    "body": ""
    },
    "mcp": {
-    "body": "{\"kind\":\"object\",\"data\":{\"url\":\"https://dora.testnet.example/address/not-an-address\"},\"meta\":{\"network\":\"testnet\"}}\n"
+    "error": true,
+    "body": ""
    },
    "agent_all": {
-    "body": "{\"kind\":\"object\",\"data\":{\"url\":\"https://dora.testnet.example/address/not-an-address\"},\"meta\":{\"network\":\"testnet\"}}\n",
+    "error": true,
+    "body": "",
     "usage": [
-     "dora.link_address failed=false denied=false"
+     "dora.link_address failed=true denied=false"
     ]
    },
    "agent_none": {
-    "body": "{\"kind\":\"object\",\"data\":{\"url\":\"https://dora.testnet.example/address/not-an-address\"},\"meta\":{\"network\":\"testnet\"}}\n",
+    "error": true,
+    "body": "",
     "usage": [
-     "dora.link_address failed=false denied=false"
+     "dora.link_address failed=true denied=false"
     ]
    },
    "hosted_http": {
-    "status": 200,
+    "status": 400,
     "content_type": "application/json",
-    "header": [
-     "Content-Security-Policy: sandbox",
-     "X-Content-Type-Options: nosniff"
-    ],
-    "body": "{\"kind\":\"object\",\"data\":{\"url\":\"https://dora.testnet.example/address/not-an-address\"},\"meta\":{\"network\":\"testnet\"}}\n",
+    "body": "",
     "usage": [
-     "dora.link_address failed=false denied=false"
+     "dora.link_address failed=true denied=false"
     ]
    }
   },
@@ -6105,35 +6036,34 @@
   },
   "dora.link_block sample": {
    "http": {
-    "status": 200,
+    "status": 400,
     "content_type": "application/json",
-    "body": "{\"kind\":\"object\",\"data\":{\"url\":\"https://dora.testnet.example/block/x\"},\"meta\":{\"network\":\"testnet\"}}\n"
+    "body": ""
    },
    "mcp": {
-    "body": "{\"kind\":\"object\",\"data\":{\"url\":\"https://dora.testnet.example/block/x\"},\"meta\":{\"network\":\"testnet\"}}\n"
+    "error": true,
+    "body": ""
    },
    "agent_all": {
-    "body": "{\"kind\":\"object\",\"data\":{\"url\":\"https://dora.testnet.example/block/x\"},\"meta\":{\"network\":\"testnet\"}}\n",
+    "error": true,
+    "body": "",
     "usage": [
-     "dora.link_block failed=false denied=false"
+     "dora.link_block failed=true denied=false"
     ]
    },
    "agent_none": {
-    "body": "{\"kind\":\"object\",\"data\":{\"url\":\"https://dora.testnet.example/block/x\"},\"meta\":{\"network\":\"testnet\"}}\n",
+    "error": true,
+    "body": "",
     "usage": [
-     "dora.link_block failed=false denied=false"
+     "dora.link_block failed=true denied=false"
     ]
    },
    "hosted_http": {
-    "status": 200,
+    "status": 400,
     "content_type": "application/json",
-    "header": [
-     "Content-Security-Policy: sandbox",
-     "X-Content-Type-Options: nosniff"
-    ],
-    "body": "{\"kind\":\"object\",\"data\":{\"url\":\"https://dora.testnet.example/block/x\"},\"meta\":{\"network\":\"testnet\"}}\n",
+    "body": "",
     "usage": [
-     "dora.link_block failed=false denied=false"
+     "dora.link_block failed=true denied=false"
     ]
    }
   },
@@ -6174,19 +6104,19 @@
    "http": {
     "status": 200,
     "content_type": "application/json",
-    "body": "{\"kind\":\"object\",\"data\":{\"url\":\"https://dora.testnet.example/epoch/1\"},\"meta\":{\"network\":\"testnet\"}}\n"
+    "body": "{\"url\":\"https://dora.testnet.example/epoch/1\"}"
    },
    "mcp": {
-    "body": "{\"kind\":\"object\",\"data\":{\"url\":\"https://dora.testnet.example/epoch/1\"},\"meta\":{\"network\":\"testnet\"}}\n"
+    "body": "{\"url\":\"https://dora.testnet.example/epoch/1\"}"
    },
    "agent_all": {
-    "body": "{\"kind\":\"object\",\"data\":{\"url\":\"https://dora.testnet.example/epoch/1\"},\"meta\":{\"network\":\"testnet\"}}\n",
+    "body": "{\"url\":\"https://dora.testnet.example/epoch/1\"}",
     "usage": [
      "dora.link_epoch failed=false denied=false"
     ]
    },
    "agent_none": {
-    "body": "{\"kind\":\"object\",\"data\":{\"url\":\"https://dora.testnet.example/epoch/1\"},\"meta\":{\"network\":\"testnet\"}}\n",
+    "body": "{\"url\":\"https://dora.testnet.example/epoch/1\"}",
     "usage": [
      "dora.link_epoch failed=false denied=false"
     ]
@@ -6198,7 +6128,7 @@
      "Content-Security-Policy: sandbox",
      "X-Content-Type-Options: nosniff"
     ],
-    "body": "{\"kind\":\"object\",\"data\":{\"url\":\"https://dora.testnet.example/epoch/1\"},\"meta\":{\"network\":\"testnet\"}}\n",
+    "body": "{\"url\":\"https://dora.testnet.example/epoch/1\"}",
     "usage": [
      "dora.link_epoch failed=false denied=false"
     ]
@@ -6241,19 +6171,19 @@
    "http": {
     "status": 200,
     "content_type": "application/json",
-    "body": "{\"kind\":\"object\",\"data\":{\"url\":\"https://dora.testnet.example/slot/1\"},\"meta\":{\"network\":\"testnet\"}}\n"
+    "body": "{\"url\":\"https://dora.testnet.example/slot/1\"}"
    },
    "mcp": {
-    "body": "{\"kind\":\"object\",\"data\":{\"url\":\"https://dora.testnet.example/slot/1\"},\"meta\":{\"network\":\"testnet\"}}\n"
+    "body": "{\"url\":\"https://dora.testnet.example/slot/1\"}"
    },
    "agent_all": {
-    "body": "{\"kind\":\"object\",\"data\":{\"url\":\"https://dora.testnet.example/slot/1\"},\"meta\":{\"network\":\"testnet\"}}\n",
+    "body": "{\"url\":\"https://dora.testnet.example/slot/1\"}",
     "usage": [
      "dora.link_slot failed=false denied=false"
     ]
    },
    "agent_none": {
-    "body": "{\"kind\":\"object\",\"data\":{\"url\":\"https://dora.testnet.example/slot/1\"},\"meta\":{\"network\":\"testnet\"}}\n",
+    "body": "{\"url\":\"https://dora.testnet.example/slot/1\"}",
     "usage": [
      "dora.link_slot failed=false denied=false"
     ]
@@ -6265,7 +6195,7 @@
      "Content-Security-Policy: sandbox",
      "X-Content-Type-Options: nosniff"
     ],
-    "body": "{\"kind\":\"object\",\"data\":{\"url\":\"https://dora.testnet.example/slot/1\"},\"meta\":{\"network\":\"testnet\"}}\n",
+    "body": "{\"url\":\"https://dora.testnet.example/slot/1\"}",
     "usage": [
      "dora.link_slot failed=false denied=false"
     ]
@@ -6308,19 +6238,19 @@
    "http": {
     "status": 200,
     "content_type": "application/json",
-    "body": "{\"kind\":\"object\",\"data\":{\"url\":\"https://dora.testnet.example/validator/1\"},\"meta\":{\"network\":\"testnet\"}}\n"
+    "body": "{\"url\":\"https://dora.testnet.example/validator/1\"}"
    },
    "mcp": {
-    "body": "{\"kind\":\"object\",\"data\":{\"url\":\"https://dora.testnet.example/validator/1\"},\"meta\":{\"network\":\"testnet\"}}\n"
+    "body": "{\"url\":\"https://dora.testnet.example/validator/1\"}"
    },
    "agent_all": {
-    "body": "{\"kind\":\"object\",\"data\":{\"url\":\"https://dora.testnet.example/validator/1\"},\"meta\":{\"network\":\"testnet\"}}\n",
+    "body": "{\"url\":\"https://dora.testnet.example/validator/1\"}",
     "usage": [
      "dora.link_validator failed=false denied=false"
     ]
    },
    "agent_none": {
-    "body": "{\"kind\":\"object\",\"data\":{\"url\":\"https://dora.testnet.example/validator/1\"},\"meta\":{\"network\":\"testnet\"}}\n",
+    "body": "{\"url\":\"https://dora.testnet.example/validator/1\"}",
     "usage": [
      "dora.link_validator failed=false denied=false"
     ]
@@ -6332,7 +6262,7 @@
      "Content-Security-Policy: sandbox",
      "X-Content-Type-Options: nosniff"
     ],
-    "body": "{\"kind\":\"object\",\"data\":{\"url\":\"https://dora.testnet.example/validator/1\"},\"meta\":{\"network\":\"testnet\"}}\n",
+    "body": "{\"url\":\"https://dora.testnet.example/validator/1\"}",
     "usage": [
      "dora.link_validator failed=false denied=false"
     ]
@@ -6342,19 +6272,19 @@
    "http": {
     "status": 200,
     "content_type": "application/json",
-    "body": "{\"kind\":\"object\",\"data\":{\"networks\":[{\"name\":\"testnet\",\"description\":\"\",\"url\":\"https://dora.testnet.example\",\"type\":\"dora\"}]}}\n"
+    "body": "{\"networks\":[{\"name\":\"testnet\",\"url\":\"https://dora.testnet.example\"}]}"
    },
    "mcp": {
-    "body": "{\"kind\":\"object\",\"data\":{\"networks\":[{\"name\":\"testnet\",\"description\":\"\",\"url\":\"https://dora.testnet.example\",\"type\":\"dora\"}]}}\n"
+    "body": "{\"networks\":[{\"name\":\"testnet\",\"url\":\"https://dora.testnet.example\"}]}"
    },
    "agent_all": {
-    "body": "{\"kind\":\"object\",\"data\":{\"networks\":[{\"name\":\"testnet\",\"description\":\"\",\"url\":\"https://dora.testnet.example\",\"type\":\"dora\"}]}}\n",
+    "body": "{\"networks\":[{\"name\":\"testnet\",\"url\":\"https://dora.testnet.example\"}]}",
     "usage": [
      "dora.list_networks failed=false denied=false"
     ]
    },
    "agent_none": {
-    "body": "{\"kind\":\"object\",\"data\":{\"networks\":[{\"name\":\"testnet\",\"description\":\"\",\"url\":\"https://dora.testnet.example\",\"type\":\"dora\"}]}}\n",
+    "body": "{\"networks\":[{\"name\":\"testnet\",\"url\":\"https://dora.testnet.example\"}]}",
     "usage": [
      "dora.list_networks failed=false denied=false"
     ]
@@ -6366,7 +6296,7 @@
      "Content-Security-Policy: sandbox",
      "X-Content-Type-Options: nosniff"
     ],
-    "body": "{\"kind\":\"object\",\"data\":{\"networks\":[{\"name\":\"testnet\",\"description\":\"\",\"url\":\"https://dora.testnet.example\",\"type\":\"dora\"}]}}\n",
+    "body": "{\"networks\":[{\"name\":\"testnet\",\"url\":\"https://dora.testnet.example\"}]}",
     "usage": [
      "dora.list_networks failed=false denied=false"
     ]
@@ -6376,19 +6306,19 @@
    "http": {
     "status": 200,
     "content_type": "application/json",
-    "body": "{\"kind\":\"object\",\"data\":{\"networks\":[{\"name\":\"testnet\",\"description\":\"\",\"url\":\"https://dora.testnet.example\",\"type\":\"dora\"}]}}\n"
+    "body": "{\"networks\":[{\"name\":\"testnet\",\"url\":\"https://dora.testnet.example\"}]}"
    },
    "mcp": {
-    "body": "{\"kind\":\"object\",\"data\":{\"networks\":[{\"name\":\"testnet\",\"description\":\"\",\"url\":\"https://dora.testnet.example\",\"type\":\"dora\"}]}}\n"
+    "body": "{\"networks\":[{\"name\":\"testnet\",\"url\":\"https://dora.testnet.example\"}]}"
    },
    "agent_all": {
-    "body": "{\"kind\":\"object\",\"data\":{\"networks\":[{\"name\":\"testnet\",\"description\":\"\",\"url\":\"https://dora.testnet.example\",\"type\":\"dora\"}]}}\n",
+    "body": "{\"networks\":[{\"name\":\"testnet\",\"url\":\"https://dora.testnet.example\"}]}",
     "usage": [
      "dora.list_networks failed=false denied=false"
     ]
    },
    "agent_none": {
-    "body": "{\"kind\":\"object\",\"data\":{\"networks\":[{\"name\":\"testnet\",\"description\":\"\",\"url\":\"https://dora.testnet.example\",\"type\":\"dora\"}]}}\n",
+    "body": "{\"networks\":[{\"name\":\"testnet\",\"url\":\"https://dora.testnet.example\"}]}",
     "usage": [
      "dora.list_networks failed=false denied=false"
     ]
@@ -6400,7 +6330,7 @@
      "Content-Security-Policy: sandbox",
      "X-Content-Type-Options: nosniff"
     ],
-    "body": "{\"kind\":\"object\",\"data\":{\"networks\":[{\"name\":\"testnet\",\"description\":\"\",\"url\":\"https://dora.testnet.example\",\"type\":\"dora\"}]}}\n",
+    "body": "{\"networks\":[{\"name\":\"testnet\",\"url\":\"https://dora.testnet.example\"}]}",
     "usage": [
      "dora.list_networks failed=false denied=false"
     ]
@@ -8232,72 +8162,6 @@
     ]
    }
   },
-  "forky.get_base_url empty": {
-   "http": {
-    "status": 400,
-    "content_type": "application/json",
-    "body": ""
-   },
-   "mcp": {
-    "error": true,
-    "body": ""
-   },
-   "agent_all": {
-    "error": true,
-    "body": "",
-    "usage": [
-     "unknown failed=true denied=false"
-    ]
-   },
-   "agent_none": {
-    "error": true,
-    "body": "",
-    "usage": [
-     "unknown failed=true denied=false"
-    ]
-   },
-   "hosted_http": {
-    "status": 404,
-    "content_type": "application/json",
-    "body": "",
-    "usage": [
-     "unknown failed=true denied=false"
-    ]
-   }
-  },
-  "forky.get_base_url sample": {
-   "http": {
-    "status": 200,
-    "content_type": "application/json",
-    "body": "{\"kind\":\"object\",\"data\":{\"base_url\":\"https://forky.testnet.example\"}}\n"
-   },
-   "mcp": {
-    "error": true,
-    "body": ""
-   },
-   "agent_all": {
-    "error": true,
-    "body": "",
-    "usage": [
-     "unknown failed=true denied=false"
-    ]
-   },
-   "agent_none": {
-    "error": true,
-    "body": "",
-    "usage": [
-     "unknown failed=true denied=false"
-    ]
-   },
-   "hosted_http": {
-    "status": 404,
-    "content_type": "application/json",
-    "body": "",
-    "usage": [
-     "unknown failed=true denied=false"
-    ]
-   }
-  },
   "forky.get_frame empty": {
    "http": {
     "status": 400,
@@ -8335,30 +8199,30 @@
    "http": {
     "status": 200,
     "content_type": "application/json",
-    "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /api/v1/frames/frame-1\"}}",
+    "body": "{\"metadata\":{\u003cvolatile\u003e,\"node\":\"node-1\",\"fetched_at\":\"2025-03-17T12:23:00Z\",\"wall_clock_slot\":65,\"wall_clock_epoch\":2,\"labels\":[],\"consensus_client\":\"lighthouse\",\"event_source\":\"beacon_node\"},\"data\":{\"justified_checkpoint\":{\"epoch\":\"1\",\"root\":\"0xaa\"},\"finalized_checkpoint\":{\"epoch\":\"0\",\"root\":\"0xbb\"},\"fork_choice_nodes\":[{\"slot\":\"64\",\"block_root\":\"0xcc\",\"parent_root\":\"0xdd\",\"weight\":\"64000000000\",\"validity\":\"valid\",\"execution_block_hash\":\"0xee\"}]}}",
     "upstream": [
-     "GET forky.testnet.example/api/v1/frames/frame-1? auth=\"\" delegation=\"\" datasource=\"\" body=\"\""
+     "GET forky.testnet.example/api/v1/frames/0d2855c9-cf83-4b0a-9d83-041f25d39bd5? auth=\"\" delegation=\"\" datasource=\"\" body=\"\""
     ]
    },
    "mcp": {
-    "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /api/v1/frames/frame-1\"}}",
+    "body": "{\"metadata\":{\u003cvolatile\u003e,\"node\":\"node-1\",\"fetched_at\":\"2025-03-17T12:23:00Z\",\"wall_clock_slot\":65,\"wall_clock_epoch\":2,\"labels\":[],\"consensus_client\":\"lighthouse\",\"event_source\":\"beacon_node\"},\"data\":{\"justified_checkpoint\":{\"epoch\":\"1\",\"root\":\"0xaa\"},\"finalized_checkpoint\":{\"epoch\":\"0\",\"root\":\"0xbb\"},\"fork_choice_nodes\":[{\"slot\":\"64\",\"block_root\":\"0xcc\",\"parent_root\":\"0xdd\",\"weight\":\"64000000000\",\"validity\":\"valid\",\"execution_block_hash\":\"0xee\"}]}}",
     "upstream": [
-     "GET forky.testnet.example/api/v1/frames/frame-1? auth=\"\" delegation=\"\" datasource=\"\" body=\"\""
+     "GET forky.testnet.example/api/v1/frames/0d2855c9-cf83-4b0a-9d83-041f25d39bd5? auth=\"\" delegation=\"\" datasource=\"\" body=\"\""
     ]
    },
    "agent_all": {
-    "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /api/v1/frames/frame-1\"}}",
+    "body": "{\"metadata\":{\u003cvolatile\u003e,\"node\":\"node-1\",\"fetched_at\":\"2025-03-17T12:23:00Z\",\"wall_clock_slot\":65,\"wall_clock_epoch\":2,\"labels\":[],\"consensus_client\":\"lighthouse\",\"event_source\":\"beacon_node\"},\"data\":{\"justified_checkpoint\":{\"epoch\":\"1\",\"root\":\"0xaa\"},\"finalized_checkpoint\":{\"epoch\":\"0\",\"root\":\"0xbb\"},\"fork_choice_nodes\":[{\"slot\":\"64\",\"block_root\":\"0xcc\",\"parent_root\":\"0xdd\",\"weight\":\"64000000000\",\"validity\":\"valid\",\"execution_block_hash\":\"0xee\"}]}}",
     "upstream": [
-     "GET forky.testnet.example/api/v1/frames/frame-1? auth=\"\" delegation=\"\" datasource=\"\" body=\"\""
+     "GET forky.testnet.example/api/v1/frames/0d2855c9-cf83-4b0a-9d83-041f25d39bd5? auth=\"\" delegation=\"\" datasource=\"\" body=\"\""
     ],
     "usage": [
      "forky.get_frame failed=false denied=false"
     ]
    },
    "agent_none": {
-    "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /api/v1/frames/frame-1\"}}",
+    "body": "{\"metadata\":{\u003cvolatile\u003e,\"node\":\"node-1\",\"fetched_at\":\"2025-03-17T12:23:00Z\",\"wall_clock_slot\":65,\"wall_clock_epoch\":2,\"labels\":[],\"consensus_client\":\"lighthouse\",\"event_source\":\"beacon_node\"},\"data\":{\"justified_checkpoint\":{\"epoch\":\"1\",\"root\":\"0xaa\"},\"finalized_checkpoint\":{\"epoch\":\"0\",\"root\":\"0xbb\"},\"fork_choice_nodes\":[{\"slot\":\"64\",\"block_root\":\"0xcc\",\"parent_root\":\"0xdd\",\"weight\":\"64000000000\",\"validity\":\"valid\",\"execution_block_hash\":\"0xee\"}]}}",
     "upstream": [
-     "GET forky.testnet.example/api/v1/frames/frame-1? auth=\"\" delegation=\"\" datasource=\"\" body=\"\""
+     "GET forky.testnet.example/api/v1/frames/0d2855c9-cf83-4b0a-9d83-041f25d39bd5? auth=\"\" delegation=\"\" datasource=\"\" body=\"\""
     ],
     "usage": [
      "forky.get_frame failed=false denied=false"
@@ -8371,9 +8235,9 @@
      "Content-Security-Policy: sandbox",
      "X-Content-Type-Options: nosniff"
     ],
-    "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"GET /api/v1/frames/frame-1\"}}",
+    "body": "{\"metadata\":{\u003cvolatile\u003e,\"node\":\"node-1\",\"fetched_at\":\"2025-03-17T12:23:00Z\",\"wall_clock_slot\":65,\"wall_clock_epoch\":2,\"labels\":[],\"consensus_client\":\"lighthouse\",\"event_source\":\"beacon_node\"},\"data\":{\"justified_checkpoint\":{\"epoch\":\"1\",\"root\":\"0xaa\"},\"finalized_checkpoint\":{\"epoch\":\"0\",\"root\":\"0xbb\"},\"fork_choice_nodes\":[{\"slot\":\"64\",\"block_root\":\"0xcc\",\"parent_root\":\"0xdd\",\"weight\":\"64000000000\",\"validity\":\"valid\",\"execution_block_hash\":\"0xee\"}]}}",
     "upstream": [
-     "GET forky.testnet.example/api/v1/frames/frame-1? auth=\"\" delegation=\"\" datasource=\"\" body=\"\""
+     "GET forky.testnet.example/api/v1/frames/0d2855c9-cf83-4b0a-9d83-041f25d39bd5? auth=\"\" delegation=\"\" datasource=\"\" body=\"\""
     ],
     "usage": [
      "forky.get_frame failed=false denied=false"
@@ -8417,19 +8281,19 @@
    "http": {
     "status": 200,
     "content_type": "application/json",
-    "body": "{\"kind\":\"object\",\"data\":{\"echo\":\"GET /api/v1/ethereum/now\"},\"meta\":{\"network\":\"testnet\"}}\n",
+    "body": "{\"slot\":65,\"epoch\":2}",
     "upstream": [
      "GET forky.testnet.example/api/v1/ethereum/now? auth=\"\" delegation=\"\" datasource=\"\" body=\"\""
     ]
    },
    "mcp": {
-    "body": "{\"kind\":\"object\",\"data\":{\"echo\":\"GET /api/v1/ethereum/now\"},\"meta\":{\"network\":\"testnet\"}}\n",
+    "body": "{\"slot\":65,\"epoch\":2}",
     "upstream": [
      "GET forky.testnet.example/api/v1/ethereum/now? auth=\"\" delegation=\"\" datasource=\"\" body=\"\""
     ]
    },
    "agent_all": {
-    "body": "{\"kind\":\"object\",\"data\":{\"echo\":\"GET /api/v1/ethereum/now\"},\"meta\":{\"network\":\"testnet\"}}\n",
+    "body": "{\"slot\":65,\"epoch\":2}",
     "upstream": [
      "GET forky.testnet.example/api/v1/ethereum/now? auth=\"\" delegation=\"\" datasource=\"\" body=\"\""
     ],
@@ -8438,7 +8302,7 @@
     ]
    },
    "agent_none": {
-    "body": "{\"kind\":\"object\",\"data\":{\"echo\":\"GET /api/v1/ethereum/now\"},\"meta\":{\"network\":\"testnet\"}}\n",
+    "body": "{\"slot\":65,\"epoch\":2}",
     "upstream": [
      "GET forky.testnet.example/api/v1/ethereum/now? auth=\"\" delegation=\"\" datasource=\"\" body=\"\""
     ],
@@ -8453,7 +8317,7 @@
      "Content-Security-Policy: sandbox",
      "X-Content-Type-Options: nosniff"
     ],
-    "body": "{\"kind\":\"object\",\"data\":{\"echo\":\"GET /api/v1/ethereum/now\"},\"meta\":{\"network\":\"testnet\"}}\n",
+    "body": "{\"slot\":65,\"epoch\":2}",
     "upstream": [
      "GET forky.testnet.example/api/v1/ethereum/now? auth=\"\" delegation=\"\" datasource=\"\" body=\"\""
     ],
@@ -8499,19 +8363,19 @@
    "http": {
     "status": 200,
     "content_type": "application/json",
-    "body": "{\"kind\":\"object\",\"data\":{\"echo\":\"GET /api/v1/ethereum/spec\"},\"meta\":{\"network\":\"testnet\"}}\n",
+    "body": "{\"network_name\":\"testnet\",\"spec\":{\"seconds_per_slot\":12,\"slots_per_epoch\":32,\"genesis_time\":\"2025-03-17T12:10:00Z\"}}",
     "upstream": [
      "GET forky.testnet.example/api/v1/ethereum/spec? auth=\"\" delegation=\"\" datasource=\"\" body=\"\""
     ]
    },
    "mcp": {
-    "body": "{\"kind\":\"object\",\"data\":{\"echo\":\"GET /api/v1/ethereum/spec\"},\"meta\":{\"network\":\"testnet\"}}\n",
+    "body": "{\"network_name\":\"testnet\",\"spec\":{\"seconds_per_slot\":12,\"slots_per_epoch\":32,\"genesis_time\":\"2025-03-17T12:10:00Z\"}}",
     "upstream": [
      "GET forky.testnet.example/api/v1/ethereum/spec? auth=\"\" delegation=\"\" datasource=\"\" body=\"\""
     ]
    },
    "agent_all": {
-    "body": "{\"kind\":\"object\",\"data\":{\"echo\":\"GET /api/v1/ethereum/spec\"},\"meta\":{\"network\":\"testnet\"}}\n",
+    "body": "{\"network_name\":\"testnet\",\"spec\":{\"seconds_per_slot\":12,\"slots_per_epoch\":32,\"genesis_time\":\"2025-03-17T12:10:00Z\"}}",
     "upstream": [
      "GET forky.testnet.example/api/v1/ethereum/spec? auth=\"\" delegation=\"\" datasource=\"\" body=\"\""
     ],
@@ -8520,7 +8384,7 @@
     ]
    },
    "agent_none": {
-    "body": "{\"kind\":\"object\",\"data\":{\"echo\":\"GET /api/v1/ethereum/spec\"},\"meta\":{\"network\":\"testnet\"}}\n",
+    "body": "{\"network_name\":\"testnet\",\"spec\":{\"seconds_per_slot\":12,\"slots_per_epoch\":32,\"genesis_time\":\"2025-03-17T12:10:00Z\"}}",
     "upstream": [
      "GET forky.testnet.example/api/v1/ethereum/spec? auth=\"\" delegation=\"\" datasource=\"\" body=\"\""
     ],
@@ -8535,7 +8399,7 @@
      "Content-Security-Policy: sandbox",
      "X-Content-Type-Options: nosniff"
     ],
-    "body": "{\"kind\":\"object\",\"data\":{\"echo\":\"GET /api/v1/ethereum/spec\"},\"meta\":{\"network\":\"testnet\"}}\n",
+    "body": "{\"network_name\":\"testnet\",\"spec\":{\"seconds_per_slot\":12,\"slots_per_epoch\":32,\"genesis_time\":\"2025-03-17T12:10:00Z\"}}",
     "upstream": [
      "GET forky.testnet.example/api/v1/ethereum/spec? auth=\"\" delegation=\"\" datasource=\"\" body=\"\""
     ],
@@ -8581,19 +8445,19 @@
    "http": {
     "status": 200,
     "content_type": "application/json",
-    "body": "{\"kind\":\"object\",\"data\":{\"url\":\"https://forky.testnet.example/snapshot/frame-1\"},\"meta\":{\"network\":\"testnet\"}}\n"
+    "body": "{\"url\":\"https://forky.testnet.example/snapshot/0d2855c9-cf83-4b0a-9d83-041f25d39bd5\"}"
    },
    "mcp": {
-    "body": "{\"kind\":\"object\",\"data\":{\"url\":\"https://forky.testnet.example/snapshot/frame-1\"},\"meta\":{\"network\":\"testnet\"}}\n"
+    "body": "{\"url\":\"https://forky.testnet.example/snapshot/0d2855c9-cf83-4b0a-9d83-041f25d39bd5\"}"
    },
    "agent_all": {
-    "body": "{\"kind\":\"object\",\"data\":{\"url\":\"https://forky.testnet.example/snapshot/frame-1\"},\"meta\":{\"network\":\"testnet\"}}\n",
+    "body": "{\"url\":\"https://forky.testnet.example/snapshot/0d2855c9-cf83-4b0a-9d83-041f25d39bd5\"}",
     "usage": [
      "forky.link_frame failed=false denied=false"
     ]
    },
    "agent_none": {
-    "body": "{\"kind\":\"object\",\"data\":{\"url\":\"https://forky.testnet.example/snapshot/frame-1\"},\"meta\":{\"network\":\"testnet\"}}\n",
+    "body": "{\"url\":\"https://forky.testnet.example/snapshot/0d2855c9-cf83-4b0a-9d83-041f25d39bd5\"}",
     "usage": [
      "forky.link_frame failed=false denied=false"
     ]
@@ -8605,7 +8469,7 @@
      "Content-Security-Policy: sandbox",
      "X-Content-Type-Options: nosniff"
     ],
-    "body": "{\"kind\":\"object\",\"data\":{\"url\":\"https://forky.testnet.example/snapshot/frame-1\"},\"meta\":{\"network\":\"testnet\"}}\n",
+    "body": "{\"url\":\"https://forky.testnet.example/snapshot/0d2855c9-cf83-4b0a-9d83-041f25d39bd5\"}",
     "usage": [
      "forky.link_frame failed=false denied=false"
     ]
@@ -8648,19 +8512,19 @@
    "http": {
     "status": 200,
     "content_type": "application/json",
-    "body": "{\"kind\":\"object\",\"data\":{\"url\":\"https://forky.testnet.example/node/x\"},\"meta\":{\"network\":\"testnet\"}}\n"
+    "body": "{\"url\":\"https://forky.testnet.example/node/x\"}"
    },
    "mcp": {
-    "body": "{\"kind\":\"object\",\"data\":{\"url\":\"https://forky.testnet.example/node/x\"},\"meta\":{\"network\":\"testnet\"}}\n"
+    "body": "{\"url\":\"https://forky.testnet.example/node/x\"}"
    },
    "agent_all": {
-    "body": "{\"kind\":\"object\",\"data\":{\"url\":\"https://forky.testnet.example/node/x\"},\"meta\":{\"network\":\"testnet\"}}\n",
+    "body": "{\"url\":\"https://forky.testnet.example/node/x\"}",
     "usage": [
      "forky.link_node failed=false denied=false"
     ]
    },
    "agent_none": {
-    "body": "{\"kind\":\"object\",\"data\":{\"url\":\"https://forky.testnet.example/node/x\"},\"meta\":{\"network\":\"testnet\"}}\n",
+    "body": "{\"url\":\"https://forky.testnet.example/node/x\"}",
     "usage": [
      "forky.link_node failed=false denied=false"
     ]
@@ -8672,7 +8536,7 @@
      "Content-Security-Policy: sandbox",
      "X-Content-Type-Options: nosniff"
     ],
-    "body": "{\"kind\":\"object\",\"data\":{\"url\":\"https://forky.testnet.example/node/x\"},\"meta\":{\"network\":\"testnet\"}}\n",
+    "body": "{\"url\":\"https://forky.testnet.example/node/x\"}",
     "usage": [
      "forky.link_node failed=false denied=false"
     ]
@@ -8715,19 +8579,19 @@
    "http": {
     "status": 200,
     "content_type": "application/json",
-    "body": "{\"kind\":\"object\",\"data\":{\"epochs\":null},\"meta\":{\"network\":\"testnet\"}}\n",
+    "body": "{\"epochs\":[2],\"total\":1}",
     "upstream": [
      "POST forky.testnet.example/api/v1/metadata/epochs? auth=\"\" delegation=\"\" datasource=\"\" body=\"{\\\"filter\\\":{},\\\"pagination\\\":{\\\"limit\\\":100,\\\"offset\\\":0}}\""
     ]
    },
    "mcp": {
-    "body": "{\"kind\":\"object\",\"data\":{\"epochs\":null},\"meta\":{\"network\":\"testnet\"}}\n",
+    "body": "{\"epochs\":[2],\"total\":1}",
     "upstream": [
      "POST forky.testnet.example/api/v1/metadata/epochs? auth=\"\" delegation=\"\" datasource=\"\" body=\"{\\\"filter\\\":{},\\\"pagination\\\":{\\\"limit\\\":100,\\\"offset\\\":0}}\""
     ]
    },
    "agent_all": {
-    "body": "{\"kind\":\"object\",\"data\":{\"epochs\":null},\"meta\":{\"network\":\"testnet\"}}\n",
+    "body": "{\"epochs\":[2],\"total\":1}",
     "upstream": [
      "POST forky.testnet.example/api/v1/metadata/epochs? auth=\"\" delegation=\"\" datasource=\"\" body=\"{\\\"filter\\\":{},\\\"pagination\\\":{\\\"limit\\\":100,\\\"offset\\\":0}}\""
     ],
@@ -8736,7 +8600,7 @@
     ]
    },
    "agent_none": {
-    "body": "{\"kind\":\"object\",\"data\":{\"epochs\":null},\"meta\":{\"network\":\"testnet\"}}\n",
+    "body": "{\"epochs\":[2],\"total\":1}",
     "upstream": [
      "POST forky.testnet.example/api/v1/metadata/epochs? auth=\"\" delegation=\"\" datasource=\"\" body=\"{\\\"filter\\\":{},\\\"pagination\\\":{\\\"limit\\\":100,\\\"offset\\\":0}}\""
     ],
@@ -8751,7 +8615,7 @@
      "Content-Security-Policy: sandbox",
      "X-Content-Type-Options: nosniff"
     ],
-    "body": "{\"kind\":\"object\",\"data\":{\"epochs\":null},\"meta\":{\"network\":\"testnet\"}}\n",
+    "body": "{\"epochs\":[2],\"total\":1}",
     "upstream": [
      "POST forky.testnet.example/api/v1/metadata/epochs? auth=\"\" delegation=\"\" datasource=\"\" body=\"{\\\"filter\\\":{},\\\"pagination\\\":{\\\"limit\\\":100,\\\"offset\\\":0}}\""
     ],
@@ -8797,19 +8661,19 @@
    "http": {
     "status": 200,
     "content_type": "application/json",
-    "body": "{\"kind\":\"object\",\"data\":{\"frames\":null},\"meta\":{\"network\":\"testnet\"}}\n",
+    "body": "{\"frames\":[],\"total\":1}",
     "upstream": [
      "POST forky.testnet.example/api/v1/metadata? auth=\"\" delegation=\"\" datasource=\"\" body=\"{\\\"filter\\\":{},\\\"pagination\\\":{\\\"limit\\\":100,\\\"offset\\\":0}}\""
     ]
    },
    "mcp": {
-    "body": "{\"kind\":\"object\",\"data\":{\"frames\":null},\"meta\":{\"network\":\"testnet\"}}\n",
+    "body": "{\"frames\":[],\"total\":1}",
     "upstream": [
      "POST forky.testnet.example/api/v1/metadata? auth=\"\" delegation=\"\" datasource=\"\" body=\"{\\\"filter\\\":{},\\\"pagination\\\":{\\\"limit\\\":100,\\\"offset\\\":0}}\""
     ]
    },
    "agent_all": {
-    "body": "{\"kind\":\"object\",\"data\":{\"frames\":null},\"meta\":{\"network\":\"testnet\"}}\n",
+    "body": "{\"frames\":[],\"total\":1}",
     "upstream": [
      "POST forky.testnet.example/api/v1/metadata? auth=\"\" delegation=\"\" datasource=\"\" body=\"{\\\"filter\\\":{},\\\"pagination\\\":{\\\"limit\\\":100,\\\"offset\\\":0}}\""
     ],
@@ -8818,7 +8682,7 @@
     ]
    },
    "agent_none": {
-    "body": "{\"kind\":\"object\",\"data\":{\"frames\":null},\"meta\":{\"network\":\"testnet\"}}\n",
+    "body": "{\"frames\":[],\"total\":1}",
     "upstream": [
      "POST forky.testnet.example/api/v1/metadata? auth=\"\" delegation=\"\" datasource=\"\" body=\"{\\\"filter\\\":{},\\\"pagination\\\":{\\\"limit\\\":100,\\\"offset\\\":0}}\""
     ],
@@ -8833,7 +8697,7 @@
      "Content-Security-Policy: sandbox",
      "X-Content-Type-Options: nosniff"
     ],
-    "body": "{\"kind\":\"object\",\"data\":{\"frames\":null},\"meta\":{\"network\":\"testnet\"}}\n",
+    "body": "{\"frames\":[],\"total\":1}",
     "upstream": [
      "POST forky.testnet.example/api/v1/metadata? auth=\"\" delegation=\"\" datasource=\"\" body=\"{\\\"filter\\\":{},\\\"pagination\\\":{\\\"limit\\\":100,\\\"offset\\\":0}}\""
     ],
@@ -8879,19 +8743,19 @@
    "http": {
     "status": 200,
     "content_type": "application/json",
-    "body": "{\"kind\":\"object\",\"data\":{\"labels\":null},\"meta\":{\"network\":\"testnet\"}}\n",
+    "body": "{\"labels\":[],\"total\":1}",
     "upstream": [
      "POST forky.testnet.example/api/v1/metadata/labels? auth=\"\" delegation=\"\" datasource=\"\" body=\"{\\\"filter\\\":{},\\\"pagination\\\":{\\\"limit\\\":100,\\\"offset\\\":0}}\""
     ]
    },
    "mcp": {
-    "body": "{\"kind\":\"object\",\"data\":{\"labels\":null},\"meta\":{\"network\":\"testnet\"}}\n",
+    "body": "{\"labels\":[],\"total\":1}",
     "upstream": [
      "POST forky.testnet.example/api/v1/metadata/labels? auth=\"\" delegation=\"\" datasource=\"\" body=\"{\\\"filter\\\":{},\\\"pagination\\\":{\\\"limit\\\":100,\\\"offset\\\":0}}\""
     ]
    },
    "agent_all": {
-    "body": "{\"kind\":\"object\",\"data\":{\"labels\":null},\"meta\":{\"network\":\"testnet\"}}\n",
+    "body": "{\"labels\":[],\"total\":1}",
     "upstream": [
      "POST forky.testnet.example/api/v1/metadata/labels? auth=\"\" delegation=\"\" datasource=\"\" body=\"{\\\"filter\\\":{},\\\"pagination\\\":{\\\"limit\\\":100,\\\"offset\\\":0}}\""
     ],
@@ -8900,7 +8764,7 @@
     ]
    },
    "agent_none": {
-    "body": "{\"kind\":\"object\",\"data\":{\"labels\":null},\"meta\":{\"network\":\"testnet\"}}\n",
+    "body": "{\"labels\":[],\"total\":1}",
     "upstream": [
      "POST forky.testnet.example/api/v1/metadata/labels? auth=\"\" delegation=\"\" datasource=\"\" body=\"{\\\"filter\\\":{},\\\"pagination\\\":{\\\"limit\\\":100,\\\"offset\\\":0}}\""
     ],
@@ -8915,7 +8779,7 @@
      "Content-Security-Policy: sandbox",
      "X-Content-Type-Options: nosniff"
     ],
-    "body": "{\"kind\":\"object\",\"data\":{\"labels\":null},\"meta\":{\"network\":\"testnet\"}}\n",
+    "body": "{\"labels\":[],\"total\":1}",
     "upstream": [
      "POST forky.testnet.example/api/v1/metadata/labels? auth=\"\" delegation=\"\" datasource=\"\" body=\"{\\\"filter\\\":{},\\\"pagination\\\":{\\\"limit\\\":100,\\\"offset\\\":0}}\""
     ],
@@ -8928,19 +8792,19 @@
    "http": {
     "status": 200,
     "content_type": "application/json",
-    "body": "{\"kind\":\"object\",\"data\":{\"networks\":[{\"name\":\"testnet\",\"description\":\"\",\"url\":\"https://forky.testnet.example\",\"type\":\"forky\"}]}}\n"
+    "body": "{\"networks\":[{\"name\":\"testnet\",\"url\":\"https://forky.testnet.example\"}]}"
    },
    "mcp": {
-    "body": "{\"kind\":\"object\",\"data\":{\"networks\":[{\"name\":\"testnet\",\"description\":\"\",\"url\":\"https://forky.testnet.example\",\"type\":\"forky\"}]}}\n"
+    "body": "{\"networks\":[{\"name\":\"testnet\",\"url\":\"https://forky.testnet.example\"}]}"
    },
    "agent_all": {
-    "body": "{\"kind\":\"object\",\"data\":{\"networks\":[{\"name\":\"testnet\",\"description\":\"\",\"url\":\"https://forky.testnet.example\",\"type\":\"forky\"}]}}\n",
+    "body": "{\"networks\":[{\"name\":\"testnet\",\"url\":\"https://forky.testnet.example\"}]}",
     "usage": [
      "forky.list_networks failed=false denied=false"
     ]
    },
    "agent_none": {
-    "body": "{\"kind\":\"object\",\"data\":{\"networks\":[{\"name\":\"testnet\",\"description\":\"\",\"url\":\"https://forky.testnet.example\",\"type\":\"forky\"}]}}\n",
+    "body": "{\"networks\":[{\"name\":\"testnet\",\"url\":\"https://forky.testnet.example\"}]}",
     "usage": [
      "forky.list_networks failed=false denied=false"
     ]
@@ -8952,7 +8816,7 @@
      "Content-Security-Policy: sandbox",
      "X-Content-Type-Options: nosniff"
     ],
-    "body": "{\"kind\":\"object\",\"data\":{\"networks\":[{\"name\":\"testnet\",\"description\":\"\",\"url\":\"https://forky.testnet.example\",\"type\":\"forky\"}]}}\n",
+    "body": "{\"networks\":[{\"name\":\"testnet\",\"url\":\"https://forky.testnet.example\"}]}",
     "usage": [
      "forky.list_networks failed=false denied=false"
     ]
@@ -8962,19 +8826,19 @@
    "http": {
     "status": 200,
     "content_type": "application/json",
-    "body": "{\"kind\":\"object\",\"data\":{\"networks\":[{\"name\":\"testnet\",\"description\":\"\",\"url\":\"https://forky.testnet.example\",\"type\":\"forky\"}]}}\n"
+    "body": "{\"networks\":[{\"name\":\"testnet\",\"url\":\"https://forky.testnet.example\"}]}"
    },
    "mcp": {
-    "body": "{\"kind\":\"object\",\"data\":{\"networks\":[{\"name\":\"testnet\",\"description\":\"\",\"url\":\"https://forky.testnet.example\",\"type\":\"forky\"}]}}\n"
+    "body": "{\"networks\":[{\"name\":\"testnet\",\"url\":\"https://forky.testnet.example\"}]}"
    },
    "agent_all": {
-    "body": "{\"kind\":\"object\",\"data\":{\"networks\":[{\"name\":\"testnet\",\"description\":\"\",\"url\":\"https://forky.testnet.example\",\"type\":\"forky\"}]}}\n",
+    "body": "{\"networks\":[{\"name\":\"testnet\",\"url\":\"https://forky.testnet.example\"}]}",
     "usage": [
      "forky.list_networks failed=false denied=false"
     ]
    },
    "agent_none": {
-    "body": "{\"kind\":\"object\",\"data\":{\"networks\":[{\"name\":\"testnet\",\"description\":\"\",\"url\":\"https://forky.testnet.example\",\"type\":\"forky\"}]}}\n",
+    "body": "{\"networks\":[{\"name\":\"testnet\",\"url\":\"https://forky.testnet.example\"}]}",
     "usage": [
      "forky.list_networks failed=false denied=false"
     ]
@@ -8986,7 +8850,7 @@
      "Content-Security-Policy: sandbox",
      "X-Content-Type-Options: nosniff"
     ],
-    "body": "{\"kind\":\"object\",\"data\":{\"networks\":[{\"name\":\"testnet\",\"description\":\"\",\"url\":\"https://forky.testnet.example\",\"type\":\"forky\"}]}}\n",
+    "body": "{\"networks\":[{\"name\":\"testnet\",\"url\":\"https://forky.testnet.example\"}]}",
     "usage": [
      "forky.list_networks failed=false denied=false"
     ]
@@ -9029,19 +8893,19 @@
    "http": {
     "status": 200,
     "content_type": "application/json",
-    "body": "{\"kind\":\"object\",\"data\":{\"nodes\":null},\"meta\":{\"network\":\"testnet\"}}\n",
+    "body": "{\"nodes\":[\"node-1\"],\"total\":1}",
     "upstream": [
      "POST forky.testnet.example/api/v1/metadata/nodes? auth=\"\" delegation=\"\" datasource=\"\" body=\"{\\\"filter\\\":{},\\\"pagination\\\":{\\\"limit\\\":100,\\\"offset\\\":0}}\""
     ]
    },
    "mcp": {
-    "body": "{\"kind\":\"object\",\"data\":{\"nodes\":null},\"meta\":{\"network\":\"testnet\"}}\n",
+    "body": "{\"nodes\":[\"node-1\"],\"total\":1}",
     "upstream": [
      "POST forky.testnet.example/api/v1/metadata/nodes? auth=\"\" delegation=\"\" datasource=\"\" body=\"{\\\"filter\\\":{},\\\"pagination\\\":{\\\"limit\\\":100,\\\"offset\\\":0}}\""
     ]
    },
    "agent_all": {
-    "body": "{\"kind\":\"object\",\"data\":{\"nodes\":null},\"meta\":{\"network\":\"testnet\"}}\n",
+    "body": "{\"nodes\":[\"node-1\"],\"total\":1}",
     "upstream": [
      "POST forky.testnet.example/api/v1/metadata/nodes? auth=\"\" delegation=\"\" datasource=\"\" body=\"{\\\"filter\\\":{},\\\"pagination\\\":{\\\"limit\\\":100,\\\"offset\\\":0}}\""
     ],
@@ -9050,7 +8914,7 @@
     ]
    },
    "agent_none": {
-    "body": "{\"kind\":\"object\",\"data\":{\"nodes\":null},\"meta\":{\"network\":\"testnet\"}}\n",
+    "body": "{\"nodes\":[\"node-1\"],\"total\":1}",
     "upstream": [
      "POST forky.testnet.example/api/v1/metadata/nodes? auth=\"\" delegation=\"\" datasource=\"\" body=\"{\\\"filter\\\":{},\\\"pagination\\\":{\\\"limit\\\":100,\\\"offset\\\":0}}\""
     ],
@@ -9065,7 +8929,7 @@
      "Content-Security-Policy: sandbox",
      "X-Content-Type-Options: nosniff"
     ],
-    "body": "{\"kind\":\"object\",\"data\":{\"nodes\":null},\"meta\":{\"network\":\"testnet\"}}\n",
+    "body": "{\"nodes\":[\"node-1\"],\"total\":1}",
     "upstream": [
      "POST forky.testnet.example/api/v1/metadata/nodes? auth=\"\" delegation=\"\" datasource=\"\" body=\"{\\\"filter\\\":{},\\\"pagination\\\":{\\\"limit\\\":100,\\\"offset\\\":0}}\""
     ],
@@ -9111,19 +8975,19 @@
    "http": {
     "status": 200,
     "content_type": "application/json",
-    "body": "{\"kind\":\"object\",\"data\":{\"slots\":null},\"meta\":{\"network\":\"testnet\"}}\n",
+    "body": "{\"slots\":[64],\"total\":1}",
     "upstream": [
      "POST forky.testnet.example/api/v1/metadata/slots? auth=\"\" delegation=\"\" datasource=\"\" body=\"{\\\"filter\\\":{},\\\"pagination\\\":{\\\"limit\\\":100,\\\"offset\\\":0}}\""
     ]
    },
    "mcp": {
-    "body": "{\"kind\":\"object\",\"data\":{\"slots\":null},\"meta\":{\"network\":\"testnet\"}}\n",
+    "body": "{\"slots\":[64],\"total\":1}",
     "upstream": [
      "POST forky.testnet.example/api/v1/metadata/slots? auth=\"\" delegation=\"\" datasource=\"\" body=\"{\\\"filter\\\":{},\\\"pagination\\\":{\\\"limit\\\":100,\\\"offset\\\":0}}\""
     ]
    },
    "agent_all": {
-    "body": "{\"kind\":\"object\",\"data\":{\"slots\":null},\"meta\":{\"network\":\"testnet\"}}\n",
+    "body": "{\"slots\":[64],\"total\":1}",
     "upstream": [
      "POST forky.testnet.example/api/v1/metadata/slots? auth=\"\" delegation=\"\" datasource=\"\" body=\"{\\\"filter\\\":{},\\\"pagination\\\":{\\\"limit\\\":100,\\\"offset\\\":0}}\""
     ],
@@ -9132,7 +8996,7 @@
     ]
    },
    "agent_none": {
-    "body": "{\"kind\":\"object\",\"data\":{\"slots\":null},\"meta\":{\"network\":\"testnet\"}}\n",
+    "body": "{\"slots\":[64],\"total\":1}",
     "upstream": [
      "POST forky.testnet.example/api/v1/metadata/slots? auth=\"\" delegation=\"\" datasource=\"\" body=\"{\\\"filter\\\":{},\\\"pagination\\\":{\\\"limit\\\":100,\\\"offset\\\":0}}\""
     ],
@@ -9147,7 +9011,7 @@
      "Content-Security-Policy: sandbox",
      "X-Content-Type-Options: nosniff"
     ],
-    "body": "{\"kind\":\"object\",\"data\":{\"slots\":null},\"meta\":{\"network\":\"testnet\"}}\n",
+    "body": "{\"slots\":[64],\"total\":1}",
     "upstream": [
      "POST forky.testnet.example/api/v1/metadata/slots? auth=\"\" delegation=\"\" datasource=\"\" body=\"{\\\"filter\\\":{},\\\"pagination\\\":{\\\"limit\\\":100,\\\"offset\\\":0}}\""
     ],
@@ -12938,19 +12802,19 @@
    "http": {
     "status": 200,
     "content_type": "application/json",
-    "body": "{\"kind\":\"object\",\"data\":{\"artifact\":\"beacon_state\",\"count\":0},\"meta\":{\"network\":\"testnet\"}}\n",
+    "body": "{\"artifact\":\"beacon_state\",\"count\":1}",
     "upstream": [
      "POST tracoor.testnet.example/v1/api/count-beacon-state? auth=\"\" delegation=\"\" datasource=\"\" body=\"{}\""
     ]
    },
    "mcp": {
-    "body": "{\"kind\":\"object\",\"data\":{\"artifact\":\"beacon_state\",\"count\":0},\"meta\":{\"network\":\"testnet\"}}\n",
+    "body": "{\"artifact\":\"beacon_state\",\"count\":1}",
     "upstream": [
      "POST tracoor.testnet.example/v1/api/count-beacon-state? auth=\"\" delegation=\"\" datasource=\"\" body=\"{}\""
     ]
    },
    "agent_all": {
-    "body": "{\"kind\":\"object\",\"data\":{\"artifact\":\"beacon_state\",\"count\":0},\"meta\":{\"network\":\"testnet\"}}\n",
+    "body": "{\"artifact\":\"beacon_state\",\"count\":1}",
     "upstream": [
      "POST tracoor.testnet.example/v1/api/count-beacon-state? auth=\"\" delegation=\"\" datasource=\"\" body=\"{}\""
     ],
@@ -12959,7 +12823,7 @@
     ]
    },
    "agent_none": {
-    "body": "{\"kind\":\"object\",\"data\":{\"artifact\":\"beacon_state\",\"count\":0},\"meta\":{\"network\":\"testnet\"}}\n",
+    "body": "{\"artifact\":\"beacon_state\",\"count\":1}",
     "upstream": [
      "POST tracoor.testnet.example/v1/api/count-beacon-state? auth=\"\" delegation=\"\" datasource=\"\" body=\"{}\""
     ],
@@ -12974,7 +12838,7 @@
      "Content-Security-Policy: sandbox",
      "X-Content-Type-Options: nosniff"
     ],
-    "body": "{\"kind\":\"object\",\"data\":{\"artifact\":\"beacon_state\",\"count\":0},\"meta\":{\"network\":\"testnet\"}}\n",
+    "body": "{\"artifact\":\"beacon_state\",\"count\":1}",
     "upstream": [
      "POST tracoor.testnet.example/v1/api/count-beacon-state? auth=\"\" delegation=\"\" datasource=\"\" body=\"{}\""
     ],
@@ -13018,40 +12882,6 @@
   },
   "tracoor.download_url sample": {
    "http": {
-    "status": 200,
-    "content_type": "application/json",
-    "body": "{\"kind\":\"object\",\"data\":{\"url\":\"https://tracoor.testnet.example/download/beacon_state/x\"},\"meta\":{\"network\":\"testnet\"}}\n"
-   },
-   "mcp": {
-    "body": "{\"kind\":\"object\",\"data\":{\"url\":\"https://tracoor.testnet.example/download/beacon_state/x\"},\"meta\":{\"network\":\"testnet\"}}\n"
-   },
-   "agent_all": {
-    "body": "{\"kind\":\"object\",\"data\":{\"url\":\"https://tracoor.testnet.example/download/beacon_state/x\"},\"meta\":{\"network\":\"testnet\"}}\n",
-    "usage": [
-     "tracoor.download_url failed=false denied=false"
-    ]
-   },
-   "agent_none": {
-    "body": "{\"kind\":\"object\",\"data\":{\"url\":\"https://tracoor.testnet.example/download/beacon_state/x\"},\"meta\":{\"network\":\"testnet\"}}\n",
-    "usage": [
-     "tracoor.download_url failed=false denied=false"
-    ]
-   },
-   "hosted_http": {
-    "status": 200,
-    "content_type": "application/json",
-    "header": [
-     "Content-Security-Policy: sandbox",
-     "X-Content-Type-Options: nosniff"
-    ],
-    "body": "{\"kind\":\"object\",\"data\":{\"url\":\"https://tracoor.testnet.example/download/beacon_state/x\"},\"meta\":{\"network\":\"testnet\"}}\n",
-    "usage": [
-     "tracoor.download_url failed=false denied=false"
-    ]
-   }
-  },
-  "tracoor.get_base_url empty": {
-   "http": {
     "status": 400,
     "content_type": "application/json",
     "body": ""
@@ -13064,55 +12894,22 @@
     "error": true,
     "body": "",
     "usage": [
-     "unknown failed=true denied=false"
+     "tracoor.download_url failed=true denied=false"
     ]
    },
    "agent_none": {
     "error": true,
     "body": "",
     "usage": [
-     "unknown failed=true denied=false"
+     "tracoor.download_url failed=true denied=false"
     ]
    },
    "hosted_http": {
-    "status": 404,
+    "status": 400,
     "content_type": "application/json",
     "body": "",
     "usage": [
-     "unknown failed=true denied=false"
-    ]
-   }
-  },
-  "tracoor.get_base_url sample": {
-   "http": {
-    "status": 200,
-    "content_type": "application/json",
-    "body": "{\"kind\":\"object\",\"data\":{\"base_url\":\"https://tracoor.testnet.example\"}}\n"
-   },
-   "mcp": {
-    "error": true,
-    "body": ""
-   },
-   "agent_all": {
-    "error": true,
-    "body": "",
-    "usage": [
-     "unknown failed=true denied=false"
-    ]
-   },
-   "agent_none": {
-    "error": true,
-    "body": "",
-    "usage": [
-     "unknown failed=true denied=false"
-    ]
-   },
-   "hosted_http": {
-    "status": 404,
-    "content_type": "application/json",
-    "body": "",
-    "usage": [
-     "unknown failed=true denied=false"
+     "tracoor.download_url failed=true denied=false"
     ]
    }
   },
@@ -13153,19 +12950,19 @@
    "http": {
     "status": 200,
     "content_type": "application/json",
-    "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"POST /v1/api/get-config\"}}",
+    "body": "{\"config\":{\"ethereum\":{\"config\":{\"repository\":\"\",\"branch\":\"\",\"path\":\"\"},\"tools\":{\"ncli\":{\"repository\":\"\",\"branch\":\"\"},\"lcli\":{\"repository\":\"\",\"branch\":\"\"},\"zcli\":{\"fork\":\"\"}}}}}",
     "upstream": [
      "POST tracoor.testnet.example/v1/api/get-config? auth=\"\" delegation=\"\" datasource=\"\" body=\"{}\""
     ]
    },
    "mcp": {
-    "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"POST /v1/api/get-config\"}}",
+    "body": "{\"config\":{\"ethereum\":{\"config\":{\"repository\":\"\",\"branch\":\"\",\"path\":\"\"},\"tools\":{\"ncli\":{\"repository\":\"\",\"branch\":\"\"},\"lcli\":{\"repository\":\"\",\"branch\":\"\"},\"zcli\":{\"fork\":\"\"}}}}}",
     "upstream": [
      "POST tracoor.testnet.example/v1/api/get-config? auth=\"\" delegation=\"\" datasource=\"\" body=\"{}\""
     ]
    },
    "agent_all": {
-    "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"POST /v1/api/get-config\"}}",
+    "body": "{\"config\":{\"ethereum\":{\"config\":{\"repository\":\"\",\"branch\":\"\",\"path\":\"\"},\"tools\":{\"ncli\":{\"repository\":\"\",\"branch\":\"\"},\"lcli\":{\"repository\":\"\",\"branch\":\"\"},\"zcli\":{\"fork\":\"\"}}}}}",
     "upstream": [
      "POST tracoor.testnet.example/v1/api/get-config? auth=\"\" delegation=\"\" datasource=\"\" body=\"{}\""
     ],
@@ -13174,7 +12971,7 @@
     ]
    },
    "agent_none": {
-    "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"POST /v1/api/get-config\"}}",
+    "body": "{\"config\":{\"ethereum\":{\"config\":{\"repository\":\"\",\"branch\":\"\",\"path\":\"\"},\"tools\":{\"ncli\":{\"repository\":\"\",\"branch\":\"\"},\"lcli\":{\"repository\":\"\",\"branch\":\"\"},\"zcli\":{\"fork\":\"\"}}}}}",
     "upstream": [
      "POST tracoor.testnet.example/v1/api/get-config? auth=\"\" delegation=\"\" datasource=\"\" body=\"{}\""
     ],
@@ -13189,7 +12986,7 @@
      "Content-Security-Policy: sandbox",
      "X-Content-Type-Options: nosniff"
     ],
-    "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"POST /v1/api/get-config\"}}",
+    "body": "{\"config\":{\"ethereum\":{\"config\":{\"repository\":\"\",\"branch\":\"\",\"path\":\"\"},\"tools\":{\"ncli\":{\"repository\":\"\",\"branch\":\"\"},\"lcli\":{\"repository\":\"\",\"branch\":\"\"},\"zcli\":{\"fork\":\"\"}}}}}",
     "upstream": [
      "POST tracoor.testnet.example/v1/api/get-config? auth=\"\" delegation=\"\" datasource=\"\" body=\"{}\""
     ],
@@ -13235,19 +13032,19 @@
    "http": {
     "status": 200,
     "content_type": "application/json",
-    "body": "{\"kind\":\"object\",\"data\":{\"url\":\"https://tracoor.testnet.example/beacon_state\"},\"meta\":{\"network\":\"testnet\"}}\n"
+    "body": "{\"url\":\"https://tracoor.testnet.example/beacon_state\"}"
    },
    "mcp": {
-    "body": "{\"kind\":\"object\",\"data\":{\"url\":\"https://tracoor.testnet.example/beacon_state\"},\"meta\":{\"network\":\"testnet\"}}\n"
+    "body": "{\"url\":\"https://tracoor.testnet.example/beacon_state\"}"
    },
    "agent_all": {
-    "body": "{\"kind\":\"object\",\"data\":{\"url\":\"https://tracoor.testnet.example/beacon_state\"},\"meta\":{\"network\":\"testnet\"}}\n",
+    "body": "{\"url\":\"https://tracoor.testnet.example/beacon_state\"}",
     "usage": [
      "tracoor.link_artifact failed=false denied=false"
     ]
    },
    "agent_none": {
-    "body": "{\"kind\":\"object\",\"data\":{\"url\":\"https://tracoor.testnet.example/beacon_state\"},\"meta\":{\"network\":\"testnet\"}}\n",
+    "body": "{\"url\":\"https://tracoor.testnet.example/beacon_state\"}",
     "usage": [
      "tracoor.link_artifact failed=false denied=false"
     ]
@@ -13259,7 +13056,7 @@
      "Content-Security-Policy: sandbox",
      "X-Content-Type-Options: nosniff"
     ],
-    "body": "{\"kind\":\"object\",\"data\":{\"url\":\"https://tracoor.testnet.example/beacon_state\"},\"meta\":{\"network\":\"testnet\"}}\n",
+    "body": "{\"url\":\"https://tracoor.testnet.example/beacon_state\"}",
     "usage": [
      "tracoor.link_artifact failed=false denied=false"
     ]
@@ -13302,19 +13099,19 @@
    "http": {
     "status": 200,
     "content_type": "application/json",
-    "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"POST /v1/api/list-beacon-state\"}}",
+    "body": "{\"artifact\":\"beacon_state\",\"captures\":[{\u003cvolatile\u003e,\"node\":\"node-1\",\"fetched_at\":\"2025-03-17T12:23:00Z\",\"network\":\"testnet\",\"node_version\":\"Lighthouse/v8\",\"beacon_implementation\":\"lighthouse\",\"slot\":\"64\",\"epoch\":\"2\",\"state_root\":\"0xaa\",\"content_hash\":\"\"}]}",
     "upstream": [
      "POST tracoor.testnet.example/v1/api/list-beacon-state? auth=\"\" delegation=\"\" datasource=\"\" body=\"{\\\"pagination\\\":{\\\"limit\\\":100,\\\"offset\\\":0}}\""
     ]
    },
    "mcp": {
-    "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"POST /v1/api/list-beacon-state\"}}",
+    "body": "{\"artifact\":\"beacon_state\",\"captures\":[{\u003cvolatile\u003e,\"node\":\"node-1\",\"fetched_at\":\"2025-03-17T12:23:00Z\",\"network\":\"testnet\",\"node_version\":\"Lighthouse/v8\",\"beacon_implementation\":\"lighthouse\",\"slot\":\"64\",\"epoch\":\"2\",\"state_root\":\"0xaa\",\"content_hash\":\"\"}]}",
     "upstream": [
      "POST tracoor.testnet.example/v1/api/list-beacon-state? auth=\"\" delegation=\"\" datasource=\"\" body=\"{\\\"pagination\\\":{\\\"limit\\\":100,\\\"offset\\\":0}}\""
     ]
    },
    "agent_all": {
-    "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"POST /v1/api/list-beacon-state\"}}",
+    "body": "{\"artifact\":\"beacon_state\",\"captures\":[{\u003cvolatile\u003e,\"node\":\"node-1\",\"fetched_at\":\"2025-03-17T12:23:00Z\",\"network\":\"testnet\",\"node_version\":\"Lighthouse/v8\",\"beacon_implementation\":\"lighthouse\",\"slot\":\"64\",\"epoch\":\"2\",\"state_root\":\"0xaa\",\"content_hash\":\"\"}]}",
     "upstream": [
      "POST tracoor.testnet.example/v1/api/list-beacon-state? auth=\"\" delegation=\"\" datasource=\"\" body=\"{\\\"pagination\\\":{\\\"limit\\\":100,\\\"offset\\\":0}}\""
     ],
@@ -13323,7 +13120,7 @@
     ]
    },
    "agent_none": {
-    "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"POST /v1/api/list-beacon-state\"}}",
+    "body": "{\"artifact\":\"beacon_state\",\"captures\":[{\u003cvolatile\u003e,\"node\":\"node-1\",\"fetched_at\":\"2025-03-17T12:23:00Z\",\"network\":\"testnet\",\"node_version\":\"Lighthouse/v8\",\"beacon_implementation\":\"lighthouse\",\"slot\":\"64\",\"epoch\":\"2\",\"state_root\":\"0xaa\",\"content_hash\":\"\"}]}",
     "upstream": [
      "POST tracoor.testnet.example/v1/api/list-beacon-state? auth=\"\" delegation=\"\" datasource=\"\" body=\"{\\\"pagination\\\":{\\\"limit\\\":100,\\\"offset\\\":0}}\""
     ],
@@ -13338,7 +13135,7 @@
      "Content-Security-Policy: sandbox",
      "X-Content-Type-Options: nosniff"
     ],
-    "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x10\",\"status\":\"OK\",\"data\":{\"echo\":\"POST /v1/api/list-beacon-state\"}}",
+    "body": "{\"artifact\":\"beacon_state\",\"captures\":[{\u003cvolatile\u003e,\"node\":\"node-1\",\"fetched_at\":\"2025-03-17T12:23:00Z\",\"network\":\"testnet\",\"node_version\":\"Lighthouse/v8\",\"beacon_implementation\":\"lighthouse\",\"slot\":\"64\",\"epoch\":\"2\",\"state_root\":\"0xaa\",\"content_hash\":\"\"}]}",
     "upstream": [
      "POST tracoor.testnet.example/v1/api/list-beacon-state? auth=\"\" delegation=\"\" datasource=\"\" body=\"{\\\"pagination\\\":{\\\"limit\\\":100,\\\"offset\\\":0}}\""
     ],
@@ -13351,19 +13148,19 @@
    "http": {
     "status": 200,
     "content_type": "application/json",
-    "body": "{\"kind\":\"object\",\"data\":{\"networks\":[{\"name\":\"testnet\",\"description\":\"\",\"url\":\"https://tracoor.testnet.example\",\"type\":\"tracoor\"}]}}\n"
+    "body": "{\"networks\":[{\"name\":\"testnet\",\"url\":\"https://tracoor.testnet.example\"}]}"
    },
    "mcp": {
-    "body": "{\"kind\":\"object\",\"data\":{\"networks\":[{\"name\":\"testnet\",\"description\":\"\",\"url\":\"https://tracoor.testnet.example\",\"type\":\"tracoor\"}]}}\n"
+    "body": "{\"networks\":[{\"name\":\"testnet\",\"url\":\"https://tracoor.testnet.example\"}]}"
    },
    "agent_all": {
-    "body": "{\"kind\":\"object\",\"data\":{\"networks\":[{\"name\":\"testnet\",\"description\":\"\",\"url\":\"https://tracoor.testnet.example\",\"type\":\"tracoor\"}]}}\n",
+    "body": "{\"networks\":[{\"name\":\"testnet\",\"url\":\"https://tracoor.testnet.example\"}]}",
     "usage": [
      "tracoor.list_networks failed=false denied=false"
     ]
    },
    "agent_none": {
-    "body": "{\"kind\":\"object\",\"data\":{\"networks\":[{\"name\":\"testnet\",\"description\":\"\",\"url\":\"https://tracoor.testnet.example\",\"type\":\"tracoor\"}]}}\n",
+    "body": "{\"networks\":[{\"name\":\"testnet\",\"url\":\"https://tracoor.testnet.example\"}]}",
     "usage": [
      "tracoor.list_networks failed=false denied=false"
     ]
@@ -13375,7 +13172,7 @@
      "Content-Security-Policy: sandbox",
      "X-Content-Type-Options: nosniff"
     ],
-    "body": "{\"kind\":\"object\",\"data\":{\"networks\":[{\"name\":\"testnet\",\"description\":\"\",\"url\":\"https://tracoor.testnet.example\",\"type\":\"tracoor\"}]}}\n",
+    "body": "{\"networks\":[{\"name\":\"testnet\",\"url\":\"https://tracoor.testnet.example\"}]}",
     "usage": [
      "tracoor.list_networks failed=false denied=false"
     ]
@@ -13385,19 +13182,19 @@
    "http": {
     "status": 200,
     "content_type": "application/json",
-    "body": "{\"kind\":\"object\",\"data\":{\"networks\":[{\"name\":\"testnet\",\"description\":\"\",\"url\":\"https://tracoor.testnet.example\",\"type\":\"tracoor\"}]}}\n"
+    "body": "{\"networks\":[{\"name\":\"testnet\",\"url\":\"https://tracoor.testnet.example\"}]}"
    },
    "mcp": {
-    "body": "{\"kind\":\"object\",\"data\":{\"networks\":[{\"name\":\"testnet\",\"description\":\"\",\"url\":\"https://tracoor.testnet.example\",\"type\":\"tracoor\"}]}}\n"
+    "body": "{\"networks\":[{\"name\":\"testnet\",\"url\":\"https://tracoor.testnet.example\"}]}"
    },
    "agent_all": {
-    "body": "{\"kind\":\"object\",\"data\":{\"networks\":[{\"name\":\"testnet\",\"description\":\"\",\"url\":\"https://tracoor.testnet.example\",\"type\":\"tracoor\"}]}}\n",
+    "body": "{\"networks\":[{\"name\":\"testnet\",\"url\":\"https://tracoor.testnet.example\"}]}",
     "usage": [
      "tracoor.list_networks failed=false denied=false"
     ]
    },
    "agent_none": {
-    "body": "{\"kind\":\"object\",\"data\":{\"networks\":[{\"name\":\"testnet\",\"description\":\"\",\"url\":\"https://tracoor.testnet.example\",\"type\":\"tracoor\"}]}}\n",
+    "body": "{\"networks\":[{\"name\":\"testnet\",\"url\":\"https://tracoor.testnet.example\"}]}",
     "usage": [
      "tracoor.list_networks failed=false denied=false"
     ]
@@ -13409,7 +13206,7 @@
      "Content-Security-Policy: sandbox",
      "X-Content-Type-Options: nosniff"
     ],
-    "body": "{\"kind\":\"object\",\"data\":{\"networks\":[{\"name\":\"testnet\",\"description\":\"\",\"url\":\"https://tracoor.testnet.example\",\"type\":\"tracoor\"}]}}\n",
+    "body": "{\"networks\":[{\"name\":\"testnet\",\"url\":\"https://tracoor.testnet.example\"}]}",
     "usage": [
      "tracoor.list_networks failed=false denied=false"
     ]
@@ -17572,7 +17369,6 @@
    "devnet.list_networks",
    "devnet.request",
    "devnet.token",
-   "dora.get_base_url",
    "dora.get_epoch",
    "dora.get_network_overview",
    "dora.get_slot",
@@ -17588,7 +17384,6 @@
    "ethnode.list_datasources",
    "ethnode.web3_client_version",
    "evm.faucet",
-   "forky.get_base_url",
    "forky.get_frame",
    "forky.get_now",
    "forky.get_spec",
@@ -17611,7 +17406,6 @@
    "specs.list_constants",
    "tracoor.count_artifacts",
    "tracoor.download_url",
-   "tracoor.get_base_url",
    "tracoor.get_config",
    "tracoor.link_artifact",
    "tracoor.list_artifacts",
@@ -17644,7 +17438,6 @@
    "devnet.list_networks",
    "devnet.request",
    "devnet.token",
-   "dora.get_base_url",
    "dora.get_epoch",
    "dora.get_network_overview",
    "dora.get_slot",
@@ -17660,7 +17453,6 @@
    "ethnode.list_datasources",
    "ethnode.web3_client_version",
    "evm.faucet",
-   "forky.get_base_url",
    "forky.get_frame",
    "forky.get_now",
    "forky.get_spec",
@@ -17683,7 +17475,6 @@
    "specs.list_constants",
    "tracoor.count_artifacts",
    "tracoor.download_url",
-   "tracoor.get_base_url",
    "tracoor.get_config",
    "tracoor.link_artifact",
    "tracoor.list_artifacts",
@@ -17715,7 +17506,6 @@
    "devnet.list_networks",
    "devnet.request",
    "devnet.token",
-   "dora.get_base_url",
    "dora.get_epoch",
    "dora.get_network_overview",
    "dora.get_slot",
@@ -17731,7 +17521,6 @@
    "ethnode.list_datasources",
    "ethnode.web3_client_version",
    "evm.faucet",
-   "forky.get_base_url",
    "forky.get_frame",
    "forky.get_now",
    "forky.get_spec",
@@ -17758,7 +17547,6 @@
    "specs.list_constants",
    "tracoor.count_artifacts",
    "tracoor.download_url",
-   "tracoor.get_base_url",
    "tracoor.get_config",
    "tracoor.link_artifact",
    "tracoor.list_artifacts",
@@ -17812,7 +17600,6 @@
    "devnet.list_networks",
    "devnet.request",
    "devnet.token",
-   "dora.get_base_url",
    "dora.get_epoch",
    "dora.get_network_overview",
    "dora.get_slot",
@@ -17828,7 +17615,6 @@
    "ethnode.list_datasources",
    "ethnode.web3_client_version",
    "evm.faucet",
-   "forky.get_base_url",
    "forky.get_frame",
    "forky.get_now",
    "forky.get_spec",
@@ -17851,7 +17637,6 @@
    "specs.list_constants",
    "tracoor.count_artifacts",
    "tracoor.download_url",
-   "tracoor.get_base_url",
    "tracoor.get_config",
    "tracoor.link_artifact",
    "tracoor.list_artifacts",
@@ -17883,7 +17668,6 @@
    "devnet.list_networks",
    "devnet.request",
    "devnet.token",
-   "dora.get_base_url",
    "dora.get_epoch",
    "dora.get_network_overview",
    "dora.get_slot",
@@ -17901,7 +17685,6 @@
    "evm.faucet",
    "evm.faucet_start",
    "evm.faucet_status",
-   "forky.get_base_url",
    "forky.get_frame",
    "forky.get_now",
    "forky.get_spec",
@@ -17924,7 +17707,6 @@
    "specs.list_constants",
    "tracoor.count_artifacts",
    "tracoor.download_url",
-   "tracoor.get_base_url",
    "tracoor.get_config",
    "tracoor.link_artifact",
    "tracoor.list_artifacts",
@@ -17956,7 +17738,6 @@
    "devnet.list_networks",
    "devnet.request",
    "devnet.token",
-   "dora.get_base_url",
    "dora.get_epoch",
    "dora.get_network_overview",
    "dora.get_slot",
@@ -17972,7 +17753,6 @@
    "ethnode.list_datasources",
    "ethnode.web3_client_version",
    "evm.faucet",
-   "forky.get_base_url",
    "forky.get_frame",
    "forky.get_now",
    "forky.get_spec",
@@ -18012,7 +17792,6 @@
    "specs.list_constants",
    "tracoor.count_artifacts",
    "tracoor.download_url",
-   "tracoor.get_base_url",
    "tracoor.get_config",
    "tracoor.link_artifact",
    "tracoor.list_artifacts",
@@ -18044,7 +17823,6 @@
    "devnet.list_networks",
    "devnet.request",
    "devnet.token",
-   "dora.get_base_url",
    "dora.get_epoch",
    "dora.get_network_overview",
    "dora.get_slot",
@@ -18060,7 +17838,6 @@
    "ethnode.list_datasources",
    "ethnode.web3_client_version",
    "evm.faucet",
-   "forky.get_base_url",
    "forky.get_frame",
    "forky.get_now",
    "forky.get_spec",
@@ -18083,7 +17860,6 @@
    "specs.list_constants",
    "tracoor.count_artifacts",
    "tracoor.download_url",
-   "tracoor.get_base_url",
    "tracoor.get_config",
    "tracoor.link_artifact",
    "tracoor.list_artifacts",
@@ -18136,7 +17912,6 @@
    "devnet.list_networks",
    "devnet.request",
    "devnet.token",
-   "dora.get_base_url",
    "dora.get_epoch",
    "dora.get_network_overview",
    "dora.get_slot",
@@ -18152,7 +17927,6 @@
    "ethnode.list_datasources",
    "ethnode.web3_client_version",
    "evm.faucet",
-   "forky.get_base_url",
    "forky.get_frame",
    "forky.get_now",
    "forky.get_spec",
@@ -18175,7 +17949,6 @@
    "specs.list_constants",
    "tracoor.count_artifacts",
    "tracoor.download_url",
-   "tracoor.get_base_url",
    "tracoor.get_config",
    "tracoor.link_artifact",
    "tracoor.list_artifacts",
@@ -18208,7 +17981,6 @@
    "devnet.list_networks",
    "devnet.request",
    "devnet.token",
-   "dora.get_base_url",
    "dora.get_epoch",
    "dora.get_network_overview",
    "dora.get_slot",
@@ -18242,7 +18014,6 @@
    "ethnode.net_peer_count",
    "ethnode.web3_client_version",
    "evm.faucet",
-   "forky.get_base_url",
    "forky.get_frame",
    "forky.get_now",
    "forky.get_spec",
@@ -18265,7 +18036,6 @@
    "specs.list_constants",
    "tracoor.count_artifacts",
    "tracoor.download_url",
-   "tracoor.get_base_url",
    "tracoor.get_config",
    "tracoor.link_artifact",
    "tracoor.list_artifacts",
@@ -18297,7 +18067,6 @@
    "devnet.list_networks",
    "devnet.request",
    "devnet.token",
-   "dora.get_base_url",
    "dora.get_epoch",
    "dora.get_network_overview",
    "dora.get_slot",
@@ -18313,7 +18082,6 @@
    "ethnode.list_datasources",
    "ethnode.web3_client_version",
    "evm.faucet",
-   "forky.get_base_url",
    "forky.get_frame",
    "forky.get_now",
    "forky.get_spec",
@@ -18336,7 +18104,6 @@
    "specs.list_constants",
    "tracoor.count_artifacts",
    "tracoor.download_url",
-   "tracoor.get_base_url",
    "tracoor.get_config",
    "tracoor.link_artifact",
    "tracoor.list_artifacts",
@@ -18368,7 +18135,6 @@
    "devnet.list_networks",
    "devnet.request",
    "devnet.token",
-   "dora.get_base_url",
    "dora.get_epoch",
    "dora.get_network_overview",
    "dora.get_slot",
@@ -18384,7 +18150,6 @@
    "ethnode.list_datasources",
    "ethnode.web3_client_version",
    "evm.faucet",
-   "forky.get_base_url",
    "forky.get_frame",
    "forky.get_now",
    "forky.get_spec",
@@ -18407,7 +18172,6 @@
    "specs.list_constants",
    "tracoor.count_artifacts",
    "tracoor.download_url",
-   "tracoor.get_base_url",
    "tracoor.get_config",
    "tracoor.link_artifact",
    "tracoor.list_artifacts",
@@ -18439,7 +18203,6 @@
    "devnet.list_networks",
    "devnet.request",
    "devnet.token",
-   "dora.get_base_url",
    "dora.get_epoch",
    "dora.get_network_overview",
    "dora.get_slot",
@@ -18455,7 +18218,6 @@
    "ethnode.list_datasources",
    "ethnode.web3_client_version",
    "evm.faucet",
-   "forky.get_base_url",
    "forky.get_frame",
    "forky.get_now",
    "forky.get_spec",
@@ -18478,7 +18240,6 @@
    "specs.list_constants",
    "tracoor.count_artifacts",
    "tracoor.download_url",
-   "tracoor.get_base_url",
    "tracoor.get_config",
    "tracoor.link_artifact",
    "tracoor.list_artifacts",
@@ -18510,7 +18271,6 @@
    "devnet.list_networks",
    "devnet.request",
    "devnet.token",
-   "dora.get_base_url",
    "dora.get_epoch",
    "dora.get_network_overview",
    "dora.get_slot",
@@ -18526,7 +18286,6 @@
    "ethnode.list_datasources",
    "ethnode.web3_client_version",
    "evm.faucet",
-   "forky.get_base_url",
    "forky.get_frame",
    "forky.get_now",
    "forky.get_spec",
@@ -18549,7 +18308,6 @@
    "specs.list_constants",
    "tracoor.count_artifacts",
    "tracoor.download_url",
-   "tracoor.get_base_url",
    "tracoor.get_config",
    "tracoor.link_artifact",
    "tracoor.list_artifacts",
@@ -18582,7 +18340,6 @@
    "devnet.list_networks",
    "devnet.request",
    "devnet.token",
-   "dora.get_base_url",
    "dora.get_epoch",
    "dora.get_network_overview",
    "dora.get_slot",
@@ -18598,7 +18355,6 @@
    "ethnode.list_datasources",
    "ethnode.web3_client_version",
    "evm.faucet",
-   "forky.get_base_url",
    "forky.get_frame",
    "forky.get_now",
    "forky.get_spec",
@@ -18621,7 +18377,6 @@
    "specs.list_constants",
    "tracoor.count_artifacts",
    "tracoor.download_url",
-   "tracoor.get_base_url",
    "tracoor.get_config",
    "tracoor.link_artifact",
    "tracoor.list_artifacts",

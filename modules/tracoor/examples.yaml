@@ -48,7 +48,7 @@ tracoor_bad_block_forensics:
       description: List execution-layer bad blocks (debug_getBadBlocks) with extra-data, often identifying the buggy builder
       query: |
         panda tracoor bad-execution-blocks mainnet --limit 10 --json \
-          | jq -c '.[][] | {block_number, execution_implementation, block_extra_data, block_hash}'
+          | jq -c '.captures[] | {block_number, execution_implementation, block_extra_data, block_hash}'
 
 tracoor_execution_traces:
   name: Execution Traces

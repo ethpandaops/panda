@@ -3,8 +3,10 @@ package server
 import (
 	"context"
 	"io"
+	"math"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -18,6 +20,9 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/types/known/timestamppb"
+	"google.golang.org/protobuf/types/known/wrapperspb"
+
+	"github.com/ethpandaops/panda/pkg/operations"
 )
 
 const (
@@ -220,7 +225,7 @@ func tracoorProtoMessage(t *testing.T, msg protoreflect.Message, name string) pr
 	return msg.Get(fd).Message()
 }
 
-func newTracoorContractService(t *testing.T, fake *tracoorContractServer) *service {
+func newTracoorContractService(t *testing.T, fake tracoorapi.APIServer) *service {
 	t.Helper()
 
 	mux := gwruntime.NewServeMux()
@@ -346,4 +351,186 @@ func (s *tracoorContractServer) CountExecutionBadBlock(_ context.Context, req *t
 func (s *tracoorContractServer) ListUniqueExecutionBadBlockValues(_ context.Context, req *tracoorapi.ListUniqueExecutionBadBlockValuesRequest) (*tracoorapi.ListUniqueExecutionBadBlockValuesResponse, error) {
 	s.last = req
 	return &tracoorapi.ListUniqueExecutionBadBlockValuesResponse{}, nil
+}
+
+func TestTracoorOperationsDecodeRecordedTracoorAnswers(t *testing.T) {
+	t.Parallel()
+
+	tracoor, _ := recordedUpstream(t, map[string]recordedAnswer{
+		"POST /v1/api/get-config":                      {recording: "tracoor_config_mainnet.json"},
+		"POST /v1/api/list-beacon-state":               {recording: "tracoor_list_beacon_state_mainnet.json"},
+		"POST /v1/api/list-beacon-block":               {recording: "tracoor_list_beacon_block_mainnet.json"},
+		"POST /v1/api/list-execution-block-trace":      {recording: "tracoor_list_execution_block_trace_mainnet.json"},
+		"POST /v1/api/list-execution-bad-block":        {recording: "tracoor_list_execution_bad_block_mainnet.json"},
+		"POST /v1/api/count-beacon-state":              {recording: "tracoor_count_beacon_state_mainnet.json"},
+		"POST /v1/api/list-unique-beacon-state-values": {recording: "tracoor_unique_beacon_state_mainnet.json"},
+	})
+	svc := newTracoorOperationService(tracoor.Client().Transport)
+	svc.cartographoorClient = tracoorOperationCartographoor{networks: map[string]discovery.Network{
+		"testnet": {ServiceURLs: &discovery.ServiceURLs{Tracoor: tracoor.URL}},
+	}}
+
+	assert.Equal(t, operations.TracoorConfig{}, executeTyped[operations.TracoorConfig](t, svc, operations.TracoorGetConfig.ID, map[string]any{"network": "testnet"}),
+		"mainnet's Tracoor sets no network config or tools")
+
+	list := func(artifact string) operations.TracoorCaptures {
+		return executeTyped[operations.TracoorCaptures](t, svc, operations.TracoorListArtifacts.ID, map[string]any{"network": "testnet", "artifact": artifact, "limit": 2})
+	}
+
+	states := list("beacon_state")
+	assert.Equal(t, "beacon_state", states.Artifact)
+	require.Len(t, states.Captures, 2)
+	assert.Equal(t, operations.TracoorCapture{
+		ID:                   "808d8d02-4e6b-4803-bd88-139a49e4a56f",
+		Node:                 "utility-mainnet-teku-erigon-001",
+		FetchedAt:            "2026-12-17T20:36:50.485196Z",
+		Network:              "mainnet",
+		NodeVersion:          "teku/v26.10.2/linux-x86_64/-eclipseadoptium-openjdk64bitservervm-java-25",
+		BeaconImplementation: "teku",
+		Slot:                 "15892981",
+		Epoch:                "496655",
+		StateRoot:            "0x4a89086742d5a262af387ce0e744720cb9fe05ca8140e6283ff900b80139f2a2",
+		ContentHash:          ptr("2b190c845a003a6fc5e1b01e31026b2be00901f804592c746eb8c06a76a0194f"),
+		VerifiedAt:           ptr("2026-12-17T20:36:55.546844Z"),
+		ContentMatchedAt:     ptr("2026-12-17T20:36:55.546844Z"),
+		AgreementCount:       ptr(uint32(6)),
+	}, states.Captures[0])
+
+	blocks := list("beacon_block")
+	assert.Equal(t, "0xfafad7b155e621b54d8bf31bd801788b0015037bac842b2000da2c4cc6e107a6", blocks.Captures[0].BlockRoot)
+	assert.Nil(t, blocks.Captures[0].ContentMatchedAt, "a time Tracoor sends as null is left out")
+
+	traces := list("execution_block_trace")
+	assert.Equal(t, "26652495", traces.Captures[0].BlockNumber)
+	assert.Equal(t, "besu", traces.Captures[0].ExecutionImplementation)
+
+	badBlocks := list("execution_bad_block")
+	assert.Equal(t, "Titan (titanbuilder.xyz)", badBlocks.Captures[0].BlockExtraData)
+
+	assert.Equal(t, operations.TracoorCount{Artifact: "beacon_state", Count: 351118},
+		executeTyped[operations.TracoorCount](t, svc, operations.TracoorCountArtifacts.ID, map[string]any{"network": "testnet", "artifact": "beacon_state"}))
+
+	assert.Equal(t, operations.TracoorUniqueValues{
+		"beacon_implementation": {"grandine", "lighthouse", "lodestar", "nimbus", "prysm", "teku"},
+		"slot":                  {},
+	}, executeTyped[operations.TracoorUniqueValues](t, svc, operations.TracoorListUniqueValues.ID, map[string]any{
+		"network": "testnet", "artifact": "beacon_state", "fields": []any{"beacon_implementation", "slot"},
+	}), "only the fields asked for")
+}
+
+func TestTracoorOperationsDecodeWhatTracoorsGatewayEncodes(t *testing.T) {
+	t.Parallel()
+
+	fetched := time.Date(2026, 6, 11, 0, 0, 0, 0, time.UTC)
+	svc := newTracoorContractService(t, &tracoorPopulatedServer{fetched: timestamppb.New(fetched)})
+
+	blobs := executeTyped[operations.TracoorCaptures](t, svc, operations.TracoorListArtifacts.ID, map[string]any{"network": "testnet", "artifact": "beacon_bad_blob"})
+	assert.Equal(t, operations.TracoorCaptures{Artifact: "beacon_bad_blob", Captures: []operations.TracoorCapture{{
+		ID:                   "11111111-2222-3333-4444-555555555555",
+		Node:                 "node-1",
+		FetchedAt:            "2026-06-11T00:00:00Z",
+		Network:              "testnet",
+		NodeVersion:          "Lighthouse/v8",
+		BeaconImplementation: "lighthouse",
+		Slot:                 "18446744073709551615",
+		Epoch:                "7",
+		BlockRoot:            "0xab",
+		Index:                "3",
+		ContentHash:          ptr(""),
+	}}}, blobs, "uint64 wrappers arrive as decimal strings and keep all 64 bits")
+
+	badBlocks := executeTyped[operations.TracoorCaptures](t, svc, operations.TracoorListArtifacts.ID, map[string]any{"network": "testnet", "artifact": "beacon_bad_block"})
+	assert.Equal(t, []operations.TracoorCapture{}, badBlocks.Captures)
+
+	assert.Equal(t, operations.TracoorCount{Artifact: "beacon_bad_blob"},
+		executeTyped[operations.TracoorCount](t, svc, operations.TracoorCountArtifacts.ID, map[string]any{"network": "testnet", "artifact": "beacon_bad_blob"}),
+		"an unset count is zero")
+
+	assert.Equal(t, operations.TracoorUniqueValues{"index": {"0", "5"}, "node": {"node-1"}},
+		executeTyped[operations.TracoorUniqueValues](t, svc, operations.TracoorListUniqueValues.ID, map[string]any{
+			"network": "testnet", "artifact": "beacon_bad_blob", "fields": []any{"node", "index"},
+		}))
+
+	assert.Equal(t, operations.TracoorConfig{Config: operations.TracoorInstanceConfig{Ethereum: operations.TracoorEthereumConfig{
+		Config: operations.TracoorNetworkConfig{Repository: "ethpandaops/testnet-config", Branch: "main", Path: "network-configs/devnet-0"},
+		Tools: operations.TracoorToolsConfig{
+			Ncli: operations.TracoorToolRepository{Repository: "status-im/nimbus-eth2", Branch: "stable"},
+			Zcli: operations.TracoorZcliConfig{Fork: "fulu"},
+		},
+	}}}, executeTyped[operations.TracoorConfig](t, svc, operations.TracoorGetConfig.ID, map[string]any{"network": "testnet"}))
+}
+
+func TestTracoorOperationsRefuseAnswersMissingAFieldTracoorAlwaysSends(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		id, route, recording string
+		args                 map[string]any
+		field                []string
+	}{
+		{operations.TracoorGetConfig.ID, "POST /v1/api/get-config", "tracoor_config_mainnet.json", map[string]any{}, []string{"config", "ethereum"}},
+		{operations.TracoorListArtifacts.ID, "POST /v1/api/list-beacon-state", "tracoor_list_beacon_state_mainnet.json", map[string]any{"artifact": "beacon_state"}, []string{"beacon_states"}},
+		{operations.TracoorCountArtifacts.ID, "POST /v1/api/count-beacon-state", "tracoor_count_beacon_state_mainnet.json", map[string]any{"artifact": "beacon_state"}, []string{"count"}},
+	} {
+		tracoor, _ := recordedUpstream(t, map[string]recordedAnswer{tc.route: {body: withoutField(t, tc.recording, tc.field...)}})
+		svc := newTracoorOperationService(tracoor.Client().Transport)
+		svc.cartographoorClient = tracoorOperationCartographoor{networks: map[string]discovery.Network{
+			"testnet": {ServiceURLs: &discovery.ServiceURLs{Tracoor: tracoor.URL}},
+		}}
+
+		tc.args["network"] = "testnet"
+		_, _, err := executeAsOperator(t, svc, tc.id, tc.args)
+		assert.Equal(t, http.StatusBadGateway, resultStatus(operations.Media{}, err), "%s without %v", tc.id, tc.field)
+	}
+
+	answer := strings.Replace(string(recorded(t, "tracoor_list_beacon_state_mainnet.json")), `"fetched_at"`, `"fetchedAt"`, 1)
+
+	tracoor, _ := recordedUpstream(t, map[string]recordedAnswer{"POST /v1/api/list-beacon-state": {body: []byte(answer)}})
+	svc := newTracoorOperationService(tracoor.Client().Transport)
+	svc.cartographoorClient = tracoorOperationCartographoor{networks: map[string]discovery.Network{
+		"testnet": {ServiceURLs: &discovery.ServiceURLs{Tracoor: tracoor.URL}},
+	}}
+
+	_, _, err := executeAsOperator(t, svc, operations.TracoorListArtifacts.ID, map[string]any{"network": "testnet", "artifact": "beacon_state"})
+	assert.Equal(t, http.StatusBadGateway, resultStatus(operations.Media{}, err), "a capture without fetched_at")
+}
+
+type tracoorPopulatedServer struct {
+	tracoorContractServer
+
+	fetched *timestamppb.Timestamp
+}
+
+func (s *tracoorPopulatedServer) ListBeaconBadBlob(context.Context, *tracoorapi.ListBeaconBadBlobRequest) (*tracoorapi.ListBeaconBadBlobResponse, error) {
+	return &tracoorapi.ListBeaconBadBlobResponse{BeaconBadBlobs: []*tracoorapi.BeaconBadBlob{{
+		Id:                   wrapperspb.String("11111111-2222-3333-4444-555555555555"),
+		Node:                 wrapperspb.String("node-1"),
+		FetchedAt:            s.fetched,
+		Slot:                 wrapperspb.UInt64(math.MaxUint64),
+		Epoch:                wrapperspb.UInt64(7),
+		BlockRoot:            wrapperspb.String("0xab"),
+		NodeVersion:          wrapperspb.String("Lighthouse/v8"),
+		Network:              wrapperspb.String("testnet"),
+		BeaconImplementation: wrapperspb.String("lighthouse"),
+		Index:                wrapperspb.UInt64(3),
+		ContentHash:          wrapperspb.String(""),
+	}}}, nil
+}
+
+func (s *tracoorPopulatedServer) ListUniqueBeaconBadBlobValues(context.Context, *tracoorapi.ListUniqueBeaconBadBlobValuesRequest) (*tracoorapi.ListUniqueBeaconBadBlobValuesResponse, error) {
+	return &tracoorapi.ListUniqueBeaconBadBlobValuesResponse{Node: []string{"node-1"}, Index: []uint64{0, 5}, Slot: []uint64{1}}, nil
+}
+
+func (s *tracoorPopulatedServer) GetConfig(context.Context, *tracoorapi.GetConfigRequest) (*tracoorapi.GetConfigResponse, error) {
+	return &tracoorapi.GetConfigResponse{Config: &tracoorapi.Config{Ethereum: &tracoorapi.EthereumConfig{
+		Config: &tracoorapi.EthereumNetworkConfig{Repository: "ethpandaops/testnet-config", Branch: "main", Path: "network-configs/devnet-0"},
+		Tools: &tracoorapi.ToolsConfig{
+			Ncli: &tracoorapi.GitRepositoryConfig{Repository: "status-im/nimbus-eth2", Branch: "stable"},
+			Zcli: &tracoorapi.ZcliConfig{Fork: "fulu"},
+		},
+	}}}, nil
+}
+
+func ptr[T any](value T) *T {
+	return &value
 }

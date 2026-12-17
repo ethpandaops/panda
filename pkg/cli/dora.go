@@ -21,8 +21,10 @@ Examples:
   panda dora networks
   panda dora overview hoodi
   panda dora validator hoodi 12345
+  panda dora validators hoodi --status active_exiting
   panda dora slot hoodi 1000000
-  panda dora epoch hoodi 100`,
+  panda dora epoch hoodi 100
+  panda dora link slot hoodi 1000000`,
 }
 
 func init() {
@@ -32,105 +34,77 @@ func init() {
 		doraNetworksCmd,
 		doraOverviewCmd,
 		doraValidatorCmd,
+		doraValidatorsCmd,
 		doraSlotCmd,
 		doraEpochCmd,
+		doraLinkCmd,
 	)
 
-	doraOverviewCmd.ValidArgsFunction = completeNetworkNames
-	doraValidatorCmd.ValidArgsFunction = completeNetworkNames
-	doraSlotCmd.ValidArgsFunction = completeNetworkNames
-	doraEpochCmd.ValidArgsFunction = completeNetworkNames
+	doraLinkCmd.AddCommand(
+		doraLinkValidatorCmd,
+		doraLinkSlotCmd,
+		doraLinkEpochCmd,
+		doraLinkAddressCmd,
+		doraLinkBlockCmd,
+	)
+
+	for _, cmd := range []*cobra.Command{
+		doraOverviewCmd, doraValidatorCmd, doraValidatorsCmd, doraSlotCmd, doraEpochCmd,
+		doraLinkValidatorCmd, doraLinkSlotCmd, doraLinkEpochCmd, doraLinkAddressCmd, doraLinkBlockCmd,
+	} {
+		cmd.ValidArgsFunction = completeNetworkNames
+	}
+
+	doraValidatorsCmd.Flags().Uint64Var(&doraValidatorsArgs.Limit, "limit", 0, "Maximum validators; defaults to 100, Dora caps it at 1000")
+	doraValidatorsCmd.Flags().StringVar(&doraValidatorsArgs.Status, "status", "", "Comma-separated statuses, e.g. active_ongoing,exited_slashed")
 }
 
-var doraNetworksCmd = &cobra.Command{
-	Use:   "networks",
-	Short: "List networks with Dora explorers",
-	Args:  cobra.NoArgs,
-	RunE: func(cmd *cobra.Command, _ []string) error {
-		response, err := runServerOperation(cmd, "dora.list_networks", map[string]any{})
-		if err != nil {
-			return err
-		}
+var doraNetworksCmd = serviceNetworksCmd("List networks with Dora explorers", operations.DoraListNetworks, "No networks with Dora explorers found.")
 
-		return printListing(response, "networks", "No networks with Dora explorers found.")
-	},
-}
-
-var doraOverviewCmd = &cobra.Command{
+var doraOverviewCmd = adapt(&cobra.Command{
 	Use:   "overview <network>",
 	Short: "Get network overview",
 	Args:  cobra.ExactArgs(1),
-	RunE: func(cmd *cobra.Command, args []string) error {
-		response, err := runServerOperation(cmd, "dora.get_network_overview", map[string]any{
-			"network": args[0],
-		})
-		if err != nil {
-			return err
-		}
+}, operations.DoraGetNetworkOverview, func(args []string) (operations.ServiceNetworkArgs, error) {
+	return operations.ServiceNetworkArgs{Network: args[0]}, nil
+}, printDoraOverview)
 
-		if isJSON() {
-			return printJSON(response)
-		}
+func printDoraOverview(o operations.DoraNetworkOverview) error {
+	var pairs [][2]string
 
-		data, _ := response.Data.(map[string]any)
-
-		pairs := [][2]string{
-			{"Network", args[0]},
-			{"Current epoch", fmt.Sprintf("%v", data["current_epoch"])},
-		}
-
-		for _, kv := range [][2]string{
-			{"Current slot", "current_slot"},
-			{"Current epoch start slot", "current_epoch_start_slot"},
-			{"Finalized epoch", "finalized_epoch"},
-			{"Finalized epoch start slot", "finalized_epoch_start_slot"},
-			{"Epochs since finality", "epochs_since_finality"},
-			{"Finalizing", "finalizing"},
-			{"Synced", "is_synced"},
-		} {
-			if value, ok := data[kv[1]]; ok {
-				pairs = append(pairs, [2]string{kv[0], fmt.Sprintf("%v", value)})
-			}
-		}
-
-		if participation, ok := data["participation"].(map[string]any); ok {
-			if rate, ok := participation["rate"].(float64); ok {
-				pairs = append(pairs, [2]string{"Participation rate", fmt.Sprintf("%.2f%%", rate)})
-			}
-		}
-
-		for _, kv := range [][2]string{
-			{"Active validators", "active_validator_count"},
-			{"Total validators", "total_validator_count"},
-			{"Pending validators", "pending_validator_count"},
-			{"Exited validators", "exited_validator_count"},
-		} {
-			if value, ok := data[kv[1]]; ok {
-				pairs = append(pairs, [2]string{kv[0], fmt.Sprintf("%v", value)})
-			}
-		}
-		if warnings, ok := data["data_quality_warnings"]; ok {
-			pairs = append(pairs, [2]string{"Data warning", formatDoraWarnings(warnings)})
-		}
-
-		printKeyValue(pairs)
-
-		return nil
-	},
-}
-
-func formatDoraWarnings(value any) string {
-	warnings, ok := value.([]any)
-	if !ok {
-		return fmt.Sprintf("%v", value)
+	if o.NetworkInfo != nil {
+		pairs = append(pairs, [2]string{"Network", o.NetworkInfo.NetworkName})
 	}
 
-	parts := make([]string, 0, len(warnings))
-	for _, warning := range warnings {
-		parts = append(parts, fmt.Sprintf("%v", warning))
+	pairs = append(pairs, [][2]string{
+		{"Current epoch", strconv.FormatUint(o.CurrentEpoch, 10)},
+		{"Current slot", strconv.FormatUint(o.CurrentSlot, 10)},
+		{"Current epoch start slot", strconv.FormatUint(o.CurrentEpochStartSlot, 10)},
+		{"Finalized epoch", strconv.FormatUint(o.FinalizedEpoch, 10)},
+		{"Finalized epoch start slot", strconv.FormatUint(o.FinalizedEpochStartSlot, 10)},
+		{"Epochs since finality", strconv.FormatUint(o.EpochsSinceFinality, 10)},
+		{"Finalizing", strconv.FormatBool(o.Finalizing)},
+		{"Synced", strconv.FormatBool(o.IsSynced)},
+	}...)
+
+	if o.Participation != nil && o.Participation.Rate != nil {
+		pairs = append(pairs, [2]string{"Participation rate", fmt.Sprintf("%.2f%%", *o.Participation.Rate)})
 	}
 
-	return strings.Join(parts, "; ")
+	pairs = append(pairs, [][2]string{
+		{"Active validators", strconv.FormatUint(o.ActiveValidatorCount, 10)},
+		{"Total validators", strconv.FormatUint(o.TotalValidatorCount, 10)},
+		{"Pending validators", strconv.FormatUint(o.PendingValidatorCount, 10)},
+		{"Exited validators", strconv.FormatUint(o.ExitedValidatorCount, 10)},
+	}...)
+
+	if len(o.DataQualityWarnings) > 0 {
+		pairs = append(pairs, [2]string{"Data warning", printable(strings.Join(o.DataQualityWarnings, "; "))})
+	}
+
+	printKeyValue(pairs)
+
+	return nil
 }
 
 var doraValidatorCmd = adapt(&cobra.Command{
@@ -184,48 +158,113 @@ func formatEpoch(epoch uint64) string {
 	return strconv.FormatUint(epoch, 10)
 }
 
-var doraSlotCmd = &cobra.Command{
+var doraValidatorsArgs operations.DoraGetValidatorsArgs
+
+var doraValidatorsCmd = adapt(&cobra.Command{
+	Use:   "validators <network>",
+	Short: "List the first page of validators with status and balances",
+	Args:  cobra.ExactArgs(1),
+}, operations.DoraGetValidators, func(args []string) (operations.DoraGetValidatorsArgs, error) {
+	a := doraValidatorsArgs
+	a.Network = args[0]
+
+	return a, nil
+}, printDoraValidators)
+
+func printDoraValidators(page operations.DoraValidators) error {
+	if len(page.Validators) == 0 {
+		fmt.Println("No validators found.")
+
+		return nil
+	}
+
+	rows := make([][]string, 0, len(page.Validators))
+	for _, v := range page.Validators {
+		rows = append(rows, []string{
+			strconv.FormatUint(v.Index, 10),
+			v.Status,
+			formatGwei(v.Balance),
+			formatGwei(v.EffectiveBalance),
+			strconv.FormatBool(v.Slashed),
+			printable(v.Name),
+		})
+	}
+
+	printTable([]string{"INDEX", "STATUS", "BALANCE", "EFFECTIVE BALANCE", "SLASHED", "NAME"}, rows)
+	fmt.Printf("%d of %d validators\n", page.Count, page.TotalCount)
+
+	return nil
+}
+
+var doraSlotCmd = adapt(&cobra.Command{
 	Use:   "slot <network> <slot-or-hash>",
 	Short: "Get slot details (always JSON)",
 	Args:  cobra.ExactArgs(2),
-	RunE: func(cmd *cobra.Command, args []string) error {
-		response, err := runServerOperationRaw(cmd, "dora.get_slot", map[string]any{
-			"network":      args[0],
-			"slot_or_hash": args[1],
-		})
-		if err != nil {
-			return err
-		}
+}, operations.DoraGetSlot, func(args []string) (operations.DoraSlotArgs, error) {
+	return operations.DoraSlotArgs{Network: args[0], SlotOrHash: args[1]}, nil
+}, printValueJSON[operations.DoraSlot])
 
-		return printJSONBytes(response.Body)
-	},
-}
-
-var doraEpochCmd = &cobra.Command{
+var doraEpochCmd = adapt(&cobra.Command{
 	Use:   "epoch <network> <epoch>",
 	Short: "Get epoch summary (always JSON)",
 	Long: `Get the Dora summary for a single epoch (always JSON).
 
-The summary fields are nested under the top-level "data" key and use lowercase
-names (e.g. data.finalized, data.globalparticipationrate, data.attestationscount).
+The summary fields use Dora's lowercase names (e.g. finalized,
+globalparticipationrate, attestationscount).
 
-Query a COMPLETED epoch. A future epoch returns no data, and the head
+Query a COMPLETED epoch. A future epoch is refused, and the head
 (in-progress) epoch reports partial, artificially low participation because it
-is still being filled (and can be null right at the epoch boundary). For a
-reliable snapshot use head_epoch - 1.
+is still being filled. For a reliable snapshot use head_epoch - 1. The epoch
+can also be latest or finalized.
 
 Examples:
   panda dora epoch hoodi 100`,
 	Args: cobra.ExactArgs(2),
-	RunE: func(cmd *cobra.Command, args []string) error {
-		response, err := runServerOperationRaw(cmd, "dora.get_epoch", map[string]any{
-			"network": args[0],
-			"epoch":   args[1],
-		})
-		if err != nil {
-			return err
-		}
+}, operations.DoraGetEpoch, func(args []string) (operations.DoraGetEpochArgs, error) {
+	return operations.DoraGetEpochArgs{Network: args[0], Epoch: args[1]}, nil
+}, printValueJSON[operations.DoraEpoch])
 
-		return printJSONBytes(response.Body)
-	},
+var doraLinkCmd = &cobra.Command{
+	Use:   "link",
+	Short: "Print Dora explorer URLs for validators, slots, epochs, addresses and blocks",
 }
+
+var doraLinkValidatorCmd = adapt(&cobra.Command{
+	Use:   "validator <network> <index-or-pubkey>",
+	Short: "Print the Dora URL of a validator",
+	Args:  cobra.ExactArgs(2),
+}, operations.DoraLinkValidator, func(args []string) (operations.DoraGetValidatorArgs, error) {
+	return operations.DoraGetValidatorArgs{Network: args[0], IndexOrPubkey: args[1]}, nil
+}, printLink)
+
+var doraLinkSlotCmd = adapt(&cobra.Command{
+	Use:   "slot <network> <slot-or-root>",
+	Short: "Print the Dora URL of a slot or beacon block root",
+	Args:  cobra.ExactArgs(2),
+}, operations.DoraLinkSlot, func(args []string) (operations.DoraSlotArgs, error) {
+	return operations.DoraSlotArgs{Network: args[0], SlotOrHash: args[1]}, nil
+}, printLink)
+
+var doraLinkEpochCmd = adapt(&cobra.Command{
+	Use:   "epoch <network> <epoch>",
+	Short: "Print the Dora URL of an epoch",
+	Args:  cobra.ExactArgs(2),
+}, operations.DoraLinkEpoch, func(args []string) (operations.DoraLinkEpochArgs, error) {
+	return operations.DoraLinkEpochArgs{Network: args[0], Epoch: args[1]}, nil
+}, printLink)
+
+var doraLinkAddressCmd = adapt(&cobra.Command{
+	Use:   "address <network> <address>",
+	Short: "Print the Dora URL of an execution address",
+	Args:  cobra.ExactArgs(2),
+}, operations.DoraLinkAddress, func(args []string) (operations.DoraLinkAddressArgs, error) {
+	return operations.DoraLinkAddressArgs{Network: args[0], Address: args[1]}, nil
+}, printLink)
+
+var doraLinkBlockCmd = adapt(&cobra.Command{
+	Use:   "block <network> <number-or-hash>",
+	Short: "Print the Dora URL of an execution block",
+	Args:  cobra.ExactArgs(2),
+}, operations.DoraLinkBlock, func(args []string) (operations.DoraLinkBlockArgs, error) {
+	return operations.DoraLinkBlockArgs{Network: args[0], NumberOrHash: args[1]}, nil
+}, printLink)
