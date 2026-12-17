@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -59,14 +60,21 @@ func workflowCall[R any](ctx context.Context, s *service, def operations.Definit
 		return result, operations.NewError(status, (&operations.Error{Body: data}).Error())
 	}
 
-	result, err = operations.DecodeResult[R](data)
-	if err != nil {
-		reason := fmt.Sprintf("the proxy answered %s with something else: %v", def.ID, err)
-		if def.Effect == operations.Trigger {
-			reason = fmt.Sprintf("%s ran: the proxy dispatched the workflow, but its answer could not be read (%v); check its runs before dispatching it again", def.ID, err)
-		}
+	if def.Effect == operations.Trigger {
+		result, err = operations.DecodeTriggerResult[R](def.ID, data)
+	} else {
+		result, err = operations.DecodeResult[R](data)
+	}
 
-		return result, operations.NewError(http.StatusBadGateway, reason)
+	var unread *operations.Unread
+	switch {
+	case errors.As(err, &unread):
+		return result, err
+	case err != nil && def.Effect == operations.Trigger:
+		return result, operations.NewError(http.StatusBadGateway, fmt.Sprintf(
+			"%s ran: the proxy dispatched the workflow, but its answer could not be read (%v); check its runs before dispatching it again", def.ID, err))
+	case err != nil:
+		return result, operations.NewError(http.StatusBadGateway, fmt.Sprintf("the proxy answered %s with something else: %v", def.ID, err))
 	}
 
 	return result, nil

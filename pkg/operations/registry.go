@@ -165,6 +165,19 @@ func Bind[A, R any](op *Operation[A, R], exec func(context.Context, A) (R, error
 			}
 
 			result, err := exec(ctx, decoded)
+
+			var unread *Unread
+			if errors.As(err, &unread) {
+				media, err := encodeResult(result)
+				if media.Header == nil {
+					media.Header = http.Header{}
+				}
+
+				media.Header.Set(NoteHeader, unread.Note)
+
+				return media, err
+			}
+
 			if err != nil {
 				return Media{}, err
 			}

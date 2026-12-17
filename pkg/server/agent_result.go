@@ -17,6 +17,15 @@ import (
 )
 
 func agentResult(id string, trigger bool, media operations.Media, err error) (*mcp.CallToolResult, int) {
+	res, status := agentContent(id, trigger, media, err)
+	if note := media.Header.Get(operations.NoteHeader); note != "" && !res.IsError {
+		res.Content = append(res.Content, mcp.NewTextContent(note))
+	}
+
+	return res, status
+}
+
+func agentContent(id string, trigger bool, media operations.Media, err error) (*mcp.CallToolResult, int) {
 	if err != nil {
 		return mcp.NewToolResultError(agentError(err)), resultStatus(media, err)
 	}
