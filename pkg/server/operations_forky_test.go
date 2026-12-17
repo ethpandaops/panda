@@ -34,7 +34,7 @@ func TestForkyGetNowUnwrapsDataEnvelope(t *testing.T) {
 	svc := newForkyOperationService(forkyServer.Client(), forkyServer.URL)
 	rec := httptest.NewRecorder()
 
-	handled := svc.serveOperation("forky.get_now", rec, newForkyOpRequest(t, map[string]any{"network": "testnet"}))
+	handled := serveAsOperator(svc, "forky.get_now", rec, newForkyOpRequest(t, map[string]any{"network": "testnet"}))
 	require.True(t, handled)
 	require.Equal(t, http.StatusOK, rec.Code)
 
@@ -83,7 +83,7 @@ func TestForkyListFramesBuildsMetadataQuery(t *testing.T) {
 	svc := newForkyOperationService(forkyServer.Client(), forkyServer.URL)
 	rec := httptest.NewRecorder()
 
-	handled := svc.serveOperation("forky.list_frames", rec, newForkyOpRequest(t, map[string]any{
+	handled := serveAsOperator(svc, "forky.list_frames", rec, newForkyOpRequest(t, map[string]any{
 		"network":          "testnet",
 		"node":             "node-1",
 		"slot":             7654321,
@@ -121,7 +121,7 @@ func TestForkyGetFramePassthroughEscapesIdentifier(t *testing.T) {
 	svc := newForkyOperationService(forkyServer.Client(), forkyServer.URL)
 	rec := httptest.NewRecorder()
 
-	handled := svc.serveOperation("forky.get_frame", rec, newForkyOpRequest(t, map[string]any{
+	handled := serveAsOperator(svc, "forky.get_frame", rec, newForkyOpRequest(t, map[string]any{
 		"network":  "testnet",
 		"frame_id": "abc/def?x=1",
 	}))
@@ -136,7 +136,7 @@ func TestForkyLinkFrame(t *testing.T) {
 	svc := newForkyOperationService(http.DefaultClient, "https://forky.testnet.example.com/")
 	rec := httptest.NewRecorder()
 
-	handled := svc.serveOperation("forky.link_frame", rec, newForkyOpRequest(t, map[string]any{
+	handled := serveAsOperator(svc, "forky.link_frame", rec, newForkyOpRequest(t, map[string]any{
 		"network":  "testnet",
 		"frame_id": "0d2855c9",
 	}))
@@ -157,7 +157,7 @@ func TestForkyLinkNodeKeepsPathSeparators(t *testing.T) {
 	svc := newForkyOperationService(http.DefaultClient, "https://forky.testnet.example.com")
 	rec := httptest.NewRecorder()
 
-	handled := svc.serveOperation("forky.link_node", rec, newForkyOpRequest(t, map[string]any{
+	handled := serveAsOperator(svc, "forky.link_node", rec, newForkyOpRequest(t, map[string]any{
 		"network": "testnet",
 		"node":    "ethpandaops/testnet/utility-node 001",
 	}))
@@ -180,7 +180,7 @@ func TestForkyUnknownNetworkListsAvailable(t *testing.T) {
 	svc := newForkyOperationService(http.DefaultClient, "https://forky.testnet.example.com")
 	rec := httptest.NewRecorder()
 
-	handled := svc.serveOperation("forky.get_now", rec, newForkyOpRequest(t, map[string]any{
+	handled := serveAsOperator(svc, "forky.get_now", rec, newForkyOpRequest(t, map[string]any{
 		"network": "nope",
 	}))
 	require.True(t, handled)

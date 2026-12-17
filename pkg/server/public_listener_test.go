@@ -1,0 +1,396 @@
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/sirupsen/logrus"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/ethpandaops/panda/pkg/hosted"
+	"github.com/ethpandaops/panda/pkg/hosted/hostedtest"
+	"github.com/ethpandaops/panda/pkg/proxy"
+)
+
+const hostedAudience = "panda-proxy"
+
+type hostedListener struct {
+	t        *testing.T
+	svc      *service
+	handler  http.Handler
+	idp      *hostedtest.IdP
+	upstream *parityUpstream
+	db       *pgx.Conn
+	seen     int64
+}
+
+func newHostedListener(t *testing.T) *hostedListener {
+	t.Helper()
+
+	dbURL := hostedtest.DatabaseURL(t)
+	idp := hostedtest.NewIdP(t, "panda-hosted")
+
+	access := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{
+			"datasources":[
+				{"id":"clickhouse/xatu","type":"clickhouse","name":"xatu"},
+				{"id":"prometheus/metrics","type":"prometheus","name":"metrics"}
+			],
+			"workflows":[{"id":"deploy","name":"example/app/deploy.yml","description":"Deploy"}],
+			"features":["ethnode","faucet","uploads"]
+		}`))
+	}))
+	t.Cleanup(access.Close)
+
+	log := logrus.New()
+	log.SetOutput(io.Discard)
+
+	h, err := hosted.New(context.Background(), hosted.Config{
+		BaseURL:        "http://localhost:2480",
+		DatabaseURL:    dbURL,
+		SigningKeyFile: hostedtest.SigningKeyFile(t),
+		EncryptionKey:  hostedtest.EncryptionKey(),
+		Upstream:       hosted.UpstreamConfig{IssuerURL: idp.URL(), ClientID: "panda-hosted", ClientSecret: "secret"},
+	}, hosted.Options{Log: log, ProxyURL: access.URL, ProxyAudience: hostedAudience})
+	require.NoError(t, err)
+	t.Cleanup(h.Close)
+
+	upstream := &parityUpstream{}
+	svc := parityService(t, upstream, true)
+	svc.hosted = h
+	svc.connectionProxy = proxyAccess{delegate: hosted.ProxyHeaders, audiences: map[string]string{"https://hosted.proxy": hostedAudience}}
+
+	handler, err := svc.listener()
+	require.NoError(t, err)
+
+	db, err := pgx.Connect(context.Background(), dbURL)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = db.Close(context.Background()) })
+
+	return &hostedListener{t: t, svc: svc, handler: handler, idp: idp, upstream: upstream, db: db}
+}
+
+func (l *hostedListener) person(sub string) *http.Cookie {
+	l.t.Helper()
+
+	l.idp.AddUser(sub)
+
+	return hostedtest.Login(l.t, l.handler, l.idp, sub)
+}
+
+func (l *hostedListener) connect(session *http.Cookie, perms hosted.Permissions) string {
+	l.t.Helper()
+
+	return hostedtest.DeviceTokens(l.t, l.handler, session, perms).AccessToken
+}
+
+func (l *hostedListener) serve(r *http.Request) *httptest.ResponseRecorder {
+	rec := httptest.NewRecorder()
+	l.handler.ServeHTTP(rec, r)
+
+	return rec
+}
+
+func (l *hostedListener) operation(token, id string, args map[string]any) *httptest.ResponseRecorder {
+	l.t.Helper()
+
+	body, err := json.Marshal(map[string]any{"args": args})
+	require.NoError(l.t, err)
+
+	r := httptest.NewRequest(http.MethodPost, "/api/v1/operations/"+id, strings.NewReader(string(body)))
+	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set("Authorization", "Bearer "+token)
+
+	return l.serve(r)
+}
+
+func (l *hostedListener) calls() []string {
+	l.t.Helper()
+
+	rows, err := l.db.Query(context.Background(),
+		"SELECT id, operation, outcome FROM hosted_events WHERE kind = 'call' AND id > $1 ORDER BY id", l.seen)
+	require.NoError(l.t, err)
+
+	defer rows.Close()
+
+	var calls []string
+
+	for rows.Next() {
+		var operation, outcome string
+
+		require.NoError(l.t, rows.Scan(&l.seen, &operation, &outcome))
+		calls = append(calls, operation+" "+outcome)
+	}
+
+	require.NoError(l.t, rows.Err())
+
+	return calls
+}
+
+func (l *hostedListener) connectionID(session *http.Cookie) string {
+	l.t.Helper()
+
+	rec := hostedtest.Web(l.t, l.handler, http.MethodGet, "/api/hosted/v1/connections", session, nil)
+	require.Equal(l.t, http.StatusOK, rec.Code, rec.Body.String())
+
+	var listed struct {
+		Connections []struct {
+			ID string `json:"id"`
+		} `json:"connections"`
+	}
+	require.NoError(l.t, json.Unmarshal(rec.Body.Bytes(), &listed))
+	require.Len(l.t, listed.Connections, 1)
+
+	return listed.Connections[0].ID
+}
+
+func assertDelegated(t *testing.T, upstream []string) {
+	t.Helper()
+
+	require.NotEmpty(t, upstream, "the call should reach the proxy")
+
+	for _, line := range upstream {
+		assert.NotContains(t, line, "server-token", "a connection's proxy call carried the server's credentials")
+		assert.NotContains(t, line, `delegation=""`, "a connection's proxy call carried no delegation")
+	}
+}
+
+func TestThePublicListenerAcceptsEachRouteOnlyWithItsCredential(t *testing.T) {
+	t.Parallel()
+
+	l := newHostedListener(t)
+	alice := l.person("alice")
+	bearer := l.connect(alice, hosted.Permissions{AllData: true, Features: []string{proxy.FeatureUploads}})
+
+	link := func() string {
+		rec := l.operation(bearer, "uploads.create", map[string]any{"name": "probe.txt"})
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+
+		var created uploadLinkResponse
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &created))
+
+		return strings.TrimPrefix(created.UploadURL, l.svc.cfg.BaseURL)
+	}
+
+	refused := func(code int) bool {
+		return code == http.StatusUnauthorized || code == http.StatusForbidden || code == http.StatusFound
+	}
+
+	var got []string
+
+	for _, rt := range l.svc.publicRoutes() {
+		probe := func(target, credential string) int {
+			req := httptest.NewRequest(routeMethod(rt), target, strings.NewReader(`{}`))
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("Accept", "application/json, text/event-stream")
+
+			switch credential {
+			case "bearer":
+				req.Header.Set("Authorization", "Bearer "+bearer)
+			case "session":
+				req.AddCookie(alice)
+				req.Header.Set(hostedtest.CSRFHeader, "1")
+			}
+
+			return l.serve(req).Code
+		}
+
+		target := routeTarget(rt.pattern)
+		none, withBearer, withSession := probe(target, ""), probe(target, "bearer"), probe(target, "session")
+
+		var accepts string
+
+		switch {
+		case strings.Contains(rt.pattern, "{token}"):
+			if withBearer == http.StatusNotFound && withSession == http.StatusNotFound && probe(link(), "") == http.StatusOK {
+				accepts = credUploadLink.String()
+			}
+		case !refused(none):
+			accepts = credAnyone.String()
+		case !refused(withBearer) && refused(withSession):
+			accepts = credConnection.String()
+		case !refused(withSession) && refused(withBearer):
+			accepts = credSession.String()
+		}
+
+		if accepts == "" {
+			accepts = fmt.Sprintf("unclear (none %d, bearer %d, session %d)", none, withBearer, withSession)
+		}
+
+		assert.Equal(t, rt.credential.String(), accepts, "%s %s", rt.method, rt.pattern)
+
+		got = append(got, rt.method+" "+rt.pattern+" "+accepts)
+	}
+
+	slices.Sort(got)
+
+	assert.Equal(t, []string{
+		"* /mcp connection",
+		"GET /api/v1/search connection",
+		"GET /health anyone",
+		"GET /ready anyone",
+		"GET /skills/* anyone",
+		"GET /u/{id} session",
+		"GET /u/{id}/raw session",
+		"POST /api/v1/operations/{operationID} connection",
+		"POST /api/v1/uploads/publish session",
+		"PUT /upload/{token} upload link",
+	}, got)
+
+	for _, target := range []string{"/api/v1/datasources", "/api/v1/auth/status", "/sse", "/api/v1/resources"} {
+		assert.Equal(t, http.StatusNotFound, l.serve(httptest.NewRequest(http.MethodGet, target, nil)).Code, "the public listener served operator route %s", target)
+	}
+
+	unauthenticated := l.serve(httptest.NewRequest(http.MethodPost, "/api/v1/operations/network.list", strings.NewReader(`{}`)))
+	assert.Equal(t, http.StatusUnauthorized, unauthenticated.Code)
+	assert.NotEmpty(t, unauthenticated.Header().Get("WWW-Authenticate"))
+}
+
+func TestConnectionsActWithTheirOwnGrantThroughThePublicListener(t *testing.T) {
+	t.Parallel()
+
+	l := newHostedListener(t)
+	token := l.connect(l.person("alice"), hosted.Permissions{Datasources: []string{"clickhouse/xatu"}})
+	l.upstream.take()
+
+	allowed := l.operation(token, "clickhouse.query", map[string]any{"datasource": "xatu", "sql": "SELECT 1"})
+	assert.Equal(t, http.StatusOK, allowed.Code, allowed.Body.String())
+	assertDelegated(t, l.upstream.take())
+
+	other := l.operation(token, "prometheus.query", map[string]any{"datasource": "metrics", "query": "up"})
+	assert.Equal(t, http.StatusForbidden, other.Code, other.Body.String())
+	assert.Contains(t, other.Header().Get("WWW-Authenticate"), "insufficient_scope")
+	assert.Empty(t, l.upstream.take(), "a refused call reached the proxy")
+
+	trigger := l.operation(token, "workflows.dispatch", map[string]any{"workflow": "deploy"})
+	assert.Equal(t, http.StatusForbidden, trigger.Code, trigger.Body.String())
+	assert.Empty(t, l.upstream.take(), "a refused trigger reached the proxy")
+
+	operatorOnly := l.operation(token, "devnet.request", map[string]any{"network": "devnet-a", "service": "spamoor", "method": "GET", "path": "/"})
+	assert.Equal(t, http.StatusNotFound, operatorOnly.Code, operatorOnly.Body.String())
+	assert.Empty(t, l.upstream.take(), "an operator-only call reached the proxy")
+
+	malformed := httptest.NewRequest(http.MethodPost, "/api/v1/operations/clickhouse.query", strings.NewReader("{"))
+	malformed.Header.Set("Authorization", "Bearer "+token)
+	assert.Equal(t, http.StatusBadRequest, l.serve(malformed).Code)
+
+	search := httptest.NewRequest(http.MethodGet, "/api/v1/search?q=blocks", nil)
+	search.Header.Set("Authorization", "Bearer "+token)
+	assert.Equal(t, http.StatusOK, l.serve(search).Code)
+
+	assert.Equal(t, []string{
+		"clickhouse.query ok",
+		"prometheus.query denied",
+		"workflows.dispatch denied",
+		"unknown error",
+		"clickhouse.query error",
+		"search ok",
+	}, l.calls())
+}
+
+func TestUploadsActForTheConnectionThatMadeThem(t *testing.T) {
+	t.Parallel()
+
+	l := newHostedListener(t)
+	alice, bob := l.person("alice"), l.person("bob")
+	token := l.connect(alice, hosted.Permissions{Features: []string{proxy.FeatureUploads}})
+
+	created := l.operation(token, "uploads.create", map[string]any{"name": "report.txt", "content": "hello"})
+	require.Equal(t, http.StatusOK, created.Code, created.Body.String())
+
+	var stored uploadStoredResponse
+	require.NoError(t, json.Unmarshal(created.Body.Bytes(), &stored))
+
+	preview := func(session *http.Cookie, target string) int {
+		r := httptest.NewRequest(http.MethodGet, target, nil)
+		r.AddCookie(session)
+
+		return l.serve(r).Code
+	}
+
+	assert.Equal(t, http.StatusOK, preview(alice, stored.PreviewPath))
+	assert.Equal(t, http.StatusOK, preview(alice, stored.PreviewPath+"/raw"))
+	assert.Equal(t, http.StatusNotFound, preview(bob, stored.PreviewPath), "another person previewed the upload")
+	assert.Equal(t, http.StatusNotFound, preview(bob, stored.PreviewPath+"/raw"), "another person read the upload")
+
+	publish := func(session *http.Cookie) int {
+		return hostedtest.Web(t, l.handler, http.MethodPost, "/api/v1/uploads/publish", session, map[string]string{"id": stored.ID}).Code
+	}
+
+	l.upstream.take()
+	assert.Equal(t, http.StatusNotFound, publish(bob), "another person published the upload")
+	assert.Empty(t, l.upstream.take())
+
+	oversized := hostedtest.Web(t, l.handler, http.MethodPost, "/api/v1/uploads/publish", alice,
+		map[string]string{"id": stored.ID, "visibility": strings.Repeat("x", hostedRequestBodyLimit)})
+	assert.Equal(t, http.StatusRequestEntityTooLarge, oversized.Code, "a session request over the body limit was read")
+	assert.Empty(t, l.upstream.take(), "an oversized publish reached the proxy")
+
+	chunked := httptest.NewRequest(http.MethodPost, "/api/v1/uploads/publish",
+		strings.NewReader(`{"id":"`+stored.ID+`","visibility":"`+strings.Repeat("x", hostedRequestBodyLimit)+`"}`))
+	chunked.ContentLength = -1
+	chunked.Header.Set("Content-Type", "application/json")
+	chunked.Header.Set(hostedtest.CSRFHeader, "1")
+	chunked.AddCookie(alice)
+	assert.Equal(t, http.StatusRequestEntityTooLarge, l.serve(chunked).Code, "a session request over the body limit, sent without a length, was read")
+	assert.Empty(t, l.upstream.take(), "an oversized publish reached the proxy")
+
+	assert.Equal(t, http.StatusOK, publish(alice))
+	assertDelegated(t, l.upstream.take())
+
+	put := func(target string) int {
+		return l.serve(httptest.NewRequest(http.MethodPut, target, strings.NewReader("data"))).Code
+	}
+
+	newLink := func() string {
+		rec := l.operation(token, "uploads.create", map[string]any{"name": "big.bin"})
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+
+		var link uploadLinkResponse
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &link))
+
+		u, err := url.Parse(link.UploadURL)
+		require.NoError(t, err)
+
+		return u.Path
+	}
+
+	first := newLink()
+	assert.Equal(t, http.StatusOK, put(first))
+	assert.Equal(t, http.StatusNotFound, put(first), "an upload link worked twice")
+
+	second := newLink()
+	l.calls()
+
+	changed := hostedtest.Web(t, l.handler, http.MethodPatch, "/api/hosted/v1/connections/"+l.connectionID(alice), alice,
+		map[string]any{"permissions": hosted.Permissions{Datasources: []string{"clickhouse/xatu"}}})
+	require.Equal(t, http.StatusOK, changed.Code, changed.Body.String())
+
+	assert.Equal(t, http.StatusForbidden, put(second), "an upload link worked after its connection lost uploads")
+	assert.Equal(t, []string{"uploads.upload_link denied"}, l.calls())
+
+	connection := "/api/hosted/v1/connections/" + l.connectionID(alice)
+	restored := hostedtest.Web(t, l.handler, http.MethodPatch, connection, alice,
+		map[string]any{"permissions": hosted.Permissions{Features: []string{proxy.FeatureUploads}}})
+	require.Equal(t, http.StatusOK, restored.Code, restored.Body.String())
+
+	waiting := newLink()
+
+	revoked := hostedtest.Web(t, l.handler, http.MethodDelete, connection, alice, nil)
+	require.Less(t, revoked.Code, http.StatusMultipleChoices, revoked.Body.String())
+
+	l.upstream.take()
+	assert.Equal(t, http.StatusForbidden, put(waiting), "an upload link worked after its connection was revoked")
+	assert.Equal(t, http.StatusForbidden, publish(alice), "an upload was published after its connection was revoked")
+	assert.Empty(t, l.upstream.take(), "a revoked connection's upload reached the proxy")
+}

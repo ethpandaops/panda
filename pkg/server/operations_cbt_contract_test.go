@@ -51,7 +51,7 @@ func TestCBTRoutesMatchSpec(t *testing.T) {
 				args[key] = "value-" + key
 			}
 			rec := httptest.NewRecorder()
-			require.True(t, svc.serveOperation(route.operation, rec, newCBTOpRequest(t, args)))
+			require.True(t, serveAsOperator(svc, route.operation, rec, newCBTOpRequest(t, args)))
 			require.Equal(t, http.StatusOK, rec.Code)
 			require.NotNil(t, transport.last)
 			assert.Equal(t, http.MethodGet, transport.last.Method)

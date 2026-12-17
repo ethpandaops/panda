@@ -107,7 +107,7 @@ ethnode_advanced:
         panda ethnode beacon-get <network> <instance-name> /eth/v1/node/identity | jq -r '.data.peer_id'
 
     - name: Generic execution RPC call
-      description: Use exec-rpc for any JSON-RPC method
+      description: Use exec-rpc for any read-only JSON-RPC method; write methods are refused
       query: |
         panda ethnode exec-rpc <network> <instance-name> eth_getBlockByNumber '["latest", false]' --json \
           | jq '.result | {number, hash, transactions: (.transactions | length)}'

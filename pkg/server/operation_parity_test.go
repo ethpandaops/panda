@@ -23,7 +23,6 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/mark3labs/mcp-go/client"
 	"github.com/mark3labs/mcp-go/mcp"
-	mcpserver "github.com/mark3labs/mcp-go/server"
 	"github.com/sirupsen/logrus"
 
 	blockarchive "github.com/ethpandaops/panda/modules/block_archive"
@@ -50,10 +49,11 @@ type parityCall struct {
 }
 
 type parityRecord struct {
-	HTTP      parityCall `json:"http"`
-	MCP       parityCall `json:"mcp"`
-	AgentAll  parityCall `json:"agent_all"`
-	AgentNone parityCall `json:"agent_none"`
+	HTTP       parityCall `json:"http"`
+	MCP        parityCall `json:"mcp"`
+	AgentAll   parityCall `json:"agent_all"`
+	AgentNone  parityCall `json:"agent_none"`
+	HostedHTTP parityCall `json:"hosted_http"`
 }
 
 type parityGoldenFile struct {
@@ -348,15 +348,7 @@ func (u *usageCapture) take() []string {
 func parityAgentClient(t *testing.T, svc *service, perms hosted.Permissions, usage *usageCapture) *client.Client {
 	t.Helper()
 
-	caller := agentCaller{conn: &hosted.Caller{Principal: "alice", GrantID: "grt_parity", Permissions: perms}, record: usage.record}
-
-	r := chi.NewRouter()
-	r.Handle("/mcp", mcpserver.NewStreamableHTTPServer(
-		svc.newAgentMCPServer(func(context.Context) (agentCaller, bool) { return caller, true }),
-		mcpserver.WithStateLess(true),
-	))
-
-	c, _ := connectMCP(t, r)
+	c, _ := connectMCP(t, publicTestHandler(svc, asTestConnection(testConnection(svc, perms, usage.record))))
 
 	return c
 }
@@ -398,7 +390,7 @@ func parityToolCall(t *testing.T, c *client.Client, id string, args map[string]a
 	return call
 }
 
-func parityHTTPCall(t *testing.T, h http.Handler, target string, body []byte, upstream *parityUpstream) parityCall {
+func parityHTTPCall(t *testing.T, h http.Handler, target string, body []byte, upstream *parityUpstream, usage *usageCapture) parityCall {
 	t.Helper()
 
 	req := httptest.NewRequest(http.MethodPost, "http://localhost"+target, bytes.NewReader(body))
@@ -415,6 +407,10 @@ func parityHTTPCall(t *testing.T, h http.Handler, target string, body []byte, up
 	}
 	if rec.Code < http.StatusBadRequest {
 		call.Body = parityStable(rec.Body.String())
+	}
+
+	if usage != nil {
+		call.Usage = usage.take()
 	}
 
 	return call
@@ -489,14 +485,13 @@ func TestOperationsKeepTheirRoutesResultsAndUsage(t *testing.T) {
 	localUpstream, hostedUpstream := &parityUpstream{}, &parityUpstream{}
 
 	local := parityService(t, localUpstream, false)
-	local.buildLocalMCP()
-	localRouter := local.buildLocalRouter()
+	localRouter := trustedRouter(local)
 	localHandler := local.refuseWebPages(localRouter)
 	localMCP, _ := connectMCP(t, localHandler)
 
 	hostedSvc := parityService(t, hostedUpstream, true)
 
-	allUsage, noneUsage := &usageCapture{}, &usageCapture{}
+	allUsage, noneUsage, hostedHTTPUsage := &usageCapture{}, &usageCapture{}, &usageCapture{}
 	everything := hosted.Permissions{
 		AllData:   true,
 		Workflows: []string{"deploy"},
@@ -504,6 +499,7 @@ func TestOperationsKeepTheirRoutesResultsAndUsage(t *testing.T) {
 	}
 	agentAll := parityAgentClient(t, hostedSvc, everything, allUsage)
 	agentNone := parityAgentClient(t, hostedSvc, hosted.Permissions{}, noneUsage)
+	hostedHTTP := publicTestHandler(hostedSvc, asTestConnection(testConnection(hostedSvc, everything, hostedHTTPUsage.record)))
 
 	got := parityGoldenFile{
 		Operations:   parityOperationIDs(t, local),
@@ -533,10 +529,11 @@ func TestOperationsKeepTheirRoutesResultsAndUsage(t *testing.T) {
 		}
 
 		got.Calls[name] = parityRecord{
-			HTTP:      parityHTTPCall(t, localHandler, "/api/v1/operations/"+id, body, localUpstream),
-			MCP:       parityToolCall(t, localMCP, id, args, localUpstream, nil),
-			AgentAll:  parityToolCall(t, agentAll, id, args, hostedUpstream, allUsage),
-			AgentNone: parityToolCall(t, agentNone, id, args, hostedUpstream, noneUsage),
+			HTTP:       parityHTTPCall(t, localHandler, "/api/v1/operations/"+id, body, localUpstream, nil),
+			MCP:        parityToolCall(t, localMCP, id, args, localUpstream, nil),
+			AgentAll:   parityToolCall(t, agentAll, id, args, hostedUpstream, allUsage),
+			AgentNone:  parityToolCall(t, agentNone, id, args, hostedUpstream, noneUsage),
+			HostedHTTP: parityHTTPCall(t, hostedHTTP, "/api/v1/operations/"+id, body, hostedUpstream, hostedHTTPUsage),
 		}
 	}
 

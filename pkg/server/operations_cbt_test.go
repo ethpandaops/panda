@@ -24,7 +24,7 @@ func TestCBTIDPassthroughEscapesIdentifier(t *testing.T) {
 	svc := newCBTOperationService(transport)
 	rec := httptest.NewRecorder()
 
-	handled := svc.serveOperation("cbt.get_external_model", rec, newCBTOpRequest(t, map[string]any{
+	handled := serveAsOperator(svc, "cbt.get_external_model", rec, newCBTOpRequest(t, map[string]any{
 		"network": "testnet",
 		"id":      "abc/def?x=1",
 	}))
@@ -43,7 +43,7 @@ func TestCBTDebugCoverageBuildsPositionPath(t *testing.T) {
 	svc := newCBTOperationService(transport)
 	rec := httptest.NewRecorder()
 
-	handled := svc.serveOperation("cbt.debug_coverage", rec, newCBTOpRequest(t, map[string]any{
+	handled := serveAsOperator(svc, "cbt.debug_coverage", rec, newCBTOpRequest(t, map[string]any{
 		"network":  "testnet",
 		"id":       "mainnet.fct_block",
 		"position": 1749600000,
@@ -64,7 +64,7 @@ func TestCBTDebugCoverageRequiresPosition(t *testing.T) {
 	svc := newCBTOperationService(transport)
 	rec := httptest.NewRecorder()
 
-	handled := svc.serveOperation("cbt.debug_coverage", rec, newCBTOpRequest(t, map[string]any{
+	handled := serveAsOperator(svc, "cbt.debug_coverage", rec, newCBTOpRequest(t, map[string]any{
 		"network": "testnet",
 		"id":      "mainnet.fct_block",
 	}))
@@ -81,7 +81,7 @@ func TestCBTExternalBoundsIgnoresDatabaseArg(t *testing.T) {
 	svc := newCBTOperationService(transport)
 	rec := httptest.NewRecorder()
 
-	handled := svc.serveOperation("cbt.get_external_bounds", rec, newCBTOpRequest(t, map[string]any{
+	handled := serveAsOperator(svc, "cbt.get_external_bounds", rec, newCBTOpRequest(t, map[string]any{
 		"network":  "testnet",
 		"database": "mainnet",
 	}))
@@ -100,7 +100,7 @@ func TestCBTScheduledRunsForwardsDatabaseArg(t *testing.T) {
 	svc := newCBTOperationService(transport)
 	rec := httptest.NewRecorder()
 
-	handled := svc.serveOperation("cbt.get_scheduled_runs", rec, newCBTOpRequest(t, map[string]any{
+	handled := serveAsOperator(svc, "cbt.get_scheduled_runs", rec, newCBTOpRequest(t, map[string]any{
 		"network":  "testnet",
 		"database": "mainnet",
 	}))
@@ -118,7 +118,7 @@ func TestCBTLinkModelEscapesPathSegments(t *testing.T) {
 	svc := newCBTOperationService(nil)
 	rec := httptest.NewRecorder()
 
-	handled := svc.serveOperation("cbt.link_model", rec, newCBTOpRequest(t, map[string]any{
+	handled := serveAsOperator(svc, "cbt.link_model", rec, newCBTOpRequest(t, map[string]any{
 		"network": "testnet",
 		"id":      "db/name.table/name?x=1",
 	}))

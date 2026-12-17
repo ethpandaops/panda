@@ -190,8 +190,12 @@ func TestDisableUploadsGatesAllRoutes(t *testing.T) {
 	off := false
 	svc.cfg.Uploads = &off
 
-	r := chi.NewRouter()
-	svc.mountAPIRoutes(r)
+	svc.mcpServer = svc.newAgentMCPServer()
+
+	r, err := svc.trustedHandler()
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	for _, req := range []*http.Request{
 		httptest.NewRequest(http.MethodPost, "/api/v1/uploads?name=x.txt", strings.NewReader("hi")),

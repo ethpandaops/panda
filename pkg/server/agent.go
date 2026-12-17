@@ -19,8 +19,6 @@ import (
 	mcpserver "github.com/mark3labs/mcp-go/server"
 
 	"github.com/ethpandaops/panda/internal/version"
-	"github.com/ethpandaops/panda/modules/clickhouse"
-	"github.com/ethpandaops/panda/pkg/hosted"
 	"github.com/ethpandaops/panda/pkg/operations"
 	"github.com/ethpandaops/panda/pkg/resource"
 	"github.com/ethpandaops/panda/pkg/searchsvc"
@@ -102,12 +100,7 @@ func (s *service) runCatalogOperation(ctx context.Context, op catalogOperation, 
 		return 0, nil, err
 	}
 
-	registry, err := s.operationRegistry()
-	if err != nil {
-		return 0, nil, err
-	}
-
-	media, err := registry.Execute(ctx, op.ID, body)
+	media, err := s.execute(ctx, op.ID, body)
 
 	var failed *operations.Error
 	if errors.As(err, &failed) {
@@ -131,106 +124,19 @@ func (s *service) runCatalogOperation(ctx context.Context, op catalogOperation, 
 	return status, data, nil
 }
 
-type agentCaller struct {
-	conn   *hosted.Caller
-	record func(ctx context.Context, operation string, failed, denied bool)
-}
-
-type agentCallerFunc func(context.Context) (agentCaller, bool)
-
-func hostedAgentCaller(ctx context.Context) (agentCaller, bool) {
-	conn, ok := hosted.CallerFrom(ctx)
-
-	return agentCaller{conn: conn, record: hosted.RecordUse}, ok && conn != nil
-}
-
-func localAgentCaller(context.Context) (agentCaller, bool) {
-	return agentCaller{}, true
-}
-
-func (c agentCaller) offered(op catalogOperation) bool {
-	if c.conn == nil {
-		return true
-	}
-
-	p := c.conn.Permissions
-
-	switch needs := op.def.Needs; needs.Kind {
-	case operations.RequiresDatasource:
-		return p.DatasourceOfType(needs.Name)
-	case operations.RequiresNodes:
-		return p.NodeRead()
-	case operations.RequiresWorkflow:
-		return len(p.Workflows) > 0
-	case operations.RequiresFeature:
-		return p.Feature(needs.Name)
-	default:
-		return true
-	}
-}
-
-func (c agentCaller) canTrigger() bool {
-	return c.conn == nil || c.conn.Permissions.Actions()
-}
-
-const askYourPerson = "ask your person to allow it on their connections page"
-
-func (c agentCaller) refusal(op catalogOperation, args map[string]any) string {
-	if c.conn == nil {
-		return ""
-	}
-
-	p := c.conn.Permissions
-
-	needs := op.def.Needs
-
-	if !c.offered(op) {
-		switch needs.Kind {
-		case operations.RequiresDatasource:
-			return fmt.Sprintf("this connection may not query %s datasources; %s", needs.Name, askYourPerson)
-		case operations.RequiresNodes:
-			return "this connection may not read Ethereum nodes; " + askYourPerson
-		case operations.RequiresWorkflow:
-			return "this connection may not use workflows; " + askYourPerson
-		default:
-			return fmt.Sprintf("this connection may not use %s; %s", needs.Name, askYourPerson)
-		}
-	}
-
-	typ, name := needs.Name, stringArg(args, "datasource")
-	if op.ID == operations.ResourcesRead.ID {
-		typ = "clickhouse"
-		name, _ = clickhouse.SchemaDatasource(strings.TrimSpace(stringArg(args, "uri")))
-	} else if needs.Kind != operations.RequiresDatasource {
-		name = ""
-	}
-
-	if name != "" && !p.Datasource(typ+"/"+name) {
-		return fmt.Sprintf("this connection may not query %s datasource %q; it may query %s. To use another, %s",
-			typ, name, orNone(p.DatasourcesOfType(typ)), askYourPerson)
-	}
-
-	if workflow := stringArg(args, "workflow"); needs.Kind == operations.RequiresWorkflow && workflow != "" && !p.Workflow(workflow) {
-		return fmt.Sprintf("this connection may not use workflow %q; it may use %s. To use another, %s",
-			workflow, orNone(p.Workflows), askYourPerson)
-	}
-
-	return ""
-}
-
-func (c agentCaller) narrowed(op catalogOperation) catalogOperation {
-	if c.conn == nil {
+func (a *authority) narrowed(op catalogOperation) catalogOperation {
+	if a.kind != principalConnection {
 		return op
 	}
 
-	p := c.conn.Permissions
+	p := a.grant
 	op.Args = slices.Clone(op.Args)
 
-	for i, a := range op.Args {
+	for i, arg := range op.Args {
 		switch {
-		case a.Name == "datasource" && op.def.Needs.Kind == operations.RequiresDatasource && !p.AllData:
+		case arg.Name == "datasource" && op.def.Needs.Kind == operations.RequiresDatasource && !p.AllData:
 			op.Args[i].Enum = p.DatasourcesOfType(op.def.Needs.Name)
-		case a.Name == "workflow" && op.def.Needs.Kind == operations.RequiresWorkflow:
+		case arg.Name == "workflow" && op.def.Needs.Kind == operations.RequiresWorkflow:
 			op.Args[i].Enum = slices.Clone(p.Workflows)
 		}
 	}
@@ -252,10 +158,14 @@ func orNone(names []string) string {
 	return strings.Join(names, ", ")
 }
 
-func (c agentCaller) recordUse(ctx context.Context, operation string, failed, denied bool) {
-	if c.record != nil {
-		c.record(ctx, operation, failed, denied)
+func (a *authority) recordUse(ctx context.Context, operation string, failed, denied bool) {
+	if a.record != nil {
+		a.record(ctx, operation, failed, denied)
 	}
+}
+
+func (a *authority) recordCall(ctx context.Context, operation string, status int) {
+	a.recordUse(ctx, operation, status >= 400 && status != http.StatusForbidden, status == http.StatusForbidden)
 }
 
 const unknownOperation = "unknown"
@@ -268,11 +178,10 @@ func recordedOperation(id string) string {
 	return unknownOperation
 }
 
-func (s *service) callOperation(ctx context.Context, caller agentCaller, id string, args map[string]any, trigger bool) (int, string, error) {
+func (s *service) callOperation(ctx context.Context, auth *authority, id string, args map[string]any, trigger bool) (status int, result string, err error) {
 	op, found := catalogOperationByID(id)
-	if !found || op.trigger() != trigger {
-		caller.recordUse(ctx, recordedOperation(id), true, false)
-	}
+
+	defer func() { auth.recordCall(ctx, recordedOperation(id), status) }()
 
 	switch {
 	case !found:
@@ -283,20 +192,10 @@ func (s *service) callOperation(ctx context.Context, caller agentCaller, id stri
 		return http.StatusBadRequest, "", fmt.Errorf("%s has side effects; use the trigger tool", id)
 	}
 
-	if reason := caller.refusal(op, args); reason != "" {
-		caller.recordUse(ctx, id, false, true)
-
-		return http.StatusForbidden, "", errors.New(reason)
-	}
-
 	code, data, err := s.runCatalogOperation(ctx, op, args)
 	if err != nil {
-		caller.recordUse(ctx, id, true, false)
-
 		return http.StatusBadGateway, "", err
 	}
-
-	caller.recordUse(ctx, id, code >= 400 && code != http.StatusForbidden, code == http.StatusForbidden)
 
 	body := string(data)
 	if len(body) > agentResultLimit {
@@ -345,7 +244,7 @@ type agentSearchOperation struct {
 
 const knowledgeUnavailable = "Search over examples, runbooks, EIPs and consensus specs is unavailable; list docs with resources.list and read them with resources.read."
 
-func (s *service) agentSearch(caller agentCaller, req agentSearchRequest) (agentSearchResult, error) {
+func (s *service) agentSearch(caller *authority, req agentSearchRequest) (agentSearchResult, error) {
 	searchType := ""
 
 	if req.Type != "" {
@@ -406,11 +305,11 @@ func operationDocs() []resource.OperationDoc {
 	return docs
 }
 
-func namedOperations(caller agentCaller, query string) []agentSearchOperation {
+func namedOperations(caller *authority, query string) []agentSearchOperation {
 	var named []agentSearchOperation
 
 	for _, id := range strings.FieldsFunc(query, func(r rune) bool { return r == ',' || unicode.IsSpace(r) }) {
-		if op, ok := catalogOperationByID(id); ok && caller.offered(op) {
+		if op, ok := catalogOperationByID(id); ok && caller.offers(op.def) {
 			named = append(named, agentSearchOperation{catalogOperation: caller.narrowed(op), Tool: op.tool()})
 		}
 	}
@@ -426,7 +325,7 @@ func (op catalogOperation) tool() string {
 	return "query"
 }
 
-func (s *service) searchOperations(caller agentCaller, query string) []agentSearchOperation {
+func (s *service) searchOperations(caller *authority, query string) []agentSearchOperation {
 	words := strings.Fields(strings.ToLower(query))
 
 	var similarity map[string]float64
@@ -445,7 +344,7 @@ func (s *service) searchOperations(caller agentCaller, query string) []agentSear
 	var matches []scored
 
 	for _, op := range operationCatalog {
-		if !caller.offered(op) {
+		if !caller.offers(op.def) {
 			continue
 		}
 
@@ -530,14 +429,14 @@ const searchDescription = `Find operations for a task, plus example queries, run
 Set query to one or more operation ids, separated by spaces, to get their full arguments; run them with the tool each names (query or trigger). Leave query empty to list every operation you can use. Long documents come back as refs; read one with the resources.read operation.
 Set type to search one kind of knowledge and to use its filters: category and dataset for examples, tag for runbooks, status for eips, fork for consensus-specs.`
 
-func (s *service) newAgentMCPServer(callerFrom agentCallerFunc, opts ...mcpserver.ServerOption) *mcpserver.MCPServer {
+func (s *service) newAgentMCPServer(opts ...mcpserver.ServerOption) *mcpserver.MCPServer {
 	srv := mcpserver.NewMCPServer("panda", version.Version, append([]mcpserver.ServerOption{
 		mcpserver.WithToolCapabilities(false),
 		mcpserver.WithResourceCapabilities(false, false),
 		mcpserver.WithExtensions(map[string]any{skillsExtension: map[string]any{}}),
 		mcpserver.WithInstructions(agentInstructions),
 		mcpserver.WithToolFilter(func(ctx context.Context, tools []mcp.Tool) []mcp.Tool {
-			if caller, ok := callerFrom(ctx); ok && caller.canTrigger() {
+			if caller, ok := authorityFrom(ctx); ok && caller.canTrigger() {
 				return tools
 			}
 
@@ -565,7 +464,7 @@ func (s *service) newAgentMCPServer(callerFrom agentCallerFunc, opts ...mcpserve
 		mcp.WithInteger("limit", mcp.Min(1), mcp.Max(searchsvc.MaxExampleSearchLimit), mcp.Description("Optional. Knowledge results per kind; defaults to 3")),
 		mcp.WithReadOnlyHintAnnotation(true), mcp.WithDestructiveHintAnnotation(false), mcp.WithOpenWorldHintAnnotation(false),
 	), s.wrapToolHandler("search", func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		caller, ok := callerFrom(ctx)
+		caller, ok := authorityFrom(ctx)
 		if !ok {
 			return mcp.NewToolResultError("not authenticated"), nil
 		}
@@ -599,7 +498,7 @@ func (s *service) newAgentMCPServer(callerFrom agentCallerFunc, opts ...mcpserve
 			mcp.WithObject("args", mcp.Description("The operation's arguments; search its id to list them")),
 			mcp.WithReadOnlyHintAnnotation(!trigger), mcp.WithDestructiveHintAnnotation(trigger), mcp.WithOpenWorldHintAnnotation(false),
 		), s.wrapToolHandler(name, func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-			caller, ok := callerFrom(ctx)
+			caller, ok := authorityFrom(ctx)
 			if !ok {
 				return mcp.NewToolResultError("not authenticated"), nil
 			}

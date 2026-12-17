@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -153,10 +154,40 @@ func (s *service) serveOperation(operationID string, w http.ResponseWriter, r *h
 		return true
 	}
 
-	media, err := registry.Execute(r.Context(), operationID, body)
+	media, err := s.execute(r.Context(), operationID, body)
 	writeOperationResult(w, media, err)
 
 	return true
+}
+
+func (s *service) execute(ctx context.Context, id string, body operations.Body) (operations.Media, error) {
+	auth, ok := authorityFrom(ctx)
+	if !ok {
+		return operations.Media{}, operations.NewError(http.StatusUnauthorized, errNoAuthority.Error())
+	}
+
+	registry, err := s.operationRegistry()
+	if err != nil {
+		return operations.Media{}, err
+	}
+
+	def, ok := registry.Definition(id)
+	if !ok {
+		return operations.Media{}, operations.NewError(http.StatusNotFound, fmt.Sprintf("unknown operation %q", id))
+	}
+
+	var request operations.Request
+	if auth.kind != principalOperator {
+		if err := decodeJSONNumbers(bytes.NewReader(body), &request); err != nil {
+			return operations.Media{}, operations.NewError(http.StatusBadRequest, "invalid request body: "+err.Error())
+		}
+	}
+
+	if status, reason := auth.refusal(def, request.Args); status != 0 {
+		return operations.Media{}, operations.NewError(status, reason)
+	}
+
+	return registry.Execute(ctx, id, body)
 }
 
 func writeOperationResult(w http.ResponseWriter, media operations.Media, err error) {

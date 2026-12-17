@@ -112,7 +112,7 @@ func TestBlockArchiveLive_DownloadSSZ_404(t *testing.T) {
 
 	rec := newRecorder()
 	r := newOpRequest(t, args)
-	if !svc.serveOperation("block_archive.download_ssz", rec, r) {
+	if !serveAsOperator(svc, "block_archive.download_ssz", rec, r) {
 		t.Fatal("handler did not handle operation")
 	}
 
@@ -159,7 +159,7 @@ func callOp(t *testing.T, svc *service, operationID string, args map[string]any)
 
 	rec := newRecorder()
 	r := newOpRequest(t, args)
-	if !svc.serveOperation(operationID, rec, r) {
+	if !serveAsOperator(svc, operationID, rec, r) {
 		t.Fatalf("handler did not handle %q", operationID)
 	}
 
