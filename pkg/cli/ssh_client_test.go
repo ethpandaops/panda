@@ -35,6 +35,7 @@ type fakeSSHNetwork struct {
 	ca      ssh.PublicKey
 	jumpKey ssh.Signer
 	hostKey ssh.Signer
+	hostCA  ssh.Signer
 	jump    string
 
 	mu    sync.Mutex
@@ -45,7 +46,7 @@ type fakeSSHNetwork struct {
 func newFakeSSHNetwork(t *testing.T, ca ssh.PublicKey, hostnames ...string) *fakeSSHNetwork {
 	t.Helper()
 
-	n := &fakeSSHNetwork{ca: ca, jumpKey: newSSHSigner(t), hostKey: newSSHSigner(t), hosts: make(map[string]string)}
+	n := &fakeSSHNetwork{ca: ca, jumpKey: newSSHSigner(t), hostKey: newSSHSigner(t), hostCA: newSSHSigner(t), hosts: make(map[string]string)}
 
 	ecdsaKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	require.NoError(t, err)
@@ -54,7 +55,7 @@ func newFakeSSHNetwork(t *testing.T, ca ssh.PublicKey, hostnames ...string) *fak
 	require.NoError(t, err)
 
 	hostCert := &ssh.Certificate{Key: n.hostKey.PublicKey(), CertType: ssh.HostCert, ValidPrincipals: hostnames, ValidBefore: ssh.CertTimeInfinity}
-	require.NoError(t, hostCert.SignCert(rand.Reader, newSSHSigner(t)))
+	require.NoError(t, hostCert.SignCert(rand.Reader, n.hostCA))
 
 	certSigner, err := ssh.NewCertSigner(hostCert, n.hostKey)
 	require.NoError(t, err)
@@ -398,6 +399,50 @@ func TestSSHRefusesAChangedHostKey(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "ssh-keygen -R 'web-1.lab'")
 	assert.Empty(t, network.commands())
+}
+
+func TestSSHChecksHostsAgainstTheSystemKnownHosts(t *testing.T) {
+	isolateKubeState(t)
+	t.Setenv(subjectTokenCommandEnv, "echo agent-jwt")
+
+	agents := newFakeKubeIssuer(t, 300)
+	ca := newFakeSSHCA(t)
+	network := newFakeSSHNetwork(t, ca.key, "web-1.lab")
+	serveAgentSSHEntry(t, network.entry(agents.URL, ca.URL))
+
+	system := filepath.Join(t.TempDir(), "ssh_known_hosts")
+	globalKnownHostsFiles = []string{filepath.Join(t.TempDir(), "missing"), system}
+
+	authorized := func(key ssh.PublicKey) string { return string(ssh.MarshalAuthorizedKey(key)) }
+
+	for _, tc := range []struct {
+		name, system, refusal string
+	}{
+		{name: "a managed key that differs", system: "web-1.lab " + authorized(newSSHSigner(t).PublicKey()), refusal: "doesn't match the one in " + system},
+		{name: "a host CA that didn't sign the host's certificate", system: "@cert-authority *.lab " + authorized(newSSHSigner(t).PublicKey()), refusal: "no authorities for hostname"},
+		{name: "the managed key", system: "# managed\nweb-1.lab " + authorized(network.hostKey.PublicKey())},
+		{name: "the host CA", system: "@cert-authority *.lab " + authorized(network.hostCA.PublicKey())},
+	} {
+		require.NoError(t, os.WriteFile(system, []byte(tc.system), 0o600), tc.name)
+		require.NoError(t, os.RemoveAll(sshKnownHostsPath()), tc.name)
+
+		_, stderr, err := runSSHCommand(t, "web-1.lab", "uptime")
+		if tc.refusal != "" {
+			require.Error(t, err, tc.name)
+			assert.Contains(t, err.Error(), tc.refusal, tc.name)
+
+			continue
+		}
+
+		require.NoError(t, err, "%s: %s", tc.name, stderr)
+		assert.NotContains(t, stderr, "Added web-1.lab's host key", "%s: a host the system file vouches for isn't trusted on first use", tc.name)
+
+		known, err := os.ReadFile(sshKnownHostsPath())
+		require.NoError(t, err)
+		assert.Empty(t, string(known), tc.name)
+	}
+
+	assert.Equal(t, []string{"root: uptime", "root: uptime"}, network.commands(), "only the hosts the system file vouches for run the command")
 }
 
 func serveAgentSSHEntry(t *testing.T, entry access.Entry) {

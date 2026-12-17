@@ -193,6 +193,11 @@ func isolateKubeState(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", dir+"/cache")
 	t.Setenv("XDG_CONFIG_HOME", dir+"/.config")
 	t.Setenv("KUBERNETES_EXEC_INFO", "")
+
+	systemKnownHosts := globalKnownHostsFiles
+	globalKnownHostsFiles = nil
+
+	t.Cleanup(func() { globalKnownHostsFiles = systemKnownHosts })
 }
 
 func TestKubeTokenExchangesSubjectCommandTokenAndCachesIt(t *testing.T) {
