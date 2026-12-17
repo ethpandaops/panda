@@ -75,6 +75,15 @@ var DefaultDevnetIdentityScopes = []string{"openid", "email", "profile", "groups
 // oauthErrorCode bounds the IdP's error code before it is echoed in a header.
 var oauthErrorCode = regexp.MustCompile(`^[a-z_]{1,64}$`)
 
+// bearerToken is RFC 6750's b64token, the syntax of a bearer credential.
+var bearerToken = regexp.MustCompile(`^[A-Za-z0-9\-._~+/]+=*$`)
+
+// IsBearerToken reports whether token can be sent as Authorization: Bearer
+// <token> as is.
+func IsBearerToken(token string) bool {
+	return bearerToken.MatchString(token)
+}
+
 // DevnetConfig holds devnet service API access configuration.
 type DevnetConfig struct {
 	Services     []string
@@ -367,12 +376,19 @@ func (h *DevnetHandler) serveToken(w http.ResponseWriter, r *http.Request, label
 	case cred.refused != "":
 		http.Error(w, cred.refused, http.StatusForbidden)
 	default:
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(DevnetToken{
+		body, err := json.Marshal(DevnetToken{
 			Token:     cred.token,
 			User:      cred.user,
 			ExpiresAt: cred.expires.Add(devnetTokenSkew).UTC(),
 		})
+		if err != nil {
+			http.Error(w, fmt.Sprintf("minting devnet token: %v", err), http.StatusBadGateway)
+
+			return
+		}
+
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write(body)
 	}
 }
 
@@ -526,7 +542,8 @@ func (h *DevnetHandler) mint(ctx context.Context, exchanged, label string) (devn
 		Expr  int64  `json:"expr"`
 	}
 
-	if err := json.Unmarshal(body, &payload); err != nil || payload.Token == "" || payload.Expr == 0 {
+	if err := json.Unmarshal(body, &payload); err != nil || !IsBearerToken(payload.Token) ||
+		!time.Unix(payload.Expr, 0).After(time.Now().Add(devnetTokenSkew)) {
 		return devnetCred{}, fmt.Errorf("invalid token response from %s", tokenURL)
 	}
 

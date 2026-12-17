@@ -310,7 +310,11 @@ func (a *Authorizer) FilterDatasources(ctx context.Context, resp DatasourcesResp
 			return DatasourcesResponse{}
 		}
 
-		return resp // no auth → return everything
+		resp.DevnetInfo = slices.DeleteFunc(slices.Clone(resp.DevnetInfo), func(info ptypes.DatasourceInfo) bool {
+			return info.Name == handlers.DevnetTokenRoute
+		})
+
+		return resp // no auth → return everything else
 	}
 
 	nodeReader, _ := a.requestCaller(withNodeRead(ctx))
@@ -393,7 +397,11 @@ func (a *Authorizer) routeName(ctx context.Context, dsType, dsName string) (stri
 
 		return "", ok
 	case "devnet":
-		// Per-service feature rules, keyed on the service in the path.
+		// Per-route feature rules, keyed on the first path segment.
+		if dsName == handlers.DevnetTokenRoute && !hasUser {
+			return "", false
+		}
+
 		_, ok := a.matchingVariant(caller, ruleKey(dsType, dsName), decision)
 
 		return "", ok

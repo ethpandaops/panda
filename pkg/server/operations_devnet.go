@@ -392,15 +392,18 @@ func (s *service) handleDevnetToken(w http.ResponseWriter, r *http.Request) {
 
 	data, status, _, err := s.proxyDatasourceRequest(r.Context(), "devnet", handlers.DevnetTokenRoute,
 		http.MethodPost, "/devnet/"+handlers.DevnetTokenRoute+"/"+label, nil, nil)
-	if err != nil {
-		writeAPIError(w, status, err.Error())
-		return
-	}
-
-	if status != http.StatusOK {
+	if err != nil || status != http.StatusOK {
 		message := strings.TrimSpace(string(data))
+		if err != nil {
+			message = err.Error()
+		}
+
 		if status == http.StatusForbidden && strings.HasPrefix(message, "forbidden: insufficient org membership") {
 			message = `no authorization policy on the proxy grants you Feature::"devnet-token"`
+		}
+
+		if status < http.StatusBadRequest {
+			status = http.StatusBadGateway
 		}
 
 		writeAPIError(w, status, message)
@@ -409,7 +412,7 @@ func (s *service) handleDevnetToken(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var minted handlers.DevnetToken
-	if err := json.Unmarshal(data, &minted); err != nil || minted.Token == "" {
+	if err := json.Unmarshal(data, &minted); err != nil || !handlers.IsBearerToken(minted.Token) {
 		writeAPIError(w, http.StatusBadGateway, "the proxy answered devnet.token without a token")
 		return
 	}

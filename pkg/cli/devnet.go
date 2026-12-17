@@ -226,7 +226,7 @@ func runDevnetToken(cmd *cobra.Command, args []string) error {
 	}
 
 	var minted devnetToken
-	if err := json.Unmarshal(data, &minted); err != nil || minted.Token == "" {
+	if err := json.Unmarshal(data, &minted); err != nil || !handlers.IsBearerToken(minted.Token) {
 		return fmt.Errorf("the server answered without a devnet token")
 	}
 
@@ -234,9 +234,9 @@ func runDevnetToken(cmd *cobra.Command, args []string) error {
 		return printJSON(minted)
 	}
 
-	fmt.Println(minted.Token)
+	_, err = fmt.Println(minted.Token)
 
-	return nil
+	return err
 }
 
 func runDevnetRequest(cmd *cobra.Command, args []string) error {

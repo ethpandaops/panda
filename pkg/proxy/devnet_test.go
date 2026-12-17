@@ -451,3 +451,30 @@ func TestDevnetTokenAuditEntryCarriesNoToken(t *testing.T) {
 	h.ServeHTTP(httptest.NewRecorder(), requestWithProxyUser(http.MethodGet, "/devnet/upgradoor/dev-1/api/v1/rollouts", []string{"example:Core"}))
 	assert.Equal(t, `{"rollouts":[]}`, lastAuditEntry(t, hook).Data["response_body"], "relayed responses are still logged")
 }
+
+// TestDevnetTokenNeedsAVerifiedCaller pins that a proxy without
+// authentication, which restricts nothing else, still mints no token: the
+// bearer it would exchange was never verified.
+func TestDevnetTokenNeedsAVerifiedCaller(t *testing.T) {
+	cfg := devnetTokenTestConfig("")
+	cfg.Auth = AuthConfig{Mode: AuthModeNone}
+	mw := newTestAuthorizer(t, logrus.New(), cfg).Middleware()(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusTeapot)
+	}))
+
+	for path, want := range map[string]int{
+		"/devnet/token/dev-1":                     http.StatusForbidden,
+		"/devnet/upgradoor/dev-1/api/v1/rollouts": http.StatusTeapot,
+	} {
+		req := httptest.NewRequest(http.MethodPost, path, nil)
+		req.Header.Set("Authorization", "Bearer unverified")
+
+		rec := httptest.NewRecorder()
+		mw.ServeHTTP(rec, req)
+		assert.Equal(t, want, rec.Code, path)
+	}
+
+	filtered := newTestAuthorizer(t, logrus.New(), cfg).FilterDatasources(httptest.NewRequest(http.MethodGet, "/datasources", nil).Context(),
+		DatasourcesResponse{DevnetInfo: []types.DatasourceInfo{{Type: "devnet", Name: "upgradoor"}, {Type: "devnet", Name: handlers.DevnetTokenRoute}}})
+	assert.Equal(t, []types.DatasourceInfo{{Type: "devnet", Name: "upgradoor"}}, filtered.DevnetInfo, "nor is it advertised")
+}

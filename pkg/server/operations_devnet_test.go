@@ -431,6 +431,9 @@ func TestDevnetTokenPassesOnTheProxysRefusal(t *testing.T) {
 		{"authenticatoor down", "minting devnet token: authenticatoor returned HTTP 500\n", http.StatusBadGateway,
 			http.StatusBadGateway, "returned HTTP 500"},
 		{"answer without a token", `{"user":"alice@example.com"}`, http.StatusOK, http.StatusBadGateway, "without a token"},
+		{"token with a line break", `{"token":"eyJ.a\nb","user":"alice@example.com"}`, http.StatusOK, http.StatusBadGateway, "without a token"},
+		{"accepted", `{}`, http.StatusAccepted, http.StatusBadGateway, "{}"},
+		{"no content", ``, http.StatusNoContent, http.StatusBadGateway, `"error"`},
 	}
 
 	for _, tt := range tests {

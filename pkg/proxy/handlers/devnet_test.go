@@ -37,7 +37,8 @@ type devnetUpstream struct {
 	exchangeError int // non-zero: the IdP answers this status
 
 	mints      []*http.Request
-	mintStatus map[string]int // auth host -> status override
+	mintStatus map[string]int    // auth host -> status override
+	mintBody   map[string]string // auth host -> 200 body override
 
 	seen     []*http.Request
 	upstream int
@@ -78,6 +79,10 @@ func (u *devnetUpstream) RoundTrip(req *http.Request) (*http.Response, error) {
 
 		if status := u.mintStatus[req.URL.Host]; status != 0 {
 			return respond(status, ``), nil
+		}
+
+		if body, ok := u.mintBody[req.URL.Host]; ok {
+			return respond(http.StatusOK, body), nil
 		}
 
 		if !strings.HasPrefix(req.Header.Get("Authorization"), "Bearer devnet-at-") {
@@ -596,6 +601,12 @@ func TestDevnetTokenAnswersRefusalsAndFailuresWithoutAToken(t *testing.T) {
 	devnet := func(status int) *devnetUpstream {
 		return &devnetUpstream{mintStatus: map[string]int{"auth.dev-1.ethpandaops.io": status}}
 	}
+	answers := func(token string, expr int64) *devnetUpstream {
+		body, _ := json.Marshal(map[string]any{"token": token, "user": "alice@example.com", "expr": expr})
+
+		return &devnetUpstream{mintBody: map[string]string{"auth.dev-1.ethpandaops.io": string(body)}}
+	}
+	later := time.Now().Add(30 * time.Minute)
 
 	tests := []struct {
 		name     string
@@ -612,6 +623,12 @@ func TestDevnetTokenAnswersRefusalsAndFailuresWithoutAToken(t *testing.T) {
 		{"authenticatoor error", devnet(http.StatusInternalServerError), coreCaller, http.StatusBadGateway, "returned HTTP 500"},
 		{"authenticatoor rate limited", devnet(http.StatusTooManyRequests), coreCaller, http.StatusBadGateway, "rate limited"},
 		{"idp error", &devnetUpstream{exchangeError: http.StatusBadGateway}, coreCaller, http.StatusBadGateway, "token exchange"},
+		{"no token", answers("", later.Unix()), coreCaller, http.StatusBadGateway, "invalid token response"},
+		{"token with a line break", answers("jwt-x\r\nX-Injected: 1", later.Unix()), coreCaller, http.StatusBadGateway, "invalid token response"},
+		{"token with a space", answers("jwt-x y", later.Unix()), coreCaller, http.StatusBadGateway, "invalid token response"},
+		{"expired token", answers("jwt-x", time.Now().Add(-time.Minute).Unix()), coreCaller, http.StatusBadGateway, "invalid token response"},
+		{"token about to expire", answers("jwt-x", time.Now().Add(30*time.Second).Unix()), coreCaller, http.StatusBadGateway, "invalid token response"},
+		{"expiry in milliseconds", answers("jwt-x", later.UnixMilli()), coreCaller, http.StatusBadGateway, "minting devnet token"},
 	}
 
 	for _, tt := range tests {

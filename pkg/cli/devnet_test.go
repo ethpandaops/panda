@@ -73,6 +73,7 @@ func TestDevnetTokenFailsWithoutPrintingAToken(t *testing.T) {
 		"refused":        {http.StatusForbidden, `{"error":"no proxy mints devnet tokens for you"}`, "no proxy mints devnet tokens for you"},
 		"no such devnet": {http.StatusNotFound, `{"error":"no active devnet \"../evil\""}`, "no active devnet"},
 		"empty answer":   {http.StatusOK, `{"kind":"object","data":{"network":"devnet-a"}}`, "without a devnet token"},
+		"blank token":    {http.StatusOK, `{"kind":"object","data":{"network":"devnet-a","token":"\n"}}`, "without a devnet token"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
