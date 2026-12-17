@@ -1,0 +1,22 @@
+{
+  "source": "upgradoor 359bae0 userapi handlers over its in-memory store and scheduler (test harness), 2026-12-17",
+  "args": {
+    "network": "hegota-devnet-0",
+    "rollout": "r-nethermind",
+    "reason": "bad release"
+  },
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/actions/abort",
+    "body": {
+      "reason": "bad release",
+      "rollout": "r-nethermind"
+    }
+  },
+  "status": 200,
+  "content_type": "application/json; charset=utf-8",
+  "body": {
+    "message": "rollout aborted: its target is not rolled again until it changes or someone rolls it by hand",
+    "rollout": "r-nethermind"
+  }
+}

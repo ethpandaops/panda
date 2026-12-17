@@ -1,0 +1,22 @@
+{
+  "source": "upgradoor 359bae0 userapi handlers over its in-memory store and scheduler (test harness), 2026-12-17",
+  "args": {
+    "network": "hegota-devnet-0",
+    "rollout": "r-lighthouse",
+    "reason": "watching the canary"
+  },
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/actions/pause",
+    "body": {
+      "reason": "watching the canary",
+      "rollout": "r-lighthouse"
+    }
+  },
+  "status": 200,
+  "content_type": "application/json; charset=utf-8",
+  "body": {
+    "message": "rollout paused",
+    "rollout": "r-lighthouse"
+  }
+}

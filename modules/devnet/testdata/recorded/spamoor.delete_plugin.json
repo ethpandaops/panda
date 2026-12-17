@@ -1,0 +1,14 @@
+{
+  "source": "spamoor e6bc9fb run locally against geth --dev 1.17.11, 2026-12-17",
+  "args": {
+    "network": "local",
+    "name": "example-plugin"
+  },
+  "request": {
+    "method": "DELETE",
+    "path": "/api/plugins/example-plugin"
+  },
+  "status": 200,
+  "content_type": "",
+  "text": ""
+}

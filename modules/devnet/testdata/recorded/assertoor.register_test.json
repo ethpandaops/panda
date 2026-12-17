@@ -1,0 +1,92 @@
+{
+  "source": "assertoor 9c7cca5 run locally against geth --dev 1.17.11 (no beacon node), 2026-12-17",
+  "args": {
+    "network": "local",
+    "id": "panda-sleep",
+    "name": "panda fixture sleep test",
+    "timeout": "10m",
+    "config": {
+      "sleepTime": "3s"
+    },
+    "config_vars": {
+      "label": "fixtureLabel"
+    },
+    "tasks": [
+      {
+        "name": "sleep",
+        "title": "Sleep a few seconds",
+        "configVars": {
+          "duration": "sleepTime"
+        }
+      }
+    ],
+    "cleanup_tasks": [
+      {
+        "name": "sleep",
+        "title": "Cleanup sleep",
+        "config": {
+          "duration": "1s"
+        }
+      }
+    ],
+    "schedule": {
+      "startup": false,
+      "cron": [
+        "0 3 * * *"
+      ],
+      "skipQueue": false
+    }
+  },
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/tests/register",
+    "body": {
+      "cleanupTasks": [
+        {
+          "config": {
+            "duration": "1s"
+          },
+          "name": "sleep",
+          "title": "Cleanup sleep"
+        }
+      ],
+      "config": {
+        "sleepTime": "3s"
+      },
+      "configVars": {
+        "label": "fixtureLabel"
+      },
+      "id": "panda-sleep",
+      "name": "panda fixture sleep test",
+      "schedule": {
+        "cron": [
+          "0 3 * * *"
+        ],
+        "skipQueue": false,
+        "startup": false
+      },
+      "tasks": [
+        {
+          "configVars": {
+            "duration": "sleepTime"
+          },
+          "name": "sleep",
+          "title": "Sleep a few seconds"
+        }
+      ],
+      "timeout": "10m"
+    }
+  },
+  "status": 200,
+  "content_type": "application/json",
+  "body": {
+    "status": "OK",
+    "data": {
+      "test_id": "panda-sleep",
+      "name": "panda fixture sleep test",
+      "config": {
+        "sleepTime": "3s"
+      }
+    }
+  }
+}

@@ -67,11 +67,12 @@ services:
         columns: [id, title, state, policy]
     exclude:                         # leave an operation out, and say why
       <operationId>: why panda leaves it out
-    typed:                           # generate Go argument and result types
+    typed:                           # every operation: its effect, grant and Go types
       getSpammerList:
         effect: read                 # read or trigger; a POST, PUT or DELETE is a trigger
         grant: spamoor               # the feature a connection's grant must hold; must be the service
         name: SpamoorListSpammers    # optional Go name, when the default collides with another
+        media: why                   # optional: pass the answer through, when the service answers what its spec cannot describe
 ```
 
 Keys under `commands`, `tables`, `exclude` and `typed` are operationIds, or
@@ -79,10 +80,9 @@ Keys under `commands`, `tables`, `exclude` and `typed` are operationIds, or
 
 ## Typed operations
 
-An operation listed under `typed` becomes an `operations.Operation[A, R]` in
-`<service>_gen.go`. `A` holds the network and the spec's parameters, with the
-same names, types, descriptions and enums an untyped operation takes, so the
-CLI sends an integer path parameter as a JSON number. `R` comes from the JSON
+Every operation is listed under `typed` and becomes an `operations.Operation[A, R]` in
+`<service>_gen.go`. `A` holds the network and the spec's parameters, with
+their names, types, descriptions and enums, so the CLI sends an integer path parameter as a JSON number. `R` comes from the JSON
 schema of the success response, with a Go type per named schema, such as
 `SpamoorSpammerListEntry`. A property the schema requires is a value with
 `required:"true"`; any other is a pointer, slice or map left out when absent,
@@ -93,24 +93,31 @@ is not JSON, is `null`, lacks a required field or shares no field with `R`
 fails with 502 instead of passing through. For a trigger, that error says the
 service accepted the request, so nobody repeats an action that already ran.
 `R` holds only the fields the pinned spec describes: a field a service sends
-that its spec lacks, such as one a newer version added, is dropped, where the
-untyped relay showed it. Update the spec to show it.
+that its spec lacks, such as one a newer version added, is dropped. Update the
+spec to show it. `modules/devnet/testdata/recorded` holds a recorded answer
+for every operation, and a test fails when one loses a field or no longer
+decodes.
 
 An operation whose spec declares no JSON success response, such as one that
-answers text or nothing, becomes an `Operation[A, operations.Media]`: its
-arguments are typed and it passes the service's answer through unchanged.
+answers text or nothing, or declares several content types, such as JSON and
+markdown, becomes an `Operation[A, operations.Media]`: its arguments are typed
+and it passes the service's answer through unchanged. So does one whose
+`typed` entry sets `media` to the reason its service answers something its
+spec cannot describe, such as JSON labelled `text/plain` or fields the spec
+lacks; the generator refuses `media` on an operation that has no JSON result.
 
 Its effect comes from `services.yaml`, not from the HTTP method, but a POST,
 PUT or DELETE cannot be declared a read. Its grant must be the service's own
 feature. When a Go name collides, such as an operation with a schema type or two
-types in one response, the generator fails and asks for a `name`. An operation not listed
-under `typed` keeps its untyped binding, which returns what the service
-answered.
+types in one response, the generator fails and asks for a `name`. Every
+operation must be listed under `typed`: the generator fails on one that is not,
+so a call a spec update adds gets an effect and grant before it runs.
 
 ## Updating a spec
 
 1. Set `upstream.ref` in `services.yaml` to the new commit.
-2. Run `make sync-specs` and review the spec and generated diffs.
+2. Run `make sync-specs`, add a `typed` entry for any operation it reports as
+   not typed, and review the spec and generated diffs.
 3. Commit both.
 
 To add a service, the relay must carry it first: add it to

@@ -1,0 +1,49 @@
+{
+  "source": "assertoor 9c7cca5 run locally against geth --dev 1.17.11 (no beacon node), 2026-12-17",
+  "args": {
+    "network": "local",
+    "since": "0"
+  },
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/logs/0"
+  },
+  "status": 200,
+  "content_type": "application/json",
+  "body": {
+    "status": "OK",
+    "data": {
+      "log": [
+        {
+          "tidx": 1,
+          "time": "2026-12-17T20:58:52.474Z",
+          "level": 4,
+          "msg": "starting assertoor",
+          "datalen": 2,
+          "data": {
+            "build_version": "snapshot (git-9c7cca5)",
+            "metrics_port": "9391"
+          }
+        },
+        {
+          "tidx": 2,
+          "time": "2026-12-17T20:58:52.514Z",
+          "level": 4,
+          "msg": "initializing sqlite connection to /tmp/assertoordata/assertoor.sqlite with 10/50 conn limit",
+          "datalen": 0,
+          "data": {}
+        },
+        {
+          "tidx": 3,
+          "time": "2026-12-17T20:58:52.548Z",
+          "level": 4,
+          "msg": "initialized client pool with 1 clients (chain id: 1337)",
+          "datalen": 1,
+          "data": {
+            "module": "clientpool"
+          }
+        }
+      ]
+    }
+  }
+}

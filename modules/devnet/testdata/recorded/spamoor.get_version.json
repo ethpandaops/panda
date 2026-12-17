@@ -1,0 +1,8 @@
+{
+  "source": "spamoor e6bc9fb on hegota-devnet-0, 2026-12-17",
+  "args": {"network": "hegota-devnet-0"},
+  "request": {"method": "GET", "path": "/api/version"},
+  "status": 200,
+  "content_type": "application/json",
+  "body": {"version":"e6bc9fb","release":"snapshot"}
+}

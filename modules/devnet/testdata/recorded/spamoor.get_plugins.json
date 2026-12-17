@@ -1,0 +1,30 @@
+{
+  "source": "spamoor e6bc9fb run locally against geth --dev 1.17.11, 2026-12-17",
+  "args": {
+    "network": "local"
+  },
+  "request": {
+    "method": "GET",
+    "path": "/api/plugins"
+  },
+  "status": 200,
+  "content_type": "application/json",
+  "body": [
+    {
+      "name": "example-plugin",
+      "source_type": "local",
+      "source_path": "/tmp/spamoor/plugins/_example-plugin",
+      "metadata_name": "_example-plugin",
+      "metadata_git_version": "e6bc9fb",
+      "scenarios": [
+        "_example1-plugin"
+      ],
+      "enabled": true,
+      "running_count": 0,
+      "is_loaded": true,
+      "deprecated": false,
+      "created_at": 1797540911,
+      "updated_at": 1797540911
+    }
+  ]
+}

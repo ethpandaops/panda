@@ -1,0 +1,35 @@
+{
+  "source": "spamoor e6bc9fb run locally against geth --dev 1.17.11, 2026-12-17",
+  "args": {
+    "network": "local",
+    "id": 100
+  },
+  "request": {
+    "method": "GET",
+    "path": "/api/spammer/100/logs"
+  },
+  "status": 200,
+  "content_type": "application/json",
+  "body": [
+    {
+      "time": "2026-12-17T20:53:03.949465207Z",
+      "level": "info",
+      "message": "funding child wallets... (0/1)",
+      "fields": {}
+    },
+    {
+      "time": "2026-12-17T20:53:07.202990302Z",
+      "level": "info",
+      "message": "initialized 3 child wallets",
+      "fields": {}
+    },
+    {
+      "time": "2026-12-17T20:53:07.203153404Z",
+      "level": "info",
+      "message": "starting scenario: eoatx",
+      "fields": {
+        "scenario": "eoatx"
+      }
+    }
+  ]
+}

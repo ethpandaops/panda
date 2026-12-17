@@ -1,0 +1,28 @@
+{
+  "source": "assertoor 9c7cca5 run locally against geth --dev 1.17.11 (no beacon node), 2026-12-17",
+  "args": {
+    "network": "local",
+    "file": "stable/block-proposal-check.yaml"
+  },
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/playbook_library/check",
+    "query": {
+      "file": [
+        "stable/block-proposal-check.yaml"
+      ]
+    }
+  },
+  "status": 200,
+  "content_type": "application/json",
+  "body": {
+    "status": "OK",
+    "data": {
+      "state": "absent",
+      "remote_id": "block-proposal-check",
+      "remote_name": "Every client pair proposed a block",
+      "remote_url": "https://raw.githubusercontent.com/ethpandaops/assertoor/master/playbooks/stable/block-proposal-check.yaml",
+      "remote_yaml": "id: block-proposal-check\nname: \"Every client pair proposed a block\"\ndescription: |\n  Verifies that every configured `validatorPairNames` entry has proposed at\n  least one block. Uses a task matrix to run one wait-for-proposal check per\n  client pair concurrently.\n\n  Useful as a network-wide liveness check after starting a multi-client\n  devnet to confirm all proposer duties are firing.\nversion: 1.0.0\ntags: [health-check, consensus]\ntimeout: 20m\ndisable: false\nconfig:\n  validatorPairNames: []\ntasks:\n- name: check_clients_are_healthy\n  title: \"Check if at least one client is ready\"\n  timeout: 5m\n  config:\n    minClientCount: 1\n\n- name: run_task_matrix\n  title: \"Check block proposals from all client pairs\"\n  configVars:\n    matrixValues: \"validatorPairNames\"\n  config:\n    runConcurrent: true\n    matrixVar: \"validatorPairName\"\n    task:\n      name: check_consensus_block_proposals\n      title: \"Wait for block proposal from ${validatorPairName}\"\n      configVars:\n        validatorNamePattern: \"validatorPairName\"\n"
+    }
+  }
+}

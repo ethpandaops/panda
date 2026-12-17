@@ -1,0 +1,68 @@
+{
+  "source": "spamoor e6bc9fb on hegota-devnet-0, 2026-12-17",
+  "args": {
+    "network": "hegota-devnet-0"
+  },
+  "request": {
+    "method": "GET",
+    "path": "/api/pending-transactions"
+  },
+  "status": 200,
+  "content_type": "application/json",
+  "body": [
+    {
+      "hash": "0x6cf8f1fd70a6e0fc292b1e763685bf793593f57fe881ccea6be82195306a2527",
+      "wallet_address": "0x4e7FD22611FaE8D2098d4b39C89952f9Caa3eDb0",
+      "wallet_name": "22 (Frame Transactions)",
+      "scenario_name": "frametx",
+      "spammer_id": 102,
+      "nonce": 11872,
+      "value": "11360841492",
+      "value_formatted": "11.36 gwei",
+      "fee": "1581220000000000",
+      "fee_formatted": "0.001581 ETH",
+      "base_fee": "20000000000",
+      "base_fee_formatted": "20.00 gwei",
+      "submitted_at": "2026-12-17T20:52:05Z",
+      "rebroadcast_count": 0,
+      "last_rebroadcast": "0001-01-01T00:00:00Z",
+      "rlp_encoded": ""
+    },
+    {
+      "hash": "0xf864b624bbcad616d9f100184aaa03406b116db83624a263f29a4c1fea2cf19d",
+      "wallet_address": "0x2Fc980e2fF5a9C4B4A5A3223434210694a80B7D0",
+      "wallet_name": "21 (Frame Transactions)",
+      "scenario_name": "frametx",
+      "spammer_id": 102,
+      "nonce": 11872,
+      "value": "0",
+      "value_formatted": "0 wei",
+      "fee": "1461220000000000",
+      "fee_formatted": "0.001461 ETH",
+      "base_fee": "20000000000",
+      "base_fee_formatted": "20.00 gwei",
+      "submitted_at": "2026-12-17T20:52:04Z",
+      "rebroadcast_count": 0,
+      "last_rebroadcast": "0001-01-01T00:00:00Z",
+      "rlp_encoded": ""
+    },
+    {
+      "hash": "0xa569abed94773bd1f7971ed958d8998de98effec144bcb85d1b9916bf14fb20d",
+      "wallet_address": "0x47247a7F8D87d348B927D8807d204C184e8ac993",
+      "wallet_name": "20 (Frame Transactions)",
+      "scenario_name": "frametx",
+      "spammer_id": 102,
+      "nonce": 11898,
+      "value": "0",
+      "value_formatted": "0 wei",
+      "fee": "1972320000000000",
+      "fee_formatted": "0.001972 ETH",
+      "base_fee": "20000000000",
+      "base_fee_formatted": "20.00 gwei",
+      "submitted_at": "2026-12-17T20:52:04Z",
+      "rebroadcast_count": 0,
+      "last_rebroadcast": "0001-01-01T00:00:00Z",
+      "rlp_encoded": ""
+    }
+  ]
+}

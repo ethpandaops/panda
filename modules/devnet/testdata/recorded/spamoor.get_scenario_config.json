@@ -1,0 +1,14 @@
+{
+  "source": "spamoor e6bc9fb run locally against geth --dev 1.17.11, 2026-12-17",
+  "args": {
+    "network": "local",
+    "name": "eoatx"
+  },
+  "request": {
+    "method": "GET",
+    "path": "/api/scenarios/eoatx/config"
+  },
+  "status": 200,
+  "content_type": "application/x-yaml",
+  "text": "# wallet settings\nseed: eoatx-434828 # seed for the wallet\nrefill_amount: 5000000000000000000 # refill 5 ETH when\nrefill_balance: 1000000000000000000 # balance drops below 1 ETH\nrefill_interval: 600 # check every 10 minutes\n# fee_strategy: adaptive # uncomment for dynamic fee headroom with normal distribution\n\n# scenario: eoatx\ntotal_count: 0\nthroughput: 200\nmax_pending: 0\nmax_wallets: 0\nrebroadcast: 1\nbase_fee: 20\ntip_fee: 2\nbase_fee_wei: \"\"\ntip_fee_wei: \"\"\ngas_limit: 0\namount: 20\ndata: \"\"\nto: \"\"\ntimeout: \"\"\nrandom_amount: false\nrandom_target: false\nself_tx_only: false\nclient_group: \"\"\nlog_txs: false\n\n"
+}

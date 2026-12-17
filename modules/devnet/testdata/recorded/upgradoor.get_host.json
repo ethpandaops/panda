@@ -1,0 +1,448 @@
+{
+  "source": "upgradoor 359bae0 userapi handlers over its in-memory store and scheduler (test harness), 2026-12-17",
+  "args": {
+    "network": "hegota-devnet-0",
+    "name": "lighthouse-geth-1"
+  },
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/hosts/lighthouse-geth-1"
+  },
+  "status": 200,
+  "content_type": "application/json; charset=utf-8",
+  "body": {
+    "name": "lighthouse-geth-1",
+    "roles": [
+      "ethereum_node"
+    ],
+    "validators": 100,
+    "lastSeen": "2026-11-14T12:00:00Z",
+    "stale": false,
+    "agentVersion": "v0.9.0",
+    "agentProtocol": 1,
+    "containers": [
+      {
+        "name": "geth",
+        "id": "c0ffeegeth",
+        "image": "ethereum/client-go:stable",
+        "imageId": "sha256:1dgeth",
+        "digest": "sha256:9e1a",
+        "revision": "a1b2c3d",
+        "version": "1.16.4",
+        "state": "running",
+        "health": "healthy",
+        "restartCount": 1,
+        "startedAt": "2026-11-12T12:00:00Z",
+        "managed": true,
+        "kind": "el",
+        "team": "geth",
+        "impact": "node",
+        "configuredImage": "ethereum/client-go:stable",
+        "registry": {
+          "digest": "sha256:9e1a",
+          "revision": "a1b2c3d",
+          "checkedAt": "2026-11-14T11:59:00Z",
+          "pulled": true
+        },
+        "command": [
+          "--http",
+          "--metrics"
+        ],
+        "overridable": true,
+        "stats": {
+          "memory": 6442450944,
+          "memoryLimit": 17179869184
+        }
+      },
+      {
+        "name": "lighthouse",
+        "id": "c0ffeelighthouse",
+        "image": "sigp/lighthouse:v8.0.0",
+        "imageId": "sha256:1dlighthouse",
+        "digest": "sha256:7c01",
+        "revision": "a1b2c3d",
+        "version": "8.0.0",
+        "state": "running",
+        "health": "healthy",
+        "restartCount": 1,
+        "startedAt": "2026-11-12T12:00:00Z",
+        "managed": true,
+        "kind": "cl",
+        "team": "lighthouse",
+        "impact": "node",
+        "configuredImage": "sigp/lighthouse:v8.0.0",
+        "registry": {
+          "digest": "sha256:7c02",
+          "revision": "f00dfeed",
+          "checkedAt": "2026-11-14T11:59:00Z",
+          "pulled": false
+        },
+        "command": [
+          "--http",
+          "--metrics"
+        ],
+        "overridable": true,
+        "stats": {
+          "memory": 6442450944,
+          "memoryLimit": 17179869184
+        }
+      },
+      {
+        "name": "lighthouse-validator",
+        "id": "c0ffeevc",
+        "image": "sigp/lighthouse:v8.0.0",
+        "imageId": "sha256:1dvc",
+        "digest": "sha256:7c01",
+        "state": "running",
+        "restartCount": 0,
+        "startedAt": "2026-11-12T12:00:00Z",
+        "managed": true,
+        "kind": "vc",
+        "team": "lighthouse",
+        "impact": "node",
+        "configuredImage": "sigp/lighthouse:v8.0.0",
+        "override": {
+          "image": "sigp/lighthouse:v8.0.1-rc.0",
+          "removeFlags": [
+            "--suggested-fee-recipient=0x0"
+          ],
+          "by": "lighthouse@sigmaprime.io",
+          "reason": "try the release candidate",
+          "until": "2026-11-15T18:00:00Z",
+          "applied": false
+        },
+        "overridable": true
+      },
+      {
+        "name": "node-exporter",
+        "id": "c0ffeene",
+        "image": "prom/node-exporter:v1.9.1",
+        "imageId": "sha256:1dne",
+        "state": "running",
+        "restartCount": 0,
+        "startedAt": "2026-11-11T12:00:00Z",
+        "managed": false
+      }
+    ],
+    "node": {
+      "el": {
+        "reachable": true,
+        "syncing": false,
+        "peers": 48,
+        "head": 21000123
+      },
+      "cl": {
+        "reachable": true,
+        "syncing": false,
+        "optimistic": false,
+        "elOffline": false,
+        "peers": 72,
+        "headSlot": 7199,
+        "syncDistance": 0
+      },
+      "probes": [
+        {
+          "kind": "vc",
+          "healthy": true
+        }
+      ]
+    },
+    "os": {
+      "id": "debian",
+      "versionId": "13",
+      "prettyName": "Debian GNU/Linux 13 (trixie)",
+      "arch": "amd64",
+      "runningKernel": "6.12.41+deb13-amd64",
+      "newestKernel": "6.12.48+deb13-amd64",
+      "rebootRequired": true,
+      "rebootPackages": [
+        "linux-image-amd64"
+      ]
+    },
+    "pending": {
+      "upgradable": 4,
+      "security": 2,
+      "blocked": 0
+    },
+    "uptimeSeconds": 864000,
+    "resources": {
+      "cpu": {
+        "cores": 16,
+        "load1": 2.5,
+        "load5": 2,
+        "load15": 1.5,
+        "busy": 37.5
+      },
+      "memory": {
+        "total": 68719476736,
+        "available": 21474836480,
+        "swapTotal": 8589934592,
+        "swapUsed": 0
+      },
+      "disks": [
+        {
+          "mount": "/",
+          "total": 2147483648000,
+          "used": 1288490188800,
+          "available": 751619276800
+        }
+      ]
+    },
+    "hold": {
+      "local": false
+    },
+    "verbs": [
+      "roll",
+      "packages",
+      "reboot",
+      "action"
+    ],
+    "needs": [
+      {
+        "id": "image/lighthouse/sha256:7c02",
+        "kind": "image",
+        "image": {
+          "container": "lighthouse",
+          "kind": "cl",
+          "team": "lighthouse",
+          "image": "sigp/lighthouse:v8.0.0",
+          "fromDigest": "sha256:7c01",
+          "toDigest": "sha256:7c02",
+          "toRevision": "f00dfeed"
+        }
+      },
+      {
+        "id": "spec/geth/k7",
+        "kind": "spec",
+        "spec": {
+          "container": "geth",
+          "kind": "el",
+          "team": "geth",
+          "key": "k7",
+          "image": "ethereum/client-go:stable",
+          "fromDigest": "sha256:9e1a",
+          "toDigest": "sha256:9e1a",
+          "flags": true,
+          "command": {
+            "added": [
+              "--cache=8192"
+            ],
+            "removed": [
+              "--cache=4096"
+            ]
+          }
+        }
+      },
+      {
+        "id": "override/lighthouse-validator/sigp/lighthouse:v8.0.1-rc.0",
+        "kind": "override",
+        "local": true,
+        "override": {
+          "container": "lighthouse-validator",
+          "image": "sigp/lighthouse:v8.0.1-rc.0",
+          "fromImage": "sigp/lighthouse:v8.0.0",
+          "fromDigest": "sha256:7c01",
+          "toDigest": "sha256:7c09",
+          "flags": true
+        }
+      },
+      {
+        "id": "packages/6f1790b0be786d1f",
+        "kind": "packages",
+        "packages": {
+          "packages": [
+            {
+              "name": "openssl",
+              "from": "3.5.1-1",
+              "to": "3.5.1-1+deb13u1"
+            }
+          ]
+        }
+      }
+    ],
+    "actions": [
+      {
+        "name": "flush-caches",
+        "description": "Drop the page cache",
+        "impact": "independent"
+      },
+      {
+        "name": "resync-el",
+        "description": "Wipe and resync the execution client",
+        "impact": "node",
+        "feature": "manage",
+        "teams": [
+          "geth"
+        ]
+      }
+    ],
+    "busy": [
+      {
+        "name": "backup",
+        "busy": false,
+        "scope": "host"
+      }
+    ],
+    "checks": [
+      {
+        "name": "disk",
+        "healthy": true
+      },
+      {
+        "name": "ntp",
+        "healthy": false,
+        "error": "clock offset 180ms"
+      }
+    ],
+    "plan": {
+      "slot": "verifying",
+      "weight": 100,
+      "live": 100,
+      "liveKnown": true,
+      "leaseId": "lease-lighthouse"
+    },
+    "certHash": "cert-lighthouse-geth-1",
+    "firstSeen": "2026-11-14T12:00:00Z",
+    "remoteAddr": "10.0.0.11",
+    "assignedValidators": 100,
+    "inventory": {
+      "hash": "29f94158e27014435704ba995e4a0d2aac120dc07a6835bdb36c0f25151223f1",
+      "collectedAt": "2026-11-14T12:00:00Z",
+      "os": {
+        "id": "debian",
+        "versionId": "13",
+        "codename": "trixie",
+        "prettyName": "Debian GNU/Linux 13 (trixie)",
+        "arch": "amd64"
+      },
+      "kernels": {
+        "running": "6.12.41+deb13-amd64",
+        "newest": "6.12.48+deb13-amd64",
+        "installed": [
+          "6.12.41+deb13-amd64",
+          "6.12.48+deb13-amd64"
+        ]
+      },
+      "packages": [
+        {
+          "name": "curl",
+          "version": "8.14.1-2",
+          "arch": "amd64"
+        },
+        {
+          "name": "docker-ce",
+          "version": "5:28.3.3-1~debian.13~trixie",
+          "arch": "amd64"
+        },
+        {
+          "name": "openssl",
+          "version": "3.5.1-1",
+          "arch": "amd64"
+        }
+      ],
+      "upgradable": [
+        {
+          "name": "openssl",
+          "arch": "amd64",
+          "current": "3.5.1-1",
+          "candidate": "3.5.1-1+deb13u1",
+          "origin": "Debian-Security",
+          "security": true,
+          "blocked": false
+        }
+      ]
+    },
+    "leases": [
+      {
+        "id": "lease-lighthouse",
+        "host": "lighthouse-geth-1",
+        "state": "verifying",
+        "needs": [
+          {
+            "id": "image/lighthouse/sha256:7c02",
+            "kind": "image",
+            "image": {
+              "container": "lighthouse",
+              "kind": "cl",
+              "team": "lighthouse",
+              "image": "sigp/lighthouse:v8.0.0",
+              "fromDigest": "sha256:7c01",
+              "toDigest": "sha256:7c02",
+              "toRevision": "f00dfeed"
+            }
+          }
+        ],
+        "rollouts": {
+          "image/lighthouse/sha256:7c02": "r-lighthouse"
+        },
+        "weight": 100,
+        "charged": 100,
+        "impact": "node",
+        "force": false,
+        "grantedBy": "scheduler",
+        "grantedAt": "2026-11-14T11:40:00Z",
+        "expiresAt": "2026-11-14T13:00:00Z",
+        "disruptedAt": "2026-11-14T11:41:00Z",
+        "agentDoneAt": "2026-11-14T11:44:00Z",
+        "operation": {
+          "leaseId": "lease-lighthouse",
+          "phase": "done",
+          "startedAt": "2026-11-14T11:41:00Z",
+          "updatedAt": "2026-11-14T11:44:00Z",
+          "steps": [
+            {
+              "needId": "image/lighthouse/sha256:7c02",
+              "status": "done"
+            }
+          ],
+          "disrupted": true
+        },
+        "readiness": "check ntp"
+      }
+    ],
+    "history": [
+      {
+        "id": 2,
+        "time": "2026-11-14T12:00:00Z",
+        "actor": "ssh:SHA256:zz9Yx8Wv7Ut6Sr5Qp4On3Ml2Kj1Ih0Gf9Ed8Cb7Aa6",
+        "action": "ssh.session",
+        "target": "lighthouse-geth-1",
+        "detail": {
+          "endUnknown": false,
+          "fingerprint": "SHA256:zz9Yx8Wv7Ut6Sr5Qp4On3Ml2Kj1Ih0Gf9Ed8Cb7Aa6",
+          "firstLogin": "2026-11-14T07:00:00Z",
+          "from": "203.0.113.50",
+          "identity": "",
+          "keyType": "ssh-rsa",
+          "lastLogout": "2026-11-14T07:01:00Z",
+          "longestMs": 60000,
+          "sessions": 1,
+          "source": "unknown",
+          "totalMs": 60000,
+          "user": "root"
+        }
+      },
+      {
+        "id": 1,
+        "time": "2026-11-14T12:00:00Z",
+        "actor": "ssh:github:barnabasbusa",
+        "action": "ssh.session",
+        "target": "lighthouse-geth-1",
+        "detail": {
+          "endUnknown": false,
+          "fingerprint": "SHA256:a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8s9T0u1V",
+          "firstLogin": "2026-11-14T09:00:00Z",
+          "from": "198.51.100.9",
+          "identity": "github:barnabasbusa",
+          "keyType": "ssh-ed25519",
+          "lastLogout": "2026-11-14T09:30:00Z",
+          "longestMs": 1500000,
+          "sessions": 2,
+          "source": "github",
+          "totalMs": 1800000,
+          "user": "devops"
+        }
+      }
+    ]
+  }
+}

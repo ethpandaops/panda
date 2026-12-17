@@ -1,0 +1,28 @@
+{
+  "source": "upgradoor 359bae0 userapi handlers over its in-memory store and scheduler (test harness), 2026-12-17",
+  "args": {
+    "network": "hegota-devnet-0",
+    "hosts": [
+      "bootnode-1"
+    ],
+    "reason": "disk replaced"
+  },
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/actions/unmark-offline",
+    "body": {
+      "hosts": [
+        "bootnode-1"
+      ],
+      "reason": "disk replaced"
+    }
+  },
+  "status": 200,
+  "content_type": "application/json; charset=utf-8",
+  "body": {
+    "message": "offline mark lifted on 1 host(s)",
+    "hosts": [
+      "bootnode-1"
+    ]
+  }
+}

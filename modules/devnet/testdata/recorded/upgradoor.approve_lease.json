@@ -1,0 +1,27 @@
+{
+  "source": "upgradoor 359bae0 userapi handlers over its in-memory store and scheduler (test harness), 2026-12-17",
+  "args": {
+    "network": "hegota-devnet-0",
+    "rollout": "r-lighthouse",
+    "host": "lighthouse-geth-1",
+    "reason": "checked by hand"
+  },
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/actions/approve-lease",
+    "body": {
+      "host": "lighthouse-geth-1",
+      "reason": "checked by hand",
+      "rollout": "r-lighthouse"
+    }
+  },
+  "status": 200,
+  "content_type": "application/json; charset=utf-8",
+  "body": {
+    "message": "lease lease-lighthouse of lighthouse-geth-1 approved",
+    "rollout": "r-lighthouse",
+    "hosts": [
+      "lighthouse-geth-1"
+    ]
+  }
+}
