@@ -251,17 +251,6 @@ func serverPostJSON(ctx context.Context, path string, payload any, target any) e
 	return nil
 }
 
-func serverOperation(ctx context.Context, operationID string, args map[string]any) (*operations.Response, error) {
-	var response operations.Response
-
-	err := serverPostJSON(ctx, "/api/v1/operations/"+operationID, operations.Request{Args: args}, &response)
-	if err != nil {
-		return nil, err
-	}
-
-	return &response, nil
-}
-
 func serverOperationRaw(ctx context.Context, operationID string, args map[string]any) (*rawServerResponse, error) {
 	body, err := json.Marshal(operations.Request{Args: args})
 	if err != nil {
@@ -288,10 +277,6 @@ func serverOperationRaw(ctx context.Context, operationID string, args map[string
 		Body:        data,
 		ContentType: responseHeaders.Get("Content-Type"),
 	}, nil
-}
-
-func runServerOperation(cmd *cobra.Command, operationID string, args map[string]any) (*operations.Response, error) {
-	return serverOperation(commandContext(cmd), operationID, args)
 }
 
 func runServerOperationRaw(cmd *cobra.Command, operationID string, args map[string]any) (*rawServerResponse, error) {

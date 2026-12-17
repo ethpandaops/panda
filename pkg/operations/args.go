@@ -56,7 +56,7 @@ func freeFormFields(t reflect.Type, prefix string, seen map[reflect.Type]bool) [
 		t = t.Elem()
 	}
 
-	if t.Kind() != reflect.Struct || t == reflect.TypeFor[Body]() || seen[t] {
+	if t.Kind() != reflect.Struct || seen[t] {
 		return nil
 	}
 
@@ -92,8 +92,8 @@ func freeFormFields(t reflect.Type, prefix string, seen map[reflect.Type]bool) [
 	return found
 }
 
-// Args returns the arguments of op, read from the tags of A. An operation that
-// takes Body has none. The registry refuses to start when the tags are invalid.
+// Args returns the arguments of op, read from the tags of A. The registry
+// refuses to start when A is not a struct or its tags are invalid.
 func (op *Operation[A, R]) Args() []Arg {
 	args, _, _ := argsOf(reflect.TypeFor[A]())
 
@@ -101,10 +101,6 @@ func (op *Operation[A, R]) Args() []Arg {
 }
 
 func argsOf(t reflect.Type) ([]Arg, map[string]*regexp.Regexp, error) {
-	if t == reflect.TypeFor[Body]() {
-		return nil, nil, nil
-	}
-
 	if t.Kind() != reflect.Struct {
 		return nil, nil, fmt.Errorf("arguments must be a struct, not %s", t)
 	}

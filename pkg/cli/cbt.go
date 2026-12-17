@@ -374,12 +374,6 @@ var cbtLinkCmd = adapt(&cobra.Command{
 	return nil
 })
 
-func setIfNotEmpty(args map[string]any, key, value string) {
-	if value != "" {
-		args[key] = value
-	}
-}
-
 func formatCBTTime(t *time.Time) string {
 	if t == nil {
 		return "-"

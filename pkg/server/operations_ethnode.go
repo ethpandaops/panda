@@ -70,17 +70,6 @@ func (s *service) ethNodeListNetworks(ctx context.Context, _ operations.EthNodeL
 	return networks, nil
 }
 
-func (s *service) ethNodeView(w http.ResponseWriter, r *http.Request) (*callerView, bool) {
-	view, err := s.ethNodeReachable(r.Context())
-	if err != nil {
-		writeOperationResult(w, operations.Media{}, err)
-
-		return nil, false
-	}
-
-	return view, true
-}
-
 func (s *service) ethNodeReachable(ctx context.Context) (*callerView, error) {
 	view, err := s.view(ctx)
 	if err != nil {

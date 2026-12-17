@@ -7,17 +7,11 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/http/httptest"
-	"net/url"
 	"slices"
-	"strings"
 
 	"github.com/ethpandaops/panda/modules/devnet"
 	"github.com/ethpandaops/panda/pkg/operations"
-	"github.com/ethpandaops/panda/pkg/proxy/handlers"
 )
-
-type legacyOperation = operations.Operation[operations.Body, operations.Media]
 
 func (s *service) operationBindings() []operations.Binding {
 	return slices.Concat(
@@ -51,32 +45,6 @@ func (s *service) operationRegistry() (*operations.Registry, error) {
 	})
 
 	return s.registry, s.registryErr
-}
-
-func bindHandler(op *legacyOperation, handle http.HandlerFunc) operations.Binding {
-	return operations.Bind(op, func(ctx context.Context, body operations.Body) (operations.Media, error) {
-		req, err := http.NewRequestWithContext(ctx, http.MethodPost, "/", bytes.NewReader(body))
-		if err != nil {
-			return operations.Media{}, err
-		}
-
-		rec := httptest.NewRecorder()
-		handle(rec, req)
-
-		return recordedResult(rec)
-	})
-}
-
-func recordedResult(rec *httptest.ResponseRecorder) (operations.Media, error) {
-	header := rec.Header().Clone()
-	contentType := header.Get("Content-Type")
-	header.Del("Content-Type")
-
-	if rec.Code >= http.StatusBadRequest {
-		return operations.Media{}, &operations.Error{Status: rec.Code, ContentType: contentType, Header: header, Body: rec.Body.Bytes()}
-	}
-
-	return operations.Media{Status: rec.Code, ContentType: contentType, Header: header, Body: rec.Body}, nil
 }
 
 func (s *service) serveOperation(operationID string, w http.ResponseWriter, r *http.Request) bool {
@@ -148,7 +116,12 @@ func writeOperationResult(w http.ResponseWriter, media operations.Media, err err
 	switch {
 	case errors.As(err, &failed):
 		copyHeader(w.Header(), failed.Header)
-		writePassthroughResponse(w, failed.Status, failed.ContentType, failed.Body)
+		if failed.ContentType != "" {
+			w.Header().Set("Content-Type", failed.ContentType)
+		}
+
+		w.WriteHeader(failed.Status)
+		_, _ = w.Write(failed.Body)
 	case err != nil:
 		writeAPIError(w, http.StatusInternalServerError, err.Error())
 	default:
@@ -169,41 +142,6 @@ func writeOperationResult(w http.ResponseWriter, media operations.Media, err err
 			_, _ = io.Copy(w, media.Body)
 		}
 	}
-}
-
-func (s *service) proxyPassthroughGet(
-	w http.ResponseWriter,
-	r *http.Request,
-	datasourceType string,
-	path string,
-	params url.Values,
-	datasource string,
-) {
-	requestPath := path
-	if len(params) > 0 {
-		requestPath += "?" + params.Encode()
-	}
-
-	body, status, headers, err := s.proxyDatasourceRequest(
-		r.Context(),
-		datasourceType,
-		datasource,
-		http.MethodGet,
-		requestPath,
-		nil,
-		http.Header{handlers.DatasourceHeader: []string{datasource}},
-	)
-	if err != nil {
-		writeAPIError(w, status, err.Error())
-		return
-	}
-
-	if status < 200 || status >= 300 {
-		writeAPIError(w, status, strings.TrimSpace(string(body)))
-		return
-	}
-
-	writePassthroughResponse(w, http.StatusOK, headers.Get("Content-Type"), body)
 }
 
 func copyHeader(dst, src http.Header) {
