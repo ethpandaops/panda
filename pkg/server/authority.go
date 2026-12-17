@@ -1,0 +1,211 @@
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"strings"
+
+	"github.com/ethpandaops/panda/modules/clickhouse"
+	"github.com/ethpandaops/panda/pkg/hosted"
+	"github.com/ethpandaops/panda/pkg/operations"
+)
+
+type principalKind int
+
+const (
+	principalOperator principalKind = iota + 1
+	principalConnection
+	principalPerson
+)
+
+type authority struct {
+	kind      principalKind
+	principal string
+	grantID   string
+	grant     hosted.Permissions
+	proxy     proxyAccess
+	record    func(ctx context.Context, operation string, failed, denied bool)
+}
+
+type proxyAccess struct {
+	ownCredentials bool
+	delegate       func(ctx context.Context, audience string) (http.Header, error)
+	audiences      map[string]string
+}
+
+type authorityKey struct{}
+
+func withAuthority(ctx context.Context, a *authority) context.Context {
+	return context.WithValue(ctx, authorityKey{}, a)
+}
+
+func authorityFrom(ctx context.Context) (*authority, bool) {
+	a, ok := ctx.Value(authorityKey{}).(*authority)
+
+	return a, ok && a != nil
+}
+
+func connectionFrom(ctx context.Context) (*authority, bool) {
+	a, ok := authorityFrom(ctx)
+
+	return a, ok && a.kind == principalConnection
+}
+
+func carryAuthority(dst, src context.Context) context.Context {
+	if a, ok := authorityFrom(src); ok {
+		return withAuthority(dst, a)
+	}
+
+	return dst
+}
+
+func operatorAuthority() *authority {
+	return &authority{kind: principalOperator, proxy: proxyAccess{ownCredentials: true}}
+}
+
+func (s *service) connectionAuthority(conn *hosted.Caller) *authority {
+	return &authority{
+		kind:      principalConnection,
+		principal: conn.Principal,
+		grantID:   conn.GrantID,
+		grant:     conn.Permissions,
+		proxy:     s.connectionProxy,
+		record:    hosted.RecordUse,
+	}
+}
+
+func personAuthority(principal string) *authority {
+	return &authority{kind: principalPerson, principal: principal}
+}
+
+func (a *authority) owner() string {
+	if a == nil {
+		return ""
+	}
+
+	return a.principal
+}
+
+func (a *authority) viewKey() string {
+	switch a.kind {
+	case principalOperator:
+		return "operator"
+	case principalConnection:
+		perm, _ := json.Marshal(a.grant)
+
+		return "grant:" + a.grantID + ":" + string(perm)
+	default:
+		return fmt.Sprintf("principal:%d:%s", a.kind, a.principal)
+	}
+}
+
+func (a *authority) canTrigger() bool {
+	return a.kind == principalOperator || (a.kind == principalConnection && a.grant.Actions())
+}
+
+func (a *authority) audience(proxyURL string) (string, error) {
+	switch {
+	case a.proxy.ownCredentials:
+		return "", nil
+	case a.proxy.delegate == nil:
+		return "", errNoProxyAccess
+	}
+
+	audience := a.proxy.audiences[strings.TrimRight(proxyURL, "/")]
+	if audience == "" {
+		return "", errProxyRefusesAgents
+	}
+
+	return audience, nil
+}
+
+func (a *authority) reaches(proxyURL string) bool {
+	_, err := a.audience(proxyURL)
+
+	return err == nil
+}
+
+var (
+	errNoAuthority        = errors.New("this request carries no authority to act")
+	errNoProxyAccess      = errors.New("this request may not reach a proxy")
+	errProxyRefusesAgents = errors.New("this proxy does not accept agents")
+)
+
+const askYourPerson = "ask your person to allow it on their connections page"
+
+func (a *authority) offers(def operations.Definition) bool {
+	switch {
+	case a.kind == principalOperator:
+		return true
+	case a.kind != principalConnection || !def.Agent || def.Operator:
+		return false
+	}
+
+	p := a.grant
+
+	switch needs := def.Needs; needs.Kind {
+	case operations.RequiresNothing:
+		return true
+	case operations.RequiresDatasource:
+		return p.DatasourceOfType(needs.Name)
+	case operations.RequiresNodes:
+		return p.NodeRead()
+	case operations.RequiresWorkflow:
+		return len(p.Workflows) > 0
+	case operations.RequiresFeature:
+		return p.Feature(needs.Name)
+	default:
+		return false
+	}
+}
+
+func (a *authority) refusal(def operations.Definition, args map[string]any) (int, string) {
+	switch {
+	case a.kind == principalOperator:
+		return 0, ""
+	case a.kind != principalConnection:
+		return http.StatusForbidden, "only the person running this panda server may run operations here"
+	case def.Operator:
+		return http.StatusForbidden, fmt.Sprintf("%s runs only for the person operating this panda server", def.ID)
+	case !def.Agent:
+		return http.StatusNotFound, fmt.Sprintf("unknown operation %q; use search to find operations", def.ID)
+	}
+
+	p, needs := a.grant, def.Needs
+
+	if !a.offers(def) {
+		switch needs.Kind {
+		case operations.RequiresDatasource:
+			return http.StatusForbidden, fmt.Sprintf("this connection may not query %s datasources; %s", needs.Name, askYourPerson)
+		case operations.RequiresNodes:
+			return http.StatusForbidden, "this connection may not read Ethereum nodes; " + askYourPerson
+		case operations.RequiresWorkflow:
+			return http.StatusForbidden, "this connection may not use workflows; " + askYourPerson
+		default:
+			return http.StatusForbidden, fmt.Sprintf("this connection may not use %s; %s", needs.Name, askYourPerson)
+		}
+	}
+
+	typ, name := needs.Name, stringArg(args, "datasource")
+	if def.ID == operations.ResourcesRead.ID {
+		typ = "clickhouse"
+		name, _ = clickhouse.SchemaDatasource(strings.TrimSpace(stringArg(args, "uri")))
+	} else if needs.Kind != operations.RequiresDatasource {
+		name = ""
+	}
+
+	if name != "" && !p.Datasource(typ+"/"+name) {
+		return http.StatusForbidden, fmt.Sprintf("this connection may not query %s datasource %q; it may query %s. To use another, %s",
+			typ, name, orNone(p.DatasourcesOfType(typ)), askYourPerson)
+	}
+
+	if workflow := stringArg(args, "workflow"); needs.Kind == operations.RequiresWorkflow && workflow != "" && !p.Workflow(workflow) {
+		return http.StatusForbidden, fmt.Sprintf("this connection may not use workflow %q; it may use %s. To use another, %s",
+			workflow, orNone(p.Workflows), askYourPerson)
+	}
+
+	return 0, ""
+}

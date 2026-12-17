@@ -30,7 +30,7 @@ func TestFaucetRequiresAuth(t *testing.T) {
 		svc := newNetworkOperationService()
 		rec := httptest.NewRecorder()
 
-		require.True(t, svc.serveOperation("evm.faucet", rec, newNetworkOpRequest(t, args)))
+		require.True(t, serveAsOperator(svc, "evm.faucet", rec, newNetworkOpRequest(t, args)))
 		require.Equal(t, http.StatusUnauthorized, rec.Code)
 	})
 
@@ -41,7 +41,7 @@ func TestFaucetRequiresAuth(t *testing.T) {
 		require.False(t, ctrl.Status().Authenticated)
 
 		rec := httptest.NewRecorder()
-		require.True(t, svc.serveOperation("evm.faucet", rec, newNetworkOpRequest(t, args)))
+		require.True(t, serveAsOperator(svc, "evm.faucet", rec, newNetworkOpRequest(t, args)))
 		require.Equal(t, http.StatusUnauthorized, rec.Code)
 	})
 }
@@ -52,7 +52,7 @@ func TestFaucetAuthenticatedResolution(t *testing.T) {
 		rec := httptest.NewRecorder()
 
 		args := map[string]any{"network": "does-not-exist", "address": "0x1111111111111111111111111111111111111111"}
-		require.True(t, svc.serveOperation("evm.faucet", rec, newNetworkOpRequest(t, args)))
+		require.True(t, serveAsOperator(svc, "evm.faucet", rec, newNetworkOpRequest(t, args)))
 		require.Equal(t, http.StatusNotFound, rec.Code)
 	})
 
@@ -61,7 +61,7 @@ func TestFaucetAuthenticatedResolution(t *testing.T) {
 		rec := httptest.NewRecorder()
 
 		args := map[string]any{"network": "fusaka-devnet-3"}
-		require.True(t, svc.serveOperation("evm.faucet", rec, newNetworkOpRequest(t, args)))
+		require.True(t, serveAsOperator(svc, "evm.faucet", rec, newNetworkOpRequest(t, args)))
 		require.Equal(t, http.StatusBadRequest, rec.Code)
 	})
 
@@ -72,7 +72,7 @@ func TestFaucetAuthenticatedResolution(t *testing.T) {
 			"network": "fusaka-devnet-3", "address": "0x1111111111111111111111111111111111111111",
 			"amount_wei": "-1",
 		}
-		require.True(t, svc.serveOperation("evm.faucet", rec, newNetworkOpRequest(t, args)))
+		require.True(t, serveAsOperator(svc, "evm.faucet", rec, newNetworkOpRequest(t, args)))
 		require.Equal(t, http.StatusBadRequest, rec.Code)
 	})
 }

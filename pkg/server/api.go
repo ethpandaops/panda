@@ -20,38 +20,6 @@ import (
 	"github.com/ethpandaops/panda/pkg/types"
 )
 
-func (s *service) mountAPIRoutes(r chi.Router) {
-	r.Route("/api/v1", func(r chi.Router) {
-		r.Get("/datasources", s.handleAPIDatasources)
-		r.Get("/proxy/auth", s.handleAPIProxyAuthMetadata)
-		r.Get("/infrastructure", s.handleAPIInfrastructure)
-		r.Get("/auth/status", s.handleAuthStatus)
-		r.Post("/auth/login", s.handleAuthLogin)
-		r.Get("/auth/login", s.handleAuthLoginState)
-		r.Post("/auth/logout", s.handleAuthLogout)
-		r.Get("/search/examples", s.handleAPISearchExamples)
-		r.Get("/search/runbooks", s.handleAPISearchRunbooks)
-		r.Get("/search/eips", s.handleAPISearchEIPs)
-		r.Get("/search/consensus-specs", s.handleAPISearchSpecs)
-		r.Get("/resources", s.handleAPIListResources)
-		r.Get("/resources/read", s.handleAPIReadResource)
-		r.Post("/build/trigger", s.handleAPIBuildTrigger)
-		r.Post("/build/status", s.handleAPIBuildStatus)
-		r.Get("/workflows", s.handleAPIWorkflowList)
-		r.Post("/workflows/dispatch", s.handleAPIWorkflowDispatch)
-		r.Post("/workflows/run-status", s.handleAPIWorkflowRunStatus)
-		r.HandleFunc("/operations/{operationID}", s.handleAPIOperation)
-		if !s.cfg.UploadsEnabled() {
-			r.HandleFunc("/uploads", s.handleUploadsDisabled)
-			r.HandleFunc("/uploads/*", s.handleUploadsDisabled)
-		} else {
-			r.Post("/uploads", s.handleUpload)
-			r.Post("/uploads/publish", s.handleUploadPublish)
-			r.Delete("/uploads/published", s.handleUploadDeletePublished)
-		}
-	})
-}
-
 func attributionMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if v := r.Header.Get(attribution.Header); v != "" {
@@ -547,12 +515,17 @@ func (s *service) proxyRequestWithService(
 		return nil, http.StatusServiceUnavailable, nil, fmt.Errorf("proxy URL is unavailable")
 	}
 
-	delegated := s.delegatedHeaders != nil
-
-	audience, accepts := s.delegationAudiences[baseURL]
-	if delegated && !accepts {
-		return nil, http.StatusForbidden, nil, fmt.Errorf("this proxy does not accept agents")
+	auth, ok := authorityFrom(ctx)
+	if !ok {
+		return nil, http.StatusUnauthorized, nil, errNoAuthority
 	}
+
+	audience, err := auth.audience(baseURL)
+	if err != nil {
+		return nil, http.StatusForbidden, nil, err
+	}
+
+	delegated := !auth.proxy.ownCredentials
 
 	targetURL := baseURL + requestPath
 
@@ -598,7 +571,7 @@ func (s *service) proxyRequestWithService(
 		}
 
 		if delegated {
-			headers, err := s.delegatedHeaders(ctx, audience)
+			headers, err := auth.proxy.delegate(ctx, audience)
 			if err != nil {
 				return nil, http.StatusUnauthorized, nil, err
 			}

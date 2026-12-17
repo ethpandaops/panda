@@ -42,7 +42,7 @@ func TestTracoorListArtifactsMatchesGatewayContract(t *testing.T) {
 			args["order_by"] = "fetched_at ASC"
 
 			rec := httptest.NewRecorder()
-			handled := svc.serveOperation("tracoor.list_artifacts", rec, newTracoorOpRequest(t, args))
+			handled := serveAsOperator(svc, "tracoor.list_artifacts", rec, newTracoorOpRequest(t, args))
 
 			require.True(t, handled)
 			require.Equal(t, http.StatusOK, rec.Code, "gateway rejected panda's request: %s", rec.Body.String())
@@ -71,7 +71,7 @@ func TestTracoorCountArtifactsMatchesGatewayContract(t *testing.T) {
 			svc := newTracoorContractService(t, fake)
 
 			rec := httptest.NewRecorder()
-			handled := svc.serveOperation(
+			handled := serveAsOperator(svc,
 				"tracoor.count_artifacts", rec, newTracoorOpRequest(t, tracoorContractFilterArgs(artifact, spec)))
 
 			require.True(t, handled)
@@ -99,7 +99,7 @@ func TestTracoorListUniqueValuesMatchesGatewayContract(t *testing.T) {
 			}
 
 			rec := httptest.NewRecorder()
-			handled := svc.serveOperation("tracoor.list_unique_values", rec, newTracoorOpRequest(t, map[string]any{
+			handled := serveAsOperator(svc, "tracoor.list_unique_values", rec, newTracoorOpRequest(t, map[string]any{
 				"network":  "testnet",
 				"artifact": artifact,
 				"fields":   fields,
@@ -134,7 +134,7 @@ func TestTracoorGetConfigMatchesGatewayContract(t *testing.T) {
 	svc := newTracoorContractService(t, fake)
 
 	rec := httptest.NewRecorder()
-	handled := svc.serveOperation("tracoor.get_config", rec, newTracoorOpRequest(t, map[string]any{
+	handled := serveAsOperator(svc, "tracoor.get_config", rec, newTracoorOpRequest(t, map[string]any{
 		"network": "testnet",
 	}))
 

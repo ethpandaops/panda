@@ -83,8 +83,8 @@ func TestBuildTriggerUsesWorkflowAllowlist(t *testing.T) {
 			}})
 
 			rec := httptest.NewRecorder()
-			svc.handleAPIBuildTrigger(rec, httptest.NewRequest(http.MethodPost, "/api/v1/build/trigger",
-				strings.NewReader(`{"client":"geth","ref":"main","docker_tag":"t"}`)))
+			svc.handleAPIBuildTrigger(rec, asOperatorRequest(httptest.NewRequest(http.MethodPost, "/api/v1/build/trigger",
+				strings.NewReader(`{"client":"geth","ref":"main","docker_tag":"t"}`))))
 
 			require.Equal(t, tt.wantStatus, rec.Code, rec.Body.String())
 

@@ -89,7 +89,7 @@ func (s *service) handleEVMFaucetStart(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *service) handleEVMFaucetStatus(w http.ResponseWriter, r *http.Request) {
-	if !s.faucetAuthenticated() {
+	if !s.faucetAuthenticated(r.Context()) {
 		writeAPIError(w, http.StatusUnauthorized, "panda auth required: run 'panda auth login' first")
 		return
 	}

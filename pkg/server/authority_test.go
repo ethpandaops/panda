@@ -1,0 +1,470 @@
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/mark3labs/mcp-go/mcp"
+
+	"github.com/ethpandaops/panda/pkg/hosted"
+	"github.com/ethpandaops/panda/pkg/operations"
+	"github.com/ethpandaops/panda/pkg/proxy"
+	"github.com/ethpandaops/panda/pkg/resource"
+)
+
+const refusedByTest = http.StatusTeapot
+
+func refuseWithoutHeader(header string, then func(http.Handler) http.Handler) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		accepted := then(next)
+
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Header.Get(header) == "" {
+				w.WriteHeader(refusedByTest)
+
+				return
+			}
+
+			accepted.ServeHTTP(w, r)
+		})
+	}
+}
+
+func routeTarget(pattern string) string {
+	return strings.NewReplacer("{operationID}", "network.list", "{id}", "missing", "{token}", "missing", "*", "x").Replace(pattern)
+}
+
+func routeMethod(rt route) string {
+	if rt.method == anyMethod {
+		return http.MethodPost
+	}
+
+	return rt.method
+}
+
+func walkedRoutes(t *testing.T, h http.Handler) []string {
+	t.Helper()
+
+	return parityRouteList(t, h)
+}
+
+func expectedRoutes(routes []route) []string {
+	var listed []string
+
+	for _, rt := range routes {
+		if rt.method != anyMethod {
+			listed = append(listed, rt.method+" "+rt.pattern)
+
+			continue
+		}
+
+		for _, method := range []string{"CONNECT", "DELETE", "GET", "HEAD", "OPTIONS", "PATCH", "POST", "PUT", "QUERY", "TRACE"} {
+			listed = append(listed, method+" "+rt.pattern)
+		}
+	}
+
+	slices.Sort(listed)
+
+	return listed
+}
+
+func TestTheRouteMatrixListsEveryRouteEachListenerServes(t *testing.T) {
+	t.Parallel()
+
+	svc := parityService(t, &parityUpstream{}, true)
+	trusted := trustedRouter(svc)
+	public := publicTestHandler(svc, passThrough)
+
+	if got, want := walkedRoutes(t, trusted), expectedRoutes(svc.trustedRoutes()); !slices.Equal(got, want) {
+		t.Fatalf("trusted listener serves %v\nthe matrix lists %v", got, want)
+	}
+
+	if got, want := walkedRoutes(t, public), expectedRoutes(svc.publicRoutes()); !slices.Equal(got, want) {
+		t.Fatalf("public listener serves %v\nthe matrix lists %v", got, want)
+	}
+
+	for _, rt := range svc.trustedRoutes() {
+		if rt.credential != credOperator && rt.credential != credAnyone && rt.credential != credUploadLink {
+			t.Errorf("trusted route %s %s takes a %s credential", rt.method, rt.pattern, rt.credential)
+		}
+	}
+
+	var shared []string
+
+	for _, rt := range svc.publicRoutes() {
+		if rt.credential == credOperator {
+			t.Errorf("public route %s %s trusts the operator", rt.method, rt.pattern)
+		}
+
+		if slices.ContainsFunc(svc.trustedRoutes(), func(trusted route) bool { return trusted.pattern == rt.pattern }) {
+			shared = append(shared, rt.pattern)
+		}
+	}
+
+	slices.Sort(shared)
+
+	want := []string{"/api/v1/operations/{operationID}", "/api/v1/uploads/publish", "/health", "/mcp", "/ready", "/u/{id}", "/u/{id}/raw", "/upload/{token}"}
+	if !slices.Equal(shared, want) {
+		t.Fatalf("paths on both listeners = %v, want %v", shared, want)
+	}
+}
+
+func TestListenersRefuseRoutesWhoseCredentialTheyDoNotAccept(t *testing.T) {
+	t.Parallel()
+
+	for _, cred := range []credential{credConnection, credSession} {
+		err := mountRoutes(chi.NewRouter(), []route{{http.MethodGet, "/x", cred, http.NotFoundHandler()}},
+			listenerAuth{credAnyone: passThrough, credOperator: asOperator, credUploadLink: passThrough})
+		if err == nil {
+			t.Errorf("the trusted listener mounted a route that needs a %s credential", cred)
+		}
+	}
+
+	err := mountRoutes(chi.NewRouter(), []route{{http.MethodGet, "/x", credOperator, http.NotFoundHandler()}},
+		listenerAuth{credAnyone: passThrough, credConnection: passThrough, credSession: passThrough, credUploadLink: passThrough})
+	if err == nil {
+		t.Error("the public listener mounted a route that trusts the operator")
+	}
+}
+
+func TestTheTrustedListenerGuardsEveryRoute(t *testing.T) {
+	t.Parallel()
+
+	svc := parityService(t, &parityUpstream{}, false)
+	svc.buildLocalMCP()
+
+	refuseAll := func(http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(refusedByTest) })
+	}
+
+	guarded, err := svc.trustedHandler(refuseAll)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, rt := range svc.trustedRoutes() {
+		rec := httptest.NewRecorder()
+		guarded.ServeHTTP(rec, httptest.NewRequest(routeMethod(rt), routeTarget(rt.pattern), strings.NewReader(`{}`)))
+
+		if rec.Code != refusedByTest {
+			t.Errorf("%s %s answered %d without passing the listener's guard", rt.method, rt.pattern, rec.Code)
+		}
+	}
+}
+
+func TestPublicRoutesRefuseCallersWithoutTheirCredential(t *testing.T) {
+	t.Parallel()
+
+	upstream := &parityUpstream{}
+	svc := parityService(t, upstream, true)
+
+	everything := hosted.Permissions{AllData: true, Features: []string{proxy.FeatureEthNode}}
+	agent := refuseWithoutHeader("X-Test-Agent", asTestConnection(testConnection(svc, everything, nil)))
+	person := refuseWithoutHeader("X-Test-Person", passThrough)
+
+	public, err := svc.publicHandler(publicAuth{agent: agent, person: person, ownRoutes: func(chi.Router) {}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	header := map[credential]string{credConnection: "X-Test-Agent", credSession: "X-Test-Person"}
+
+	for _, rt := range svc.publicRoutes() {
+		send := func(credentialHeader string) int {
+			req := httptest.NewRequest(routeMethod(rt), routeTarget(rt.pattern), strings.NewReader(`{}`))
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("Accept", "application/json, text/event-stream")
+
+			if credentialHeader != "" {
+				req.Header.Set(credentialHeader, "yes")
+			}
+
+			rec := httptest.NewRecorder()
+			public.ServeHTTP(rec, req)
+
+			return rec.Code
+		}
+
+		switch name, needs := header[rt.credential]; {
+		case needs && send("") != refusedByTest:
+			t.Errorf("%s %s answered a caller without a %s credential", rt.method, rt.pattern, rt.credential)
+		case needs && send(name) == refusedByTest:
+			t.Errorf("%s %s refused a caller with a %s credential", rt.method, rt.pattern, rt.credential)
+		case !needs && send("") == refusedByTest:
+			t.Errorf("%s %s asked for a credential it does not need", rt.method, rt.pattern)
+		}
+	}
+
+	for _, rt := range svc.trustedRoutes() {
+		if rt.credential != credOperator || slices.ContainsFunc(svc.publicRoutes(), func(p route) bool { return p.pattern == rt.pattern }) {
+			continue
+		}
+
+		req := httptest.NewRequest(routeMethod(rt), routeTarget(rt.pattern), strings.NewReader(`{}`))
+		req.Header.Set("X-Test-Agent", "yes")
+		req.Header.Set("X-Test-Person", "yes")
+
+		rec := httptest.NewRecorder()
+		public.ServeHTTP(rec, req)
+
+		if rec.Code != http.StatusNotFound && rec.Code != http.StatusMethodNotAllowed {
+			t.Errorf("the public listener answered the operator route %s %s with %d", rt.method, rt.pattern, rec.Code)
+		}
+	}
+
+	if calls := upstream.take(); len(calls) > 0 {
+		t.Fatalf("refused requests reached upstream: %v", calls)
+	}
+}
+
+func TestOnlyTheTrustedListenerServesMCPResources(t *testing.T) {
+	t.Parallel()
+
+	svc := parityService(t, &parityUpstream{}, true)
+	resource.RegisterDatasourcesResources(svc.log, svc.resourceRegistry, svc.callerDatasources)
+
+	local, _ := connectMCP(t, localMCPHandler(svc))
+	agent, _ := connectMCP(t, connectionMCPHandler(svc, hosted.Permissions{AllData: true}))
+	read := mcp.ReadResourceRequest{Params: mcp.ReadResourceParams{URI: "datasources://clickhouse"}}
+
+	if listed, err := local.ListResources(context.Background(), mcp.ListResourcesRequest{}); err != nil || len(listed.Resources) == 0 {
+		t.Fatalf("trusted resources/list = %v, %v; want the registered resources", listed, err)
+	}
+
+	if _, err := local.ListResourceTemplates(context.Background(), mcp.ListResourceTemplatesRequest{}); err != nil {
+		t.Fatalf("trusted resources/templates/list: %v", err)
+	}
+
+	if _, err := local.ReadResource(context.Background(), read); err != nil {
+		t.Fatalf("trusted resources/read: %v", err)
+	}
+
+	if listed, err := agent.ListResources(context.Background(), mcp.ListResourcesRequest{}); err == nil {
+		for _, r := range listed.Resources {
+			if !strings.HasPrefix(r.URI, "skill://") {
+				t.Errorf("a connection listed the MCP resource %s", r.URI)
+			}
+		}
+	}
+
+	if templates, err := agent.ListResourceTemplates(context.Background(), mcp.ListResourceTemplatesRequest{}); err == nil && len(templates.ResourceTemplates) > 0 {
+		t.Errorf("a connection listed MCP resource templates: %v", templates.ResourceTemplates)
+	}
+
+	if result, err := agent.ReadResource(context.Background(), read); err == nil {
+		t.Errorf("a connection read an MCP resource: %v", result)
+	}
+}
+
+func operationStatus(err error) int {
+	var failed *operations.Error
+	if errors.As(err, &failed) {
+		return failed.Status
+	}
+
+	return 0
+}
+
+func TestOperationsRefuseCallersWithoutAuthority(t *testing.T) {
+	t.Parallel()
+
+	for name, authorityFor := range map[string]func(*service) context.Context{
+		"no authority": func(*service) context.Context { return context.Background() },
+		"a person":     func(*service) context.Context { return withAuthority(context.Background(), personAuthority("alice")) },
+	} {
+		upstream := &parityUpstream{}
+		svc := parityService(t, upstream, true)
+
+		registry, err := svc.operationRegistry()
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		for _, def := range registry.Definitions() {
+			body, _ := json.Marshal(operations.Request{Args: paritySampleArgs(def.ID)})
+
+			if _, err := svc.execute(authorityFor(svc), def.ID, body); operationStatus(err) != http.StatusUnauthorized && operationStatus(err) != http.StatusForbidden {
+				t.Errorf("%s ran %s: %v", name, def.ID, err)
+			}
+		}
+
+		if calls := upstream.take(); len(calls) > 0 {
+			t.Errorf("%s reached upstream: %v", name, calls)
+		}
+	}
+}
+
+func TestConnectionsRunOnlyAgentOperationsTheirGrantCovers(t *testing.T) {
+	t.Parallel()
+
+	upstream := &parityUpstream{}
+	svc := parityService(t, upstream, true)
+	empty := withAuthority(context.Background(), testConnection(svc, hosted.Permissions{}, nil))
+
+	registry, err := svc.operationRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, def := range registry.Definitions() {
+		body, _ := json.Marshal(operations.Request{Args: paritySampleArgs(def.ID)})
+		_, err := svc.execute(empty, def.ID, body)
+		status := operationStatus(err)
+
+		switch {
+		case !def.Agent && status != http.StatusNotFound && status != http.StatusForbidden:
+			t.Errorf("an empty grant ran %s, which agents are not offered: %v", def.ID, err)
+		case def.Agent && def.Needs != operations.NeedsNothing && status != http.StatusForbidden:
+			t.Errorf("an empty grant ran %s, which needs %+v: %v", def.ID, def.Needs, err)
+		}
+	}
+
+	for _, call := range upstream.take() {
+		if strings.Contains(call, "hosted.proxy/") && !strings.Contains(call, "hosted.proxy/datasources?") {
+			t.Errorf("an empty grant reached the proxy: %s", call)
+		}
+	}
+}
+
+func TestOnlyTheOperatorRunsOperatorOperations(t *testing.T) {
+	t.Parallel()
+
+	registry, err := parityService(t, &parityUpstream{}, true).operationRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var operatorOnly []string
+
+	for _, def := range registry.Definitions() {
+		if def.Operator {
+			operatorOnly = append(operatorOnly, def.ID)
+		}
+	}
+
+	if !slices.Equal(operatorOnly, []string{operations.DevnetRequest.ID, operations.DevnetToken.ID, operations.EthNodeBeaconPost.ID}) {
+		t.Fatalf("operator-only operations = %v", operatorOnly)
+	}
+
+	for _, id := range operatorOnly {
+		upstream := &parityUpstream{}
+		svc := parityService(t, upstream, true)
+		body, _ := json.Marshal(operations.Request{Args: paritySampleArgs(id)})
+
+		everything := hosted.Permissions{AllData: true, Workflows: []string{"deploy"}, Features: []string{proxy.FeatureEthNode, "spamoor", "assertoor", "upgradoor", "devnet-token"}}
+		if _, err := svc.execute(withAuthority(context.Background(), testConnection(svc, everything, nil)), id, body); operationStatus(err) != http.StatusForbidden {
+			t.Errorf("a connection with every grant ran %s: %v", id, err)
+		}
+
+		if calls := upstream.take(); slices.ContainsFunc(calls, func(c string) bool { return !strings.Contains(c, "/datasources?") }) {
+			t.Errorf("%s reached upstream for a connection: %v", id, calls)
+		}
+
+		media, err := svc.execute(operatorContext(), id, body)
+		if err != nil || media.Status >= http.StatusBadRequest {
+			t.Errorf("the operator could not run %s: %v", id, err)
+		}
+
+		if calls := upstream.take(); !slices.ContainsFunc(calls, func(c string) bool {
+			return strings.Contains(c, `auth="Bearer server-token"`) && !strings.Contains(c, "/datasources?")
+		}) {
+			t.Errorf("%s did not reach upstream with the server's credentials for the operator: %v", id, calls)
+		}
+	}
+}
+
+func TestProxyCallsNeverFallBackToTheServersCredentials(t *testing.T) {
+	t.Parallel()
+
+	upstream := &parityUpstream{}
+	svc := parityService(t, upstream, true)
+	everything := hosted.Permissions{AllData: true}
+
+	noAudience := testConnection(svc, everything, nil)
+	noAudience.proxy.audiences = map[string]string{}
+
+	failingDelegate := testConnection(svc, everything, nil)
+	failingDelegate.proxy.delegate = func(context.Context, string) (http.Header, error) { return nil, errors.New("grant revoked") }
+
+	for name, ctx := range map[string]context.Context{
+		"no authority":           context.Background(),
+		"a person":               withAuthority(context.Background(), personAuthority("alice")),
+		"a proxy without agents": withAuthority(context.Background(), noAudience),
+		"a revoked grant":        withAuthority(context.Background(), failingDelegate),
+	} {
+		_, status, _, err := svc.proxyRequest(ctx, http.MethodGet, "/beacon/testnet/node-1/eth/v1/node/version", nil, nil)
+		if err == nil || (status != http.StatusUnauthorized && status != http.StatusForbidden) {
+			t.Errorf("%s: status %d, error %v; want a refusal", name, status, err)
+		}
+	}
+
+	if calls := upstream.take(); len(calls) > 0 {
+		t.Fatalf("refused proxy calls reached upstream: %v", calls)
+	}
+
+	if _, _, _, err := svc.proxyRequest(connectionContext(svc), http.MethodGet, "/beacon/testnet/node-1/eth/v1/node/version", nil, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	if calls := upstream.take(); len(calls) != 1 || !strings.Contains(calls[0], `auth="Bearer person-token"`) || !strings.Contains(calls[0], `delegation="assertion-for-hosted"`) {
+		t.Fatalf("a connection's proxy call = %v, want the person's token and the grant's assertion", calls)
+	}
+}
+
+func TestExecutionRPCOnlyPassesReadMethods(t *testing.T) {
+	t.Parallel()
+
+	upstream := &parityUpstream{}
+	svc := parityService(t, upstream, true)
+	trusted := localMCPHandler(svc)
+
+	call := func(method string) int {
+		body, _ := json.Marshal(operations.Request{Args: map[string]any{"network": "testnet", "instance": "node-1", "method": method, "params": []any{"0x00"}}})
+		req := httptest.NewRequest(http.MethodPost, "http://localhost/api/v1/operations/ethnode.execution_rpc", strings.NewReader(string(body)))
+		rec := httptest.NewRecorder()
+		trusted.ServeHTTP(rec, req)
+
+		return rec.Code
+	}
+
+	for _, method := range []string{"eth_sendRawTransaction", "eth_sendTransaction", "personal_unlockAccount", "admin_addPeer", "debug_setHead", "miner_start", "ETH_GETBALANCE"} {
+		if status := call(method); status != http.StatusForbidden {
+			t.Errorf("%s through the trusted listener: status %d, want 403", method, status)
+		}
+	}
+
+	if calls := upstream.take(); len(calls) > 0 {
+		t.Fatalf("write methods reached the node: %v", calls)
+	}
+
+	for _, method := range []string{"eth_getBalance", "eth_call", "debug_traceTransaction"} {
+		if status := call(method); status != http.StatusOK {
+			t.Errorf("%s through the trusted listener: status %d, want 200", method, status)
+		}
+	}
+
+	if calls := upstream.take(); len(calls) != 3 {
+		t.Fatalf("read methods reached the node %d times, want 3: %v", len(calls), calls)
+	}
+
+	agent, _ := connectMCP(t, connectionMCPHandler(svc, hosted.Permissions{Features: []string{proxy.FeatureEthNode}}))
+
+	text, isErr := callTool(t, agent, "query", map[string]any{
+		"operation": "ethnode.execution_rpc",
+		"args":      map[string]any{"network": "testnet", "instance": "node-1", "method": "eth_sendRawTransaction", "params": []any{"0x00"}},
+	})
+	if !isErr || !strings.Contains(text, "eth_sendRawTransaction") {
+		t.Fatalf("a connection sent eth_sendRawTransaction: %q (error %v)", text, isErr)
+	}
+
+	if calls := upstream.take(); slices.ContainsFunc(calls, func(c string) bool { return strings.Contains(c, "/execution/") }) {
+		t.Fatalf("a connection's write method reached the node: %v", calls)
+	}
+}

@@ -23,7 +23,6 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/mark3labs/mcp-go/client"
 	"github.com/mark3labs/mcp-go/mcp"
-	mcpserver "github.com/mark3labs/mcp-go/server"
 	"github.com/sirupsen/logrus"
 
 	blockarchive "github.com/ethpandaops/panda/modules/block_archive"
@@ -348,15 +347,7 @@ func (u *usageCapture) take() []string {
 func parityAgentClient(t *testing.T, svc *service, perms hosted.Permissions, usage *usageCapture) *client.Client {
 	t.Helper()
 
-	caller := agentCaller{conn: &hosted.Caller{Principal: "alice", GrantID: "grt_parity", Permissions: perms}, record: usage.record}
-
-	r := chi.NewRouter()
-	r.Handle("/mcp", mcpserver.NewStreamableHTTPServer(
-		svc.newAgentMCPServer(func(context.Context) (agentCaller, bool) { return caller, true }),
-		mcpserver.WithStateLess(true),
-	))
-
-	c, _ := connectMCP(t, r)
+	c, _ := connectMCP(t, publicTestHandler(svc, asTestConnection(testConnection(svc, perms, usage.record))))
 
 	return c
 }
@@ -489,8 +480,7 @@ func TestOperationsKeepTheirRoutesResultsAndUsage(t *testing.T) {
 	localUpstream, hostedUpstream := &parityUpstream{}, &parityUpstream{}
 
 	local := parityService(t, localUpstream, false)
-	local.buildLocalMCP()
-	localRouter := local.buildLocalRouter()
+	localRouter := trustedRouter(local)
 	localHandler := local.refuseWebPages(localRouter)
 	localMCP, _ := connectMCP(t, localHandler)
 
