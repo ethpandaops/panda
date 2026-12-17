@@ -1,0 +1,1 @@
+{"status":"success","data":{"resultType":"matrix","result":[{"metric":{"__name__":"up","instance":"127.0.0.1:8428","job":"victoriametrics"},"values":[[1797540830,"1"],[1797540840,"1"],[1797540850,"1"]]}]},"stats":{"seriesFetched": "1","executionTimeMsec":0}}
