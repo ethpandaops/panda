@@ -18,7 +18,6 @@ import (
 	"github.com/ethpandaops/panda/pkg/module"
 	"github.com/ethpandaops/panda/pkg/proxy"
 	"github.com/ethpandaops/panda/pkg/serverapi"
-	"github.com/ethpandaops/panda/pkg/types"
 )
 
 func attributionMiddleware(next http.Handler) http.Handler {
@@ -84,25 +83,6 @@ func (s *service) handleAPIInfrastructure(w http.ResponseWriter, r *http.Request
 	}
 
 	writeJSON(w, http.StatusOK, serverapi.InfrastructureResponse{Access: entries})
-}
-
-func (s *service) handleAPIDatasources(w http.ResponseWriter, r *http.Request) {
-	view, err := s.view(r.Context())
-	if err != nil {
-		writeAPIError(w, http.StatusBadGateway, err.Error())
-		return
-	}
-
-	all := view.datasources
-	if filterType := strings.TrimSpace(r.URL.Query().Get("type")); filterType != "" {
-		all = view.ofType(filterType)
-	}
-
-	if all == nil {
-		all = []types.DatasourceInfo{}
-	}
-
-	writeJSON(w, http.StatusOK, serverapi.DatasourcesResponse{Datasources: all})
 }
 
 func (s *service) handleAPISearchExamples(w http.ResponseWriter, r *http.Request) {
@@ -213,72 +193,6 @@ func (s *service) handleAPISearchSpecs(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusOK, resp)
-}
-
-func (s *service) handleAPIListResources(w http.ResponseWriter, _ *http.Request) {
-	if s.resourceRegistry == nil {
-		writeAPIError(w, http.StatusServiceUnavailable, "resource registry is unavailable")
-		return
-	}
-
-	static := s.resourceRegistry.ListStatic()
-	resources := make([]serverapi.ResourceInfo, 0, len(static))
-
-	for _, res := range static {
-		resources = append(resources, serverapi.ResourceInfo{
-			URI:         res.URI,
-			Name:        res.Name,
-			Description: res.Description,
-			MIMEType:    res.MIMEType,
-		})
-	}
-
-	templates := s.resourceRegistry.ListTemplates()
-	templateInfos := make([]serverapi.ResourceTemplateInfo, 0, len(templates))
-
-	for _, tmpl := range templates {
-		uriTemplate := ""
-		if tmpl.URITemplate != nil {
-			uriTemplate = tmpl.URITemplate.Raw()
-		}
-
-		templateInfos = append(templateInfos, serverapi.ResourceTemplateInfo{
-			URITemplate: uriTemplate,
-			Name:        tmpl.Name,
-			Description: tmpl.Description,
-			MIMEType:    tmpl.MIMEType,
-		})
-	}
-
-	writeJSON(w, http.StatusOK, serverapi.ListResourcesResponse{
-		Resources: resources,
-		Templates: templateInfos,
-	})
-}
-
-func (s *service) handleAPIReadResource(w http.ResponseWriter, r *http.Request) {
-	uri := strings.TrimSpace(r.URL.Query().Get("uri"))
-	if uri == "" {
-		writeAPIError(w, http.StatusBadRequest, "uri is required")
-		return
-	}
-
-	content, mimeType, err := s.resourceRegistry.Read(r.Context(), uri)
-	if err != nil {
-		writeJSON(w, http.StatusBadRequest, serverapi.ReadResourceError{
-			Error:      err.Error(),
-			Candidates: s.resolveResources(uri, defaultResolveLimit),
-		})
-
-		return
-	}
-
-	if mimeType == "" {
-		mimeType = "text/plain; charset=utf-8"
-	}
-
-	w.Header().Set("Content-Type", mimeType)
-	_, _ = io.WriteString(w, content)
 }
 
 func (s *service) handleAPIOperation(w http.ResponseWriter, r *http.Request) {

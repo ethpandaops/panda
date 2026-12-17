@@ -1,0 +1,81 @@
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"strings"
+
+	"github.com/ethpandaops/panda/pkg/operations"
+	"github.com/ethpandaops/panda/pkg/serverapi"
+)
+
+const resourcesUnavailable = "resource registry is unavailable"
+
+func (s *service) resourceBindings() []operations.Binding {
+	return []operations.Binding{
+		operations.Bind(operations.ResourcesList, s.resourcesList),
+		operations.Bind(operations.ResourcesRead, s.resourcesRead),
+	}
+}
+
+func (s *service) resourcesList(context.Context, struct{}) (operations.Resources, error) {
+	if s.resourceRegistry == nil {
+		return operations.Resources{}, operations.NewError(http.StatusServiceUnavailable, resourcesUnavailable)
+	}
+
+	static := s.resourceRegistry.ListStatic()
+	list := operations.Resources{Resources: make([]operations.Resource, 0, len(static))}
+
+	for _, res := range static {
+		list.Resources = append(list.Resources, operations.Resource{
+			URI:         res.URI,
+			Name:        res.Name,
+			Description: res.Description,
+			MIMEType:    res.MIMEType,
+		})
+	}
+
+	templates := s.resourceRegistry.ListTemplates()
+	list.Templates = make([]operations.ResourceTemplate, 0, len(templates))
+
+	for _, tmpl := range templates {
+		uriTemplate := ""
+		if tmpl.URITemplate != nil {
+			uriTemplate = tmpl.URITemplate.Raw()
+		}
+
+		list.Templates = append(list.Templates, operations.ResourceTemplate{
+			URITemplate: uriTemplate,
+			Name:        tmpl.Name,
+			Description: tmpl.Description,
+			MIMEType:    tmpl.MIMEType,
+		})
+	}
+
+	return list, nil
+}
+
+func (s *service) resourcesRead(ctx context.Context, args operations.ResourcesReadArgs) (operations.Media, error) {
+	if s.resourceRegistry == nil {
+		return operations.Media{}, operations.NewError(http.StatusServiceUnavailable, resourcesUnavailable)
+	}
+
+	uri := strings.TrimSpace(args.URI)
+
+	content, mimeType, err := s.resourceRegistry.Read(ctx, uri)
+	if err != nil {
+		body, _ := json.Marshal(serverapi.ReadResourceError{
+			Error:      err.Error(),
+			Candidates: s.resolveResources(uri, defaultResolveLimit),
+		})
+
+		return operations.Media{}, &operations.Error{Status: http.StatusBadRequest, ContentType: "application/json", Body: append(body, '\n')}
+	}
+
+	if mimeType == "" {
+		mimeType = "text/plain; charset=utf-8"
+	}
+
+	return operations.Media{ContentType: mimeType, Body: strings.NewReader(content)}, nil
+}

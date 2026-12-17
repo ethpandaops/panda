@@ -16,6 +16,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ethpandaops/cartographoor/pkg/discovery"
+
 	"github.com/ethpandaops/panda/pkg/hosted"
 	"github.com/ethpandaops/panda/pkg/operations"
 )
@@ -264,6 +266,9 @@ func hostedToolCall(t *testing.T, transport *recordingTransport, perms hosted.Pe
 
 	usage := &usageCapture{}
 	svc := hostedTestService(t, transport, parityRoutes)
+	svc.cartographoorClient = tracoorOperationCartographoor{networks: map[string]discovery.Network{
+		"devnet-a": {Status: "active", ServiceURLs: &discovery.ServiceURLs{Spamoor: "https://spamoor.devnet-a.ethpandaops.io"}},
+	}}
 	c, _ := connectMCP(t, publicTestHandler(svc, asTestConnection(testConnection(svc, perms, usage.record))))
 
 	res, err := c.CallTool(context.Background(), mcp.CallToolRequest{Params: mcp.CallToolParams{Name: tool, Arguments: map[string]any{"operation": id, "args": args}}})
@@ -315,11 +320,11 @@ func TestTheTriggerToolReportsAnActionThatRanAsASuccess(t *testing.T) {
 		"one big line": {body: strings.Repeat("a", agentResultLimit+1), contentType: "text/plain"},
 		"binary":       {status: http.StatusAccepted, body: "\x00\x01\x02", contentType: "application/octet-stream"},
 	} {
-		res, usage := hostedToolCall(t, transport, hosted.Permissions{Workflows: []string{"deploy"}},
-			"trigger", operations.WorkflowsDispatch.ID, map[string]any{"workflow": "deploy"})
+		res, usage := hostedToolCall(t, transport, hosted.Permissions{Workflows: []string{"deploy"}, Features: []string{"spamoor"}},
+			"trigger", "spamoor.start_spammer", map[string]any{"network": "devnet-a", "id": 1})
 		assert.False(t, res.IsError, name)
 		assert.Len(t, resultTexts(t, res), 1, name)
 		assert.Equal(t, 1, transport.calls, name)
-		assert.Equal(t, []string{operations.WorkflowsDispatch.ID + " failed=false denied=false"}, usage, name)
+		assert.Equal(t, []string{"spamoor.start_spammer failed=false denied=false"}, usage, name)
 	}
 }

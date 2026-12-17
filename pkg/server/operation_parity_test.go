@@ -91,6 +91,12 @@ func (u *parityUpstream) RoundTrip(req *http.Request) (*http.Response, error) {
 		payload = `{"status":"OK","data":{"validatorindex":1,"pubkey":"0x` + strings.Repeat("ab", 48) + `","name":"","status":"active_ongoing","isonline":true,"slashed":false,` +
 			`"balance":32000000000,"effectivebalance":32000000000,"activationeligibilityepoch":0,"activationepoch":0,` +
 			`"exitepoch":18446744073709551615,"withdrawableepoch":18446744073709551615,"withdrawalcredentials":"0x01"}}`
+	case req.URL.Path == "/workflows":
+		payload = `{"workflows":[{"id":"deploy","repository":"example/app","workflow":"deploy.yml","ref":"main","inputs":[{"name":"mode","enum":["fast","full"],"max_length":0}]}]}`
+	case req.URL.Path == "/workflows/dispatch":
+		payload = `{"workflow_url":"https://github.com/example/app/actions/workflows/deploy.yml","run_id":1,"run_url":"https://github.com/example/app/actions/runs/1"}`
+	case req.URL.Path == "/workflows/run-status":
+		payload = `{"run_id":1,"status":"completed","conclusion":"success","html_url":"https://github.com/example/app/actions/runs/1"}`
 	case strings.HasSuffix(req.URL.Path, "/api/spammers"):
 		payload = `[{"id":1,"name":"parity","scenario":"eoatx","status":1,"created_at":"2026-01-01T00:00:00Z","is_group":false,"group_id":0}]`
 	}
@@ -221,22 +227,17 @@ var parityFixedArgs = map[string]any{
 }
 
 var parityUncataloguedArgs = map[string]map[string]any{
-	"benchmarkoor.list_datasources": {},
-	"block_archive.download_ssz":    {"network": "testnet", "slot": 1, "block_root": "0x" + strings.Repeat("ab", 32)},
-	"block_archive.get_base_url":    {},
-	"clickhouse.list_datasources":   {},
-	"clickhouse.query_raw":          {"datasource": "xatu", "sql": "SELECT 1"},
-	"devnet.list_networks":          {},
-	"devnet.token":                  {"network": "devnet-a"},
-	"devnet.request":                {"network": "devnet-a", "service": "spamoor", "method": "POST", "path": "/api/spammer/1/start", "body": map[string]any{"x": 1}},
-	"dora.get_base_url":             {"network": "testnet"},
-	"ethnode.beacon_post":           {"network": "testnet", "instance": "node-1", "path": "/eth/v1/beacon/pool/attestations", "body": []any{}},
-	"ethnode.list_datasources":      {},
-	"ethnode.web3_client_version":   {"network": "testnet", "instance": "node-1"},
-	"evm.faucet":                    {"network": "testnet", "address": "not-an-address"},
-	"forky.get_base_url":            {"network": "testnet"},
-	"prometheus.list_datasources":   {},
-	"tracoor.get_base_url":          {"network": "testnet"},
+	"block_archive.download_ssz":  {"network": "testnet", "slot": 1, "block_root": "0x" + strings.Repeat("ab", 32)},
+	"block_archive.get_base_url":  {},
+	"clickhouse.query_raw":        {"datasource": "xatu", "sql": "SELECT 1"},
+	"devnet.list_networks":        {},
+	"devnet.token":                {"network": "devnet-a"},
+	"devnet.request":              {"network": "devnet-a", "service": "spamoor", "method": "POST", "path": "/api/spammer/1/start", "body": map[string]any{"x": 1}},
+	"dora.get_base_url":           {"network": "testnet"},
+	"ethnode.beacon_post":         {"network": "testnet", "instance": "node-1", "path": "/eth/v1/beacon/pool/attestations", "body": []any{}},
+	"ethnode.web3_client_version": {"network": "testnet", "instance": "node-1"},
+	"forky.get_base_url":          {"network": "testnet"},
+	"tracoor.get_base_url":        {"network": "testnet"},
 }
 
 func paritySampleArgs(id string) map[string]any {
@@ -599,10 +600,6 @@ func TestOnlyPOSTRunsATriggerOnTheLocalRoute(t *testing.T) {
 	}
 
 	for _, def := range registry.Definitions() {
-		if _, own := operationsWithOwnRoutes[def.ID]; own {
-			continue
-		}
-
 		body, err := json.Marshal(map[string]any{"args": paritySampleArgs(def.ID)})
 		if err != nil {
 			t.Fatal(err)

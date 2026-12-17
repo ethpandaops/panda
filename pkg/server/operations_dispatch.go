@@ -21,7 +21,10 @@ type legacyOperation = operations.Operation[operations.Body, operations.Media]
 
 func (s *service) operationBindings() []operations.Binding {
 	return slices.Concat(
-		s.agentRouteBindings(),
+		s.datasourceBindings(),
+		s.resourceBindings(),
+		s.workflowBindings(),
+		s.uploadBindings(),
 		s.clickHouseBindings(),
 		s.prometheusBindings(),
 		s.doraBindings(),
@@ -64,31 +67,6 @@ func bindHandler(op *legacyOperation, handle http.HandlerFunc) operations.Bindin
 	})
 }
 
-func bindAgentRoute(op *legacyOperation, run func(s *service, r *http.Request, args map[string]any) (*httptest.ResponseRecorder, error), s *service) operations.Binding {
-	return operations.Bind(op, func(ctx context.Context, body operations.Body) (operations.Media, error) {
-		var request operations.Request
-		if err := decodeJSONNumbers(bytes.NewReader(body), &request); err != nil {
-			return operations.Media{}, err
-		}
-
-		if request.Args == nil {
-			request.Args = map[string]any{}
-		}
-
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, "/", nil)
-		if err != nil {
-			return operations.Media{}, err
-		}
-
-		rec, err := run(s, req, request.Args)
-		if err != nil {
-			return operations.Media{}, err
-		}
-
-		return recordedResult(rec)
-	})
-}
-
 func recordedResult(rec *httptest.ResponseRecorder) (operations.Media, error) {
 	header := rec.Header().Clone()
 	contentType := header.Get("Content-Type")
@@ -101,28 +79,6 @@ func recordedResult(rec *httptest.ResponseRecorder) (operations.Media, error) {
 	return operations.Media{Status: rec.Code, ContentType: contentType, Header: header, Body: rec.Body}, nil
 }
 
-var operationsWithOwnRoutes = map[string]string{
-	operations.DatasourcesList.ID:    "/api/v1/datasources",
-	operations.ResourcesList.ID:      "/api/v1/resources",
-	operations.ResourcesRead.ID:      "/api/v1/resources/read",
-	operations.WorkflowsList.ID:      "/api/v1/workflows",
-	operations.WorkflowsRunStatus.ID: "/api/v1/workflows/run-status",
-	operations.WorkflowsDispatch.ID:  "/api/v1/workflows/dispatch",
-	operations.UploadsCreate.ID:      "/api/v1/uploads",
-}
-
-func (s *service) agentRouteBindings() []operations.Binding {
-	return []operations.Binding{
-		bindAgentRoute(operations.DatasourcesList, runDatasourceList, s),
-		bindAgentRoute(operations.ResourcesList, runResourceList, s),
-		bindAgentRoute(operations.ResourcesRead, runResourceRead, s),
-		bindAgentRoute(operations.WorkflowsList, runWorkflowList, s),
-		bindAgentRoute(operations.WorkflowsRunStatus, runWorkflowStatus, s),
-		bindAgentRoute(operations.WorkflowsDispatch, runWorkflowDispatch, s),
-		bindAgentRoute(operations.UploadsCreate, runUploadCreate, s),
-	}
-}
-
 func (s *service) serveOperation(operationID string, w http.ResponseWriter, r *http.Request) bool {
 	registry, err := s.operationRegistry()
 	if err != nil {
@@ -133,10 +89,6 @@ func (s *service) serveOperation(operationID string, w http.ResponseWriter, r *h
 
 	def, ok := registry.Definition(operationID)
 	if !ok {
-		return false
-	}
-
-	if _, ok := operationsWithOwnRoutes[operationID]; ok {
 		return false
 	}
 

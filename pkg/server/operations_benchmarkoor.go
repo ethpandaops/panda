@@ -27,7 +27,6 @@ var benchmarkoorReservedParams = map[string]struct{}{
 
 func (s *service) benchmarkoorBindings() []operations.Binding {
 	return []operations.Binding{
-		bindHandler(operations.BenchmarkoorListDatasources, s.handleBenchmarkoorListDatasources),
 		bindHandler(operations.BenchmarkoorGetIndex, func(w http.ResponseWriter, r *http.Request) {
 			s.handleBenchmarkoorPassthrough(w, r, "/index/", nil)
 		}),
@@ -64,33 +63,6 @@ func (s *service) benchmarkoorBindings() []operations.Binding {
 			s.handleBenchmarkoorLink(w, r, "suite_hash", "/suites/%s")
 		}),
 	}
-}
-
-func (s *service) handleBenchmarkoorListDatasources(w http.ResponseWriter, r *http.Request) {
-	infos, err := s.benchmarkoorDatasources(r.Context())
-	if err != nil {
-		writeAPIError(w, http.StatusServiceUnavailable, err.Error())
-		return
-	}
-
-	items := make([]listItem, 0, len(infos))
-	for _, info := range infos {
-		items = append(items, listItem{
-			Name:        info.Name,
-			Description: info.Description,
-			URL:         info.Metadata["url"],
-			Type:        "benchmarkoor",
-		})
-	}
-
-	sort.Slice(items, func(i, j int) bool {
-		return items[i].Name < items[j].Name
-	})
-
-	writeOperationResponse(s.log, w, http.StatusOK, operations.Response{
-		Kind: operations.ResultKindObject,
-		Data: map[string]any{"datasources": items},
-	})
 }
 
 func (s *service) handleBenchmarkoorPassthrough(

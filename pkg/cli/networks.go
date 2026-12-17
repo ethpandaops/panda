@@ -1,16 +1,18 @@
 package cli
 
 import (
-	"encoding/json"
 	"fmt"
 	"sort"
+	"strconv"
 
 	"github.com/spf13/cobra"
+
+	"github.com/ethpandaops/panda/pkg/operations"
 )
 
 var networksDevnetsOnly bool
 
-var networksCmd = &cobra.Command{
+var networksCmd = networkListCommand(&cobra.Command{
 	GroupID: groupDiscovery,
 	Use:     "networks",
 	Aliases: []string{"network"},
@@ -29,17 +31,15 @@ Examples:
   panda networks clients fusaka-devnet-3
   panda networks endpoints fusaka-devnet-3`,
 	Args: cobra.NoArgs,
-	RunE: runNetworks,
-}
+}, &networksDevnetsOnly)
 
-var networksListCmd = &cobra.Command{
+var networksListCmd = networkListCommand(&cobra.Command{
 	Use:   "list",
 	Short: "List active networks",
 	Args:  cobra.NoArgs,
-	RunE:  runNetworks,
-}
+}, &networksDevnetsOnly)
 
-var devnetsCmd = &cobra.Command{
+var devnetsCmd = networkListCommand(&cobra.Command{
 	GroupID: groupDiscovery,
 	Use:     "devnets",
 	Aliases: []string{"devnet"},
@@ -54,36 +54,28 @@ Examples:
   panda devnets -o json
   panda devnets info fusaka-devnet-3
   panda devnets endpoints fusaka-devnet-3
+  panda devnets group fusaka
   panda devnets services
   panda devnets request glamsterdam-devnet-8 spamoor GET /api/spammers
   panda devnets token glamsterdam-devnet-8`,
 	Args: cobra.NoArgs,
-	RunE: runDevnets,
-}
+}, new(true))
 
-var devnetsListCmd = &cobra.Command{
+var devnetsListCmd = networkListCommand(&cobra.Command{
 	Use:   "list",
 	Short: "List active devnets",
 	Args:  cobra.NoArgs,
-	RunE:  runDevnets,
-}
+}, new(true))
 
-type activeNetworksResponse struct {
-	Networks           []activeNetworkSummary `json:"networks"`
-	Groups             []string               `json:"groups"`
-	ActiveDevnetGroups map[string][]string    `json:"active_devnet_groups"`
-	Usage              string                 `json:"usage"`
-}
-
-type activeNetworkSummary struct {
-	ID          string `json:"id"`
-	Name        string `json:"name"`
-	ChainID     uint64 `json:"chain_id,omitempty"`
-	Status      string `json:"status"`
-	IsDevnet    bool   `json:"is_devnet"`
-	DevnetGroup string `json:"devnet_group,omitempty"`
-	ResourceURI string `json:"resource_uri"`
-}
+var devnetsGroupCmd = adapt(&cobra.Command{
+	Use:   "group <group>",
+	Short: "List the devnets in a devnet group",
+	Args:  cobra.ExactArgs(1),
+}, operations.NetworkGroup, func(args []string) (operations.NetworkGroupArgs, error) {
+	return operations.NetworkGroupArgs{Group: args[0]}, nil
+}, func(group operations.DevnetGroup) error {
+	return printNetworks(group.Networks, "No devnets in group "+group.Group+".")
+})
 
 func init() {
 	rootCmd.AddCommand(networksCmd)
@@ -91,86 +83,79 @@ func init() {
 
 	networksCmd.Flags().BoolVar(&networksDevnetsOnly, "devnets", false, "Only show active devnet networks")
 	networksCmd.AddCommand(networksListCmd)
-	devnetsCmd.AddCommand(devnetsListCmd)
+	devnetsCmd.AddCommand(devnetsListCmd, devnetsGroupCmd)
 
 	addNetworkDetailCommands(networksCmd)
 	addNetworkDetailCommands(devnetsCmd)
 }
 
+func networkListCommand(cmd *cobra.Command, devnetsOnly *bool) *cobra.Command {
+	return adapt(cmd, operations.NetworkList, func([]string) (operations.NetworkListArgs, error) {
+		return operations.NetworkListArgs{DevnetsOnly: *devnetsOnly}, nil
+	}, func(list operations.Networks) error {
+		empty := "No active networks found."
+		if *devnetsOnly {
+			empty = "No active devnets found."
+		}
+
+		return printNetworks(list.Networks, empty)
+	})
+}
+
 func addNetworkDetailCommands(parent *cobra.Command) {
 	specs := []struct {
-		use   string
-		short string
-		run   func(*cobra.Command, []string) error
+		use    string
+		short  string
+		render func(operations.Network) error
 	}{
-		{"info <network>", "Show full details for a network or devnet", runNetworkInfo},
-		{"forks <network>", "Show the fork schedule for a network or devnet", runNetworkForks},
-		{"clients <network>", "Show client images and versions for a network or devnet", runNetworkClients},
-		{"endpoints <network>", "Show service endpoints (rpc, beacon, dora, ...) for a network or devnet", runNetworkEndpoints},
+		{"info <network>", "Show full details for a network or devnet", printNetworkInfo},
+		{"forks <network>", "Show the fork schedule for a network or devnet", printNetworkForks},
+		{"clients <network>", "Show client images and versions for a network or devnet", printNetworkClients},
+		{"endpoints <network>", "Show service endpoints (rpc, beacon, dora, ...) for a network or devnet", printNetworkEndpoints},
 	}
 
 	for _, spec := range specs {
-		cmd := &cobra.Command{
+		parent.AddCommand(adapt(&cobra.Command{
 			Use:               spec.use,
 			Short:             spec.short,
 			Args:              cobra.ExactArgs(1),
 			ValidArgsFunction: completeNetworkNames,
-			RunE:              spec.run,
-		}
-		parent.AddCommand(cmd)
+		}, operations.NetworkGet, func(args []string) (operations.NetworkGetArgs, error) {
+			return operations.NetworkGetArgs{Network: args[0]}, nil
+		}, spec.render))
 	}
 }
 
-func networkDetail(cmd *cobra.Command, id string) (map[string]any, error) {
-	response, err := runServerOperation(cmd, "network.get", map[string]any{"network": id})
-	if err != nil {
-		return nil, err
-	}
-
-	data, _ := response.Data.(map[string]any)
-
-	return data, nil
-}
-
-func runNetworkInfo(cmd *cobra.Command, args []string) error {
-	data, err := networkDetail(cmd, args[0])
-	if err != nil {
-		return err
-	}
-
-	if isJSON() {
-		return printJSON(data)
-	}
-
-	pairs := [][2]string{{"ID", asString(data["id"])}}
+func printNetworkInfo(network operations.Network) error {
+	pairs := [][2]string{{"ID", network.ID}}
 	for _, kv := range [][2]string{
-		{"Name", "name"},
-		{"Status", "status"},
-		{"Chain ID", "chain_id"},
-		{"Devnet group", "devnet_group"},
-		{"Genesis time", "genesis_time"},
-		{"Description", "description"},
-		{"Node inventory", "node_inventory_url"},
-		{"Hive", "hive_url"},
+		{"Name", network.Name},
+		{"Status", network.Status},
+		{"Chain ID", nonZero(network.ChainID)},
+		{"Devnet group", network.DevnetGroup},
+		{"Genesis time", nonZero(network.GenesisTime)},
+		{"Description", network.Description},
+		{"Node inventory", network.NodeInventoryURL},
+		{"Hive", network.HiveURL},
 	} {
-		if value := asString(data[kv[1]]); value != "" {
-			pairs = append(pairs, [2]string{kv[0], value})
+		if kv[1] != "" {
+			pairs = append(pairs, kv)
 		}
 	}
 
 	printKeyValue(pairs)
 
-	if rows := forkRows(data["forks"]); len(rows) > 0 {
+	if rows := forkRows(network.Forks); len(rows) > 0 {
 		fmt.Println("\nForks:")
 		printTable([]string{"LAYER", "FORK", "ACTIVATION"}, rows)
 	}
 
-	if rows := imageRows(data["clients"]); len(rows) > 0 {
+	if rows := imageRows(network.Clients); len(rows) > 0 {
 		fmt.Println("\nClients:")
 		printTable([]string{"CLIENT", "VERSION"}, rows)
 	}
 
-	if rows := endpointRows(data["endpoints"]); len(rows) > 0 {
+	if rows := endpointRows(network.Endpoints); len(rows) > 0 {
 		fmt.Println("\nEndpoints:")
 		printTable([]string{"SERVICE", "URL"}, rows)
 	}
@@ -178,19 +163,10 @@ func runNetworkInfo(cmd *cobra.Command, args []string) error {
 	return nil
 }
 
-func runNetworkForks(cmd *cobra.Command, args []string) error {
-	data, err := networkDetail(cmd, args[0])
-	if err != nil {
-		return err
-	}
-
-	if isJSON() {
-		return printJSON(data["forks"])
-	}
-
-	rows := forkRows(data["forks"])
+func printNetworkForks(network operations.Network) error {
+	rows := forkRows(network.Forks)
 	if len(rows) == 0 {
-		fmt.Printf("No forks advertised for %q.\n", args[0])
+		fmt.Printf("No forks advertised for %q.\n", network.ID)
 
 		return nil
 	}
@@ -200,19 +176,10 @@ func runNetworkForks(cmd *cobra.Command, args []string) error {
 	return nil
 }
 
-func runNetworkClients(cmd *cobra.Command, args []string) error {
-	data, err := networkDetail(cmd, args[0])
-	if err != nil {
-		return err
-	}
-
-	if isJSON() {
-		return printJSON(data["clients"])
-	}
-
-	rows := imageRows(data["clients"])
+func printNetworkClients(network operations.Network) error {
+	rows := imageRows(network.Clients)
 	if len(rows) == 0 {
-		fmt.Printf("No client images advertised for %q.\n", args[0])
+		fmt.Printf("No client images advertised for %q.\n", network.ID)
 
 		return nil
 	}
@@ -222,19 +189,10 @@ func runNetworkClients(cmd *cobra.Command, args []string) error {
 	return nil
 }
 
-func runNetworkEndpoints(cmd *cobra.Command, args []string) error {
-	data, err := networkDetail(cmd, args[0])
-	if err != nil {
-		return err
-	}
-
-	if isJSON() {
-		return printJSON(data["endpoints"])
-	}
-
-	rows := endpointRows(data["endpoints"])
+func printNetworkEndpoints(network operations.Network) error {
+	rows := endpointRows(network.Endpoints)
 	if len(rows) == 0 {
-		fmt.Printf("No service endpoints advertised for %q.\n", args[0])
+		fmt.Printf("No service endpoints advertised for %q.\n", network.ID)
 
 		return nil
 	}
@@ -244,100 +202,80 @@ func runNetworkEndpoints(cmd *cobra.Command, args []string) error {
 	return nil
 }
 
-func forkRows(value any) [][]string {
-	forks, ok := value.(map[string]any)
-	if !ok {
+func nonZero(value uint64) string {
+	if value == 0 {
+		return ""
+	}
+
+	return strconv.FormatUint(value, 10)
+}
+
+func forkRows(forks *operations.NetworkForks) [][]string {
+	if forks == nil {
 		return nil
+	}
+
+	type fork struct {
+		name       string
+		point      uint64
+		activation string
+	}
+
+	activation := func(point string, at, timestamp uint64) string {
+		text := fmt.Sprintf("%s %d", point, at)
+		if timestamp != 0 {
+			text += fmt.Sprintf(" (ts %d)", timestamp)
+		}
+
+		return text
+	}
+
+	consensus := make([]fork, 0, len(forks.Consensus))
+	for name, f := range forks.Consensus {
+		consensus = append(consensus, fork{name, f.Epoch, activation("epoch", f.Epoch, f.Timestamp)})
+	}
+
+	execution := make([]fork, 0, len(forks.Execution))
+	for name, f := range forks.Execution {
+		execution = append(execution, fork{name, f.Block, activation("block", f.Block, f.Timestamp)})
 	}
 
 	var rows [][]string
 
 	for _, layer := range []struct {
-		key   string
 		label string
-		point string
-	}{
-		{"consensus", "consensus", "epoch"},
-		{"execution", "execution", "block"},
-	} {
-		entries, ok := forks[layer.key].(map[string]any)
-		if !ok {
-			continue
-		}
-
-		layerRows := make([][]string, 0, len(entries))
-
-		for name, raw := range entries {
-			fork, ok := raw.(map[string]any)
-			if !ok {
-				continue
+		forks []fork
+	}{{"consensus", consensus}, {"execution", execution}} {
+		sort.Slice(layer.forks, func(i, j int) bool {
+			a, b := layer.forks[i], layer.forks[j]
+			if a.point != b.point {
+				return a.point < b.point
 			}
 
-			activation := fmt.Sprintf("%s %s", layer.point, asString(fork[layer.point]))
-			if ts := asString(fork["timestamp"]); ts != "" {
-				activation += " (ts " + ts + ")"
-			}
-
-			layerRows = append(layerRows, []string{layer.label, name, activation})
-		}
-
-		sort.Slice(layerRows, func(i, j int) bool {
-			ai := forkActivationValue(entries, layerRows[i][1], layer.point)
-			aj := forkActivationValue(entries, layerRows[j][1], layer.point)
-			if ai != aj {
-				return ai < aj
-			}
-
-			return layerRows[i][1] < layerRows[j][1]
+			return a.name < b.name
 		})
 
-		rows = append(rows, layerRows...)
-	}
-
-	return rows
-}
-
-func forkActivationValue(entries map[string]any, name, point string) float64 {
-	fork, ok := entries[name].(map[string]any)
-	if !ok {
-		return 0
-	}
-
-	value, _ := fork[point].(float64)
-
-	return value
-}
-
-func imageRows(value any) [][]string {
-	images, ok := value.([]any)
-	if !ok {
-		return nil
-	}
-
-	rows := make([][]string, 0, len(images))
-
-	for _, raw := range images {
-		image, ok := raw.(map[string]any)
-		if !ok {
-			continue
+		for _, f := range layer.forks {
+			rows = append(rows, []string{layer.label, f.name, f.activation})
 		}
-
-		rows = append(rows, []string{asString(image["name"]), asString(image["version"])})
 	}
 
 	return rows
 }
 
-func endpointRows(value any) [][]string {
-	endpoints, ok := value.(map[string]any)
-	if !ok {
-		return nil
+func imageRows(images []operations.NetworkImage) [][]string {
+	rows := make([][]string, 0, len(images))
+	for _, image := range images {
+		rows = append(rows, []string{image.Name, image.Version})
 	}
 
-	rows := make([][]string, 0, len(endpoints))
+	return rows
+}
 
+func endpointRows(endpoints map[string]string) [][]string {
+	rows := make([][]string, 0, len(endpoints))
 	for service, url := range endpoints {
-		rows = append(rows, []string{service, asString(url)})
+		rows = append(rows, []string{service, url})
 	}
 
 	sort.Slice(rows, func(i, j int) bool {
@@ -347,84 +285,21 @@ func endpointRows(value any) [][]string {
 	return rows
 }
 
-func asString(value any) string {
-	switch v := value.(type) {
-	case nil:
-		return ""
-	case string:
-		return v
-	case float64:
-		if v == float64(int64(v)) {
-			return fmt.Sprintf("%d", int64(v))
-		}
-
-		return fmt.Sprintf("%v", v)
-	default:
-		return fmt.Sprintf("%v", v)
-	}
-}
-
-func runNetworks(cmd *cobra.Command, _ []string) error {
-	return runNetworksFiltered(cmd, networksDevnetsOnly)
-}
-
-func runDevnets(cmd *cobra.Command, _ []string) error {
-	return runNetworksFiltered(cmd, true)
-}
-
-func runNetworksFiltered(cmd *cobra.Command, devnetsOnly bool) error {
-	response, err := readResource(cmd.Context(), "networks://active")
-	if err != nil {
-		return fmt.Errorf("reading active networks: %w", err)
-	}
-
-	var payload activeNetworksResponse
-	if err := json.Unmarshal([]byte(response.Content), &payload); err != nil {
-		return fmt.Errorf("decoding active networks: %w", err)
-	}
-
-	if devnetsOnly {
-		payload.Networks = filterDevnetNetworks(payload.Networks)
-		payload.Groups = sortedActiveDevnetGroups(payload.ActiveDevnetGroups)
-	}
-
-	if isJSON() {
-		return printJSON(payload)
-	}
-
-	return printNetworks(payload, devnetsOnly)
-}
-
-func printNetworks(response activeNetworksResponse, devnetsOnly bool) error {
-	if len(response.Networks) == 0 {
-		if devnetsOnly {
-			fmt.Println("No active devnets found.")
-		} else {
-			fmt.Println("No active networks found.")
-		}
+func printNetworks(networks []operations.NetworkSummary, empty string) error {
+	if len(networks) == 0 {
+		fmt.Println(empty)
 
 		return nil
 	}
 
-	rows := make([][]string, 0, len(response.Networks))
-	for _, network := range response.Networks {
+	rows := make([][]string, 0, len(networks))
+	for _, network := range networks {
 		group := network.DevnetGroup
 		if group == "" {
 			group = "-"
 		}
 
-		chainID := ""
-		if network.ChainID != 0 {
-			chainID = fmt.Sprint(network.ChainID)
-		}
-
-		rows = append(rows, []string{
-			network.ID,
-			network.Name,
-			network.Status,
-			chainID,
-			group,
-		})
+		rows = append(rows, []string{network.ID, network.Name, network.Status, nonZero(network.ChainID), group})
 	}
 
 	sort.Slice(rows, func(i, j int) bool {
@@ -432,33 +307,7 @@ func printNetworks(response activeNetworksResponse, devnetsOnly bool) error {
 	})
 
 	printTable([]string{"ID", "NAME", "STATUS", "CHAIN_ID", "DEVNET_GROUP"}, rows)
-	fmt.Println("\nSource: networks://active (Cartographoor)")
+	fmt.Println("\nSource: Cartographoor")
 
 	return nil
-}
-
-func filterDevnetNetworks(networks []activeNetworkSummary) []activeNetworkSummary {
-	filtered := make([]activeNetworkSummary, 0, len(networks))
-
-	for _, network := range networks {
-		if network.IsDevnet {
-			filtered = append(filtered, network)
-		}
-	}
-
-	return filtered
-}
-
-func sortedActiveDevnetGroups(groups map[string][]string) []string {
-	names := make([]string, 0, len(groups))
-
-	for name, networks := range groups {
-		if len(networks) > 0 {
-			names = append(names, name)
-		}
-	}
-
-	sort.Strings(names)
-
-	return names
 }

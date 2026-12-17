@@ -18,7 +18,7 @@ import (
 	"github.com/ethpandaops/panda/pkg/operations"
 )
 
-const pendingCLICoverageCeiling = 103
+const pendingCLICoverageCeiling = 85
 
 var pendingCLICoverage = strings.Fields(`
 	benchmarkoor.get_file
@@ -27,7 +27,6 @@ var pendingCLICoverage = strings.Fields(`
 	benchmarkoor.get_suite_stats
 	benchmarkoor.link_run
 	benchmarkoor.link_suite
-	benchmarkoor.list_datasources
 	benchmarkoor.list_live_runs
 	benchmarkoor.list_runs
 	benchmarkoor.list_suites
@@ -49,8 +48,6 @@ var pendingCLICoverage = strings.Fields(`
 	cbt.list_models
 	cbt.list_networks
 	cbt.list_transformations
-	clickhouse.list_datasources
-	datasources.list
 	devnet.list_networks
 	devnet.request
 	devnet.token
@@ -82,11 +79,9 @@ var pendingCLICoverage = strings.Fields(`
 	ethnode.get_node_version
 	ethnode.get_peer_count
 	ethnode.get_peers
-	ethnode.list_datasources
 	ethnode.list_networks
 	ethnode.net_peer_count
 	ethnode.web3_client_version
-	evm.faucet
 	forky.get_base_url
 	forky.get_frame
 	forky.get_now
@@ -99,19 +94,10 @@ var pendingCLICoverage = strings.Fields(`
 	forky.list_networks
 	forky.list_nodes
 	forky.list_slots
-	network.get
-	network.group
-	network.list
 	prometheus.get_label_values
 	prometheus.get_labels
-	prometheus.list_datasources
 	prometheus.query
 	prometheus.query_range
-	resources.list
-	resources.read
-	specs.get_constant
-	specs.get_spec
-	specs.list_constants
 	tracoor.count_artifacts
 	tracoor.download_url
 	tracoor.get_base_url
@@ -120,10 +106,6 @@ var pendingCLICoverage = strings.Fields(`
 	tracoor.list_artifacts
 	tracoor.list_networks
 	tracoor.list_unique_values
-	uploads.create
-	workflows.dispatch
-	workflows.list
-	workflows.run_status
 `)
 
 var sliceOperations = []string{
@@ -213,6 +195,35 @@ var coverageSamples = map[string][]string{
 	"panda dora validator":         {"hoodi", "1"},
 	"panda evm faucet":             {"hoodi", "0x" + strings.Repeat("ab", 20)},
 	"panda evm faucet-status":      {"job-1"},
+
+	"panda benchmarkoor datasources":    {},
+	"panda clickhouse list-datasources": {},
+	"panda datasources":                 {},
+	"panda devnets":                     {},
+	"panda devnets clients":             {"devnet-a"},
+	"panda devnets endpoints":           {"devnet-a"},
+	"panda devnets forks":               {"devnet-a"},
+	"panda devnets group":               {"alpha"},
+	"panda devnets info":                {"devnet-a"},
+	"panda devnets list":                {},
+	"panda ethnode list-datasources":    {},
+	"panda networks":                    {},
+	"panda networks clients":            {"hoodi"},
+	"panda networks endpoints":          {"hoodi"},
+	"panda networks forks":              {"hoodi"},
+	"panda networks info":               {"hoodi"},
+	"panda networks list":               {},
+	"panda prometheus list-datasources": {},
+	"panda read":                        {"runbooks://finality"},
+	"panda resources list":              {},
+	"panda resources read":              {"panda://getting-started"},
+	"panda specs constant":              {"SLOTS_PER_EPOCH"},
+	"panda specs constants":             {},
+	"panda specs get":                   {"electra", "beacon-chain"},
+	"panda upload":                      {"testdata/clickhouse_tsv.body"},
+	"panda workflow list":               {},
+	"panda workflow run":                {"deploy"},
+	"panda workflow status":             {"deploy", "1"},
 }
 
 func sampleInvocation(cmd *cobra.Command) ([]string, bool) {
@@ -287,6 +298,7 @@ func TestEveryCommandRunsTheOperationsItCovers(t *testing.T) {
 }
 
 type operationAnswer struct {
+	status      int
 	contentType string
 	header      http.Header
 	body        string
@@ -317,6 +329,11 @@ func operationServer(t *testing.T, answers map[string]operationAnswer) *[]record
 		}
 
 		w.Header().Set("Content-Type", answer.contentType)
+
+		if answer.status != 0 {
+			w.WriteHeader(answer.status)
+		}
+
 		_, _ = w.Write([]byte(answer.body))
 	}))
 	t.Cleanup(server.Close)
@@ -568,7 +585,8 @@ func TestSearchOperationsShowsTheCommandAndTheMCPCall(t *testing.T) {
 			{"id":"evm.faucet_status","summary":"Read a claim","tool":"query"},
 			{"id":"dora.get_validator","summary":"Get one validator","tool":"query"},
 			{"id":"dora.get_validators","summary":"List validators","tool":"query"},
-			{"id":"network.get","summary":"Get a network","tool":"query","args":[{"name":"network","type":"string","required":true,"description":"Network name"}]}
+			{"id":"network.get","summary":"Get a network","tool":"query","args":[{"name":"network","type":"string","required":true,"description":"Network name"}]},
+			{"id":"example.get_thing","summary":"Get a thing","tool":"query","args":[{"name":"network","type":"string","required":true,"description":"Network name"}]}
 		]}`))
 	}))
 	t.Cleanup(server.Close)
@@ -581,7 +599,8 @@ func TestSearchOperationsShowsTheCommandAndTheMCPCall(t *testing.T) {
 		"  CLI: panda evm faucet-status <job-id>\n  MCP: query {\"operation\": \"evm.faucet_status\"",
 		"  CLI: panda dora validator <network> <index-or-pubkey>\n  MCP: query {\"operation\": \"dora.get_validator\"",
 		"  CLI: panda query dora.get_validators '<args as JSON>'\n",
-		"    network (string, required): Network name\n  CLI: panda query network.get '{\"network\":\"<network>\"}'\n",
+		"    network (string, required): Network name\n  CLI: panda networks info <network>\n",
+		"    network (string, required): Network name\n  CLI: panda query example.get_thing '{\"network\":\"<network>\"}'\n",
 	} {
 		assert.Contains(t, out, want)
 	}

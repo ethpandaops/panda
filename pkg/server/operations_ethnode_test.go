@@ -19,7 +19,7 @@ import (
 func TestEthNodeListOperationsReturnUnavailableWhenEthNodeUnavailable(t *testing.T) {
 	t.Parallel()
 
-	for _, operationID := range []string{"ethnode.list_datasources", "ethnode.list_networks"} {
+	for _, operationID := range []string{"ethnode.list_networks"} {
 		t.Run(operationID, func(t *testing.T) {
 			t.Parallel()
 

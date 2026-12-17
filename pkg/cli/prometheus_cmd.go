@@ -68,18 +68,11 @@ func init() {
 	promLabelValuesCmd.ValidArgsFunction = completeDatasourceNames("prometheus")
 }
 
-var promListDatasourcesCmd = &cobra.Command{
+var promListDatasourcesCmd = listDatasourcesCommand(&cobra.Command{
 	Use:   "list-datasources",
 	Short: "List available Prometheus datasources",
-	RunE: func(cmd *cobra.Command, _ []string) error {
-		response, err := runServerOperation(cmd, "prometheus.list_datasources", map[string]any{})
-		if err != nil {
-			return err
-		}
-
-		return printDatasourceList(response)
-	},
-}
+	Args:  cobra.NoArgs,
+}, new("prometheus"))
 
 var promQueryCmd = &cobra.Command{
 	Use:   "query <datasource> <promql>",

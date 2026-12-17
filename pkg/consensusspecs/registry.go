@@ -3,6 +3,7 @@ package consensusspecs
 import (
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"sort"
@@ -114,6 +115,20 @@ func NewRegistry(
 	}).Info("Consensus specs registry initialized")
 
 	return buildRegistry(newCache), nil
+}
+
+// Load builds a registry from a consensus-specs tarball as GitHub serves it,
+// without fetching or caching.
+func Load(tarball io.Reader, repository, ref string) (*Registry, error) {
+	result, err := extractConsensusSpecs(tarball, repository, ref)
+	if err != nil {
+		return nil, err
+	}
+
+	sortSpecs(result.Specs)
+	sortConstants(result.Constants)
+
+	return buildRegistry(&cacheData{Ref: ref, Specs: result.Specs, Constants: result.Constants}), nil
 }
 
 func (r *Registry) AllSpecs() []types.ConsensusSpec {
