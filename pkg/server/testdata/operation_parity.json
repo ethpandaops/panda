@@ -5876,19 +5876,19 @@
    "http": {
     "status": 200,
     "content_type": "application/json",
-    "body": "{\"validatorindex\":1,\"pubkey\":\"0xabababababababababababababababababababababababababababababababababababababababababababababababab\",\"name\":\"\",\"status\":\"active_ongoing\",\"isonline\":false,\"slashed\":false,\"balance\":32000000000,\"effectivebalance\":32000000000,\"activationeligibilityepoch\":0,\"activationepoch\":0,\"exitepoch\":18446744073709551615,\"withdrawableepoch\":0,\"withdrawalcredentials\":\"\"}",
+    "body": "{\"validatorindex\":1,\"pubkey\":\"0xabababababababababababababababababababababababababababababababababababababababababababababababab\",\"name\":\"\",\"status\":\"active_ongoing\",\"isonline\":true,\"slashed\":false,\"balance\":32000000000,\"effectivebalance\":32000000000,\"activationeligibilityepoch\":0,\"activationepoch\":0,\"exitepoch\":18446744073709551615,\"withdrawableepoch\":18446744073709551615,\"withdrawalcredentials\":\"0x01\"}",
     "upstream": [
      "GET dora.testnet.example/api/v1/validator/1? auth=\"\" delegation=\"\" datasource=\"\" body=\"\""
     ]
    },
    "mcp": {
-    "body": "{\"validatorindex\":1,\"pubkey\":\"0xabababababababababababababababababababababababababababababababababababababababababababababababab\",\"name\":\"\",\"status\":\"active_ongoing\",\"isonline\":false,\"slashed\":false,\"balance\":32000000000,\"effectivebalance\":32000000000,\"activationeligibilityepoch\":0,\"activationepoch\":0,\"exitepoch\":18446744073709551615,\"withdrawableepoch\":0,\"withdrawalcredentials\":\"\"}",
+    "body": "{\"validatorindex\":1,\"pubkey\":\"0xabababababababababababababababababababababababababababababababababababababababababababababababab\",\"name\":\"\",\"status\":\"active_ongoing\",\"isonline\":true,\"slashed\":false,\"balance\":32000000000,\"effectivebalance\":32000000000,\"activationeligibilityepoch\":0,\"activationepoch\":0,\"exitepoch\":18446744073709551615,\"withdrawableepoch\":18446744073709551615,\"withdrawalcredentials\":\"0x01\"}",
     "upstream": [
      "GET dora.testnet.example/api/v1/validator/1? auth=\"\" delegation=\"\" datasource=\"\" body=\"\""
     ]
    },
    "agent_all": {
-    "body": "{\"validatorindex\":1,\"pubkey\":\"0xabababababababababababababababababababababababababababababababababababababababababababababababab\",\"name\":\"\",\"status\":\"active_ongoing\",\"isonline\":false,\"slashed\":false,\"balance\":32000000000,\"effectivebalance\":32000000000,\"activationeligibilityepoch\":0,\"activationepoch\":0,\"exitepoch\":18446744073709551615,\"withdrawableepoch\":0,\"withdrawalcredentials\":\"\"}",
+    "body": "{\"validatorindex\":1,\"pubkey\":\"0xabababababababababababababababababababababababababababababababababababababababababababababababab\",\"name\":\"\",\"status\":\"active_ongoing\",\"isonline\":true,\"slashed\":false,\"balance\":32000000000,\"effectivebalance\":32000000000,\"activationeligibilityepoch\":0,\"activationepoch\":0,\"exitepoch\":18446744073709551615,\"withdrawableepoch\":18446744073709551615,\"withdrawalcredentials\":\"0x01\"}",
     "upstream": [
      "GET dora.testnet.example/api/v1/validator/1? auth=\"\" delegation=\"\" datasource=\"\" body=\"\""
     ],
@@ -5897,7 +5897,7 @@
     ]
    },
    "agent_none": {
-    "body": "{\"validatorindex\":1,\"pubkey\":\"0xabababababababababababababababababababababababababababababababababababababababababababababababab\",\"name\":\"\",\"status\":\"active_ongoing\",\"isonline\":false,\"slashed\":false,\"balance\":32000000000,\"effectivebalance\":32000000000,\"activationeligibilityepoch\":0,\"activationepoch\":0,\"exitepoch\":18446744073709551615,\"withdrawableepoch\":0,\"withdrawalcredentials\":\"\"}",
+    "body": "{\"validatorindex\":1,\"pubkey\":\"0xabababababababababababababababababababababababababababababababababababababababababababababababab\",\"name\":\"\",\"status\":\"active_ongoing\",\"isonline\":true,\"slashed\":false,\"balance\":32000000000,\"effectivebalance\":32000000000,\"activationeligibilityepoch\":0,\"activationepoch\":0,\"exitepoch\":18446744073709551615,\"withdrawableepoch\":18446744073709551615,\"withdrawalcredentials\":\"0x01\"}",
     "upstream": [
      "GET dora.testnet.example/api/v1/validator/1? auth=\"\" delegation=\"\" datasource=\"\" body=\"\""
     ],
@@ -5912,7 +5912,7 @@
      "Content-Security-Policy: sandbox",
      "X-Content-Type-Options: nosniff"
     ],
-    "body": "{\"validatorindex\":1,\"pubkey\":\"0xabababababababababababababababababababababababababababababababababababababababababababababababab\",\"name\":\"\",\"status\":\"active_ongoing\",\"isonline\":false,\"slashed\":false,\"balance\":32000000000,\"effectivebalance\":32000000000,\"activationeligibilityepoch\":0,\"activationepoch\":0,\"exitepoch\":18446744073709551615,\"withdrawableepoch\":0,\"withdrawalcredentials\":\"\"}",
+    "body": "{\"validatorindex\":1,\"pubkey\":\"0xabababababababababababababababababababababababababababababababababababababababababababababababab\",\"name\":\"\",\"status\":\"active_ongoing\",\"isonline\":true,\"slashed\":false,\"balance\":32000000000,\"effectivebalance\":32000000000,\"activationeligibilityepoch\":0,\"activationepoch\":0,\"exitepoch\":18446744073709551615,\"withdrawableepoch\":18446744073709551615,\"withdrawalcredentials\":\"0x01\"}",
     "upstream": [
      "GET dora.testnet.example/api/v1/validator/1? auth=\"\" delegation=\"\" datasource=\"\" body=\"\""
     ],

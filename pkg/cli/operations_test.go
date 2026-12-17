@@ -191,8 +191,8 @@ func TestEveryOperationHasACommandOrASkip(t *testing.T) {
 		}
 	}
 
-	if len(pendingCLICoverage) > pendingCLICoverageCeiling {
-		t.Errorf("pendingCLICoverage has %d operations, more than its ceiling of %d; give the new operation a command, adapter or Skip",
+	if len(pendingCLICoverage) != pendingCLICoverageCeiling {
+		t.Errorf("pendingCLICoverage has %d operations and its ceiling is %d; lower the ceiling when an operation gets a command, and give a new operation a command, adapter or Skip instead of raising it",
 			len(pendingCLICoverage), pendingCLICoverageCeiling)
 	}
 
@@ -204,6 +204,86 @@ func TestEveryOperationHasACommandOrASkip(t *testing.T) {
 
 	t.Logf("%d of %d operations still reach the CLI only through panda query or trigger:\n%s",
 		len(uncovered), len(known), strings.Join(uncovered, "\n"))
+}
+
+var coverageSamples = map[string][]string{
+	"panda block-archive download": {"hoodi", "1", "0x" + strings.Repeat("ab", 32)},
+	"panda clickhouse query":       {"xatu", "SELECT 1"},
+	"panda clickhouse query-raw":   {"xatu", "SELECT 1"},
+	"panda dora validator":         {"hoodi", "1"},
+	"panda evm faucet":             {"hoodi", "0x" + strings.Repeat("ab", 20)},
+	"panda evm faucet-status":      {"job-1"},
+}
+
+func sampleInvocation(cmd *cobra.Command) ([]string, bool) {
+	var path []string
+
+	for c := cmd; c != rootCmd; c = c.Parent() {
+		name := c.Name()
+		if c.Annotations[devnetNetworkLevel] != "" {
+			name = "devnet-a"
+		}
+
+		path = append([]string{name}, path...)
+	}
+
+	if args, ok := coverageSamples[cmd.CommandPath()]; ok {
+		return append(path, args...), true
+	}
+
+	if cmd.Parent().Annotations[devnetNetworkLevel] == "" {
+		return nil, false
+	}
+
+	for range strings.Fields(cmd.Use)[1:] {
+		path = append(path, "1")
+	}
+
+	return path, true
+}
+
+func TestEveryCommandRunsTheOperationsItCovers(t *testing.T) {
+	answers := map[string]operationAnswer{
+		operations.EVMFaucetStart.ID:  {contentType: "application/json", body: `{"job_id":"job-1","state":"mining","terminal":false}`},
+		operations.EVMFaucetStatus.ID: {contentType: "application/json", body: `{"job_id":"job-1","state":"confirmed","terminal":true}`},
+	}
+
+	for _, def := range knownOperations() {
+		if _, ok := answers[def.ID]; !ok {
+			answers[def.ID] = operationAnswer{contentType: "application/json", body: `{}`}
+		}
+	}
+
+	calls := operationServer(t, answers)
+
+	for _, id := range slices.Sorted(maps.Keys(operationCommands)) {
+		for _, cmd := range operationCommands[id] {
+			if !runsFromRoot(cmd) {
+				continue
+			}
+
+			args, ok := sampleInvocation(cmd)
+			if !ok {
+				t.Errorf("%s covers %s but has no sample in coverageSamples, so nothing checks that it runs it", cmd.CommandPath(), id)
+
+				continue
+			}
+
+			*calls = nil
+
+			bindDevnetNetwork(args)
+			_, _ = runCommand(t, "json", args...)
+
+			ran := make([]string, 0, len(*calls))
+			for _, call := range *calls {
+				ran = append(ran, call.id)
+			}
+
+			if !slices.Contains(ran, id) {
+				t.Errorf("%s covers %s, but running it called %v", strings.Join(args, " "), id, ran)
+			}
+		}
+	}
 }
 
 type operationAnswer struct {

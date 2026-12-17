@@ -29,6 +29,9 @@ func agentResult(id string, trigger bool, media operations.Media, err error) (*m
 	}
 
 	status := resultStatus(media, nil)
+	if status >= http.StatusBadRequest {
+		return mcp.NewToolResultError(agentError(operations.NewError(status, string(data)))), status
+	}
 
 	if !textual(media.ContentType, data) {
 		reason := fmt.Sprintf("returned %d bytes of %s, which MCP cannot carry because it is not text", len(data), orUnknown(media.ContentType))
@@ -124,10 +127,17 @@ func (p page) of() string {
 	return " in " + p.path
 }
 
+const pagedObjectDepth = 8
+
 func firstPage(contentType string, data []byte, limit int) (page, bool) {
 	mediaType, _, _ := mime.ParseMediaType(contentType)
 	if jsonMedia(mediaType) {
-		return pageJSON(data, limit, "")
+		var compact bytes.Buffer
+		if err := json.Compact(&compact, data); err != nil {
+			return page{}, false
+		}
+
+		return pageJSON(compact.Bytes(), limit, "", pagedObjectDepth)
 	}
 
 	p := firstRecords(data, limit, mediaType == "text/csv")
@@ -135,23 +145,22 @@ func firstPage(contentType string, data []byte, limit int) (page, bool) {
 	return p, p.shown > 0
 }
 
-func pageJSON(raw []byte, limit int, path string) (page, bool) {
-	var compact bytes.Buffer
-	if err := json.Compact(&compact, raw); err != nil {
-		return page{}, false
+func pageJSON(compact []byte, limit int, path string, depth int) (page, bool) {
+	if len(compact) <= limit {
+		return page{text: string(compact), shown: 1, total: 1}, true
 	}
 
-	if compact.Len() <= limit {
-		return page{text: compact.String(), shown: 1, total: 1}, true
-	}
-
-	switch compact.Bytes()[0] {
+	switch compact[0] {
 	case '[':
-		return pageArray(compact.Bytes(), limit, path)
+		return pageArray(compact, limit, path)
 	case '"':
-		return pageString(compact.Bytes(), limit, path)
+		return pageString(compact, limit, path)
 	case '{':
-		return pageObject(compact.Bytes(), limit, path)
+		if depth == 0 {
+			return page{}, false
+		}
+
+		return pageObject(compact, limit, path, depth-1)
 	default:
 		return page{}, false
 	}
@@ -184,7 +193,10 @@ func pageString(raw []byte, limit int, path string) (page, bool) {
 		return page{}, false
 	}
 
-	lines := strings.SplitAfter(text, "\n")
+	lines := strings.SplitAfter(strings.TrimSuffix(text, "\n"), "\n")
+	if strings.HasSuffix(text, "\n") {
+		lines[len(lines)-1] += "\n"
+	}
 
 	var shown strings.Builder
 
@@ -205,7 +217,7 @@ func pageString(raw []byte, limit int, path string) (page, bool) {
 	return page{text: string(encoded), shown: count, total: len(lines), unit: "lines", path: path}, count > 0
 }
 
-func pageObject(raw []byte, limit int, path string) (page, bool) {
+func pageObject(raw []byte, limit int, path string, depth int) (page, bool) {
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	if _, err := decoder.Token(); err != nil {
 		return page{}, false
@@ -245,7 +257,7 @@ func pageObject(raw []byte, limit int, path string) (page, bool) {
 		member = path + "." + member
 	}
 
-	inner, ok := pageJSON(values[largest], limit-(len(raw)-len(values[largest])), member)
+	inner, ok := pageJSON(values[largest], limit-(len(raw)-len(values[largest])), member, depth)
 	if !ok {
 		return page{}, false
 	}
@@ -276,20 +288,22 @@ func pageObject(raw []byte, limit int, path string) (page, bool) {
 // RFC 4180 lets a quoted field hold line breaks, so a record runs until its
 // quotes are balanced.
 func firstRecords(data []byte, limit int, csv bool) page {
-	lines := strings.SplitAfter(strings.TrimSuffix(string(data), "\n"), "\n")
+	text := strings.TrimSuffix(string(data), "\n")
+	lines := strings.SplitAfter(text, "\n")
 
 	unit, records := "lines", lines
 	if csv {
 		unit, records = "records", nil
+		start, end, open := 0, 0, false
 
 		for _, line := range lines {
-			if n := len(records); n > 0 && strings.Count(records[n-1], `"`)%2 == 1 {
-				records[n-1] += line
+			end += len(line)
+			open = open != (strings.Count(line, `"`)%2 == 1)
 
-				continue
+			if !open || end == len(text) {
+				records = append(records, text[start:end])
+				start = end
 			}
-
-			records = append(records, line)
 		}
 	}
 

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -18,6 +19,13 @@ type typedConfig struct {
 }
 
 var effects = map[string]string{"read": "operations.Read", "trigger": "operations.Trigger"}
+
+var (
+	errGoNameTaken = errors.New("two declarations share a Go name")
+	errEffect      = errors.New("invalid effect")
+	errWriteAsRead = errors.New("write declared a read")
+	errGrant       = errors.New("grant is not the service")
+)
 
 type typedOperation struct {
 	spec   serviceapi.Operation
@@ -43,7 +51,7 @@ func newGoTypes(service string) *goTypes {
 
 func (g *goTypes) claim(name, origin string) {
 	if previous, ok := g.taken[name]; ok && previous != origin && g.err == nil {
-		g.err = fmt.Errorf("%s and %s both become the Go name %s; give the operation another name under typed in services.yaml", previous, origin, name)
+		g.err = fmt.Errorf("%w: %s and %s both become %s; give the operation another name under typed in services.yaml", errGoNameTaken, previous, origin, name)
 	}
 
 	g.taken[name] = origin
@@ -52,20 +60,15 @@ func (g *goTypes) claim(name, origin string) {
 func buildTyped(svc *service, cfg typedConfig, spec serviceapi.Operation, op *openapi3.Operation) (typedOperation, error) {
 	effect, ok := effects[cfg.Effect]
 	if !ok {
-		return typedOperation{}, fmt.Errorf("services.yaml must set its effect to read or trigger, not %q", cfg.Effect)
+		return typedOperation{}, fmt.Errorf("%w: services.yaml must set its effect to read or trigger, not %q", errEffect, cfg.Effect)
 	}
 
 	if spec.Trigger() && cfg.Effect == "read" {
-		return typedOperation{}, fmt.Errorf("services.yaml declares it a read, but %s changes something; declare it a trigger", spec.Method)
+		return typedOperation{}, fmt.Errorf("%w: services.yaml declares it a read, but %s changes something; declare it a trigger", errWriteAsRead, spec.Method)
 	}
 
 	if cfg.Grant != svc.Name {
-		return typedOperation{}, fmt.Errorf("services.yaml must set its grant to %s, the feature the relay checks, not %q", svc.Name, cfg.Grant)
-	}
-
-	media := successContent(op, "application/json")
-	if media == nil {
-		return typedOperation{}, fmt.Errorf("a typed operation needs a JSON success response, which the spec does not declare")
+		return typedOperation{}, fmt.Errorf("%w: services.yaml must set its grant to %s, the feature the relay checks, not %q", errGrant, svc.Name, cfg.Grant)
 	}
 
 	value := cfg.Name
@@ -79,7 +82,11 @@ func buildTyped(svc *service, cfg typedConfig, spec serviceapi.Operation, op *op
 	g.claim(value+"Args", "the arguments of "+spec.ID)
 
 	typed := typedOperation{spec: spec, effect: effect, grant: cfg.Grant, value: value, args: value + "Args"}
-	typed.result = g.typeOf(media.Schema, value+"Result")
+	typed.result = "operations.Media"
+	if media := successContent(op, "application/json"); media != nil {
+		typed.result = g.typeOf(media.Schema, value+"Result", "")
+	}
+
 	g.declare(typed.args, argsStruct(svc.Name, spec.Params))
 
 	if g.err != nil {
@@ -158,25 +165,28 @@ func scalarType(typ string) string {
 	}
 }
 
-func (g *goTypes) typeOf(ref *openapi3.SchemaRef, name string) string {
+func (g *goTypes) typeOf(ref *openapi3.SchemaRef, name, path string) string {
 	schema := resolve(ref)
 	if schema == nil {
 		return "any"
 	}
 
-	origin := "a type in the response of " + g.current
+	origin := "the response of " + g.current
+	if path != "" {
+		origin += " at " + path
+	}
 	if ref.Ref != "" {
 		name = g.prefix + goName(ref.Ref[strings.LastIndexAny(ref.Ref, "/.")+1:])
-		origin = "schema " + ref.Ref
+		origin, path = "schema "+ref.Ref, ref.Ref
 	}
 
 	switch typ := schemaType(schema); typ {
 	case openapi3.TypeArray:
-		return "[]" + g.typeOf(schema.Items, name+"Item")
+		return "[]" + g.typeOf(schema.Items, name+"Item", path+"[]")
 	case openapi3.TypeObject:
 		if len(schema.Properties) == 0 {
 			if extra := schema.AdditionalProperties.Schema; extra != nil {
-				return "map[string]" + g.typeOf(extra, name+"Value")
+				return "map[string]" + g.typeOf(extra, name+"Value", path+"{}")
 			}
 
 			return "map[string]any"
@@ -186,7 +196,7 @@ func (g *goTypes) typeOf(ref *openapi3.SchemaRef, name string) string {
 
 		if _, seen := g.decls[name]; !seen {
 			g.decls[name] = ""
-			g.declare(name, g.structOf(schema, name))
+			g.declare(name, g.structOf(schema, name, path))
 		}
 
 		return name
@@ -195,13 +205,13 @@ func (g *goTypes) typeOf(ref *openapi3.SchemaRef, name string) string {
 	}
 }
 
-func (g *goTypes) structOf(schema *openapi3.Schema, name string) string {
+func (g *goTypes) structOf(schema *openapi3.Schema, name, path string) string {
 	var b strings.Builder
 
 	b.WriteString("struct {\n")
 
 	for _, wire := range slices.Sorted(maps.Keys(schema.Properties)) {
-		typ := g.typeOf(schema.Properties[wire], name+goName(wire))
+		typ := g.typeOf(schema.Properties[wire], name+goName(wire), path+"."+wire)
 		_, object := g.decls[typ]
 		required := slices.Contains(schema.Required, wire)
 

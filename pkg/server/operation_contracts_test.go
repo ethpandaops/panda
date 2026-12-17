@@ -84,8 +84,15 @@ func TestDoraGetValidatorDecodesRecordedDoraAnswers(t *testing.T) {
 	}
 
 	dora := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		answer := answers[r.URL.Path]
 		w.Header().Set("Content-Type", "application/json")
+
+		if r.URL.Path == "/api/v1/validator/2" {
+			_, _ = w.Write(bytes.Replace(recorded(t, "dora_validator_hoodi_1.json"), []byte(`"activationepoch":0,`), nil, 1))
+
+			return
+		}
+
+		answer := answers[r.URL.Path]
 		w.WriteHeader(answer.status)
 		_, _ = w.Write(recorded(t, answer.recording))
 	}))
@@ -122,6 +129,9 @@ func TestDoraGetValidatorDecodesRecordedDoraAnswers(t *testing.T) {
 		_, _, err := executeAsOperator(t, svc, operations.DoraGetValidator.ID, map[string]any{"network": "testnet", "index_or_pubkey": unknown})
 		assert.Equal(t, http.StatusNotFound, resultStatus(operations.Media{}, err), unknown)
 	}
+
+	_, _, err = executeAsOperator(t, svc, operations.DoraGetValidator.ID, map[string]any{"network": "testnet", "index_or_pubkey": "2"})
+	assert.Equal(t, http.StatusBadGateway, resultStatus(operations.Media{}, err), "a validator without a field Dora always sends is not read as zero")
 }
 
 func TestClickHouseQueryReturnsTheFormatClickHouseRecorded(t *testing.T) {

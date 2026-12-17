@@ -74,6 +74,18 @@ paths:
         - {name: runId, in: path, required: true, type: string}
       responses:
         "200": {description: ok, schema: {type: file}}
+  /api/v1/runs/summary:
+    get:
+      operationId: getRunSummary
+      summary: Summarise runs
+      responses:
+        "200":
+          description: ok
+          schema:
+            type: object
+            properties:
+              tag: {type: array, items: {type: object, properties: {a: {type: string}}}}
+              tag_item: {type: object, properties: {b: {type: string}}}
   /api/plugins:
     post:
       operationId: registerPlugin
@@ -160,7 +172,7 @@ func TestSwaggerOperationsBecomeCommands(t *testing.T) {
 		commands = append(commands, op.Command)
 	}
 
-	assert.Equal(t, []string{"get-logs", "get-test-runs", "post-test-run-cancel", "schedule-test-run"}, commands)
+	assert.Equal(t, []string{"get-logs", "get-run-summary", "get-test-runs", "post-test-run-cancel", "schedule-test-run"}, commands)
 	assert.Len(t, svc.skipped, 3, "the event stream, the binary download and the multipart upload: %v", svc.skipped)
 
 	schedule := operation(t, svc, "schedule-test-run")
@@ -195,33 +207,33 @@ func TestServicesYAMLMustMatchTheSpec(t *testing.T) {
 
 	for name, tc := range map[string]struct {
 		cfg  serviceConfig
-		want string
+		want error
 	}{
-		"operation without an operationId": {serviceConfig{}, "no operationId; name it under commands"},
+		"operation without an operationId": {serviceConfig{}, errUnnamed},
 		"stale exclusion": {
 			serviceConfig{Commands: logs, Exclude: map[string]string{"getGone": "removed upstream"}},
-			"names getGone, which the spec does not have",
+			errStale,
 		},
 		"stale command name": {
 			serviceConfig{Commands: map[string]string{"GET /api/v1/logs/{since}": "get-logs", "getGone": "gone"}},
-			"names getGone",
+			errStale,
 		},
 		"column the rows lack": {
 			serviceConfig{Commands: logs, Tables: map[string]tableConfig{"getTestRuns": {Columns: []string{"duration"}}}},
-			`column "duration" is not a scalar field`,
+			errTable,
 		},
 		"rows the response lacks": {
 			serviceConfig{Commands: logs, Tables: map[string]tableConfig{"getTestRuns": {Rows: []string{"runs"}}}},
-			"no list of objects at [runs]",
+			errTable,
 		},
 		"two operations with one name": {
 			serviceConfig{Commands: map[string]string{"GET /api/v1/logs/{since}": "get-test-runs"}},
-			"both become svc.get_test_runs",
+			errSameCommand,
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := loadTestService(t, tc.cfg)
-			assert.ErrorContains(t, err, tc.want)
+			assert.ErrorIs(t, err, tc.want)
 		})
 	}
 }
@@ -263,25 +275,39 @@ func TestTypedOperationsGetGoTypesFromTheSpecAndTheirEffectFromServicesYAML(t *t
 	assert.Equal(t, "SvcListRunsResult", renamed.typed[0].result)
 }
 
+func TestATypedOperationWithoutAJSONResultReturnsMedia(t *testing.T) {
+	svc, err := loadTestService(t, serviceConfig{
+		Commands: map[string]string{"GET /api/v1/logs/{since}": "get-logs"},
+		Typed:    map[string]typedConfig{"postTestRunCancel": {Effect: "trigger", Grant: "svc"}},
+	})
+	require.NoError(t, err)
+	require.Len(t, svc.typed, 1)
+	assert.Equal(t, "operations.Media", svc.typed[0].result)
+
+	source, err := format.Source([]byte("package devnet\n" + typedSource(svc)))
+	require.NoError(t, err)
+	assert.Contains(t, string(source), "var SvcPostTestRunCancel = &operations.Operation[SvcPostTestRunCancelArgs, operations.Media]{")
+}
+
 func TestTypedOverlayMustDeclareASafeEffectAndAGrant(t *testing.T) {
 	logs := map[string]string{"GET /api/v1/logs/{since}": "get-logs"}
 
 	for name, tc := range map[string]struct {
 		typed typedConfig
 		key   string
-		want  string
+		want  error
 	}{
-		"no effect":         {typedConfig{Grant: "svc"}, "getTestRuns", "must set its effect to read or trigger"},
-		"no grant":          {typedConfig{Effect: "read"}, "getTestRuns", "must set its grant to svc"},
-		"another grant":     {typedConfig{Effect: "read", Grant: "spamoor"}, "getTestRuns", "must set its grant to svc"},
-		"a taken name":      {typedConfig{Effect: "read", Grant: "svc", Name: "SvcTestRun"}, "getTestRuns", "both become the Go name SvcTestRun"},
-		"a write as a read": {typedConfig{Effect: "read", Grant: "svc"}, "postTestRunCancel", "declares it a read, but POST changes something"},
-		"no JSON result":    {typedConfig{Effect: "trigger", Grant: "svc"}, "postTestRunCancel", "needs a JSON success response"},
-		"not in the spec":   {typedConfig{Effect: "read", Grant: "svc"}, "getGone", "names getGone"},
+		"no effect":                      {typedConfig{Grant: "svc"}, "getTestRuns", errEffect},
+		"no grant":                       {typedConfig{Effect: "read"}, "getTestRuns", errGrant},
+		"another grant":                  {typedConfig{Effect: "read", Grant: "spamoor"}, "getTestRuns", errGrant},
+		"a taken name":                   {typedConfig{Effect: "read", Grant: "svc", Name: "SvcTestRun"}, "getTestRuns", errGoNameTaken},
+		"a write as a read":              {typedConfig{Effect: "read", Grant: "svc"}, "postTestRunCancel", errWriteAsRead},
+		"two inline types with one name": {typedConfig{Effect: "read", Grant: "svc"}, "getRunSummary", errGoNameTaken},
+		"not in the spec":                {typedConfig{Effect: "read", Grant: "svc"}, "getGone", errStale},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := loadTestService(t, serviceConfig{Commands: logs, Typed: map[string]typedConfig{tc.key: tc.typed}})
-			assert.ErrorContains(t, err, tc.want)
+			assert.ErrorIs(t, err, tc.want)
 		})
 	}
 }

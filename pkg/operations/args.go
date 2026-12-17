@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode"
 )
 
 // Arg describes one argument of a typed operation. Agents read it from
@@ -28,7 +29,22 @@ type Arg struct {
 	Pattern     string   `json:"pattern,omitempty"`
 }
 
-var freeFormNames = []string{"sql", "query", "path", "url", "uri", "endpoint", "method", "accept"}
+var freeFormNames = []string{"sql", "query", "path", "url", "uri", "endpoint", "method", "accept", "format"}
+
+func lastWord(name string) string {
+	start := 0
+
+	for i, r := range name {
+		switch {
+		case r == '_' || r == '-' || r == '.':
+			start = i + 1
+		case unicode.IsUpper(r) && i > 0 && unicode.IsLower(rune(name[i-1])):
+			start = i
+		}
+	}
+
+	return strings.ToLower(name[start:])
+}
 
 func freeFormFields(t reflect.Type, prefix string, seen map[reflect.Type]bool) []string {
 	for t.Kind() == reflect.Pointer || t.Kind() == reflect.Slice || t.Kind() == reflect.Array || t.Kind() == reflect.Map {
@@ -60,7 +76,7 @@ func freeFormFields(t reflect.Type, prefix string, seen map[reflect.Type]bool) [
 		switch kind := field.Tag.Get("passthrough"); {
 		case kind != "":
 			found = append(found, fmt.Sprintf("%s (%s)", path, kind))
-		case field.Tag.Get("enum") == "" && slices.Contains(freeFormNames, strings.ToLower(name)):
+		case field.Tag.Get("enum") == "" && slices.Contains(freeFormNames, lastWord(name)):
 			found = append(found, path)
 		}
 
@@ -160,7 +176,7 @@ func argType(t reflect.Type) string {
 func validate(args []Arg, patterns map[string]*regexp.Regexp, sent map[string]json.RawMessage) error {
 	for name := range sent {
 		if !slices.ContainsFunc(args, func(arg Arg) bool { return arg.Name == name }) {
-			return NewError(http.StatusBadRequest, fmt.Sprintf("unknown argument %q", name))
+			return NewError(http.StatusBadRequest, fmt.Sprintf("unknown argument %q; the arguments are %s", name, argNames(args)))
 		}
 	}
 
@@ -194,6 +210,19 @@ func validate(args []Arg, patterns map[string]*regexp.Regexp, sent map[string]js
 	}
 
 	return nil
+}
+
+func argNames(args []Arg) string {
+	if len(args) == 0 {
+		return "none"
+	}
+
+	names := make([]string, len(args))
+	for i, arg := range args {
+		names[i] = arg.Name
+	}
+
+	return strings.Join(names, ", ")
 }
 
 func argumentError(args []Arg, err error) error {

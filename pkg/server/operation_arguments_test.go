@@ -116,8 +116,9 @@ func hostedOperation(t *testing.T, svc *service, perms hosted.Permissions, id, a
 func TestHostedHTTPPassesResultsThroughWholeUpToItsLimit(t *testing.T) {
 	t.Parallel()
 
+	recording := string(recorded(t, "dora_validator_hoodi_1.json"))
 	validator := func(name string) string {
-		return `{"status":"OK","data":{"validatorindex":1,"pubkey":"0x` + strings.Repeat("ab", 48) + `","name":"` + name + `"}}`
+		return strings.Replace(recording, `"name":"ethpandaops"`, `"name":"`+name+`"`, 1)
 	}
 
 	transport := &recordingTransport{body: validator(strings.Repeat("a", 100_000)), contentType: "application/json"}

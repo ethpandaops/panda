@@ -204,8 +204,9 @@ func (s *service) doraGetValidator(ctx context.Context, args operations.DoraGetV
 		return validator, operations.NewError(http.StatusBadGateway, "dora API error: "+answer.Status)
 	}
 
-	if err := json.Unmarshal(data, &validator); err != nil || validator.Pubkey == "" {
-		return operations.DoraValidator{}, operations.NewError(http.StatusBadGateway, fmt.Sprintf("Dora answered with something other than one validator: %.200s", data))
+	validator, err = operations.DecodeResult[operations.DoraValidator](data)
+	if err != nil {
+		return validator, operations.NewError(http.StatusBadGateway, fmt.Sprintf("Dora answered with something other than one validator: %v", err))
 	}
 
 	return validator, nil
