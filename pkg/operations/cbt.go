@@ -7,8 +7,6 @@ import (
 	"time"
 )
 
-type CBTListNetworksArgs struct{}
-
 type CBTNetworkArgs struct {
 	Network string `json:"network" required:"true" description:"Network name from cbt.list_networks, e.g. mainnet"`
 }
@@ -52,15 +50,6 @@ type CBTDebugCoverageArgs struct {
 	Network  string `json:"network" required:"true" description:"Network name from cbt.list_networks, e.g. mainnet"`
 	ID       string `json:"id" required:"true" description:"Incremental transformation id as database.table"`
 	Position uint64 `json:"position" required:"true" description:"Position in the model's interval unit: unix seconds for slot-based models, block number for block-based ones"`
-}
-
-type CBTNetwork struct {
-	Name string `json:"name"`
-	URL  string `json:"url"`
-}
-
-type CBTNetworks struct {
-	Networks []CBTNetwork `json:"networks"`
 }
 
 type CBTModelSummary struct {
@@ -324,8 +313,4 @@ type CBTValidRange struct {
 type CBTBlockingGap struct {
 	DependencyID string `json:"dependency_id" required:"true"`
 	Gap          CBTGap `json:"gap" required:"true"`
-}
-
-type CBTLink struct {
-	URL string `json:"url"`
 }
