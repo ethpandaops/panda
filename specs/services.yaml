@@ -28,11 +28,11 @@ services:
       GET /api/v1/task_descriptor/{name}:
         effect: read
         grant: assertoor
-        media: assertoor sends the JSON labelled text/plain
+        media: the spec types configSchema as an integer array, but assertoor sends the task's JSON Schema object, labelled text/plain
       GET /api/v1/task_descriptors:
         effect: read
         grant: assertoor
-        media: assertoor sends the JSON labelled text/plain
+        media: the spec types configSchema as an integer array, but assertoor sends the task's JSON Schema object, labelled text/plain
       getClients:
         effect: read
         grant: assertoor
