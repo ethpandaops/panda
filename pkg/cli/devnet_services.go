@@ -329,9 +329,6 @@ func completeDevnetNetworks(service string) cobra.CompletionFunc {
 	}
 }
 
-// Cobra matches subcommands by name only, so the network level of
-// `panda <service> <network> <command>` takes the devnet's name from the
-// process arguments before cobra parses them.
 func bindDevnetNetwork(args []string) {
 	if len(args) > 1 && (args[0] == cobra.ShellCompRequestCmd || args[0] == cobra.ShellCompNoDescRequestCmd) {
 		args = args[1 : len(args)-1]

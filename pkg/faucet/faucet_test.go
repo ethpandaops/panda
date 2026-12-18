@@ -12,20 +12,19 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/stretchr/testify/require"
 	"golang.org/x/crypto/argon2"
 )
 
-// mockFaucet is a faithful in-memory PoWFaucet agent-REST server: it advertises
-// Argon2id/v19 params and validates each submitted share by recomputing the
-// hash exactly as the real faucet does, so a share that does not meet the
-// difficulty target is rejected. This proves the client mines correctly.
 type mockFaucet struct {
+	challenge   map[string]any
 	difficulty  int
 	timeCost    uint32
 	memoryCost  uint32
 	keyLength   uint32
-	preimage    []byte // raw preimage bytes
+	preimage    []byte
 	shareReward int64
 	minClaim    int64
 	maxClaim    int64
@@ -59,7 +58,7 @@ func (m *mockFaucet) handler() http.Handler {
 		start := m.nonceCursor
 		m.nonceCursor += 100000
 
-		writeJSONResp(w, map[string]any{
+		challenge := map[string]any{
 			"algo": "argon2",
 			"params": map[string]any{
 				"type": 2, "version": 19, "timeCost": m.timeCost,
@@ -69,7 +68,11 @@ func (m *mockFaucet) handler() http.Handler {
 			"preimage":   base64.StdEncoding.EncodeToString(m.preimage),
 			"nonceStart": start,
 			"nonceCount": uint64(100000),
-		})
+		}
+		for key, value := range m.challenge {
+			challenge[key] = value
+		}
+		writeJSONResp(w, challenge)
 	})
 
 	mux.HandleFunc("/api/powSubmit", func(w http.ResponseWriter, r *http.Request) {
@@ -81,7 +84,7 @@ func (m *mockFaucet) handler() http.Handler {
 		buf := make([]byte, 8)
 		binary.BigEndian.PutUint64(buf, body.Nonce)
 		hash := argon2.IDKey(buf, m.preimage, m.timeCost, m.memoryCost, 1, m.keyLength)
-		mask := difficultyMask(m.difficulty)
+		mask := map[int]string{6: "04", 9: "0080"}[m.difficulty]
 
 		if hex.EncodeToString(hash)[:len(mask)] > mask {
 			writeJSONResp(w, map[string]any{"valid": false, "error": "does not meet difficulty target"})
@@ -137,16 +140,14 @@ func writeJSONResp(w http.ResponseWriter, v any) {
 }
 
 func TestClaim(t *testing.T) {
-	// Low difficulty + tiny argon2 params keep the test fast while still
-	// exercising real mining, submission, and difficulty validation.
 	mock := &mockFaucet{
 		difficulty:  6,
 		timeCost:    1,
 		memoryCost:  512,
 		keyLength:   16,
 		preimage:    []byte("12345678"),
-		shareReward: 500_000_000_000_000_000,   // 0.5 ETH
-		minClaim:    1_000_000_000_000_000_000, // 1 ETH -> needs 2 shares
+		shareReward: 500_000_000_000_000_000,
+		minClaim:    1_000_000_000_000_000_000,
 		maxClaim:    5_000_000_000_000_000_000,
 		claimHash:   "0xabc123",
 	}
@@ -244,40 +245,31 @@ func TestClaimAmountReportsFaucetClaimRejection(t *testing.T) {
 	}
 }
 
-func TestSupportedRejectsNonStandardParams(t *testing.T) {
-	var ch powChallenge
-	ch.Algo = "argon2"
-	ch.Params.Type = 0 // Argon2d — not what x/crypto computes
-	ch.Params.Version = 19
-
-	if err := supported(ch); err == nil {
-		t.Fatal("expected Argon2d (type 0) to be rejected")
-	}
-
-	ch.Params.Type = 2
-	ch.Params.Version = 13 // non-standard version
-
-	if err := supported(ch); err == nil {
-		t.Fatal("expected version 13 to be rejected")
-	}
-
-	ch.Params.Version = 19
-	if err := supported(ch); err != nil {
-		t.Fatalf("Argon2id/v19 should be supported: %v", err)
-	}
-}
-
-func TestDifficultyMask(t *testing.T) {
+func TestClaimChallengeContract(t *testing.T) {
 	for _, tc := range []struct {
-		difficulty int
-		want       string
-	}{
-		{10, "0040"},
-		{14, "0004"},
-		{8, "0100"},
-	} {
-		if got := difficultyMask(tc.difficulty); got != tc.want {
-			t.Errorf("difficultyMask(%d) = %q, want %q", tc.difficulty, got, tc.want)
+		algo          string
+		kind, version int
+		valid         bool
+	}{{"argon2", 2, 19, true}, {"other", 2, 19, false}, {"argon2", 1, 19, false}, {"argon2", 2, 16, false}} {
+		mock := &mockFaucet{
+			difficulty: 9, timeCost: 1, memoryCost: 32, keyLength: 16, preimage: []byte("12345678"),
+			shareReward: 1, minClaim: 1, maxClaim: 2, claimHash: "0xabc",
+			challenge: map[string]any{"algo": tc.algo, "params": map[string]any{
+				"type": tc.kind, "version": tc.version, "timeCost": 1, "memoryCost": 32, "parallelization": 1, "keyLength": 16,
+			}},
 		}
+		srv := httptest.NewServer(mock.handler())
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		_, err := New(srv.URL, srv.Client()).Claim(ctx, "0xTarget")
+		cancel()
+		srv.Close()
+		if tc.valid {
+			require.NoError(t, err)
+		} else {
+			require.Error(t, err)
+			require.NotErrorIs(t, err, context.DeadlineExceeded)
+			require.Zero(t, mock.balance)
+		}
+		require.Equal(t, tc.valid, mock.claimed)
 	}
 }

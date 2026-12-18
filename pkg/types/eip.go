@@ -1,6 +1,5 @@
 package types
 
-// EIP represents a parsed Ethereum Improvement Proposal.
 type EIP struct {
 	Number      int    `json:"number"`
 	Title       string `json:"title"`

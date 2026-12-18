@@ -53,13 +53,11 @@ def run_preflight() -> None:
 
     print("panda case studio preflight:")
 
-    # agent runner: opencode + a key for the opencode-go provider
     hard(shutil.which("opencode") is not None, "opencode CLI on PATH",
          "install opencode (https://opencode.ai), then `opencode auth login`")
     hard(_opencode_key(), "opencode-go provider key",
          "run `opencode auth login` and add the opencode-go key, or export OPENCODE_GO_API_KEY")
 
-    # fix pipeline: codex + gh
     hard(shutil.which("codex") is not None, "codex CLI on PATH",
          "npm i -g @openai/codex (the fix pipeline drives `codex exec`)")
     if shutil.which("codex"):
@@ -68,11 +66,9 @@ def run_preflight() -> None:
     rc, _ = _run(["gh", "auth", "status"])
     hard(rc == 0, "gh authenticated (PRs)", "run `gh auth login`")
 
-    # sandboxed runs: docker daemon
     rc, _ = _run(["docker", "info", "--format", "{{.ServerVersion}}"], timeout=15)
     hard(rc == 0, "docker daemon running (sandboxed agents)", "start Docker Desktop / colima")
 
-    # the panda server agents talk to
     try:
         with urllib.request.urlopen(f"{PANDA_SERVER_URL}/health", timeout=4) as resp:
             server_ok = resp.status == 200
@@ -81,7 +77,6 @@ def run_preflight() -> None:
     hard(server_ok, f"panda-server at {PANDA_SERVER_URL}",
          "`docker compose up -d` in the repo root (or set STUDIO_PANDA_SERVER)")
 
-    # fix-pipeline builds
     hard(shutil.which("go") is not None, "go toolchain (fix builds)", "install go")
     soft(shutil.which("golangci-lint") is not None, "golangci-lint",
          "fix builds skip the lint gate without it")

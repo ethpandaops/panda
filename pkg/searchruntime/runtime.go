@@ -23,7 +23,6 @@ import (
 	"github.com/ethpandaops/panda/runbooks"
 )
 
-// Runtime holds the semantic search indices and embedder.
 type Runtime struct {
 	ExampleIndex    *resource.RefreshableExampleIndex
 	RunbookRegistry *runbooks.Registry
@@ -36,22 +35,14 @@ type Runtime struct {
 	embedder        embedding.Embedder
 	operations      []resource.OperationDoc
 
-	// Retained so the background refresher can rebuild every index under a new
-	// embedding model when the proxy's served model changes (the indices are
-	// content-addressed by model, so a swap requires a full re-embed).
 	log            logrus.FieldLogger
 	moduleRegistry *module.Registry
 	proxyService   proxy.Service
 	localCache     cache.Cache
-	// builtModel, builtDims, and builtProtocol identify the embedding space the
-	// current indices were built in; a change of any requires a full re-embed.
-	builtModel    string
-	builtDims     int
-	builtProtocol embedding.Protocol
+	builtModel     string
+	builtDims      int
+	builtProtocol  embedding.Protocol
 
-	// activated reports whether search has been brought online (indices built
-	// and the background refresher started). activating is a single-flight guard
-	// so concurrent discovery events don't trigger overlapping activation builds.
 	activated  atomic.Bool
 	activating atomic.Bool
 
@@ -59,16 +50,8 @@ type Runtime struct {
 	wg   sync.WaitGroup
 }
 
-// exampleRefreshInterval is how often the example search index is rebuilt to
-// track changes in the exposed example set (deployment scoping changes when
-// the proxy's dataset declarations change). Rebuilds are skipped when the set
-// is unchanged, so polling this often is cheap.
 const exampleRefreshInterval = 5 * time.Minute
 
-// Build creates a new search runtime with example, runbook, EIP, consensus
-// spec and operation indices.
-// Embedding is provided by the proxy's remote embedding service.
-// cacheDir enables a local filesystem cache for embedding vectors when non-empty.
 func Build(
 	ctx context.Context,
 	log logrus.FieldLogger,
@@ -82,10 +65,6 @@ func Build(
 	runtime.log = log
 	runtime.moduleRegistry = moduleRegistry
 
-	// The runbook registry is local embedded content — it never needs an
-	// embedding provider — so build it unconditionally. This keeps the
-	// runbooks:// ref readers (`panda read`) working even when semantic search
-	// is unavailable.
 	runbookReg, err := runbooks.NewRegistry(log)
 	if err != nil {
 		return nil, fmt.Errorf("creating runbook registry: %w", err)
@@ -93,9 +72,6 @@ func Build(
 
 	runtime.RunbookRegistry = runbookReg
 
-	// Without a primary (external) proxy, embedding can never become available:
-	// serve the content registries for ref reads, but build no search index and
-	// run no background poll.
 	if proxyService == nil {
 		log.Warn("Proxy service unavailable; semantic search disabled")
 
@@ -120,15 +96,8 @@ func Build(
 		}
 	}
 
-	// Fetch the EIP and consensus-specs registries (concurrent GitHub calls,
-	// both non-fatal). They back the eips:// and consensus-specs:// ref readers
-	// and feed the search indices once embedding is available.
 	runtime.fetchExternalRegistries(ctx, specsCfg)
 
-	// Create parked (not-ready) index wrappers so the background poll can build
-	// and swap indices in — both at cold start (embedding not yet available) and
-	// when the proxy later switches embedding model. A parked wrapper reports
-	// "not ready" to searches until an index is swapped in.
 	runtime.ExampleIndex = resource.NewRefreshableExampleIndex(nil)
 
 	if runbookReg.Count() > 0 {
@@ -149,10 +118,6 @@ func Build(
 		runtime.OperationIndex = resource.NewRefreshableOperationIndex(nil)
 	}
 
-	// Build the indices now if embedding is already available so search is ready
-	// the moment the server serves traffic. Otherwise leave them parked: OnDiscover
-	// activates search on the next proxy discovery once embedding becomes available
-	// (e.g. after `panda auth login` completes), with no restart required.
 	runtime.activate(ctx)
 
 	if !runtime.activated.Load() {
@@ -162,12 +127,6 @@ func Build(
 	return runtime, nil
 }
 
-// activate brings semantic search online: it builds every index for the
-// embedding model the proxy is currently serving and, on success, hands ongoing
-// refresh to the background timer. It is the single path that activates search —
-// called synchronously at startup (embedding already available) and from
-// OnDiscover (embedding became available after startup). It builds at most once;
-// a failed build leaves it inactive so a later discovery retries.
 func (r *Runtime) activate(ctx context.Context) {
 	if r.activated.Load() {
 		return
@@ -175,9 +134,6 @@ func (r *Runtime) activate(ctx context.Context) {
 
 	model, dims, protocol := resolveModel(ctx, r.proxyService)
 	if model == "" {
-		// Embedding not available yet. A proxy that advertises embedding while
-		// all protocol probes fail is broken or unreachable — surface it instead
-		// of leaving search silently inactive.
 		if r.proxyService.EmbeddingAvailable() {
 			r.log.Warn("Proxy advertises embedding but all embedding protocol probes failed; semantic search stays inactive")
 		}
@@ -187,7 +143,7 @@ func (r *Runtime) activate(ctx context.Context) {
 
 	r.reindex(model, dims, protocol)
 	if r.builtModel == "" {
-		return // build failed; a later discovery retries
+		return
 	}
 
 	r.activated.Store(true)
@@ -218,10 +174,6 @@ func (r *Runtime) OnDiscover() {
 	}()
 }
 
-// fetchExternalRegistries populates the EIP and consensus-specs registries from
-// GitHub. The two fetches are independent network calls, so they run
-// concurrently. Both are non-fatal: a failure leaves the corresponding registry
-// nil, which disables that ref scheme and its search but never blocks startup.
 func (r *Runtime) fetchExternalRegistries(ctx context.Context, specsCfg config.ConsensusSpecsConfig) {
 	var wg sync.WaitGroup
 
@@ -262,7 +214,6 @@ func (r *Runtime) fetchExternalRegistries(ctx context.Context, specsCfg config.C
 	wg.Wait()
 }
 
-// Close stops the background refresher and releases the shared embedder.
 func (r *Runtime) Close() error {
 	if r == nil {
 		return nil
@@ -285,18 +236,12 @@ func (r *Runtime) Close() error {
 	return nil
 }
 
-// resolveModel returns the embedding space the proxy is serving: model,
-// dimensionality, and protocol. This is the single source of truth for "which
-// embedding space is the proxy serving right now" — used at startup and by the
-// background refresher to detect changes.
 func resolveModel(ctx context.Context, proxyService proxy.Service) (string, int, embedding.Protocol) {
 	tokenFn := func() string { return proxyService.RegisterToken() }
 
 	return embedding.Probe(ctx, proxyService.URL(), tokenFn, proxyService.EmbeddingModel())
 }
 
-// newEmbedder builds a proxy-backed embedder for the given embedding space,
-// reusing the runtime's shared local cache.
 func (r *Runtime) newEmbedder(model string, dims int, protocol embedding.Protocol) *embedding.RemoteEmbedder {
 	tokenFn := func() string { return r.proxyService.RegisterToken() }
 
@@ -311,9 +256,6 @@ func (r *Runtime) newEmbedder(model string, dims int, protocol embedding.Protoco
 		protocol,
 	)
 
-	// Log document-level progress so operators can watch an index build advance
-	// in `panda server logs` (the corpus is large; a multi-minute build should
-	// not look hung).
 	embedder.OnProgress(func(completed, total int) {
 		r.log.WithFields(logrus.Fields{"embedded": completed, "total": total}).
 			Info("Embedding search index")
@@ -322,16 +264,6 @@ func (r *Runtime) newEmbedder(model string, dims int, protocol embedding.Protoco
 	return embedder
 }
 
-// startRefresh runs the single background poll that (1) re-indexes the whole
-// corpus when the proxy's served embedding model changes — the indices are keyed
-// by model, so a change requires re-embedding under the new model — and otherwise
-// (2) rebuilds the example index when the exposed example set changes. The model
-// check takes priority: serving a stale-model index after the proxy switched
-// would dot-product a new-model query against old-model vectors (garbage).
-//
-// It is started only once search has activated (an embedding model is built), so
-// r.embedder is always set by the time the example-refresh path runs. Activation
-// itself is event-driven (see OnDiscover), not polled.
 func (r *Runtime) startRefresh(initialSig uint64) {
 	r.wg.Add(1)
 
@@ -379,15 +311,6 @@ func (r *Runtime) startRefresh(initialSig uint64) {
 	}()
 }
 
-// reindex builds every active search index under the given embedding space
-// (model + dims + protocol) from its retained registry and swaps the fresh index in. It
-// serves two cases: the first build when search activates (builtModel == ""),
-// and a rebuild after the proxy's served model or dimensionality changed. It
-// parks all indices not-ready first so no in-flight search dot-products a query
-// against a stale- or mixed-space index. A brief not-ready window during the
-// rebuild is the intended, correct behaviour — far better than silently mixing
-// embedding spaces. The old embedder is dropped (not closed): it shares the
-// local cache with the new one, which the runtime closes once at shutdown.
 func (r *Runtime) reindex(model string, dims int, protocol embedding.Protocol) {
 	if r.builtModel == "" {
 		r.log.WithFields(logrus.Fields{"model": model, "dims": dims, "protocol": protocol}).
@@ -407,7 +330,6 @@ func (r *Runtime) reindex(model string, dims int, protocol embedding.Protocol) {
 
 	embedder := r.newEmbedder(model, dims, protocol)
 
-	// Park everything not-ready up front so search never mixes model spaces.
 	r.ExampleIndex.Swap(nil)
 
 	if r.RunbookIndex != nil {
@@ -426,17 +348,12 @@ func (r *Runtime) reindex(model string, dims int, protocol embedding.Protocol) {
 		r.OperationIndex.Swap(nil)
 	}
 
-	// Track whether every index rebuilt. builtModel only advances on full
-	// success: a partial failure (e.g. a transient proxy timeout on one index)
-	// must leave the model-change guard unsatisfied so the next tick re-enters
-	// reindex and retries — otherwise the failed index would stay parked
-	// not-ready forever, since the guard would never fire again.
-	ok := true
+	allIndexesRebuilt := true
 
 	if idx, err := resource.NewExampleIndex(r.log, embedder, resource.GetQueryExamples(r.moduleRegistry)); err != nil {
 		r.log.WithError(err).Warn("Re-index: example index rebuild failed")
 
-		ok = false
+		allIndexesRebuilt = false
 	} else {
 		r.ExampleIndex.Swap(idx)
 	}
@@ -445,7 +362,7 @@ func (r *Runtime) reindex(model string, dims int, protocol embedding.Protocol) {
 		if idx, err := resource.NewRunbookIndex(r.log, embedder, r.RunbookRegistry.All()); err != nil {
 			r.log.WithError(err).Warn("Re-index: runbook index rebuild failed")
 
-			ok = false
+			allIndexesRebuilt = false
 		} else {
 			r.RunbookIndex.Swap(idx)
 		}
@@ -455,7 +372,7 @@ func (r *Runtime) reindex(model string, dims int, protocol embedding.Protocol) {
 		if idx, err := resource.NewEIPIndex(r.log, embedder, r.EIPRegistry.All()); err != nil {
 			r.log.WithError(err).Warn("Re-index: EIP index rebuild failed")
 
-			ok = false
+			allIndexesRebuilt = false
 		} else {
 			r.EIPIndex.Swap(idx)
 		}
@@ -465,7 +382,7 @@ func (r *Runtime) reindex(model string, dims int, protocol embedding.Protocol) {
 		if idx, err := resource.NewConsensusSpecIndex(r.log, embedder, r.SpecsRegistry.AllSpecs(), r.SpecsRegistry.AllConstants()); err != nil {
 			r.log.WithError(err).Warn("Re-index: consensus spec index rebuild failed")
 
-			ok = false
+			allIndexesRebuilt = false
 		} else {
 			r.SpecsIndex.Swap(idx)
 		}
@@ -475,16 +392,13 @@ func (r *Runtime) reindex(model string, dims int, protocol embedding.Protocol) {
 		if idx, err := resource.NewOperationIndex(r.log, embedder, r.operations); err != nil {
 			r.log.WithError(err).Warn("Re-index: operation index rebuild failed")
 
-			ok = false
+			allIndexesRebuilt = false
 		} else {
 			r.OperationIndex.Swap(idx)
 		}
 	}
 
-	if !ok {
-		// Don't advance builtModel — the next tick will re-detect the model
-		// change and retry. Any index that failed stays not-ready (never mixing
-		// model spaces) until a retry rebuilds it.
+	if !allIndexesRebuilt {
 		r.log.WithField("model", model).
 			Warn("Re-index incomplete; some indices failed to rebuild — will retry on the next tick")
 
@@ -510,9 +424,6 @@ func embeddingSpaceChanged(
 	return model != builtModel || dims != builtDims || protocol != builtProtocol
 }
 
-// exampleSignature is a cheap fingerprint of the example set (category, name and
-// target of every example). It changes whenever an example is added, removed, or
-// re-targeted — the cases that warrant rebuilding the index.
 func exampleSignature(categories map[string]types.ExampleCategory) uint64 {
 	keys := make([]string, 0, len(categories))
 	for key := range categories {

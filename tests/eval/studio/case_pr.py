@@ -97,7 +97,7 @@ def open_case_pr(
 
         with target.open("a") as fh:
             fh.write(case_block(case_id, q, description, tags, rubric, _seq_indent(doc)))
-        appended = yaml.safe_load(target.read_text())  # must still parse
+        appended = yaml.safe_load(target.read_text())
         if not any(c.get("id") == case_id for c in appended):
             raise RuntimeError("appended case did not round-trip through YAML")
 

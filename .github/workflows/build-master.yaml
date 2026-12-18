@@ -7,8 +7,6 @@ on:
 permissions:
   contents: read
 
-# Every run moves the *-master-latest tags, so runs queue rather than overlap:
-# an older run can't fail at the mirror after a newer one moved them.
 concurrency:
   group: docker-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: false

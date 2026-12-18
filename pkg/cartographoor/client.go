@@ -14,50 +14,32 @@ import (
 )
 
 const (
-	// DefaultCartographoorURL is the default URL for fetching network data.
 	DefaultCartographoorURL = "https://ethpandaops-platform-production-cartographoor.ams3.digitaloceanspaces.com/networks.json"
 
-	// DefaultCacheTTL is the default cache duration.
 	DefaultCacheTTL = 5 * time.Minute
 
-	// DefaultHTTPTimeout is the default HTTP request timeout.
 	DefaultHTTPTimeout = 30 * time.Second
 )
 
-// groupPattern extracts group name from repository (e.g., "ethpandaops/fusaka-devnets" -> "fusaka").
 var groupPattern = regexp.MustCompile(`ethpandaops/([a-z0-9-]+)-devnets`)
 
-// CartographoorConfig holds configuration for the cartographoor client.
 type CartographoorConfig struct {
 	URL      string
 	CacheTTL time.Duration
 	Timeout  time.Duration
 }
 
-// CartographoorClient fetches and caches network data from cartographoor.
 type CartographoorClient interface {
-	// Start initializes the client and fetches initial data.
 	Start(ctx context.Context) error
-	// Stop stops background refresh.
 	Stop() error
-	// GetAllNetworks returns all networks.
 	GetAllNetworks() map[string]discovery.Network
-	// GetActiveNetworks returns only active networks.
 	GetActiveNetworks() map[string]discovery.Network
-	// GetNetwork returns a single network by name.
 	GetNetwork(name string) (discovery.Network, bool)
-	// GetGroup returns all networks in a devnet group.
 	GetGroup(name string) (map[string]discovery.Network, bool)
-	// GetGroups returns all available devnet group names.
 	GetGroups() []string
-	// GetActiveGroups returns active network ids grouped by devnet family.
 	GetActiveGroups() map[string][]string
 }
 
-// cartographoorClient adapts the upstream cartographoor client library to panda's
-// network model. Fetching and caching of networks.json is delegated to a
-// client.MemoryProvider; this type layers panda-specific devnet grouping on top,
-// refreshing its derived state whenever the provider reports new data.
 type cartographoorClient struct {
 	log logrus.FieldLogger
 	cfg CartographoorConfig
@@ -66,20 +48,16 @@ type cartographoorClient struct {
 
 	mu       sync.RWMutex
 	networks map[string]discovery.Network
-	groups   map[string][]string // group name -> network names
+	groups   map[string][]string
 
 	done chan struct{}
 	wg   sync.WaitGroup
 }
 
-// NewCartographoorClient creates a new cartographoor client.
 func NewCartographoorClient(log logrus.FieldLogger, cfg CartographoorConfig) CartographoorClient {
 	return newClient(log, cfg)
 }
 
-// newClient builds the concrete client with defaults applied. It returns the
-// concrete type (rather than the interface) so tests can inject an
-// already-started provider via startWithProvider.
 func newClient(log logrus.FieldLogger, cfg CartographoorConfig) *cartographoorClient {
 	if cfg.URL == "" {
 		cfg.URL = DefaultCartographoorURL
@@ -102,7 +80,6 @@ func newClient(log logrus.FieldLogger, cfg CartographoorConfig) *cartographoorCl
 	}
 }
 
-// Start initializes the underlying provider and starts watching for refreshes.
 func (c *cartographoorClient) Start(ctx context.Context) error {
 	c.log.WithField("url", c.cfg.URL).Info("Starting cartographoor client")
 
@@ -115,7 +92,6 @@ func (c *cartographoorClient) Start(ctx context.Context) error {
 		return fmt.Errorf("creating provider: %w", err)
 	}
 
-	// Start blocks until the initial fetch completes (or fails).
 	if err := provider.Start(ctx); err != nil {
 		return fmt.Errorf("initial fetch failed: %w", err)
 	}
@@ -123,18 +99,13 @@ func (c *cartographoorClient) Start(ctx context.Context) error {
 	return c.startWithProvider(ctx, provider)
 }
 
-// startWithProvider wires an already-started provider into the client: it builds
-// the initial derived state and launches the watcher that rebuilds whenever the
-// provider reports new data. Separated from Start so tests can inject a provider.
 func (c *cartographoorClient) startWithProvider(ctx context.Context, provider client.Provider) error {
 	c.provider = provider
 
-	// Build the initial derived state from the freshly fetched data.
 	if err := c.rebuild(ctx); err != nil {
 		return fmt.Errorf("building network cache: %w", err)
 	}
 
-	// Watch for subsequent provider refreshes and rebuild derived state.
 	c.wg.Add(1)
 
 	go c.watch(ctx)
@@ -152,7 +123,6 @@ func (c *cartographoorClient) startWithProvider(ctx context.Context, provider cl
 	return nil
 }
 
-// Stop stops the watch goroutine and the underlying provider.
 func (c *cartographoorClient) Stop() error {
 	close(c.done)
 	c.wg.Wait()
@@ -168,7 +138,6 @@ func (c *cartographoorClient) Stop() error {
 	return nil
 }
 
-// GetAllNetworks returns all networks.
 func (c *cartographoorClient) GetAllNetworks() map[string]discovery.Network {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
@@ -181,7 +150,6 @@ func (c *cartographoorClient) GetAllNetworks() map[string]discovery.Network {
 	return result
 }
 
-// GetActiveNetworks returns only active networks.
 func (c *cartographoorClient) GetActiveNetworks() map[string]discovery.Network {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
@@ -197,7 +165,6 @@ func (c *cartographoorClient) GetActiveNetworks() map[string]discovery.Network {
 	return result
 }
 
-// GetNetwork returns a single network by name.
 func (c *cartographoorClient) GetNetwork(name string) (discovery.Network, bool) {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
@@ -207,7 +174,6 @@ func (c *cartographoorClient) GetNetwork(name string) (discovery.Network, bool) 
 	return network, ok
 }
 
-// GetGroup returns all networks in a devnet group.
 func (c *cartographoorClient) GetGroup(name string) (map[string]discovery.Network, bool) {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
@@ -228,7 +194,6 @@ func (c *cartographoorClient) GetGroup(name string) (map[string]discovery.Networ
 	return result, true
 }
 
-// GetGroups returns all available devnet group names.
 func (c *cartographoorClient) GetGroups() []string {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
@@ -244,7 +209,6 @@ func (c *cartographoorClient) GetGroups() []string {
 	return groups
 }
 
-// GetActiveGroups returns active network ids grouped by devnet family.
 func (c *cartographoorClient) GetActiveGroups() map[string][]string {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
@@ -252,7 +216,6 @@ func (c *cartographoorClient) GetActiveGroups() map[string][]string {
 	return activeGroups(c.networks, c.groups)
 }
 
-// watch rebuilds the derived state whenever the provider reports new data.
 func (c *cartographoorClient) watch(ctx context.Context) {
 	defer c.wg.Done()
 
@@ -280,8 +243,6 @@ func (c *cartographoorClient) watch(ctx context.Context) {
 	}
 }
 
-// rebuild reads networks from the provider and recomputes the local network
-// cache and devnet group index.
 func (c *cartographoorClient) rebuild(ctx context.Context) error {
 	networks, err := c.provider.GetNetworks(ctx)
 	if err != nil {
@@ -298,8 +259,6 @@ func (c *cartographoorClient) rebuild(ctx context.Context) error {
 	return nil
 }
 
-// buildGroups indexes networks into devnet groups (group name -> sorted network names)
-// based on the "ethpandaops/{group}-devnets" repository naming convention.
 func buildGroups(networks map[string]discovery.Network) map[string][]string {
 	groups := make(map[string][]string, 16)
 
@@ -310,7 +269,6 @@ func buildGroups(networks map[string]discovery.Network) map[string][]string {
 		}
 	}
 
-	// Sort network names within each group for stable output.
 	for _, names := range groups {
 		sort.Strings(names)
 	}

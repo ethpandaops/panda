@@ -1,4 +1,3 @@
-// Package config provides configuration loading for the MCP server.
 package config
 
 import (
@@ -32,30 +31,21 @@ const (
 	defaultLocalProxyClickHouseInterval = 10 * time.Second
 )
 
-// Config is the main configuration structure.
 type Config struct {
-	Server ServerConfig `yaml:"server"`
-	// Sandbox is ignored; kept so existing configs still parse.
-	Sandbox yaml.Node `yaml:"sandbox,omitempty"`
-	// Proxy is the legacy single-proxy form, promoted to Proxies[0] for
-	// back-compat. Prefer Proxies (see config.example.yaml).
+	Server         ServerConfig         `yaml:"server"`
+	Sandbox        yaml.Node            `yaml:"sandbox,omitempty"`
 	Proxy          ProxyConfig          `yaml:"proxy"`
 	Proxies        []ProxyConfig        `yaml:"proxies,omitempty"`
 	LocalProxy     LocalProxyConfig     `yaml:"local_proxy,omitempty"`
 	Storage        StorageConfig        `yaml:"storage"`
 	Observability  ObservabilityConfig  `yaml:"observability"`
 	ConsensusSpecs ConsensusSpecsConfig `yaml:"consensus_specs,omitempty"`
-	// Hosted runs the server as hosted panda for personal agents. See
-	// docs/deployments.md.
-	Hosted *hosted.Config `yaml:"hosted,omitempty"`
-	// Access overrides and extends the access list the proxy serves, for
-	// 'panda kube setup'. The server ignores it. See docs/kube.md.
-	Access []access.Entry `yaml:"access,omitempty"`
+	Hosted         *hosted.Config       `yaml:"hosted,omitempty"`
+	Access         []access.Entry       `yaml:"access,omitempty"`
 
 	path string `yaml:"-"`
 }
 
-// ConsensusSpecsConfig configures how consensus-specs are fetched from GitHub.
 type ConsensusSpecsConfig struct {
 	// Repository is the GitHub owner/repo (e.g. "ethereum/consensus-specs").
 	// Defaults to "ethereum/consensus-specs".
@@ -66,9 +56,7 @@ type ConsensusSpecsConfig struct {
 	Ref string `yaml:"ref,omitempty"`
 }
 
-// StorageConfig holds configuration for local file storage.
 type StorageConfig struct {
-	// BaseDir is ignored; kept so existing configs still parse.
 	BaseDir string `yaml:"base_dir,omitempty"`
 
 	// CacheDir is the directory for the local embedding vector cache.
@@ -76,7 +64,6 @@ type StorageConfig struct {
 	CacheDir string `yaml:"cache_dir,omitempty"`
 }
 
-// ServerConfig holds server-specific configuration.
 type ServerConfig struct {
 	Host    string `yaml:"host"`
 	Port    int    `yaml:"port"`
@@ -91,9 +78,6 @@ type ServerConfig struct {
 	// SandboxURL is ignored; kept so existing configs still parse.
 	SandboxURL string `yaml:"sandbox_url,omitempty"`
 
-	// Uploads gates the `panda upload` surface (the upload/publish API and the
-	// /u/ preview pages). Unset means enabled; set it to false to opt out.
-	// Nothing leaves the machine without an explicit publish either way.
 	Uploads *bool `yaml:"uploads,omitempty"`
 
 	// Deprecated: Transport is accepted for backwards compatibility but ignored.
@@ -101,80 +85,46 @@ type ServerConfig struct {
 	Transport string `yaml:"transport,omitempty"`
 }
 
-// UploadsEnabled reports whether the `panda upload` surface is on (the default
-// when server.uploads is unset).
 func (c ServerConfig) UploadsEnabled() bool {
 	return c.Uploads == nil || *c.Uploads
 }
 
-// ObservabilityConfig holds observability configuration.
 type ObservabilityConfig struct {
-	MetricsEnabled bool `yaml:"metrics_enabled"`
-	MetricsPort    int  `yaml:"metrics_port"`
-	// MetricsAddr is the full address (host:port) to serve metrics on. When set,
-	// it takes precedence over MetricsPort.
-	MetricsAddr string `yaml:"metrics_addr,omitempty"`
+	MetricsEnabled bool   `yaml:"metrics_enabled"`
+	MetricsPort    int    `yaml:"metrics_port"`
+	MetricsAddr    string `yaml:"metrics_addr,omitempty"`
 }
 
-// ProxyConfig holds proxy connection configuration.
-// The MCP server always connects to a proxy server via this config.
 type ProxyConfig struct {
-	// Name is the configured proxy identifier used to tag datasource ownership.
 	Name string `yaml:"name,omitempty"`
 
-	// URL is the base URL of the proxy server (e.g., http://localhost:18081).
 	URL string `yaml:"url"`
 
 	// Auth configures authentication for the proxy.
 	// Optional - if not set, the proxy must allow unauthenticated access.
 	Auth *ProxyAuthConfig `yaml:"auth,omitempty"`
 
-	// DelegationAudience is the audience this proxy's delegation config
-	// expects. In hosted mode agents reach only proxies that set it, and each
-	// gets assertions for its own audience.
 	DelegationAudience string `yaml:"delegation_audience,omitempty"`
 }
 
-// ProxyAuthConfig configures authentication for the proxy.
 type ProxyAuthConfig struct {
-	// Mode describes the proxy auth flow. "oauth" is the legacy embedded proxy issuer,
-	// "oidc" is an external OpenID Connect issuer such as Authentik, and
-	// "client_credentials" is the non-interactive service-account flow: access
-	// tokens are minted from the issuer's token endpoint using Username +
-	// Password (Authentik service-account form), cached in memory, and
-	// re-minted before expiry. No credential files are written.
 	Mode string `yaml:"mode,omitempty"`
 
-	// IssuerURL is the OAuth issuer URL for proxy authentication.
 	IssuerURL string `yaml:"issuer_url"`
 
-	// ClientID is the OAuth client ID for authentication.
 	ClientID string `yaml:"client_id"`
 
-	// Username is the service-account username for mode "client_credentials".
 	Username string `yaml:"username,omitempty"`
 
-	// Password is the service-account app password for mode "client_credentials".
-	// Use ${ENV_VAR} substitution to source it from the environment.
 	Password string `yaml:"password,omitempty"`
 
-	// Resource is the optional OAuth resource indicator to request.
-	// Leave empty for standard OIDC providers that do not use RFC 8707 resource parameters.
 	Resource string `yaml:"resource,omitempty"`
 
-	// Scopes is ignored; kept so existing configs still parse.
 	Scopes []string `yaml:"scopes,omitempty"`
 
-	// RefreshTokenTTL is the expected lifetime of the refresh token issued by the
-	// OIDC provider. When set, the client will proactively refresh at 50% of this
-	// duration to keep the refresh token alive via provider rotation.
 	RefreshTokenTTL time.Duration `yaml:"refresh_token_ttl,omitempty"`
 }
 
-// ResolvedAuthIssuerURL returns the OIDC issuer used for this proxy's auth: the
-// explicit issuer_url, or the proxy URL when unset. It is the single source of
-// truth so the proxy token source and the server's credential controller derive
-// the same credential file.
 func (p ProxyConfig) ResolvedAuthIssuerURL() string {
 	if p.Auth == nil {
 		return ""
@@ -208,18 +158,14 @@ func (p ProxyConfig) ResolvedAuthResource() string {
 	return strings.TrimRight(strings.TrimSpace(resource), "/")
 }
 
-// LocalProxyConfig configures the embedded local proxy used for local
-// datasource autodiscovery.
 type LocalProxyConfig struct {
 	// Enabled controls whether the server starts an in-process local proxy.
 	// Defaults to true.
 	Enabled *bool `yaml:"enabled,omitempty"`
 
-	// ClickHouse configures local ClickHouse datasources for the embedded proxy.
 	ClickHouse []LocalProxyClickHouseConfig `yaml:"clickhouse,omitempty"`
 }
 
-// IsEnabled returns whether the embedded local proxy is enabled.
 func (c *LocalProxyConfig) IsEnabled() bool {
 	if c.Enabled == nil {
 		return true
@@ -228,44 +174,26 @@ func (c *LocalProxyConfig) IsEnabled() bool {
 	return *c.Enabled
 }
 
-// LocalProxyClickHouseConfig configures a ClickHouse datasource for the embedded proxy.
 type LocalProxyClickHouseConfig struct {
-	// Name is the datasource name to expose when the probe is live.
-	Name string `yaml:"name"`
-	// Description is the human-readable datasource description.
-	Description string `yaml:"description,omitempty"`
-	// Host is the ClickHouse host to proxy.
-	Host string `yaml:"host"`
-	// Port is the ClickHouse HTTP port to proxy.
-	Port int `yaml:"port"`
-	// Database is the default database for proxied queries.
-	Database string `yaml:"database,omitempty"`
-	// Username is the optional datasource username.
-	Username string `yaml:"username,omitempty"`
-	// Password is the optional datasource password.
-	Password string `yaml:"password,omitempty"`
-	// Secure switches the proxied ClickHouse target to HTTPS.
-	Secure bool `yaml:"secure,omitempty"`
-	// Autodiscover probes this datasource and only exposes it while live.
-	Autodiscover bool `yaml:"autodiscover,omitempty"`
-	// AutodiscoverInterval is how often to check liveness.
-	AutodiscoverInterval time.Duration `yaml:"autodiscover_interval,omitempty"`
-	// Contains declares the datasets stored in this datasource, mirroring the
-	// standalone proxy's contains entries. Passed through to discovery verbatim.
-	Contains []LocalProxyDatasetBinding `yaml:"contains,omitempty"`
+	Name                 string                     `yaml:"name"`
+	Description          string                     `yaml:"description,omitempty"`
+	Host                 string                     `yaml:"host"`
+	Port                 int                        `yaml:"port"`
+	Database             string                     `yaml:"database,omitempty"`
+	Username             string                     `yaml:"username,omitempty"`
+	Password             string                     `yaml:"password,omitempty"`
+	Secure               bool                       `yaml:"secure,omitempty"`
+	Autodiscover         bool                       `yaml:"autodiscover,omitempty"`
+	AutodiscoverInterval time.Duration              `yaml:"autodiscover_interval,omitempty"`
+	Contains             []LocalProxyDatasetBinding `yaml:"contains,omitempty"`
 }
 
-// LocalProxyDatasetBinding declares a dataset stored in a local datasource.
-// Dataset names a knowledge pack shipped with the release; Params are opaque
-// placement hints interpreted by that pack; Notes says what distinguishes this
-// copy from the dataset's other copies.
 type LocalProxyDatasetBinding struct {
 	Dataset string            `yaml:"dataset"`
 	Params  map[string]string `yaml:"params,omitempty"`
 	Notes   string            `yaml:"notes,omitempty"`
 }
 
-// Load loads configuration from a YAML file with environment variable substitution.
 func Load(path string) (*Config, error) {
 	resolvedPath, err := configpath.ResolveAppConfigPath(path)
 	if err != nil {
@@ -277,7 +205,6 @@ func Load(path string) (*Config, error) {
 		return nil, fmt.Errorf("reading config file %s: %w", resolvedPath, err)
 	}
 
-	// Substitute environment variables
 	substituted, err := substituteEnvVars(string(data))
 	if err != nil {
 		return nil, fmt.Errorf("substituting env vars: %w", err)
@@ -295,7 +222,6 @@ func Load(path string) (*Config, error) {
 		return nil, err
 	}
 
-	// Apply defaults
 	applyDefaults(&cfg)
 
 	if err := cfg.Validate(); err != nil {
@@ -307,8 +233,6 @@ func Load(path string) (*Config, error) {
 	return &cfg, nil
 }
 
-// BaseUsesProxyList reports whether the base config file declares a non-empty
-// proxies list. User overrides are intentionally ignored.
 func BaseUsesProxyList(path string) (bool, error) {
 	resolvedPath, err := configpath.ResolveAppConfigPath(path)
 	if err != nil {
@@ -334,13 +258,10 @@ func BaseUsesProxyList(path string) (bool, error) {
 	return ok && len(proxies) > 0, nil
 }
 
-// Path returns the resolved path this config was loaded from.
 func (c *Config) Path() string {
 	return c.path
 }
 
-// IgnoredKeys lists the keys this config sets that the server accepts and
-// ignores.
 func (c *Config) IgnoredKeys() []string {
 	var keys []string
 
@@ -359,17 +280,12 @@ func (c *Config) IgnoredKeys() []string {
 	return keys
 }
 
-// envVarWithDefaultPattern matches ${VAR_NAME:-default} patterns.
 var envVarWithDefaultPattern = regexp.MustCompile(`\$\{([^}:]+)(?::-([^}]*))?\}`)
 
-// substituteEnvVars replaces ${VAR_NAME} and ${VAR_NAME:-default} patterns with environment variable values.
-// Lines that are comments (starting with #) are skipped.
-// Missing environment variables without defaults are replaced with empty strings (lenient mode).
 func substituteEnvVars(content string) (string, error) {
 	lines := strings.Split(content, "\n")
 
 	for i, line := range lines {
-		// Skip lines that are YAML comments.
 		trimmed := strings.TrimSpace(line)
 		if strings.HasPrefix(trimmed, "#") {
 			continue
@@ -385,7 +301,7 @@ func substituteEnvVars(content string) (string, error) {
 
 			value := os.Getenv(varName)
 			if value == "" {
-				return defaultVal // Use default or empty string
+				return defaultVal
 			}
 
 			return value
@@ -395,7 +311,6 @@ func substituteEnvVars(content string) (string, error) {
 	return strings.Join(lines, "\n"), nil
 }
 
-// applyDefaults sets default values for configuration fields.
 func applyDefaults(cfg *Config) {
 	if cfg.Server.Host == "" {
 		cfg.Server.Host = "0.0.0.0"
@@ -418,7 +333,6 @@ func applyDefaults(cfg *Config) {
 
 	applyLocalProxyDefaults(&cfg.LocalProxy)
 
-	// Consensus specs defaults.
 	if cfg.ConsensusSpecs.Repository == "" {
 		cfg.ConsensusSpecs.Repository = "ethereum/consensus-specs"
 	}
@@ -538,7 +452,6 @@ func pandaDataDir(subdir string) string {
 	return filepath.Join(home, ".panda", "data", subdir)
 }
 
-// Validate validates the configuration.
 func (c *Config) Validate() error {
 	seenProxyNames := make(map[string]struct{}, len(c.Proxies))
 	for i, proxy := range c.Proxies {

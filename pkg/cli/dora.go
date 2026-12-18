@@ -115,7 +115,6 @@ var doraOverviewCmd = &cobra.Command{
 	},
 }
 
-// formatDoraWarnings joins a JSON-decoded warnings array into one line.
 func formatDoraWarnings(value any) string {
 	warnings, ok := value.([]any)
 	if !ok {

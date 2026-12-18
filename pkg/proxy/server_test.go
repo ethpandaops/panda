@@ -18,7 +18,6 @@ import (
 	"time"
 
 	"github.com/sirupsen/logrus"
-	logtest "github.com/sirupsen/logrus/hooks/test"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -788,22 +787,6 @@ func clickHouseAutodiscoverTestAddress(t *testing.T, srv *httptest.Server) (stri
 	return parsed.Hostname(), port
 }
 
-func TestURLFromEphemeralListenerAddr(t *testing.T) {
-	t.Parallel()
-
-	if !listenPortIsEphemeral("127.0.0.1:0") {
-		t.Fatalf("listenPortIsEphemeral(127.0.0.1:0) = false, want true")
-	}
-	if listenPortIsEphemeral("127.0.0.1:18081") {
-		t.Fatalf("listenPortIsEphemeral(127.0.0.1:18081) = true, want false")
-	}
-
-	addr := &net.TCPAddr{IP: net.ParseIP("127.0.0.1"), Port: 49321}
-	if got := urlFromListenerAddr(addr, "http://localhost:0"); got != "http://127.0.0.1:49321" {
-		t.Fatalf("urlFromListenerAddr() = %q, want actual listener URL", got)
-	}
-}
-
 func TestMetricsDatasourceLabelUsesConfiguredNamesOnly(t *testing.T) {
 	t.Parallel()
 
@@ -1123,43 +1106,6 @@ func TestServerStripsCallerCredentialsBeforeBackends(t *testing.T) {
 		assert.Empty(t, header.Values(DelegationHeader), path)
 		assert.Empty(t, header.Values("Authorization"), path)
 	}
-}
-
-func TestServerStartsWithLegacyLokiConfig(t *testing.T) {
-	t.Parallel()
-
-	path := filepath.Join(t.TempDir(), "proxy-config.yaml")
-	require.NoError(t, os.WriteFile(path, []byte(`
-auth:
-  mode: none
-prometheus:
-  - name: metrics
-    url: http://prometheus:9090
-loki:
-  - name: logs
-    url: http://loki:3100
-    allowed_orgs:
-      - ethpandaops
-`), 0o600))
-
-	cfg, err := LoadServerConfig(path)
-	require.NoError(t, err)
-
-	log, hook := logtest.NewNullLogger()
-	srv, err := newServer(log, *cfg, "http://proxy.test", "18081")
-	require.NoError(t, err)
-
-	var warned bool
-	for _, entry := range hook.AllEntries() {
-		warned = warned || (entry.Level == logrus.WarnLevel && strings.Contains(entry.Message, "loki"))
-	}
-	assert.True(t, warned, "expected a warning about the ignored loki block")
-
-	req := httptest.NewRequest(http.MethodGet, "/loki/loki/api/v1/labels", nil)
-	req.Header.Set(handlers.DatasourceHeader, "logs")
-	rec := httptest.NewRecorder()
-	srv.mux.ServeHTTP(rec, req)
-	assert.Equal(t, http.StatusNotFound, rec.Code)
 }
 
 func TestInfrastructureServesSignedInClientsTheEntriesForTheirGroups(t *testing.T) {

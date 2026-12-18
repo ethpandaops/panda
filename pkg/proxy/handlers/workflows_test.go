@@ -224,7 +224,6 @@ func TestWorkflowsAreAuthorizedPerWorkflow(t *testing.T) {
 	require.Len(t, list.Workflows, 1)
 	assert.Equal(t, "integration", list.Workflows[0].ID)
 
-	// Dispatch does not imply read.
 	rec = serveWorkflows(h, http.MethodPost, "/workflows/run-status", `{"workflow":"integration","run_id":7}`)
 	assert.Equal(t, http.StatusForbidden, rec.Code)
 

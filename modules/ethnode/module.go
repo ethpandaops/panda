@@ -8,16 +8,13 @@ import (
 	"github.com/ethpandaops/panda/pkg/types"
 )
 
-// Compile-time interface checks.
 var (
 	_ module.Module           = (*Module)(nil)
 	_ module.ExamplesProvider = (*Module)(nil)
 )
 
-// Module implements the module.Module interface for direct Ethereum node API access.
 type Module struct{}
 
-// New creates a new ethnode module.
 func New() *Module {
 	return &Module{}
 }
@@ -30,7 +27,6 @@ func (m *Module) ApplyDefaults() {}
 
 func (m *Module) Validate() error { return nil }
 
-// Examples returns query examples for ethnode.
 func (m *Module) Examples() map[string]types.ExampleCategory {
 	result := make(map[string]types.ExampleCategory, len(queryExamples))
 	maps.Copy(result, queryExamples)

@@ -9,7 +9,6 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 )
 
-// AuthUser is the authenticated user info attached to request context.
 type AuthUser struct {
 	Subject     string
 	Username    string
@@ -23,13 +22,11 @@ type authUserKeyType string
 
 const authUserKey authUserKeyType = "auth_user"
 
-// GetAuthUser returns the authenticated user from context.
 func GetAuthUser(ctx context.Context) *AuthUser {
 	user, _ := ctx.Value(authUserKey).(*AuthUser)
 	return user
 }
 
-// Middleware returns bearer-token validation middleware.
 func (s *authorizationServer) Middleware() func(http.Handler) http.Handler {
 	if !s.cfg.Enabled {
 		return func(next http.Handler) http.Handler { return next }
@@ -47,7 +44,6 @@ func (s *authorizationServer) Middleware() func(http.Handler) http.Handler {
 
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			// Skip public paths.
 			if publicPaths[r.URL.Path] {
 				next.ServeHTTP(w, r)
 				return
@@ -59,7 +55,6 @@ func (s *authorizationServer) Middleware() func(http.Handler) http.Handler {
 				}
 			}
 
-			// Get token from Authorization header.
 			authHeader := r.Header.Get("Authorization")
 			if !strings.HasPrefix(authHeader, "Bearer ") {
 				baseURL := s.issuerURL
@@ -70,7 +65,6 @@ func (s *authorizationServer) Middleware() func(http.Handler) http.Handler {
 			tokenStr := strings.TrimPrefix(authHeader, "Bearer ")
 			baseURL := s.issuerURL
 
-			// Validate token.
 			claims := &tokenClaims{}
 			token, err := jwt.ParseWithClaims(tokenStr, claims, func(t *jwt.Token) (any, error) {
 				if t.Method.Alg() != jwt.SigningMethodHS256.Alg() {
@@ -84,7 +78,6 @@ func (s *authorizationServer) Middleware() func(http.Handler) http.Handler {
 				return
 			}
 
-			// Validate audience (RFC 8707).
 			audienceValid := false
 			for _, aud := range claims.Audience {
 				if aud == baseURL {
@@ -97,7 +90,6 @@ func (s *authorizationServer) Middleware() func(http.Handler) http.Handler {
 				return
 			}
 
-			// Attach user info to context.
 			ctx := context.WithValue(r.Context(), authUserKey, &AuthUser{
 				Subject:     claims.Subject,
 				Username:    claims.GitHubLogin,

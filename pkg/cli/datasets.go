@@ -30,7 +30,6 @@ Examples:
 	RunE:              runDatasets,
 }
 
-// datasetListEntry mirrors one entry of the datasets://list resource payload.
 type datasetListEntry struct {
 	Name        string `json:"name"`
 	Description string `json:"description"`
@@ -83,8 +82,6 @@ func runDatasets(cmd *cobra.Command, args []string) error {
 	var blankPlacementRows bool
 
 	for _, d := range parsed.Datasets {
-		// Inactive datasets are known to the release but absent from this
-		// deployment — listing them would suggest data that isn't there.
 		if !d.Active {
 			continue
 		}
@@ -143,7 +140,6 @@ func runDatasets(cmd *cobra.Command, args []string) error {
 	return nil
 }
 
-// completeDatasetNames offers active dataset names for shell completion.
 func completeDatasetNames(cmd *cobra.Command, args []string, _ string) ([]string, cobra.ShellCompDirective) {
 	if len(args) > 0 {
 		return nil, cobra.ShellCompDirectiveNoFileComp

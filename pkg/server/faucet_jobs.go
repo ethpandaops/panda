@@ -21,8 +21,6 @@ const (
 	faucetMaxRetainedJobs = 256
 )
 
-// FaucetJob is a snapshot. Submitted means submission was attempted, not that
-// a transaction has a receipt. Terminal stops background work, not recovery.
 type FaucetJob struct {
 	ID          string    `json:"job_id"`
 	Network     string    `json:"network"`
@@ -50,8 +48,6 @@ type faucetJobEntry struct {
 
 type faucetJobRunner func(context.Context, string, string, *big.Int, func(faucet.Progress)) error
 
-// The local server owns jobs. Records survive execution/request cancellation,
-// but not a server restart; callers must keep the original wallet and job ID.
 type faucetJobs struct {
 	mu       sync.Mutex
 	jobs     map[string]*faucetJobEntry
@@ -112,8 +108,6 @@ func (s *service) handleEVMFaucetStatus(w http.ResponseWriter, r *http.Request) 
 		writeAPIError(w, http.StatusNotFound, "faucet job unavailable or expired; check the original address balance and receipt before retrying (jobs do not survive server restart)")
 		return
 	}
-	// After background expiry, a short status request can recover a delayed hash
-	// or receipt without starting another mining session.
 	if job.Terminal && job.State == "submitted" {
 		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 		defer cancel()
@@ -162,7 +156,6 @@ func (j *faucetJobs) start(parent context.Context, network, address string, amou
 	}
 	owner := requestOwner(parent)
 	addressKey := owner + "|" + network + ":" + strings.ToLower(address)
-	// Separate explicit request IDs from default recovery keys.
 	requestKey := addressKey + ":default:" + amountString
 	if requestID != "" {
 		requestKey = addressKey + ":request:" + requestID
@@ -179,7 +172,6 @@ func (j *faucetJobs) start(parent context.Context, network, address string, amou
 		if entry.requestedAmount != amountString {
 			return FaucetJob{}, http.StatusConflict, errors.New("address already has an active claim for a different amount")
 		}
-		// Register the alias so a lost start reply remains recoverable after completion.
 		if len(j.requests) >= 1024 {
 			return FaucetJob{}, http.StatusTooManyRequests, errors.New("local faucet recovery key capacity reached")
 		}

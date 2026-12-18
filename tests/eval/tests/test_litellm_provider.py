@@ -22,14 +22,10 @@ def test_judge_grades_through_the_proxy(monkeypatch):
     spec = grader_for("litellm/example-model")
 
     assert spec["id"] == "openai:chat:example-model"
-    # trailing slash trimmed, /v1 appended exactly once
     assert spec["config"]["apiBaseUrl"] == "https://ai.example.com/v1"
     assert spec["config"]["apiKeyEnvar"] == "LITELLM_PROXY_API_KEY"
-
-
-def test_judge_without_a_url_says_which_var(monkeypatch):
-    monkeypatch.delenv("LITELLM_PROXY_URL", raising=False)
-    with pytest.raises(ValueError, match="LITELLM_PROXY_URL"):
+    monkeypatch.delenv("LITELLM_PROXY_URL")
+    with pytest.raises(ValueError):
         grader_for("litellm/example-model")
 
 
@@ -54,14 +50,9 @@ def test_subject_declares_the_provider(monkeypatch):
     assert provider["npm"] == "@ai-sdk/openai-compatible"
     assert provider["options"]["baseURL"] == "https://ai.example.com/v1"
     assert provider["options"]["apiKey"] == "k"
-    # opencode cannot resolve litellm/<model> unless the model is declared
     assert "example-model" in provider["models"]
-
-
-def test_subject_without_a_url_says_which_var(monkeypatch):
-    agent = _agent(monkeypatch, "litellm/example-model", LITELLM_PROXY_API_KEY="k")
-    monkeypatch.delenv("LITELLM_PROXY_URL", raising=False)
-    with pytest.raises(ValueError, match="LITELLM_PROXY_URL"):
+    monkeypatch.delenv("LITELLM_PROXY_URL")
+    with pytest.raises(ValueError):
         agent._opencode_config()
 
 

@@ -28,17 +28,11 @@ import (
 	"github.com/ethpandaops/panda/pkg/proxy"
 )
 
-// maxLocalUploadBytes caps a single upload held in memory.
 const maxLocalUploadBytes int64 = 1 << 30
 
-// Private uploads live only in memory for the server's lifetime ("just for the
-// session") — nothing touches disk or leaves the machine until the user
-// publishes. The oldest are evicted past either bound, so worst-case memory is
-// capped regardless of upload size, and previews unused for uploadTTL are freed
-// by a background sweeper so an idle server doesn't pin memory indefinitely.
 const (
 	uploadMaxItems            = 32
-	uploadMaxTotalBytes int64 = 256 << 20 // 256 MiB across all held previews
+	uploadMaxTotalBytes int64 = 256 << 20
 	uploadTTL                 = time.Hour
 	uploadSweepInterval       = 5 * time.Minute
 
@@ -102,7 +96,6 @@ func (s *uploadStore) putOwned(name, contentType string, data []byte, owner, gra
 	s.items[id] = &uploadItem{name: name, contentType: contentType, data: data, seq: s.seq, lastAccess: time.Now(), owner: owner, grantID: grantID}
 	s.totalBytes += int64(len(data))
 
-	// Evict oldest past either bound, but never the item we just added.
 	for len(s.items) > 1 && (len(s.items) > s.maxItems || s.totalBytes > s.maxTotalBytes) {
 		oldestID, oldestSeq := "", ^uint64(0)
 		for k, v := range s.items {
@@ -180,7 +173,6 @@ func (s *uploadStore) dropExpiredLinks(now time.Time) {
 	}
 }
 
-// sweep frees previews that have gone unused for the TTL.
 func (s *uploadStore) sweep(now time.Time) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -195,7 +187,6 @@ func (s *uploadStore) sweep(now time.Time) {
 	}
 }
 
-// sweeper periodically frees expired previews until done closes.
 func (s *uploadStore) sweeper(done <-chan struct{}) {
 	t := time.NewTicker(uploadSweepInterval)
 	defer t.Stop()
@@ -210,8 +201,6 @@ func (s *uploadStore) sweeper(done <-chan struct{}) {
 	}
 }
 
-// uploadStoredResponse is returned by POST /api/v1/uploads. The file is private
-// and in-memory at this point; PreviewPath points at the local preview page.
 type uploadStoredResponse struct {
 	ID          string `json:"id"`
 	Name        string `json:"name"`
@@ -247,15 +236,10 @@ func uploadContentType(name string) string {
 	return "application/octet-stream"
 }
 
-// handleUploadsDisabled answers every /api/v1/uploads* route when the operator
-// has set server.uploads: false, so `panda upload` fails with the reason
-// instead of a bare 404.
 func (s *service) handleUploadsDisabled(w http.ResponseWriter, _ *http.Request) {
 	writeAPIError(w, http.StatusForbidden, "uploads are disabled on this server (server.uploads: false in config.yaml)")
 }
 
-// handleUpload buffers a file into the in-memory session store and returns a
-// private preview link. Nothing leaves the machine until the user publishes.
 func (s *service) handleUpload(w http.ResponseWriter, r *http.Request) {
 	name := uploadName(r.URL.Query().Get("name"))
 
@@ -288,9 +272,6 @@ func (s *service) storeUpload(name string, data []byte, owner, grantID string) (
 
 	ct := uploadContentType(name)
 
-	// Markdown diagnostics are far easier to read rendered, so convert to a
-	// self-contained, sanitized HTML document up front. Everything downstream
-	// (preview, publish) then treats it as ordinary HTML.
 	if isMarkdown(name) {
 		htmlName, htmlData, err := renderMarkdown(name, data)
 		if err != nil {
@@ -495,13 +476,6 @@ func (s *service) serverURL(path string) string {
 	}
 }
 
-// previewCSP mirrors the panda-uploads Worker's serving policy so the preview
-// renders exactly as the published object will: HTML gets a scripted opaque
-// origin, SVG/XML render script-less, inert types get no sandbox. Unlike the
-// Worker, raw previews are served from the server's own origin, so HTML
-// additionally gets connect-src/form-action 'none' — a hostile document must
-// not be able to call localhost APIs (e.g. self-publish) before the user
-// clicks "Make public".
 func previewCSP(contentType string) string {
 	ct := strings.ToLower(strings.TrimSpace(contentType))
 	if i := strings.IndexByte(ct, ';'); i >= 0 {
@@ -518,9 +492,6 @@ func previewCSP(contentType string) string {
 	}
 }
 
-// handleUploadServeRaw serves a private upload's bytes for the preview page
-// under the same policy the published Worker URL will apply, so the preview is
-// a faithful render of the eventual public page.
 func (s *service) handleUploadServeRaw(w http.ResponseWriter, r *http.Request) {
 	it, ok := s.ownedUpload(r.Context(), chi.URLParam(r, "id"))
 	if !ok {
@@ -541,12 +512,10 @@ func (s *service) handleUploadServeRaw(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(it.data)
 }
 
-// handleUploadPublish streams a stored private upload to the proxy's /uploads
-// route (which holds the R2 credentials), making it public.
 func (s *service) handleUploadPublish(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		ID         string `json:"id"`
-		Visibility string `json:"visibility,omitempty"` // "" | "public" | "team"
+		Visibility string `json:"visibility,omitempty"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || strings.TrimSpace(req.ID) == "" {
 		writeAPIError(w, http.StatusBadRequest, "id is required")
@@ -571,9 +540,6 @@ func (s *service) handleUploadPublish(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// Route through the shared proxy helper so publish gets the same treatment as
-	// every other proxy-bound request: s.httpClient (User-Agent), attribution
-	// forwarding, and the 401/403 invalidate-and-retry.
 	requestPath := "/uploads?name=" + url.QueryEscape(it.name)
 	if v := strings.TrimSpace(req.Visibility); v != "" {
 		requestPath += "&visibility=" + url.QueryEscape(v)
@@ -594,9 +560,6 @@ func (s *service) handleUploadPublish(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(data)
 }
 
-// handleUploadDeletePublished relays a published-upload delete (?key=) to the
-// proxy. There is no list counterpart: published URLs are capability URLs, so
-// deletion requires already knowing the URL.
 func (s *service) handleUploadDeletePublished(w http.ResponseWriter, r *http.Request) {
 	key := strings.TrimSpace(r.URL.Query().Get("key"))
 	if key == "" {
@@ -618,7 +581,6 @@ func (s *service) handleUploadDeletePublished(w http.ResponseWriter, r *http.Req
 	_, _ = w.Write(data)
 }
 
-// handleUploadPreviewPage renders the private preview page with a publish button.
 func (s *service) handleUploadPreviewPage(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 
@@ -661,9 +623,6 @@ type uploadPreviewData struct {
 	Where   string
 }
 
-// The preview page is the published page plus an injected header bar: the
-// content fills the viewport and renders under the same policy the Worker will
-// apply, so what the user sees is exactly what "Make public" will publish.
 var uploadPreviewTmpl = template.Must(template.New("preview").Parse(`<!doctype html>
 <html lang="en">
 <head>

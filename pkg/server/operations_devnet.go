@@ -21,7 +21,6 @@ import (
 	"github.com/ethpandaops/panda/pkg/proxy/handlers"
 )
 
-// devnetMethods are the HTTP methods devnet.request relays.
 var devnetMethods = map[string]struct{}{
 	http.MethodGet: {}, http.MethodPost: {}, http.MethodPut: {}, http.MethodPatch: {}, http.MethodDelete: {},
 }
@@ -100,7 +99,6 @@ func (s *service) handleDevnetServiceOperation(w http.ResponseWriter, r *http.Re
 	})
 }
 
-// devnetServiceURL returns the cartographoor URL of service on a network.
 func devnetServiceURL(network discovery.Network, service string) string {
 	if network.ServiceURLs == nil {
 		return ""
@@ -118,9 +116,6 @@ func devnetServiceURL(network discovery.Network, service string) string {
 	}
 }
 
-// relayedDevnetServices maps each devnet service a proxy relays for the
-// caller of ctx to its advertised domain suffix. The proxies list only the
-// services the caller may use.
 func (s *service) relayedDevnetServices(ctx context.Context) map[string]string {
 	if s.proxyService == nil {
 		return nil
@@ -174,10 +169,6 @@ func (s *service) handleDevnetListNetworks(w http.ResponseWriter, r *http.Reques
 	})
 }
 
-// devnetLabel returns the DNS label of a service URL, requiring the exact
-// host shape {service}.{label}.{suffix} the proxy will rebuild. Cartographoor
-// network names differ from labels (focil-devnet-2 is served from
-// heze-devnet-2), so the label always comes from the URL.
 func devnetLabel(serviceURL, service, suffix string) (string, error) {
 	parsed, err := url.Parse(serviceURL)
 	if err != nil {
@@ -196,7 +187,6 @@ func devnetLabel(serviceURL, service, suffix string) (string, error) {
 	return label, nil
 }
 
-// devnetAPIPath validates a caller-supplied service API path.
 func devnetAPIPath(apiPath string) (string, error) {
 	if !strings.HasPrefix(apiPath, "/api/") || strings.ContainsAny(apiPath, "?#") ||
 		strings.TrimSuffix(apiPath, "/") != path.Clean(apiPath) {
@@ -458,8 +448,6 @@ func devnetAuthLabel(network discovery.Network, suffix string) (string, error) {
 	return label, nil
 }
 
-// devnetErrorMessage adds the remedy for the relay's own failure modes to an
-// upstream error body.
 func devnetErrorMessage(service string, status int, body []byte, header http.Header) string {
 	message := strings.TrimSpace(string(body))
 	identity := header.Get(handlers.DevnetIdentityHeader)

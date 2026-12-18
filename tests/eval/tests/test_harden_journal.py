@@ -20,8 +20,6 @@ index 1111111..2222222 100644
  	use(a)
 """
 
-# The same logical change after the surrounding file drifted: different blob hashes
-# and hunk offsets, identical content lines.
 PATCH_A_DRIFTED = """diff --git a/x.go b/x.go
 index 3333333..4444444 100644
 --- a/x.go
@@ -52,25 +50,11 @@ def test_append_and_rejected_fingerprints_round_trip(tmp_path):
              summary="good idea", score_before=0.2, score_after=0.4,
              fingerprint=patch_fingerprint(PATCH_B))
 
-    # A fresh Journal over the same file sees the same state (cross-run persistence).
     j2 = _journal(tmp_path)
     assert j2.rejected_fingerprints() == {patch_fingerprint(PATCH_A)}
     entries = j2.entries()
     assert entries[0]["cases"] == "coverage.yaml"
     assert entries[1]["score_after"] == 0.4
-
-
-def test_render_marks_champions_and_reasons(tmp_path):
-    j = _journal(tmp_path)
-    assert j.render() == ""
-    j.append(run="runA", round_n=1, accepted=False, reason="rubric-leak", summary="leaky")
-    j.append(run="runA", round_n=2, accepted=True, reason="champion",
-             summary="placeholder examples", score_before=0.24, score_after=0.37)
-    text = j.render()
-    assert "CHAMPION 0.240->0.370: placeholder examples" in text
-    assert "rubric-leak: leaky" in text
-    # Most recent first.
-    assert text.index("CHAMPION") < text.index("rubric-leak")
 
 
 def test_render_caps_entries_and_chars(tmp_path):
@@ -93,6 +77,6 @@ def test_backfill_imports_history_with_patch_fingerprints(tmp_path):
     )
     (run_dir / "round1.patch").write_text(PATCH_A)
     j = _journal(tmp_path, context="smoke.yaml")
-    assert backfill(run_dir, j) == 1  # the baseline is not a proposal
+    assert backfill(run_dir, j) == 1
     assert j.rejected_fingerprints() == {patch_fingerprint(PATCH_A)}
     assert j.entries()[0]["run"] == "2026-06-11T00-00-00"

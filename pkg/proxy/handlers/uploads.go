@@ -19,16 +19,12 @@ import (
 	"github.com/sirupsen/logrus"
 )
 
-// DefaultMaxObjectBytes caps a single upload at 100 MiB.
 const DefaultMaxObjectBytes int64 = 100 << 20
 
-// uploaderMetaKey is the object metadata key (x-amz-meta-uploader) recording
-// who published an object; only that identity may delete it.
 const uploaderMetaKey = "Uploader"
 
 type uploaderContextKey struct{}
 
-// WithUploader stores the authenticated caller identity for the uploads route.
 func WithUploader(ctx context.Context, id string) context.Context {
 	return context.WithValue(ctx, uploaderContextKey{}, id)
 }
@@ -38,7 +34,6 @@ func uploaderFrom(ctx context.Context) string {
 	return id
 }
 
-// UploadsConfig configures the R2 (S3-compatible) bucket backing the /uploads route.
 type UploadsConfig struct {
 	Bucket         string
 	KeyPrefix      string
@@ -75,7 +70,6 @@ type UploadsHandler struct {
 	cfg    UploadsConfig
 }
 
-// uploadResponse is the JSON relayed back through the server to the CLI.
 type uploadResponse struct {
 	URL         string `json:"url"`
 	Key         string `json:"key"`
@@ -83,14 +77,11 @@ type uploadResponse struct {
 	ContentType string `json:"content_type"`
 }
 
-// NewUploadsHandler builds an R2-backed uploads handler.
 func NewUploadsHandler(log logrus.FieldLogger, cfg UploadsConfig) (*UploadsHandler, error) {
 	if cfg.Bucket == "" || cfg.Endpoint == "" || cfg.PublicBaseURL == "" {
 		return nil, fmt.Errorf("uploads: bucket, endpoint and public_base_url are required")
 	}
 
-	// Derive TLS from the endpoint scheme (https unless explicitly http://) so a
-	// local/dev http endpoint works instead of being forced to TLS.
 	secure := !strings.HasPrefix(strings.ToLower(cfg.Endpoint), "http://")
 	endpoint := strings.TrimPrefix(strings.TrimPrefix(cfg.Endpoint, "https://"), "http://")
 
@@ -125,7 +116,6 @@ func (h *UploadsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// destinationFor maps a visibility to the key prefix and serving base URL.
 func (h *UploadsHandler) destinationFor(visibility string) (prefix, baseURL string, err error) {
 	switch visibility {
 	case "", "public":
@@ -150,8 +140,6 @@ func (h *UploadsHandler) handlePut(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Content-address the object so identical bytes dedup and every URL is
-	// immutable; the hash needs the whole body, so buffer to a temp file first.
 	tmp, err := os.CreateTemp("", "panda-upload-*")
 	if err != nil {
 		h.fail(w, http.StatusInternalServerError, "creating temp file", err)
@@ -190,28 +178,16 @@ func (h *UploadsHandler) handlePut(w http.ResponseWriter, r *http.Request) {
 
 	key := prefix + hex.EncodeToString(hasher.Sum(nil)) + "/" + name
 
-	// The key holds the full digest, so an object already at it has these
-	// exact bytes. It is never written again: the first publisher stays its
-	// owner, and an ownerless legacy object cannot be adopted.
 	if published, err := h.publishedWithSize(r, key, size); err != nil {
 		h.fail(w, http.StatusBadGateway, "checking object", err)
 		return
 	} else if !published {
-		// Single-part so R2 evaluates If-None-Match atomically (it does not
-		// for multipart); objects are capped well below R2's 5 GiB single-PUT
-		// limit.
 		opts := minio.PutObjectOptions{ContentType: contentType, DisableMultipart: true}
 		opts.SetMatchETagExcept("*")
 
 		if uploader := uploaderFrom(r.Context()); uploader != "" {
 			opts.UserMetadata = map[string]string{uploaderMetaKey: uploader}
 		}
-		// Types a browser would execute in the bucket origin (HTML, SVG, JS)
-		// are forced to download — defuses phishing/XSS on a public bucket
-		// while charts, PDFs and text render inline. The one exception is
-		// text/html when RenderHTML is on: the operator has confirmed the
-		// Cloudflare CSP-sandbox rule, so HTML diagnostics can render inside
-		// that opaque origin instead of downloading.
 		if h.forceDownload(contentType) {
 			opts.ContentDisposition = fmt.Sprintf("attachment; filename=%q", name)
 		}
@@ -238,8 +214,6 @@ func (h *UploadsHandler) handlePut(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// publishedWithSize reports whether key already holds an object, and fails
-// when that object's size differs from size.
 func (h *UploadsHandler) publishedWithSize(r *http.Request, key string, size int64) (bool, error) {
 	info, err := h.client.StatObject(r.Context(), h.cfg.Bucket, key, minio.StatObjectOptions{})
 	if err != nil {
@@ -257,9 +231,6 @@ func (h *UploadsHandler) publishedWithSize(r *http.Request, key string, size int
 	return true, nil
 }
 
-// deletableKey reports whether a key sits under one of the prefixes this
-// handler publishes to, so the delete route can never touch anything else in
-// the bucket.
 func (h *UploadsHandler) deletableKey(key string) bool {
 	if strings.Contains(key, "..") {
 		return false
@@ -272,10 +243,6 @@ func (h *UploadsHandler) deletableKey(key string) bool {
 	return h.cfg.TeamKeyPrefix != "" && strings.HasPrefix(key, h.cfg.TeamKeyPrefix)
 }
 
-// handleDelete removes a single published object by ?key=. Only the identity
-// recorded at publish time may delete; objects without one are undeletable
-// and age out via the bucket lifecycle rule. Identity is the token subject, so
-// callers sharing a service account (client_credentials) share ownership.
 func (h *UploadsHandler) handleDelete(w http.ResponseWriter, r *http.Request) {
 	key := strings.TrimSpace(r.URL.Query().Get("key"))
 	if key == "" {
@@ -288,7 +255,6 @@ func (h *UploadsHandler) handleDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Distinguish "deleted" from "never existed" so the caller gets an honest 404.
 	info, err := h.client.StatObject(r.Context(), h.cfg.Bucket, key, minio.StatObjectOptions{})
 	if err != nil {
 		if minio.ToErrorResponse(err).Code == "NoSuchKey" {
@@ -322,13 +288,8 @@ func (h *UploadsHandler) fail(w http.ResponseWriter, status int, msg string, err
 	http.Error(w, msg, status)
 }
 
-// maxUploadNameLen bounds the object filename so keys stay well under S3 limits
-// and a hostile name can't bloat the key.
 const maxUploadNameLen = 128
 
-// sanitizeUploadName reduces a client-supplied name to a safe basename: path
-// components stripped, restricted to [A-Za-z0-9._-], and length-capped while
-// preserving the extension (which drives Content-Type).
 func sanitizeUploadName(raw string) string {
 	name := path.Base(strings.TrimSpace(raw))
 	if name == "" || name == "." || name == ".." || name == "/" {
@@ -362,18 +323,11 @@ func sanitizeUploadName(raw string) string {
 	return name
 }
 
-// forceDownload reports whether an object must be served as an attachment
-// rather than rendered inline. Scriptable/markup types download by default;
-// text/html is the sole opt-in exception, gated on RenderHTML (which asserts the
-// bucket's CSP-sandbox rule is in place). SVG stays download-only regardless,
-// since a top-level image/svg+xml can execute script and the html-scoped CSP
-// rule does not cover it.
 func (h *UploadsHandler) forceDownload(contentType string) bool {
 	if inlineSafe(contentType) {
 		return false
 	}
 
-	// text/html is the sole opt-in exception once the CSP-sandbox rule is set.
 	if h.cfg.RenderHTML && baseContentType(contentType) == "text/html" {
 		return false
 	}
@@ -381,7 +335,6 @@ func (h *UploadsHandler) forceDownload(contentType string) bool {
 	return true
 }
 
-// baseContentType strips any parameters (e.g. "; charset=utf-8") and lowercases.
 func baseContentType(contentType string) string {
 	ct := strings.ToLower(strings.TrimSpace(contentType))
 	if i := strings.IndexByte(ct, ';'); i >= 0 {
@@ -391,9 +344,6 @@ func baseContentType(contentType string) string {
 	return ct
 }
 
-// inlineSafe reports whether a Content-Type is inert enough to serve inline from
-// a public bucket unconditionally. Scriptable/markup types (html, svg, xml, js)
-// are not — they are governed by forceDownload.
 func inlineSafe(contentType string) bool {
 	ct := baseContentType(contentType)
 

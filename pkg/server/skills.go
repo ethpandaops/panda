@@ -207,8 +207,6 @@ type skillsRequest struct {
 	} `json:"params"`
 }
 
-// serveSkills answers the skills/list and skills/get methods of the MCP skills
-// extension, which mcp-go does not route, and passes every other request on.
 func serveSkills(skills []skill, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {

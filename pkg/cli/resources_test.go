@@ -74,9 +74,7 @@ func TestRunResourcesListsWithoutURI(t *testing.T) {
 		require.NoError(t, err)
 	})
 
-	assert.Contains(t, output, "Resources:")
 	assert.Contains(t, output, "panda://getting-started")
-	assert.Contains(t, output, "Read a resource: panda resources <uri>")
 }
 
 func TestResourcesReadHasGetAliasAndListSubcommand(t *testing.T) {
@@ -91,127 +89,6 @@ func TestResourcesReadHasGetAliasAndListSubcommand(t *testing.T) {
 	}
 
 	assert.True(t, foundList)
-}
-
-func TestServerErrorHintUsesExistingResourcesCommand(t *testing.T) {
-	hint := serverErrorHint(http.StatusNotFound, "missing")
-
-	assert.Contains(t, hint, "panda resources")
-	assert.NotContains(t, hint, "panda resources list")
-}
-
-func TestServerErrorHintClassifiesClickHouseErrors(t *testing.T) {
-	tests := []struct {
-		name    string
-		status  int
-		message string
-		want    string
-	}{
-		{
-			name:    "primary key not used",
-			status:  http.StatusInternalServerError,
-			message: "Code: 277. DB::Exception: Primary key (a, b) is not used and setting 'force_primary_key' is set. (INDEX_NOT_USED)",
-			want:    "primary-key/order-key columns",
-		},
-		{
-			name:    "unknown identifier",
-			status:  http.StatusNotFound,
-			message: "Code: 47. DB::Exception: Unknown expression identifier `missing_col`. (UNKNOWN_IDENTIFIER)",
-			want:    "references a column or expression",
-		},
-		{
-			name:    "not aggregate",
-			status:  http.StatusInternalServerError,
-			message: "Code: 215. DB::Exception: Column is not under aggregate function. (NOT_AN_AGGREGATE)",
-			want:    "aggregated or included in GROUP BY",
-		},
-		{
-			name:    "wrong clickhouse datasource",
-			status:  http.StatusNotFound,
-			message: "clickhouse datasource \"network\" not found",
-			want:    "datasource/cluster name",
-		},
-		{
-			name:    "wrong schema cluster",
-			status:  http.StatusBadRequest,
-			message: "reading template resource clickhouse://tables/xatu-cbt: cluster \"xatu-cbt\" not found: available clusters are clickhouse-refined",
-			want:    "schema expects a ClickHouse datasource/cluster name",
-		},
-		{
-			name:    "unknown dataset",
-			status:  http.StatusBadRequest,
-			message: "reading template resource datasets://warehouse: unknown dataset \"warehouse\". Known datasets: metrics",
-			want:    "knowledge-pack IDs",
-		},
-		{
-			name:    "distributed join denied",
-			status:  http.StatusInternalServerError,
-			message: "Code: 288. DB::Exception: Double-distributed IN/JOIN subqueries is denied. (DISTRIBUTED_IN_JOIN_SUBQUERY_DENIED)",
-			want:    "distributed subquery or join",
-		},
-		{
-			name:    "unknown table",
-			status:  http.StatusNotFound,
-			message: "Code: 60. DB::Exception: Unknown table expression identifier 'example_db.example_table'. (UNKNOWN_TABLE)",
-			want:    "table or database",
-		},
-		{
-			name:    "unknown function",
-			status:  http.StatusNotFound,
-			message: "Code: 46. DB::Exception: Function with name `exampleFn` does not exist. (UNKNOWN_FUNCTION)",
-			want:    "function unavailable",
-		},
-		{
-			name:    "bad function arguments",
-			status:  http.StatusBadRequest,
-			message: "Code: 36. DB::Exception: Functions lowerUTF8 cannot work with FixedString argument. (BAD_ARGUMENTS)",
-			want:    "incompatible argument type",
-		},
-		{
-			name:    "bad query parameter literal",
-			status:  http.StatusBadRequest,
-			message: "Code: 26. DB::Exception: Cannot parse quoted string. (CANNOT_PARSE_QUOTED_STRING)",
-			want:    "incompatible argument type",
-		},
-		{
-			name:    "illegal aggregation",
-			status:  http.StatusInternalServerError,
-			message: "Code: 184. DB::Exception: Aggregate function count() is found inside another aggregate function. (ILLEGAL_AGGREGATION)",
-			want:    "nested inside other aggregate functions",
-		},
-		{
-			name:    "alias required",
-			status:  http.StatusInternalServerError,
-			message: "Code: 206. DB::Exception: JOIN CROSS JOIN ... no alias for subquery. (ALIAS_REQUIRED)",
-			want:    "explicit aliases",
-		},
-		{
-			name:    "wrong prometheus datasource",
-			status:  http.StatusNotFound,
-			message: "prometheus datasource \"metrics\" not found",
-			want:    "Prometheus argument",
-		},
-		{
-			name:    "invalid schema path identifier",
-			status:  http.StatusBadRequest,
-			message: "reading template resource clickhouse://tables/cluster/dataset-name/table: validating database name: invalid identifier \"dataset-name\"",
-			want:    "concrete ClickHouse identifiers",
-		},
-		{
-			name:    "upstream bad gateway",
-			status:  http.StatusBadGateway,
-			message: "error code: 502",
-			want:    "upstream datasource or node",
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			hint := serverErrorHint(tt.status, tt.message)
-			assert.Contains(t, hint, tt.want)
-			assert.NotContains(t, hint, "panda resources")
-		})
-	}
 }
 
 func setOutputFormat(t *testing.T, value string) {

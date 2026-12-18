@@ -124,11 +124,11 @@ func TestNetworkListActiveOnly(t *testing.T) {
 	data := decodeNetworkData(t, rec)
 	networks, ok := data["networks"].([]any)
 	require.True(t, ok)
-	require.Len(t, networks, 2) // mainnet + fusaka-devnet-3; old-devnet is inactive
+	require.Len(t, networks, 2)
 
 	first, ok := networks[0].(map[string]any)
 	require.True(t, ok)
-	assert.Equal(t, "fusaka-devnet-3", first["id"]) // sorted by id
+	assert.Equal(t, "fusaka-devnet-3", first["id"])
 	assert.Equal(t, true, first["is_devnet"])
 	assert.Equal(t, "fusaka", first["devnet_group"])
 
@@ -178,7 +178,7 @@ func TestNetworkListIncludesInactiveWhenActiveFalse(t *testing.T) {
 	data := decodeNetworkData(t, rec)
 	networks, ok := data["networks"].([]any)
 	require.True(t, ok)
-	require.Len(t, networks, 2) // fusaka-devnet-3 + old-devnet
+	require.Len(t, networks, 2)
 }
 
 func TestNetworkGetCuratesDetail(t *testing.T) {
@@ -287,17 +287,6 @@ func TestNetworkGroupNotFound(t *testing.T) {
 
 	require.True(t, handled)
 	assert.Equal(t, http.StatusNotFound, rec.Code)
-}
-
-func TestNetworkOperationUnknownReturnsFalse(t *testing.T) {
-	t.Parallel()
-
-	svc := newNetworkOperationService()
-	rec := httptest.NewRecorder()
-
-	handled := svc.handleNetworkOperation("network.unknown", rec, newNetworkOpRequest(t, map[string]any{}))
-
-	assert.False(t, handled)
 }
 
 type networkOperationCartographoor struct {

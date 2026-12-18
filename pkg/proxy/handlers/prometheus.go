@@ -8,7 +8,6 @@ import (
 	"github.com/sirupsen/logrus"
 )
 
-// PrometheusConfig holds Prometheus proxy configuration for a single datasource.
 type PrometheusConfig struct {
 	Name        string
 	RouteName   string
@@ -30,13 +29,10 @@ var prometheusReadEndpoints = &readEndpoints{
 	labelValues: regexp.MustCompile(`^/api/v1/label/([^/]+)/values$`),
 }
 
-// PrometheusHandler handles requests to Prometheus datasources.
-// The datasource is specified via the X-Datasource header.
 type PrometheusHandler struct {
 	*datasourceHandler
 }
 
-// NewPrometheusHandler creates a new Prometheus handler.
 func NewPrometheusHandler(log logrus.FieldLogger, configs []PrometheusConfig) *PrometheusHandler {
 	h := &PrometheusHandler{
 		datasourceHandler: newDatasourceHandler(log, "prometheus", "/prometheus"),
@@ -64,19 +60,14 @@ func (h *PrometheusHandler) createDatasource(cfg PrometheusConfig) *datasourcePr
 		pr.SetURL(targetURL)
 		pr.SetXForwarded()
 
-		// Remove the caller's Authorization header (Bearer token) before adding our own.
 		pr.Out.Header.Del("Authorization")
 
-		// Add basic auth if configured.
 		if cfg.Username != "" {
 			pr.Out.SetBasicAuth(cfg.Username, cfg.Password)
 		}
 
-		// Set the outbound Host to the target host. SetURL only sets URL.Host,
-		// but Go's http.Client uses req.Host for the Host header when sending requests.
 		pr.Out.Host = pr.Out.URL.Host
 
-		// Also delete any existing Host header to avoid conflicts.
 		pr.Out.Header.Del("Host")
 	}
 

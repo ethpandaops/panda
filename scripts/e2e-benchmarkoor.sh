@@ -1,25 +1,9 @@
 #!/usr/bin/env bash
-# End-to-end test of the benchmarkoor integration:
-#   panda CLI -> panda server -> panda proxy (API-key injection) -> benchmarkoor API
-#
-# Runs a real benchmarkoor API server (pinned image, the same commit the
-# vendored contract-test spec was copied from) over hand-crafted fixture
-# results, fronted by the panda proxy holding a freshly minted read-only API
-# key, and asserts every benchmarkoor.* operation round-trips through the
-# candidate-built binaries. Also asserts the vendored OpenAPI spec still
-# matches the running instance, covering the routes the offline contract test
-# can't (live_runs, query/suites, max_runs_per_client).
-#
-# Requirements: docker, curl, jq, go. Builds panda binaries if missing.
-#
-# Usage: ./scripts/e2e-benchmarkoor.sh
 set -euo pipefail
 
 REPO_ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 cd "$REPO_ROOT"
 
-# Pinned to the commit pkg/server/testdata/benchmarkoor_openapi.yaml was
-# vendored from (ethpandaops/benchmarkoor@9b8a5d8c).
 BENCHMARKOOR_IMAGE="${BENCHMARKOOR_IMAGE:-ghcr.io/ethpandaops/benchmarkoor:master-9b8a5d8}"
 
 BENCH_PORT="${BENCH_PORT:-19090}"

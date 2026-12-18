@@ -173,8 +173,6 @@ def _write_junit(path: str, result: CandidateResult, *, suite: str) -> None:
                 msg = f"crashed: {tr.error}"
             else:
                 msg = f"failed grading (score={rs.score:.2f}): {rs.reason or 'no reason given'}"
-            # The failure body carries raw agent output into an uploaded artifact and
-            # the PR results comment — scrub credential values like the trace files do.
             fail = ET.SubElement(tc, "failure", message=scrub_secrets(msg[:400]))
             fail.text = scrub_secrets(f"grader reason: {rs.reason}\n\n{(tr.output or '')[:2000]}")
     p = Path(path)
@@ -184,13 +182,6 @@ def _write_junit(path: str, result: CandidateResult, *, suite: str) -> None:
 
 
 def _write_json(path: str, result: CandidateResult, *, cases: str, subjects: list[str]) -> None:
-    # ``question`` is the exact prompt this run was asked (a paraphrase variation is
-    # its own wording); ``answer`` is the agent's final response. Both are scrubbed
-    # like every other artifact sink; the answer is capped — the full text lives in
-    # the trace files, the summary just needs the response as the human read it.
-    # ``tool_calls`` is the run's tool log in headline form (name + the head of the
-    # arguments, hard-capped): enough for the report page to show what the agent
-    # did, while full arguments and outputs stay in the trace files.
     payload = {
         "cases": cases,
         "subjects": subjects,
@@ -256,7 +247,7 @@ def _split_tags(values: list[str]) -> list[str]:
 
 def main() -> None:
     args = _parse_args()
-    setup_logging()  # configure the rich logger so build/promptfoo sub-loggers render
+    setup_logging()
 
     tags, exclude_tags = _split_tags(args.tags), _split_tags(args.exclude_tags)
     selection = args.cases or "all files"
@@ -288,13 +279,11 @@ def main() -> None:
     subject_specs = args.subject or default_subjects()
     grader = args.grader or grader_for(args.judge_model)
     os.environ.setdefault("PROMPTFOO_PYTHON", sys.executable)
-    # Langfuse trace name for this run's traces (workflows override it with a more
-    # specific label, e.g. release-qualification:<tag>); harden keeps "harden".
     os.environ.setdefault("MCP_EVAL_RUN_LABEL", f"eval:{Path(args.cases).stem}")
     eval_dir = str(Path(__file__).resolve().parents[1])
 
     if args.sandbox:
-        args.scratch = True  # the sandboxed subject needs the scratch server
+        args.scratch = True
 
     save_dir = args.save_dir or str(
         Path.home() / ".panda" / "harden" / "runs" / f"eval-{time.strftime('%Y-%m-%dT%H-%M-%S')}"
@@ -369,7 +358,6 @@ def main() -> None:
         _write_junit(args.junit, result, suite=suite)
     if args.json_out:
         _write_json(args.json_out, result, cases=selection, subjects=subject_specs)
-    # Langfuse links go next to the JUnit/JSON (the reports dir CI uploads + comments from).
     reports_dir = (
         Path(args.junit).parent
         if args.junit

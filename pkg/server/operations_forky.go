@@ -15,7 +15,6 @@ import (
 	"github.com/ethpandaops/panda/pkg/operations"
 )
 
-// defaultForkyListLimit caps metadata listings unless the caller asks for more.
 const defaultForkyListLimit = 100
 
 func (s *service) handleForkyOperation(operationID string, w http.ResponseWriter, r *http.Request) bool {
@@ -96,8 +95,6 @@ func (s *service) handleForkyBaseURL(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// handleForkyDataGet serves operations that map to a Forky GET endpoint whose
-// response is a {"data": {...}} envelope, returning the unwrapped object.
 func (s *service) handleForkyDataGet(w http.ResponseWriter, r *http.Request, path string) {
 	req, err := decodeOperationRequest(r)
 	if err != nil {
@@ -164,9 +161,6 @@ func (s *service) handleForkyGetFrame(w http.ResponseWriter, r *http.Request) {
 	writePassthroughResponse(w, http.StatusOK, contentType, body)
 }
 
-// handleForkyMetadataList serves the POST /api/v1/metadata* family. The Forky
-// response nests the page under {"data": {<itemsKey>: [...], "pagination":
-// {"total": N}}}; it is flattened to {<itemsKey>: [...], "total": N}.
 func (s *service) handleForkyMetadataList(w http.ResponseWriter, r *http.Request, path, itemsKey string) {
 	req, err := decodeOperationRequest(r)
 	if err != nil {
@@ -236,9 +230,6 @@ func (s *service) handleForkyLink(w http.ResponseWriter, r *http.Request, argNam
 	})
 }
 
-// forkyEscapePath escapes a UI path identifier per segment, keeping the "/"
-// separators that node names contain — the Forky SPA routes node views with a
-// splat path, matching how its own frontend links them.
 func forkyEscapePath(identifier string) string {
 	segments := strings.Split(identifier, "/")
 	for i, segment := range segments {
@@ -339,8 +330,6 @@ func (s *service) forkyAPIRequest(
 	return body, contentType, http.StatusOK, nil
 }
 
-// forkyMetadataQuery builds a Forky MetadataQuery body ({filter, pagination})
-// from operation args.
 func forkyMetadataQuery(args map[string]any) (map[string]any, error) {
 	filter := make(map[string]any, 8)
 

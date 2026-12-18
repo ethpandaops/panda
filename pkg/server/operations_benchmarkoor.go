@@ -14,18 +14,10 @@ import (
 	"github.com/ethpandaops/panda/pkg/proxy/handlers"
 )
 
-// benchmarkoorAPIPrefix is the benchmarkoor API root behind the proxy's
-// /benchmarkoor mount.
 const benchmarkoorAPIPrefix = "/benchmarkoor/api/v1"
 
-// benchmarkoorFilterKey matches PostgREST-style filter column names. Filters
-// are forwarded loosely (the upstream rejects unknown columns with a clear
-// 400) but the key shape is pinned so filters can never smuggle reserved or
-// structurally invalid query parameters.
 var benchmarkoorFilterKey = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 
-// benchmarkoorReservedParams are query parameters with dedicated operation
-// args; they cannot be set through the filters map.
 var benchmarkoorReservedParams = map[string]struct{}{
 	"limit":  {},
 	"offset": {},
@@ -101,8 +93,6 @@ func (s *service) handleBenchmarkoorListDatasources(w http.ResponseWriter, r *ht
 	})
 }
 
-// handleBenchmarkoorPassthrough forwards a GET to the benchmarkoor API with
-// the given pre-built query params.
 func (s *service) handleBenchmarkoorPassthrough(
 	w http.ResponseWriter,
 	r *http.Request,
@@ -124,8 +114,6 @@ func (s *service) handleBenchmarkoorPassthrough(
 	s.proxyPassthroughGet(w, r, "benchmarkoor", benchmarkoorAPIPrefix+apiPath, params, datasource)
 }
 
-// handleBenchmarkoorQuery forwards a PostgREST-style query endpoint request:
-// limit/offset/select/order plus eq-shorthand args and a raw filters map.
 func (s *service) handleBenchmarkoorQuery(
 	w http.ResponseWriter,
 	r *http.Request,
@@ -153,8 +141,6 @@ func (s *service) handleBenchmarkoorQuery(
 	s.proxyPassthroughGet(w, r, "benchmarkoor", benchmarkoorAPIPrefix+apiPath, params, datasource)
 }
 
-// handleBenchmarkoorGetRun fetches a single indexed run by run_id and unwraps
-// the query envelope to the run object.
 func (s *service) handleBenchmarkoorGetRun(w http.ResponseWriter, r *http.Request) {
 	req, err := decodeOperationRequest(r)
 	if err != nil {
@@ -234,9 +220,6 @@ func (s *service) handleBenchmarkoorSuiteStats(w http.ResponseWriter, r *http.Re
 	}
 
 	params := url.Values{}
-	// max_runs_per_client is implemented upstream but missing from the
-	// benchmarkoor OpenAPI spec; the e2e harness pins it instead of the
-	// contract test.
 	if maxRuns := optionalIntArg(req.Args, "max_runs_per_client", 0); maxRuns > 0 {
 		params.Set("max_runs_per_client", fmt.Sprintf("%d", maxRuns))
 	}
@@ -245,8 +228,6 @@ func (s *service) handleBenchmarkoorSuiteStats(w http.ResponseWriter, r *http.Re
 	s.proxyPassthroughGet(w, r, "benchmarkoor", benchmarkoorAPIPrefix+apiPath, params, datasource)
 }
 
-// handleBenchmarkoorGetFile streams a stored result file. Paths are relative
-// to a discovery path (e.g. "<discovery_path>/runs/<run_id>/result.json").
 func (s *service) handleBenchmarkoorGetFile(w http.ResponseWriter, r *http.Request) {
 	req, err := decodeOperationRequest(r)
 	if err != nil {
@@ -280,8 +261,6 @@ func (s *service) handleBenchmarkoorGetFile(w http.ResponseWriter, r *http.Reque
 	s.proxyPassthroughGet(w, r, "benchmarkoor", benchmarkoorAPIPrefix+"/files/"+strings.Join(segments, "/"), nil, datasource)
 }
 
-// handleBenchmarkoorLink builds a web UI deep link from the datasource's
-// ui_url metadata.
 func (s *service) handleBenchmarkoorLink(w http.ResponseWriter, r *http.Request, idArg, pathTemplate string) {
 	req, err := decodeOperationRequest(r)
 	if err != nil {
@@ -321,9 +300,6 @@ func (s *service) handleBenchmarkoorLink(w http.ResponseWriter, r *http.Request,
 	})
 }
 
-// benchmarkoorQueryParams builds PostgREST-style query parameters from
-// operation args: limit/offset/select/order, eq-shorthand args (client ->
-// client=eq.<value>), and a raw filters map of column -> "operator.value".
 func benchmarkoorQueryParams(args map[string]any, eqArgs map[string]string) (url.Values, error) {
 	params := url.Values{}
 
@@ -367,8 +343,6 @@ func benchmarkoorQueryParams(args map[string]any, eqArgs map[string]string) (url
 	return params, nil
 }
 
-// benchmarkoorDatasources returns the benchmarkoor datasources the caller can
-// reach.
 func (s *service) benchmarkoorDatasources(ctx context.Context) ([]benchmarkoorInfo, error) {
 	view, err := s.view(ctx)
 	if err != nil {
@@ -410,8 +384,6 @@ func (s *service) benchmarkoorDatasourceInfo(ctx context.Context, name string) (
 	return benchmarkoorInfo{}, false
 }
 
-// benchmarkoorDatasource resolves the datasource argument: explicit name when
-// given, otherwise the sole configured datasource.
 func (s *service) benchmarkoorDatasource(ctx context.Context, args map[string]any) (string, int, error) {
 	infos, err := s.benchmarkoorDatasources(ctx)
 	if err != nil {

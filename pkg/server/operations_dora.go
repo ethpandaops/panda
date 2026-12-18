@@ -15,8 +15,6 @@ import (
 	"github.com/ethpandaops/panda/pkg/operations"
 )
 
-// defaultSlotsPerEpoch is the mainnet SLOTS_PER_EPOCH, used when Dora does not
-// report the network's actual value.
 const defaultSlotsPerEpoch = 32
 
 func (s *service) handleDoraOperation(operationID string, w http.ResponseWriter, r *http.Request) bool {
@@ -352,9 +350,6 @@ func epochStartSlot(value any, slotsPerEpoch int64) any {
 	return value
 }
 
-// doraOverview normalizes a Dora /api/v1/network/overview payload into the
-// overview shape exposed to clients. It reports false when the payload lacks
-// the flattened summary fields (older Dora releases).
 func doraOverview(payload map[string]any) (map[string]any, bool) {
 	if _, ok := numericValue(payload["current_epoch"]); !ok {
 		return nil, false
@@ -375,8 +370,6 @@ func doraOverview(payload map[string]any) (map[string]any, bool) {
 	return overview, true
 }
 
-// doraSlotsPerEpoch reads the network's SLOTS_PER_EPOCH from the overview
-// payload, falling back to the mainnet default when it is not reported.
 func doraSlotsPerEpoch(payload map[string]any) int64 {
 	for _, key := range []string{"current_state", "metadata"} {
 		section, ok := payload[key].(map[string]any)
@@ -401,8 +394,6 @@ func doraDataObject(payload map[string]any, label string) (map[string]any, error
 	return data, nil
 }
 
-// numericValue parses a number from a decoded Dora JSON payload, which only
-// ever yields float64, json.Number, or stringly-typed numbers.
 func numericValue(value any) (float64, bool) {
 	switch number := value.(type) {
 	case float64:

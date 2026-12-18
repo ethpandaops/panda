@@ -12,8 +12,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// fakeProvider is a controllable client.Provider for testing the refresh path.
-// Only GetNetworks and NotifyChannel carry behaviour; the rest are stubs.
 type fakeProvider struct {
 	mu       sync.RWMutex
 	networks map[string]discovery.Network
@@ -29,7 +27,6 @@ func newFakeProvider() *fakeProvider {
 	}
 }
 
-// setNetworks replaces the data the provider will return.
 func (f *fakeProvider) setNetworks(networks map[string]discovery.Network) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -37,7 +34,6 @@ func (f *fakeProvider) setNetworks(networks map[string]discovery.Network) {
 	f.networks = networks
 }
 
-// notify signals a refresh, mirroring the upstream provider's non-blocking send.
 func (f *fakeProvider) notify() {
 	select {
 	case f.notifyCh <- struct{}{}:
@@ -96,9 +92,6 @@ func (f *fakeProvider) GetClientsByType(_ context.Context, _ string) (map[string
 	return nil, nil
 }
 
-// TestClientRefresh verifies that when the underlying provider reports new data
-// (via NotifyChannel), the client's watch loop rebuilds its network cache and
-// devnet group index.
 func TestClientRefresh(t *testing.T) {
 	log := logrus.New()
 
@@ -115,11 +108,9 @@ func TestClientRefresh(t *testing.T) {
 	require.NoError(t, c.startWithProvider(ctx, fake))
 	defer func() { require.NoError(t, c.Stop()) }()
 
-	// Initial state reflects the first dataset.
 	require.Len(t, c.GetAllNetworks(), 1)
 	require.ElementsMatch(t, []string{"fusaka"}, c.GetGroups())
 
-	// Swap the provider's data and signal a refresh.
 	fake.setNetworks(map[string]discovery.Network{
 		"fusaka-devnet-1": {Name: "fusaka-devnet-1", Status: "active", Repository: "ethpandaops/fusaka-devnets"},
 		"pectra-devnet-2": {Name: "pectra-devnet-2", Status: "active", Repository: "ethpandaops/pectra-devnets"},
@@ -127,7 +118,6 @@ func TestClientRefresh(t *testing.T) {
 	})
 	fake.notify()
 
-	// The watch goroutine should pick up the new data and rebuild.
 	require.Eventually(t, func() bool {
 		return len(c.GetAllNetworks()) == 3
 	}, 2*time.Second, 5*time.Millisecond, "client did not rebuild after refresh notification")

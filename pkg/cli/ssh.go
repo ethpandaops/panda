@@ -570,9 +570,6 @@ func parseJump(jump string) (user, host, port string) {
 	return user, host, port
 }
 
-// The jump hop is a ProxyCommand rather than ProxyJump: the ssh that ProxyJump
-// starts gets neither -i nor -o, and the jump host needs the target's
-// certificate.
 func proxyCommand(jump string, files sshFiles) string {
 	user, host, port := parseJump(jump)
 

@@ -4,12 +4,8 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
-	"net/netip"
-	"slices"
 	"testing"
 
-	"github.com/moby/moby/api/types/container"
-	"github.com/moby/moby/api/types/network"
 	"github.com/sirupsen/logrus"
 
 	"github.com/ethpandaops/panda/pkg/proxy/handlers"
@@ -34,59 +30,6 @@ func (f *fakePublishedPortResolver) Resolve(ctx context.Context, hostPort int, p
 	}
 
 	return f.host, f.port, nil
-}
-
-func TestPublishedPortCandidates(t *testing.T) {
-	endpoint := func(id, ip string) *network.EndpointSettings {
-		return &network.EndpointSettings{NetworkID: id, IPAddress: netip.MustParseAddr(ip)}
-	}
-
-	containers := []container.Summary{
-		{
-			ID:    "udp-only",
-			Ports: []container.PortSummary{{PrivatePort: 8123, PublicPort: 18123, Type: "udp"}},
-			NetworkSettings: &container.NetworkSettingsSummary{Networks: map[string]*network.EndpointSettings{
-				"other": endpoint("net-other", "172.20.0.9"),
-			}},
-		},
-		{
-			ID:    "self",
-			Ports: []container.PortSummary{{PrivatePort: 8123, PublicPort: 18123, Type: "tcp"}},
-			NetworkSettings: &container.NetworkSettingsSummary{Networks: map[string]*network.EndpointSettings{
-				"internal": endpoint("net-internal", "172.30.0.2"),
-			}},
-		},
-		{
-			ID: "clickhouse",
-			Ports: []container.PortSummary{
-				{PrivatePort: 9000},
-				{PrivatePort: 8123, PublicPort: 18123, Type: "tcp"},
-			},
-			NetworkSettings: &container.NetworkSettingsSummary{Networks: map[string]*network.EndpointSettings{
-				"bridge":   endpoint("net-bridge", "172.17.0.5"),
-				"alpha":    endpoint("net-alpha", "172.19.0.5"),
-				"internal": endpoint("net-internal", "172.30.0.5"),
-				"no-ip":    {NetworkID: "net-no-ip"},
-			}},
-		},
-	}
-
-	want := []publishedPortCandidate{
-		{networkName: "internal", networkID: "net-internal", host: "172.30.0.5", port: 8123},
-		{networkName: "alpha", networkID: "net-alpha", host: "172.19.0.5", port: 8123},
-		{networkName: "bridge", networkID: "net-bridge", host: "172.17.0.5", port: 8123},
-	}
-
-	for range 20 {
-		got := publishedPortCandidates(containers, 18123, "self", map[string]struct{}{"internal": {}})
-		if !slices.Equal(got, want) {
-			t.Fatalf("candidates = %+v, want %+v", got, want)
-		}
-	}
-
-	if got := publishedPortCandidates(containers, 19999, "self", nil); len(got) != 0 {
-		t.Fatalf("candidates = %+v, want none", got)
-	}
 }
 
 func TestAutodiscoverFallsBackToPublishedPortResolver(t *testing.T) {

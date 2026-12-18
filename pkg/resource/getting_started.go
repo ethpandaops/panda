@@ -64,8 +64,6 @@ Before writing a query from scratch, search for prior art:
 Runbooks codify how to debug specific scenarios end-to-end (which datasources to query, which fields to filter on, common pitfalls). For anything non-trivial, start with a runbook search instead of probing raw tables.
 `
 
-// RegisterGettingStartedResources registers the panda://getting-started
-// resource.
 func RegisterGettingStartedResources(log logrus.FieldLogger, reg Registry) {
 	reg.RegisterStatic(StaticResource{
 		Resource: mcp.NewResource(

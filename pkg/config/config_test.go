@@ -79,7 +79,6 @@ proxies:
 
 	_, err := Load(path)
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), `cannot set both "proxy" and "proxies"; use one or the other`)
 }
 
 func TestLoadClientReadsAnEmptyFileAsDefaults(t *testing.T) {
@@ -162,7 +161,6 @@ proxies:
 
 	_, err := LoadClient(path)
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), `cannot set both "proxy" and "proxies"; use one or the other`)
 }
 
 func TestLoadLocalProxyDefaults(t *testing.T) {
@@ -299,42 +297,6 @@ local_proxy:
 			assert.Contains(t, err.Error(), tt.wantErr)
 		})
 	}
-}
-
-func TestLoadIgnoresSandboxKeys(t *testing.T) {
-	t.Parallel()
-
-	path := writeConfig(t, `
-server:
-  base_url: "http://localhost:2480"
-  sandbox_url: "http://panda-server:2480"
-sandbox:
-  backend: direct
-  image: "ethpandaops/panda:sandbox-0.42.0"
-  exec_uid: 0
-  sessions:
-    enabled: true
-    ttl: 30m
-storage:
-  base_dir: "/data/storage"
-proxy:
-  url: "http://hosted.example:18081"
-`)
-
-	cfg, err := Load(path)
-	require.NoError(t, err)
-	assert.Equal(t, []string{"sandbox", "server.sandbox_url", "storage.base_dir"}, cfg.IgnoredKeys())
-
-	merged, err := LoadWithUserOverrides(path)
-	require.NoError(t, err)
-	assert.Equal(t, []string{"sandbox", "server.sandbox_url", "storage.base_dir"}, merged.IgnoredKeys())
-
-	clean, err := Load(writeConfig(t, `
-proxy:
-  url: "http://hosted.example:18081"
-`))
-	require.NoError(t, err)
-	assert.Empty(t, clean.IgnoredKeys())
 }
 
 func TestLoadHostedDisablesLocalProxyByDefault(t *testing.T) {

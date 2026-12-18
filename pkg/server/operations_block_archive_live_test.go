@@ -19,9 +19,6 @@ import (
 	"github.com/ethpandaops/panda/pkg/module"
 )
 
-// live-only: hits the public production block-archiver.
-//
-//	go test -tags=live -run TestBlockArchiveLive_ListNetworks ./pkg/server/...
 func TestBlockArchiveLive_ListNetworks(t *testing.T) {
 	svc := newLiveBlockArchiveService(t)
 

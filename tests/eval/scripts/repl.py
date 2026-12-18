@@ -22,7 +22,6 @@ console = Console()
 
 def print_result(result: ExecutionResult, verbose: bool = False) -> None:
     """Pretty print an execution result."""
-    # Print the output
     if result.output:
         console.print(Markdown(result.output))
     elif result.is_error:
@@ -30,7 +29,6 @@ def print_result(result: ExecutionResult, verbose: bool = False) -> None:
     else:
         console.print("[yellow]No output[/yellow]")
 
-    # Print verbose info if enabled
     if verbose:
         console.print()
         table = Table(show_header=False, box=None, padding=(0, 1))
@@ -104,7 +102,6 @@ async def repl_loop(
         verbose: Whether to show verbose output.
         mcp_url: URL of the ethpandaops-panda server.
     """
-    # Import here to avoid circular imports and allow settings override
     from agent.opencode_agent import OpenCodeAgent
     from config.settings import EvalSettings
 
@@ -122,7 +119,6 @@ async def repl_loop(
 
     while True:
         try:
-            # Get input with support for multi-line
             lines = []
             prompt_char = ">" if not lines else "..."
             while True:
@@ -149,7 +145,6 @@ async def repl_loop(
         if not prompt:
             continue
 
-        # Handle commands
         if prompt.startswith("/"):
             cmd = prompt.lower().split()[0]
 
@@ -230,14 +225,12 @@ async def repl_loop(
                 console.print("[dim]Type /help for available commands[/dim]")
                 continue
 
-        # Execute the query
         console.print("[dim]Thinking...[/dim]")
 
         try:
             result = await agent.execute(prompt, session_id=session_id)
             conversation_history.append(result)
 
-            # Update session_id for continuity
             if result.session_id:
                 session_id = result.session_id
 

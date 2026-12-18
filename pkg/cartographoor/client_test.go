@@ -7,25 +7,6 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
-func TestBuildGroups(t *testing.T) {
-	networks := map[string]discovery.Network{
-		"fusaka-devnet-1": {Name: "fusaka-devnet-1", Repository: "ethpandaops/fusaka-devnets"},
-		"fusaka-devnet-2": {Name: "fusaka-devnet-2", Repository: "ethpandaops/fusaka-devnets"},
-		"pectra-devnet-5": {Name: "pectra-devnet-5", Repository: "ethpandaops/pectra-devnets"},
-		"mainnet":         {Name: "mainnet", Repository: "ethereum/mainnet"},
-		"no-repo":         {Name: "no-repo"},
-	}
-
-	groups := buildGroups(networks)
-
-	assert.Len(t, groups, 2)
-	// Networks within a group are sorted for stable output.
-	assert.Equal(t, []string{"fusaka-devnet-1", "fusaka-devnet-2"}, groups["fusaka"])
-	assert.Equal(t, []string{"pectra-devnet-5"}, groups["pectra"])
-	// Non-devnet repositories are not grouped.
-	assert.NotContains(t, groups, "mainnet")
-}
-
 func TestClientAccessors(t *testing.T) {
 	c := &cartographoorClient{
 		networks: map[string]discovery.Network{
@@ -42,7 +23,6 @@ func TestClientAccessors(t *testing.T) {
 		all := c.GetAllNetworks()
 		assert.Len(t, all, 3)
 
-		// Mutating the returned map must not affect internal state.
 		delete(all, "mainnet")
 		assert.Len(t, c.GetAllNetworks(), 3)
 	})

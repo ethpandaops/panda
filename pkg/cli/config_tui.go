@@ -10,18 +10,16 @@ import (
 	"github.com/ethpandaops/panda/pkg/config"
 )
 
-// configDisplay is the main TUI state.
 type configDisplay struct {
 	app        *tview.Application
 	pages      *tview.Pages
 	categories []configCategory
-	configPath string // resolved base config path (for validation)
+	configPath string
 	userPath   string
 	existing   map[string]any
 	saved      bool
 }
 
-// newConfigDisplay creates the TUI display and wires up all pages.
 func newConfigDisplay(categories []configCategory, configPath, userPath string, existing map[string]any) *configDisplay {
 	snapshotOriginals(categories)
 
@@ -45,9 +43,7 @@ func newConfigDisplay(categories []configCategory, configPath, userPath string, 
 	return d
 }
 
-// run starts the tview application.
 func (d *configDisplay) run() {
-	// Use the terminal's native colors instead of forcing black/white.
 	tview.Styles.PrimitiveBackgroundColor = tcell.ColorDefault
 	tview.Styles.ContrastBackgroundColor = tcell.ColorDefault
 	tview.Styles.MoreContrastBackgroundColor = tcell.ColorDefault
@@ -67,20 +63,16 @@ func (d *configDisplay) run() {
 	}
 }
 
-// buildHomePage creates the grouped category browser.
 func (d *configDisplay) buildHomePage() {
 	list := styledList().
 		ShowSecondaryText(false).
 		SetHighlightFullLine(true)
 
-	// Build the list with group headers and indented categories.
-	// indexToCat maps selectable list indices to category indices (-1 = not a category).
 	indexToCat := make([]int, 0, len(d.categories)*2)
 	lastGroup := ""
 
 	for catIdx, cat := range d.categories {
 		if cat.Group != lastGroup {
-			// Group header (non-selectable separator + header).
 			if lastGroup != "" {
 				list.AddItem("", "", 0, nil)
 				indexToCat = append(indexToCat, -1)
@@ -114,7 +106,6 @@ func (d *configDisplay) buildHomePage() {
 		SetTitle(" Description ").
 		SetBorderPadding(1, 1, 2, 2)
 
-	// Start with focus on the first actual category.
 	for i, catIdx := range indexToCat {
 		if catIdx >= 0 {
 			list.SetCurrentItem(i)
@@ -156,7 +147,6 @@ func (d *configDisplay) buildHomePage() {
 	d.pages.AddPage("home", frame, true, true)
 }
 
-// buildCategoryPage creates the settings editor for a single category.
 func (d *configDisplay) buildCategoryPage(catIdx int) {
 	cat := &d.categories[catIdx]
 	pageID := fmt.Sprintf("category-%d", catIdx)
@@ -237,7 +227,6 @@ func (d *configDisplay) buildCategoryPage(catIdx int) {
 	d.pages.AddPage(pageID, frame, true, false)
 }
 
-// showEditModal displays a modal form for editing a parameter.
 func (d *configDisplay) showEditModal(p *configParam, onSave func()) {
 	closeModal := func() {
 		d.pages.RemovePage("edit-modal")
@@ -285,7 +274,6 @@ func (d *configDisplay) showEditModal(p *configParam, onSave func()) {
 		SetTitle(fmt.Sprintf(" %s ", p.Name)).
 		SetBorderPadding(0, 0, 1, 1)
 
-	// Opaque background so the page behind doesn't bleed through.
 	bg := tview.NewBox()
 
 	modal := tview.NewFlex().
@@ -298,18 +286,15 @@ func (d *configDisplay) showEditModal(p *configParam, onSave func()) {
 			40, 0, true).
 		AddItem(nil, 0, 1, false)
 
-	// Stack: opaque background behind the modal.
 	d.pages.AddPage("edit-bg", bg, true, true)
 	d.pages.AddPage("edit-modal", modal, true, true)
 	d.app.SetFocus(form)
 }
 
-// buildReviewPage creates the review + save page.
 func (d *configDisplay) buildReviewPage() {
 	d.pages.AddPage("review", d.createReviewContent(), true, false)
 }
 
-// refreshReviewPage rebuilds the review page with current changes.
 func (d *configDisplay) refreshReviewPage() {
 	d.pages.RemovePage("review")
 	d.pages.AddPage("review", d.createReviewContent(), true, false)
@@ -438,14 +423,12 @@ func (d *configDisplay) createReviewContent() tview.Primitive {
 	return frame
 }
 
-// titleBar creates a breadcrumb title line.
 func titleBar(breadcrumb string) *tview.TextView {
 	return tview.NewTextView().
 		SetDynamicColors(true).
 		SetText(fmt.Sprintf(" [::b]panda config[::-]  >  %s", breadcrumb))
 }
 
-// hintBar creates the bottom hint line.
 func hintBar(text string) *tview.TextView {
 	return tview.NewTextView().
 		SetTextAlign(tview.AlignCenter).
@@ -453,7 +436,6 @@ func hintBar(text string) *tview.TextView {
 		SetTextColor(tview.Styles.TertiaryTextColor)
 }
 
-// wireButtonNav sets up Tab/Esc navigation between two buttons.
 func wireButtonNav(d *configDisplay, left, right *tview.Button) {
 	left.SetInputCapture(func(event *tcell.EventKey) *tcell.EventKey {
 		switch event.Key() {
@@ -486,7 +468,6 @@ func wireButtonNav(d *configDisplay, left, right *tview.Button) {
 	})
 }
 
-// formatSettingLine formats a param as "  Name .............. value".
 func formatSettingLine(p *configParam) string {
 	const totalWidth = 50
 
@@ -501,7 +482,6 @@ func formatSettingLine(p *configParam) string {
 	return fmt.Sprintf("  %s %s %s", name, strings.Repeat(".", dots), value)
 }
 
-// formatParamValue formats just the value with color tags.
 func formatParamValue(p *configParam) string {
 	if p.Type == paramBool {
 		if p.Value == "true" {
@@ -523,7 +503,6 @@ func formatParamValue(p *configParam) string {
 	return display
 }
 
-// descriptionText builds the description panel text for a param.
 func descriptionText(p *configParam) string {
 	text := p.Description + "\n\nCurrent: " + p.Value
 
@@ -534,9 +513,6 @@ func descriptionText(p *configParam) string {
 	return text
 }
 
-// styledList creates a list with a selected-row style that preserves inline
-// color tags. The default tview style inverts colors, making green/red text
-// unreadable on the highlighted row.
 func styledList() *tview.List {
 	return tview.NewList().
 		SetSelectedStyle(tcell.StyleDefault.
@@ -544,7 +520,6 @@ func styledList() *tview.List {
 			Background(tcell.ColorDarkSlateGray))
 }
 
-// hasBoolParams returns true if the category has any bool parameters.
 func hasBoolParams(cat *configCategory) bool {
 	for _, p := range cat.Params {
 		if p.Type == paramBool {

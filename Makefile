@@ -1,6 +1,5 @@
 .PHONY: build build-web check-web build-server build-panda build-proxy install install-server install-panda install-proxy test lint clean docker docker-push run studio help setup-hooks govulncheck generate sync-specs
 
-# Build variables
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo "dev")
 GIT_COMMIT ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo "unknown")
 BUILD_TIME ?= $(shell date -u '+%Y-%m-%d_%H:%M:%S')
@@ -9,11 +8,9 @@ LDFLAGS := -s -w \
 	-X github.com/ethpandaops/panda/internal/version.GitCommit=$(GIT_COMMIT) \
 	-X github.com/ethpandaops/panda/internal/version.BuildTime=$(BUILD_TIME)
 
-# Docker variables
 DOCKER_IMAGE ?= ethpandaops/panda
 DOCKER_TAG ?= $(VERSION)
 
-# Go variables
 GOBIN ?= $(shell go env GOPATH)/bin
 
 help: ## Show this help

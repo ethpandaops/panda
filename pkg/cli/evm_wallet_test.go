@@ -12,7 +12,6 @@ import (
 )
 
 func TestLocalWalletAddressAndRecoveryFile(t *testing.T) {
-	// Known Ethereum private-key-one vector checks the address derivation.
 	keyBytes := make([]byte, 32)
 	keyBytes[31] = 1
 	require.Equal(t, "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf", evmAddress(secp256k1.PrivKeyFromBytes(keyBytes)))

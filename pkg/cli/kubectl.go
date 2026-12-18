@@ -21,9 +21,6 @@ import (
 const (
 	kubectlVersion = "v1.36.8"
 
-	// kubectl 1.31 is the first release that runs exec, attach, cp and
-	// port-forward over WebSockets by default. Proxies in front of API
-	// servers, such as Cloudflare, pass WebSockets but drop SPDY upgrades.
 	kubectlMinMinor = 31
 
 	kubectlVersionTimeout = 10 * time.Second

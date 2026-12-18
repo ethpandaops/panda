@@ -16,6 +16,4 @@ def test_auditor_prompt_formats() -> None:
 
 
 def test_report_rules_carry_no_unescaped_format_fields() -> None:
-    # _RULES is concatenated today, but prompts get refactored into templates;
-    # formatting it with no arguments must not raise.
     assert report_mod._RULES.format() == report_mod._RULES

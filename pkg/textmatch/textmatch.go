@@ -1,20 +1,12 @@
-// Package textmatch provides lexical text similarity scoring — token-set
-// overlap blended with character-trigram similarity — used to rank candidates
-// against a query without embeddings. It complements dense semantic search by
-// rewarding exact identifiers (table names, error strings, refs) and tolerating
-// typos.
 package textmatch
 
 import "strings"
 
-// Query holds the precomputed token and trigram sets of a query string so one
-// query can be scored against many candidates cheaply.
 type Query struct {
 	tokens   map[string]struct{}
 	trigrams map[string]struct{}
 }
 
-// NewQuery precomputes the token and trigram sets for a query string.
 func NewQuery(s string) Query {
 	return Query{
 		tokens:   tokenSet(s),
@@ -22,11 +14,6 @@ func NewQuery(s string) Query {
 	}
 }
 
-// Score returns how well the query matches a candidate, taking the best of its
-// fields. It blends token-set overlap (word matches like "getting started" →
-// panda://getting-started) with trigram similarity (typo tolerance like
-// "finalty" → finality), plus a boost when every query token appears in a
-// field. The result is clamped to [0, 1].
 func (q Query) Score(fields ...string) float64 {
 	if len(q.tokens) == 0 {
 		return 0
@@ -62,8 +49,6 @@ func (q Query) Score(fields ...string) float64 {
 	return best
 }
 
-// normalizeText lowercases and reduces a string to space-separated alphanumeric
-// tokens so URIs, titles, and queries compare on the same footing.
 func normalizeText(s string) string {
 	var b strings.Builder
 
@@ -99,8 +84,6 @@ func containsAllTokens(normalized string, tokens map[string]struct{}) bool {
 	return len(tokens) > 0
 }
 
-// trigramSet returns the set of character trigrams of a normalized string (with
-// spaces stripped) for fuzzy, typo-tolerant comparison.
 func trigramSet(normalized string) map[string]struct{} {
 	r := []rune(strings.ReplaceAll(normalized, " ", ""))
 

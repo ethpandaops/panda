@@ -27,8 +27,6 @@ const (
 	loginCheckTimeout = 5 * time.Second
 )
 
-// errProxyLoginUnknown means the proxy's advertised login could not be read,
-// so whether the config is current is unknown and the check should run again.
 var errProxyLoginUnknown = errors.New("proxy login settings unavailable")
 
 type loginMigration struct {
@@ -38,11 +36,6 @@ type loginMigration struct {
 	newIssuer  string
 }
 
-// migrateProxyLogin compares the configured proxy login with the one the proxy
-// advertises. When they differ it points the config's proxy auth at the
-// advertised issuer, signs the running server out of the old issuer, and
-// removes the old issuer's credential file. It returns nil when the config is
-// already current or has no interactive proxy login.
 func migrateProxyLogin(ctx context.Context) (*loginMigration, error) {
 	configPath, err := configpath.ResolveAppConfigPath(cfgFile)
 	if err != nil {
@@ -103,9 +96,6 @@ func migrateProxyLogin(ctx context.Context) (*loginMigration, error) {
 	}, nil
 }
 
-// signOutServer clears the running server's credentials when it still signs in
-// with oldIssuer. The server owns those credentials and keeps using the config
-// it loaded at startup until it restarts.
 func signOutServer(ctx context.Context, oldIssuer string) {
 	ctx, cancel := context.WithTimeout(ctx, authHintTimeout)
 	defer cancel()
@@ -120,10 +110,6 @@ func signOutServer(ctx context.Context, oldIssuer string) {
 	}
 }
 
-// rewriteProxyAuth sets mode, issuer_url and client_id of the primary proxy's
-// auth block in the config and its config.user.yaml override, editing only
-// those lines so the rest of each file stays as written. It then checks that
-// the merged config signs in with the advertised issuer.
 func rewriteProxyAuth(configPath string, advertised initAuthConfig) error {
 	for _, path := range []string{configPath, config.UserConfigPath(configPath)} {
 		if err := rewriteProxyAuthFile(path, advertised, path == configPath); err != nil {
@@ -233,8 +219,6 @@ func rewriteProxyAuthFile(path string, advertised initAuthConfig, addMissing boo
 	return os.WriteFile(path, []byte(updated), info.Mode().Perm())
 }
 
-// primaryProxyAuthNode returns the auth mapping of proxy, or of proxies[0],
-// the proxy the server signs in to.
 func primaryProxyAuthNode(doc *yaml.Node) *yaml.Node {
 	if len(doc.Content) == 0 {
 		return nil
@@ -307,16 +291,12 @@ func interactiveTerminal() bool {
 		term.IsTerminal(int(os.Stderr.Fd()))
 }
 
-// shouldCheckLogin reports whether a command run should check the proxy login
-// first. 'panda server update' checks during the update itself.
 func shouldCheckLogin(cmd *cobra.Command) bool {
 	return !skipUpdateCheckCommands[cmd.Name()] &&
 		!strings.HasPrefix(cmd.Name(), cobra.ShellCompRequestCmd) &&
 		cmd != serverUpdateCmd
 }
 
-// checkLoginOnFirstRun runs the proxy login check once per panda version. It
-// writes to stderr only, so a command's stdout stays parseable.
 func checkLoginOnFirstRun(cmd *cobra.Command) {
 	if data, err := os.ReadFile(loginCheckMarker()); err == nil && strings.TrimSpace(string(data)) == version.Version {
 		return
@@ -357,8 +337,6 @@ func warnLoginMigrationFailed(err error) {
 		"Run 'panda init --force' to regenerate your config, then 'panda auth login'.\n\n", err)
 }
 
-// restartRunningServer reports whether the server is running with the
-// updated config.
 func restartRunningServer(ctx context.Context) bool {
 	if checkServerHealth(ctx) != nil {
 		return false

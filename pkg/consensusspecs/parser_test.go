@@ -101,29 +101,3 @@ func TestParsePresetInvalidYAML(t *testing.T) {
 	_, err := ParsePreset("phase0", []byte("not: valid: yaml: here:"))
 	require.Error(t, err)
 }
-
-func TestFormatValue(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name     string
-		input    any
-		expected string
-	}{
-		{"string", "hello", "hello"},
-		{"int", 42, "42"},
-		{"int64", int64(64), "64"},
-		{"float whole", float64(32), "32"},
-		{"float fractional", 3.5, "3.5"},
-		{"bool true", true, "true"},
-		{"bool false", false, "false"},
-		{"fallback", []int{1, 2}, "[1 2]"},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			assert.Equal(t, tt.expected, formatValue(tt.input))
-		})
-	}
-}

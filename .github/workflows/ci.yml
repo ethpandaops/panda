@@ -1,8 +1,5 @@
 name: CI
 
-# No paths filters: test/lint/govulncheck are required status checks on master,
-# and a required check that never reports blocks the PR from merging. Running
-# them on every PR (~2 min) is the price of being able to require them.
 on:
   workflow_dispatch:
   pull_request:
@@ -74,19 +71,9 @@ jobs:
         with:
           go-version-file: go.mod
 
-      # Gate on reachable, non-allowlisted vulnerabilities. Known-unfixable
-      # advisories (no fix on a usable import path) are allowlisted in the
-      # script with justification; new reachable vulns fail the build. The
-      # govulncheck binary is a go.mod tool dependency (pinned + sum-verified).
       - name: Run govulncheck
         run: ./scripts/govulncheck.sh
 
-  # Deterministic end-to-end plumbing test of the FULL candidate-built stack:
-  # CLI -> server -> proxy -> ClickHouse, every binary built from this commit.
-  # The LLM eval workflows run against the deployed hosted proxy (no upstream
-  # credentials live in this repo), so this job is what exercises a release's
-  # proxy code before it ships — against a fixture ClickHouse container, with
-  # hard asserts and no secrets.
   stack-smoke:
     runs-on: ubuntu-latest
     timeout-minutes: 15

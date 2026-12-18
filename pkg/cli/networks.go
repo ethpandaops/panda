@@ -93,14 +93,10 @@ func init() {
 	networksCmd.AddCommand(networksListCmd)
 	devnetsCmd.AddCommand(devnetsListCmd)
 
-	// Detail subcommands work for any network or devnet id, under both groups.
 	addNetworkDetailCommands(networksCmd)
 	addNetworkDetailCommands(devnetsCmd)
 }
 
-// addNetworkDetailCommands attaches the per-network detail views to a parent
-// command. Fresh instances are built per parent because a cobra command can
-// only belong to one parent.
 func addNetworkDetailCommands(parent *cobra.Command) {
 	specs := []struct {
 		use   string
@@ -248,8 +244,6 @@ func runNetworkEndpoints(cmd *cobra.Command, args []string) error {
 	return nil
 }
 
-// forkRows flattens the forks object into LAYER/FORK/ACTIVATION rows, ordered
-// by activation within each layer.
 func forkRows(value any) [][]string {
 	forks, ok := value.(map[string]any)
 	if !ok {
@@ -294,7 +288,6 @@ func forkRows(value any) [][]string {
 				return ai < aj
 			}
 
-			// Deterministic order when forks share an activation (e.g. genesis).
 			return layerRows[i][1] < layerRows[j][1]
 		})
 
@@ -354,7 +347,6 @@ func endpointRows(value any) [][]string {
 	return rows
 }
 
-// asString renders a JSON-decoded scalar without trailing ".0" on whole numbers.
 func asString(value any) string {
 	switch v := value.(type) {
 	case nil:

@@ -11,7 +11,6 @@ import (
 	"github.com/ethpandaops/panda/pkg/types"
 )
 
-// ParseEIP parses an EIP markdown file with YAML frontmatter.
 func ParseEIP(data []byte) (types.EIP, error) {
 	frontmatter, body, err := splitFrontmatter(data)
 	if err != nil {

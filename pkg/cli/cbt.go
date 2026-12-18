@@ -201,7 +201,6 @@ var cbtBoundsCmd = &cobra.Command{
 
 		bounds, ok := body["bounds"].([]any)
 		if !ok {
-			// Single-model response.
 			bounds = []any{body}
 		}
 
@@ -318,7 +317,6 @@ var cbtCoverageCmd = &cobra.Command{
 
 		coverage, ok := body["coverage"].([]any)
 		if !ok {
-			// Single-model response.
 			coverage = []any{body}
 		}
 
@@ -370,7 +368,6 @@ var cbtRunsCmd = &cobra.Command{
 
 		runs, ok := body["runs"].([]any)
 		if !ok {
-			// Single-model response.
 			runs = []any{body}
 		}
 
@@ -428,9 +425,6 @@ var cbtLinkCmd = &cobra.Command{
 	},
 }
 
-// runCBTPassthrough runs a CBT passthrough operation and decodes the JSON
-// body for human-readable rendering. In JSON output mode it prints the raw
-// body and returns (nil, nil) so callers skip rendering.
 func runCBTPassthrough(cmd *cobra.Command, operationID string, args map[string]any) (map[string]any, error) {
 	response, err := runServerOperationRaw(cmd, operationID, args)
 	if err != nil {
@@ -449,17 +443,12 @@ func runCBTPassthrough(cmd *cobra.Command, operationID string, args map[string]a
 	return body, nil
 }
 
-// setIfNotEmpty sets args[key] = value when the value is non-empty.
 func setIfNotEmpty(args map[string]any, key, value string) {
 	if value != "" {
 		args[key] = value
 	}
 }
 
-// formatCBTRangeTime renders a position range as UTC datetimes when both ends
-// look like unix-second positions (slot- and second-type models use unix
-// seconds). Block-number and entity positions fall outside the window and get
-// no annotation.
 func formatCBTRangeTime(minValue, maxValue any) string {
 	start, okStart := cbtPositionTime(minValue)
 	end, okEnd := cbtPositionTime(maxValue)
@@ -471,8 +460,6 @@ func formatCBTRangeTime(minValue, maxValue any) string {
 	return fmt.Sprintf("  (%s → %s)", start, end)
 }
 
-// cbtPositionTime interprets a position as a unix-second timestamp, accepting
-// only values between 2010 and 2096 so non-time positions are left alone.
 func cbtPositionTime(value any) (string, bool) {
 	number, ok := value.(float64)
 	if !ok || number < 1.26e9 || number > 4e9 {

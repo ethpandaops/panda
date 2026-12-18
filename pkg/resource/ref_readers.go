@@ -14,9 +14,6 @@ import (
 	"github.com/ethpandaops/panda/runbooks"
 )
 
-// RegisterRefResources registers resource templates for the ref-based content
-// retrieval used by search results. Each ref URI maps to a registry lookup
-// that returns the full document content.
 func RegisterRefResources(
 	log logrus.FieldLogger,
 	reg Registry,
@@ -28,7 +25,6 @@ func RegisterRefResources(
 
 	registered := make([]string, 0, 3)
 
-	// runbooks://{filename-stem}
 	if runbookReg != nil {
 		runbookPattern := regexp.MustCompile(`^runbooks://([a-zA-Z0-9_.-]+)$`)
 		reg.RegisterTemplate(TemplateResource{
@@ -56,7 +52,6 @@ func RegisterRefResources(
 		registered = append(registered, "runbooks://{key}")
 	}
 
-	// eips://{number}
 	if eipReg != nil {
 		eipPattern := regexp.MustCompile(`^eips://(\d+)$`)
 		reg.RegisterTemplate(TemplateResource{
@@ -90,7 +85,6 @@ func RegisterRefResources(
 		registered = append(registered, "eips://{number}")
 	}
 
-	// consensus-specs://{fork}/{topic}
 	if specsReg != nil {
 		specPattern := regexp.MustCompile(`^consensus-specs://([a-zA-Z0-9_-]+)/([a-zA-Z0-9_-]+)$`)
 		reg.RegisterTemplate(TemplateResource{

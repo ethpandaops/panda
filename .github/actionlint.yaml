@@ -1,4 +1,3 @@
-# Custom runner labels for actionlint (the ethpandaops self-hosted GitHub runners).
 self-hosted-runner:
   labels:
     - self-hosted-ghr

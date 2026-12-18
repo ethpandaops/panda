@@ -8,7 +8,6 @@ import (
 	"time"
 )
 
-// Protocol identifies the proxy embedding protocol negotiated by the server.
 type Protocol string
 
 const (
@@ -20,13 +19,8 @@ const (
 	defaultV2Dimensions = 1536
 )
 
-// probeTimeout bounds each embedding capability probe so a slow or unreachable
-// proxy reports unavailable quickly rather than stalling startup.
 const probeTimeout = 15 * time.Second
 
-// Probe negotiates the newest embedding protocol the proxy supports. v3 and v2
-// are discovered by their check endpoints. v1 is the legacy datasources
-// advertisement and has no dimensionality echo.
 func Probe(ctx context.Context, proxyURL string, tokenFn func() string, fallbackModel string) (string, int, Protocol) {
 	if model, dims, ok := ProbeV3(ctx, proxyURL, tokenFn); ok {
 		return model, dims, ProtocolV3
@@ -43,7 +37,6 @@ func Probe(ctx context.Context, proxyURL string, tokenFn func() string, fallback
 	return "", 0, ProtocolUnknown
 }
 
-// ProbeV3 reports whether the proxy exposes /v3/embedding/check.
 func ProbeV3(ctx context.Context, proxyURL string, tokenFn func() string) (string, int, bool) {
 	model, dims, ok := probeCheck(ctx, proxyURL, embedCheckPathV3, tokenFn, embedCheckRequest{
 		Hashes: []string{},
@@ -56,7 +49,6 @@ func ProbeV3(ctx context.Context, proxyURL string, tokenFn func() string) (strin
 	return model, dims, true
 }
 
-// ProbeV2 reports whether the proxy exposes /v2/embedding/check.
 func ProbeV2(ctx context.Context, proxyURL string, tokenFn func() string) (string, int, bool) {
 	model, dims, ok := probeCheck(ctx, proxyURL, embedCheckPathV2, tokenFn, embedCheckRequest{Hashes: []string{}})
 	if !ok {
@@ -73,8 +65,6 @@ func ProbeV2(ctx context.Context, proxyURL string, tokenFn func() string) (strin
 	return model, dims, true
 }
 
-// ProbeV1 confirms the legacy /embed/check endpoint exists. The v1 embedding
-// space comes from datasource discovery, so the response body is not decoded.
 func ProbeV1(ctx context.Context, proxyURL string, tokenFn func() string) bool {
 	body, err := json.Marshal(embedCheckRequest{Hashes: []string{}})
 	if err != nil {

@@ -11,8 +11,6 @@ import (
 	"github.com/ethpandaops/panda/pkg/types"
 )
 
-// Registry tracks all compiled-in modules and which ones are
-// initialized (have config and passed Init/Validate).
 type Registry struct {
 	log         logrus.FieldLogger
 	mu          sync.RWMutex
@@ -20,7 +18,6 @@ type Registry struct {
 	initialized []Module
 }
 
-// NewRegistry creates a new module registry.
 func NewRegistry(log logrus.FieldLogger) *Registry {
 	return &Registry{
 		log:         log.WithField("component", "module_registry"),
@@ -29,8 +26,6 @@ func NewRegistry(log logrus.FieldLogger) *Registry {
 	}
 }
 
-// Add registers a compiled-in module by name.
-// This does not initialize the module; call InitModule for that.
 func (r *Registry) Add(ext Module) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -39,10 +34,6 @@ func (r *Registry) Add(ext Module) {
 	r.log.WithField("module", ext.Name()).Debug("Registered module")
 }
 
-// InitModule initializes a module with the given raw YAML config.
-// It calls Init, ApplyDefaults, and Validate in sequence.
-// Returns ErrNoValidConfig if the module has no valid configuration entries,
-// which should be handled by the caller as a graceful skip.
 func (r *Registry) InitModule(name string, rawConfig []byte) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -69,7 +60,6 @@ func (r *Registry) InitModule(name string, rawConfig []byte) error {
 	return nil
 }
 
-// Initialized returns all modules that passed Init/Validate.
 func (r *Registry) Initialized() []Module {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
@@ -80,7 +70,6 @@ func (r *Registry) Initialized() []Module {
 	return result
 }
 
-// All returns the names of all compiled-in modules.
 func (r *Registry) All() []string {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
@@ -93,7 +82,6 @@ func (r *Registry) All() []string {
 	return names
 }
 
-// Get returns a module by name, or nil if not found.
 func (r *Registry) Get(name string) Module {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
@@ -101,7 +89,6 @@ func (r *Registry) Get(name string) Module {
 	return r.all[name]
 }
 
-// IsInitialized reports whether the named module was initialized successfully.
 func (r *Registry) IsInitialized(name string) bool {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
@@ -109,8 +96,6 @@ func (r *Registry) IsInitialized(name string) bool {
 	return r.isInitializedLocked(name)
 }
 
-// isInitializedLocked returns whether the named module is already in the
-// initialized set. Caller must hold r.mu (read or write).
 func (r *Registry) isInitializedLocked(name string) bool {
 	for _, ext := range r.initialized {
 		if ext.Name() == name {
@@ -121,7 +106,6 @@ func (r *Registry) isInitializedLocked(name string) bool {
 	return false
 }
 
-// StartAll starts all initialized modules.
 func (r *Registry) StartAll(ctx context.Context) error {
 	r.mu.RLock()
 	modules := make([]Module, len(r.initialized))
@@ -139,7 +123,6 @@ func (r *Registry) StartAll(ctx context.Context) error {
 	return nil
 }
 
-// StopAll stops all initialized modules.
 func (r *Registry) StopAll(ctx context.Context) {
 	r.mu.RLock()
 	modules := make([]Module, len(r.initialized))
@@ -153,7 +136,6 @@ func (r *Registry) StopAll(ctx context.Context) {
 	}
 }
 
-// Examples aggregates query examples from all initialized modules.
 func (r *Registry) Examples() map[string]types.ExampleCategory {
 	r.mu.RLock()
 	modules := make([]Module, len(r.initialized))
@@ -174,8 +156,6 @@ func (r *Registry) Examples() map[string]types.ExampleCategory {
 	return result
 }
 
-// SetCaller gives every initialized CallerAware module the caller access it
-// acts through.
 func (r *Registry) SetCaller(caller Caller) {
 	r.mu.RLock()
 	modules := make([]Module, len(r.initialized))
