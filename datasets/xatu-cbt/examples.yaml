@@ -378,12 +378,14 @@ entity_analysis:
     Validators are attributed to an organisation (whose staking product holds the stake) and an operator
     organisation (who runs the keys) as of each epoch, from dim_validator_attribution. That table includes
     Stakalytics data (pintail.xyz/staking, CC BY 4.0), which needs that credit wherever it is shown. A
-    validator's current attribution is its row with to_epoch IS NULL. The by-entity tables are keyed by
-    organisation and operator_organisation, so group by organisation to get one row per entity. Aggregates
-    write 'unknown' for an unattributed validator, and per-slot tables such as fct_block_proposer_entity
-    write NULL. For liveness use fct_attestation_liveness_by_entity_head, for head, target and source
-    correctness use fct_attestation_vote_correctness_by_entity_hourly or _daily, and for block proposals
-    use fct_block_proposer_entity. Do not use ethseer_validator_entity or dim_node for entities.
+    validator's current attribution is its row with to_epoch IS NULL. dim_validator_attribution only
+    answers queries that filter on validator_index, so add validator_index >= 0 to read every validator.
+    The by-entity tables are keyed by organisation and operator_organisation, so group by organisation to
+    get one row per entity. An unattributed validator has an empty organisation in dim_validator_attribution,
+    'unknown' in the aggregates and NULL in per-slot tables such as fct_block_proposer_entity. For
+    liveness use fct_attestation_liveness_by_entity_head, for head, target and source correctness use
+    fct_attestation_vote_correctness_by_entity_hourly or _daily, and for block proposals use
+    fct_block_proposer_entity. Do not use ethseer_validator_entity or dim_node for entities.
   examples:
   - name: Entity attestation liveness ranking
     description: Rank staking organisations by attestation liveness (attestations vs missed).
@@ -447,29 +449,27 @@ entity_analysis:
     query: |
       WITH scheduled AS (
         SELECT
-          organisation,
+          ifNull(organisation, 'unknown') AS organisation,
           COUNT() AS scheduled_blocks
         FROM {network}.fct_block_proposer_entity FINAL
         WHERE slot_start_date_time >= now() - INTERVAL 1 DAY
-          AND organisation IS NOT NULL
         GROUP BY organisation
       ),
       proposed AS (
         SELECT
-          e.organisation AS organisation,
+          ifNull(e.organisation, 'unknown') AS organisation,
           COUNT() AS proposed_blocks
         FROM (
           SELECT slot, organisation
           FROM {network}.fct_block_proposer_entity FINAL
           WHERE slot_start_date_time >= now() - INTERVAL 1 DAY
-            AND organisation IS NOT NULL
         ) e
         GLOBAL INNER JOIN (
           SELECT slot
           FROM {network}.fct_block_head FINAL
           WHERE slot_start_date_time >= now() - INTERVAL 1 DAY
         ) b ON e.slot = b.slot
-        GROUP BY e.organisation
+        GROUP BY organisation
       )
       SELECT
         s.organisation,
