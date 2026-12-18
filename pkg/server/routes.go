@@ -179,7 +179,7 @@ func (s *service) trustedCredentials() listenerAuth {
 	return listenerAuth{
 		credAnyone:     passThrough,
 		credOperator:   s.asOperator,
-		credUploadLink: passThrough,
+		credUploadLink: s.asOperator,
 	}
 }
 

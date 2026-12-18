@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -98,6 +99,79 @@ func TestOneServerRunsATrustedAndAPublicListenerSideBySide(t *testing.T) {
 		"the public listener answered an operator route")
 	assert.Equal(t, http.StatusNotFound, send(trusted, http.MethodGet, "/api/v1/search?q=x", "", nil).Code,
 		"the trusted listener answered a connection route")
+
+	crossSite := send(trusted, http.MethodPost, "/api/v2/operations/network.list", `{}`,
+		map[string]string{"Origin": "https://attacker.example", "Sec-Fetch-Site": "cross-site"})
+	assert.Equal(t, http.StatusForbidden, crossSite.Code, "the trusted listener ran a cross-site POST: %s", crossSite.Body.String())
+
+	rebound := httptest.NewRequest(http.MethodPost, "/api/v2/operations/network.list", strings.NewReader(`{}`))
+	rebound.Host = "attacker.example:2481"
+	rebound.Header.Set("Content-Type", "application/json")
+
+	foreign := httptest.NewRecorder()
+	trusted.ServeHTTP(foreign, rebound)
+	assert.Equal(t, http.StatusForbidden, foreign.Code, "the trusted listener answered a foreign Host: %s", foreign.Body.String())
+
+	assert.Equal(t, http.StatusOK, send(trusted, http.MethodPost, "/api/v2/operations/network.list", `{}`, nil).Code,
+		"the trusted listener refused its operator")
+}
+
+func TestUploadLinksRedeemOnlyAsTheAuthorityThatMadeThem(t *testing.T) {
+	t.Parallel()
+
+	svc := parityService(t, &parityUpstream{}, true)
+	conn := &grant.Connection{Principal: "alice", GrantID: "grt_alice", Permissions: grant.Permissions{Features: []string{proxy.FeatureUploads}}, ProxyHeaders: testProxyHeaders}
+	trusted, public := bothListeners(t, svc, testIdentity{
+		agent:  refuseWithoutHeader("X-Test-Agent", withTestConnection(conn)),
+		person: refuseWithoutHeader("X-Test-Person", withTestPerson("alice")),
+		connection: func(_ context.Context, principal, grantID string) (*grant.Connection, error) {
+			if principal == conn.Principal && grantID == conn.GrantID {
+				return conn, nil
+			}
+
+			return nil, errNoAuthority
+		},
+	})
+
+	link := func(h http.Handler, header map[string]string) string {
+		t.Helper()
+
+		rec := send(h, http.MethodPost, "/api/v2/operations/uploads.create", `{"args":{"name":"report.txt"}}`, header)
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+
+		var created operations.Upload
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &created))
+
+		u, err := url.Parse(created.UploadURL)
+		require.NoError(t, err)
+
+		return u.Path
+	}
+
+	put := func(h http.Handler, host, target string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(http.MethodPut, target, strings.NewReader("bytes"))
+		r.Host = host
+
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, r)
+
+		return rec
+	}
+
+	connection := map[string]string{"X-Test-Agent": "yes"}
+	before := len(svc.uploads.items)
+
+	rec := put(public, "panda.public.test", link(trusted, nil))
+	assert.Equal(t, http.StatusForbidden, rec.Code, "the public listener redeemed the operator's upload link: %s", rec.Body.String())
+	assert.Len(t, svc.uploads.items, before, "the public listener stored an upload as the operator")
+
+	for name, rec := range map[string]*httptest.ResponseRecorder{
+		"the operator's link on the trusted listener": put(trusted, "127.0.0.1:2481", link(trusted, nil)),
+		"a connection's link on the public listener":  put(public, "panda.public.test", link(public, connection)),
+		"a connection's link on the trusted listener": put(trusted, "127.0.0.1:2481", link(public, connection)),
+	} {
+		assert.Equal(t, http.StatusOK, rec.Code, "%s: %s", name, rec.Body.String())
+	}
 }
 
 func TestUploadsKeepTheAuthorityThatMadeThem(t *testing.T) {
@@ -124,4 +198,14 @@ func TestUploadsKeepTheAuthorityThatMadeThem(t *testing.T) {
 
 	_, err = svc.uploadAuthority(context.Background(), "alice", "grt_gone")
 	assert.Error(t, err, "an upload rebound to a connection the identity no longer knows")
+
+	_, err = svc.uploadAuthority(context.Background(), "", "")
+	assert.ErrorIs(t, err, errNoAuthority, "an operator's upload rebound to the operator for a request without authority")
+
+	operator, err := svc.uploadAuthority(operatorContext(), "", "")
+	require.NoError(t, err)
+	assert.Equal(t, principalOperator, operator.kind)
+
+	_, err = testUploadService().uploadAuthority(operatorContext(), "alice", "grt_alice")
+	assert.ErrorIs(t, err, errNoAuthority, "a connection's upload rebound on a server with no identity")
 }

@@ -105,8 +105,8 @@ func loopbackAddress(address string) (string, int, error) {
 		return "", 0, fmt.Errorf("%q has no valid port", address)
 	}
 
-	if ip := net.ParseIP(host); host != "localhost" && (ip == nil || !ip.IsLoopback()) {
-		return "", 0, fmt.Errorf("%q is not a loopback address; the operator listener answers without credentials", address)
+	if ip := net.ParseIP(host); ip == nil || !ip.IsLoopback() {
+		return "", 0, fmt.Errorf("%q is not a loopback IP address, such as 127.0.0.1 or [::1]; the operator listener answers without credentials", address)
 	}
 
 	return host, port, nil

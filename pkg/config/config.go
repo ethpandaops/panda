@@ -73,7 +73,7 @@ type ServerConfig struct {
 	// answered.
 	AllowedHosts []string `yaml:"allowed_hosts,omitempty"`
 
-	// OperatorAddress is a loopback host:port, such as 127.0.0.1:2481, where a
+	// OperatorAddress is a loopback IP and port, such as 127.0.0.1:2481, where a
 	// server whose own listener is public also answers its operator without
 	// credentials.
 	OperatorAddress string `yaml:"operator_address,omitempty"`

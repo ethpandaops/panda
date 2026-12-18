@@ -121,7 +121,6 @@ func (s *service) Start(ctx context.Context) error {
 	s.log.WithField("version", version.Version).Info("Starting MCP server")
 
 	s.buildLocalMCP()
-	s.buildMCPTransports(s.listeners.Trusted)
 
 	go s.uploads.sweeper(s.done)
 

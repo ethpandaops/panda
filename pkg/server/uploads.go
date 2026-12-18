@@ -398,23 +398,6 @@ const (
 	uploadPreviewNext   = "Send your person preview_url. The file stays private until they open it and click \"Make public\"."
 )
 
-func (s *service) uploadAuthority(ctx context.Context, owner, grantID string) (*authority, error) {
-	if grantID == "" {
-		return s.operatorAuthority(), nil
-	}
-
-	if s.listeners.Public == nil {
-		return nil, errNoAuthority
-	}
-
-	conn, err := s.listeners.Public.Identity.Connection(ctx, owner, grantID)
-	if err != nil {
-		return nil, err
-	}
-
-	return s.connectionAuthority(conn), nil
-}
-
 func previewCSP(contentType string) string {
 	ct := strings.ToLower(strings.TrimSpace(contentType))
 	if i := strings.IndexByte(ct, ';'); i >= 0 {
