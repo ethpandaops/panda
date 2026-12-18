@@ -110,6 +110,8 @@ func (s *service) boundListeners() ([]boundListener, error) {
 }
 
 func (s *service) runHTTP(ctx context.Context) error {
+	s.buildMCPTransports(s.listeners.Trusted)
+
 	bound, err := s.boundListeners()
 	if err != nil {
 		return err
@@ -179,6 +181,27 @@ func (s *service) linkURL(ctx context.Context, path string) string {
 	default:
 		return ""
 	}
+}
+
+func (s *service) uploadAuthority(ctx context.Context, owner, grantID string) (*authority, error) {
+	if grantID == "" {
+		if caller, ok := authorityFrom(ctx); ok && caller.kind == principalOperator {
+			return caller, nil
+		}
+
+		return nil, errNoAuthority
+	}
+
+	if s.listeners.Public == nil {
+		return nil, errNoAuthority
+	}
+
+	conn, err := s.listeners.Public.Identity.Connection(ctx, owner, grantID)
+	if err != nil {
+		return nil, err
+	}
+
+	return s.connectionAuthority(conn), nil
 }
 
 // refuseWebPages refuses what a web page can make the operator's browser

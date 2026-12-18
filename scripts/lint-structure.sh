@@ -30,4 +30,12 @@ if matches=$(go list -deps ./pkg/server ./pkg/app ./pkg/config | grep -E '^githu
   fail=1
 fi
 
+if matches=$(go list -f '{{.ImportPath}} {{join .Imports " "}}' ./... |
+  awk '/ github.com\/ethpandaops\/panda\/pkg\/grant( |$)/ {print $1}' |
+  grep -vE '^github.com/ethpandaops/panda/(pkg/server|pkg/hosted(/.*)?|cmd/.*)$'); then
+  echo "only pkg/server and pkg/hosted may read who a request acts for from pkg/grant; modules get it through module.Caller:"
+  echo "$matches" | sed 's/^/  /'
+  fail=1
+fi
+
 exit "$fail"

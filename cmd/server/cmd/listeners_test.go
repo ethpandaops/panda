@@ -102,7 +102,7 @@ proxy:
 local_proxy:
   enabled: false
 ` + hostedSection,
-			wantErr: "is not a loopback address",
+			wantErr: "is not a loopback IP address",
 		},
 		"operator listener on a LAN address": {
 			config: `
@@ -114,7 +114,19 @@ proxy:
 local_proxy:
   enabled: false
 ` + hostedSection,
-			wantErr: "is not a loopback address",
+			wantErr: "is not a loopback IP address",
+		},
+		"operator listener named localhost": {
+			config: `
+server:
+  operator_address: "localhost:2481"
+proxy:
+  url: "https://proxy.example.com"
+  delegation_audience: "panda-proxy"
+local_proxy:
+  enabled: false
+` + hostedSection,
+			wantErr: "is not a loopback IP address",
 		},
 		"operator listener without a hosted section": {
 			config: `
@@ -135,7 +147,7 @@ server:
 func TestAHostedServerMayAddALoopbackOperatorListener(t *testing.T) {
 	t.Parallel()
 
-	for _, address := range []string{"127.0.0.1:2481", "[::1]:2481", "localhost:2481"} {
+	for _, address := range []string{"127.0.0.1:2481", "[::1]:2481", "127.0.0.2:2481"} {
 		cfg := loadConfig(t, `
 server:
   operator_address: "`+address+`"
