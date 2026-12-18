@@ -16,6 +16,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/ethpandaops/panda/pkg/grant"
 	"github.com/ethpandaops/panda/pkg/proxy"
 )
 
@@ -138,15 +139,17 @@ func (s *Service) requireSession(next http.Handler) http.Handler {
 			return
 		}
 
-		ctx := context.WithValue(r.Context(), webUserKey{}, &webUser{user: u, Admin: s.isAdmin(u)})
+		ctx := context.WithValue(grant.WithPerson(r.Context(), u.Principal), webUserKey{}, &webUser{user: u, Admin: s.isAdmin(u)})
 
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }
 
 // PersonMiddleware authenticates a signed-in person's browser session for
-// pages served outside the web app. Signed-out GET requests are sent to sign
-// in and come back afterwards; other methods need the X-Panda-CSRF header.
+// pages served outside the web app and puts the person on the request
+// context, where grant.PersonFrom reads them. Signed-out GET requests are
+// sent to sign in and come back afterwards; other methods need the
+// X-Panda-CSRF header.
 func (s *Service) PersonMiddleware(next http.Handler) http.Handler {
 	session := s.requireSession(next)
 
@@ -169,17 +172,6 @@ func (s *Service) hasSession(r *http.Request) bool {
 	_, err = s.store.sessionPrincipal(r.Context(), sessionHash(cookie.Value))
 
 	return !errors.Is(err, errNotFound)
-}
-
-// PersonFrom returns the principal of a request authenticated by
-// PersonMiddleware.
-func PersonFrom(ctx context.Context) (string, bool) {
-	u, ok := ctx.Value(webUserKey{}).(*webUser)
-	if !ok || u == nil {
-		return "", false
-	}
-
-	return u.Principal, true
 }
 
 func (s *Service) isAdmin(u user) bool {
@@ -231,7 +223,7 @@ func (s *Service) connectionView(g grantRecord) connectionView {
 	return connectionView{
 		ID:          g.ID,
 		Agent:       agent,
-		Permissions: g.Permissions.normalized(),
+		Permissions: g.Permissions.Normalized(),
 		CreatedAt:   g.CreatedAt,
 		LastUsedAt:  g.LastUsedAt,
 		ExpiresAt:   g.lastActivity().Add(s.cfg.IdleExpiry),
@@ -285,7 +277,7 @@ func (s *Service) grantedPermissions(w http.ResponseWriter, r *http.Request, req
 	}
 
 	granted := grantable(access, requested)
-	if granted.empty() {
+	if granted.Empty() {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "bad_request", "message": "Choose at least one permission you have. To remove every permission, revoke the agent."})
 
 		return Permissions{}, false

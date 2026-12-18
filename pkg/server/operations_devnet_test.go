@@ -17,7 +17,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ethpandaops/panda/modules/devnet"
-	"github.com/ethpandaops/panda/pkg/hosted"
+	"github.com/ethpandaops/panda/pkg/grant"
 	"github.com/ethpandaops/panda/pkg/operations"
 	"github.com/ethpandaops/panda/pkg/proxy"
 	"github.com/ethpandaops/panda/pkg/proxy/handlers"
@@ -423,7 +423,7 @@ func TestDevnetTokenIsNotAnAgentOperation(t *testing.T) {
 	svc := devnetTokenTestService(t, transport, devnetTestToken)
 	args := map[string]any{"network": "focil-devnet-2"}
 
-	everything := &hosted.Caller{Principal: "alice", GrantID: "grt_test", Permissions: hosted.Permissions{
+	everything := &grant.Connection{Principal: "alice", GrantID: "grt_test", Permissions: grant.Permissions{
 		AllData: true, Workflows: []string{"deploy"}, Features: []string{"devnet-token", "upgradoor", "ethnode", "faucet", "uploads"},
 	}}
 

@@ -98,7 +98,35 @@ person (browser)    -> hosted server web app
   `search` offers only operations the connection can use, `trigger` is listed
   only for connections with a workflow, `faucet` or `uploads`, and the same
   operations are on `/api/v1`
-- `pkg/hosted` owns sign-in, grants and tokens; `web/` is the web app
+- `pkg/hosted` owns sign-in, grants and tokens and mounts its own routes;
+  `web/` is the web app
+
+## Listeners and Authority
+
+`cmd/server/cmd` is the composition root. It decides which listeners run and
+what each accepts, and injects them into `pkg/server`:
+
+- the trusted listener answers the operator without credentials. A server
+  without `hosted:` runs one on `server.host`, which defaults to `127.0.0.1`
+  natively; binding anywhere else takes `server.host` or the images'
+  `PANDA_SERVER_DEFAULT_HOST`. It refuses cross-site requests and unknown
+  `Host` names. A hosted server may add one on a loopback
+  `server.operator_address`.
+- the public listener, run with `hosted:`, accepts a connection's bearer
+  token, a signed-in person's session or a one-time upload link, each through
+  the `server.Identity` the composition root injects. `pkg/hosted` implements
+  it and mounts its own OAuth, sign-in and web app routes.
+
+One route table in `pkg/server/routes.go` lists every route with the
+credential it takes, and each listener mounts only the routes whose
+credential it accepts, so an operator route never answers on the public
+listener. Authenticators put a `grant.Connection` or a signed-in person on
+the request context (`pkg/grant`); the server turns it into the request's
+authority, and everything below, from operations and their grant checks to
+uploads, the faucet and proxy calls, reads that authority. `pkg/server`,
+`pkg/app` and `pkg/config` never import `pkg/hosted` or ask which mode they
+run in: `internal/boundary` and `scripts/lint-structure.sh` fail the build if
+they do.
 
 ## Agent MCP Surface
 

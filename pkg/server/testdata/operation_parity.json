@@ -271,6 +271,7 @@
   "GET /message",
   "GET /message/*",
   "GET /ready",
+  "GET /skills/*",
   "GET /sse",
   "GET /sse/*",
   "GET /u/{id}",

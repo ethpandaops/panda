@@ -11,11 +11,9 @@ import (
 	"html/template"
 	"io"
 	"mime"
-	"net"
 	"net/http"
 	"net/url"
 	"path"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -23,7 +21,6 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
-	"github.com/ethpandaops/panda/pkg/hosted"
 	"github.com/ethpandaops/panda/pkg/operations"
 	"github.com/ethpandaops/panda/pkg/proxy"
 )
@@ -200,8 +197,13 @@ func (s *uploadStore) sweeper(done <-chan struct{}) {
 }
 
 func (s *service) ownedUpload(ctx context.Context, id string) (*uploadItem, bool) {
+	auth, ok := authorityFrom(ctx)
+	if !ok {
+		return nil, false
+	}
+
 	it, ok := s.uploads.get(id)
-	if !ok || it.owner != requestOwner(ctx) {
+	if !ok || it.owner != auth.owner() {
 		return nil, false
 	}
 
@@ -294,7 +296,7 @@ func (s *service) uploadsCreate(ctx context.Context, args operations.UploadsCrea
 		return operations.Upload{}, operations.NewError(status, err.Error())
 	}
 
-	stored.PreviewURL = s.uploadPreviewURL(stored.ID)
+	stored.PreviewURL = s.linkURL(ctx, "/u/"+stored.ID)
 	stored.Next = uploadPreviewNext
 
 	return stored, nil
@@ -308,7 +310,7 @@ func (s *service) createUploadLink(ctx context.Context, name string) (operations
 		return operations.Upload{}, operations.NewError(http.StatusTooManyRequests, err.Error())
 	}
 
-	uploadURL := s.serverURL("/upload/" + token)
+	uploadURL := s.linkURL(ctx, "/upload/"+token)
 	if uploadURL == "" {
 		return operations.Upload{}, operations.NewError(http.StatusServiceUnavailable, "this server has no public address for upload links; pass the file inline as content")
 	}
@@ -346,24 +348,18 @@ func (s *service) handleUploadLink(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ctx := r.Context()
-	auth := &authority{}
+	auth, err := s.uploadAuthority(r.Context(), link.owner, link.grantID)
+	if err != nil {
+		writeAPIError(w, http.StatusForbidden, "the connection that made this upload link is no longer active")
+		return
+	}
 
-	if s.hosted != nil {
-		var err error
-		if ctx, err = s.hosted.WithConnection(ctx, link.owner, link.grantID); err != nil {
-			writeAPIError(w, http.StatusForbidden, "the connection that made this upload link is no longer active")
-			return
-		}
+	ctx := withAuthority(r.Context(), auth)
 
-		conn, _ := hosted.CallerFrom(ctx)
-		auth = s.connectionAuthority(conn)
-
-		if !auth.grant.Feature(proxy.FeatureUploads) {
-			auth.recordCall(ctx, uploadLinkOperation, http.StatusForbidden)
-			writeAPIError(w, http.StatusForbidden, "the connection that made this upload link may no longer upload")
-			return
-		}
+	if !auth.hasFeature(proxy.FeatureUploads) {
+		auth.recordCall(ctx, uploadLinkOperation, http.StatusForbidden)
+		writeAPIError(w, http.StatusForbidden, "the connection that made this upload link may no longer upload")
+		return
 	}
 
 	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, uploadLinkMaxBytes))
@@ -392,7 +388,7 @@ func (s *service) handleUploadLink(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	stored.PreviewURL = s.uploadPreviewURL(stored.ID)
+	stored.PreviewURL = s.linkURL(ctx, "/u/"+stored.ID)
 	stored.Next = uploadPreviewNext
 	writeJSON(w, http.StatusOK, stored)
 }
@@ -402,26 +398,21 @@ const (
 	uploadPreviewNext   = "Send your person preview_url. The file stays private until they open it and click \"Make public\"."
 )
 
-func (s *service) uploadPreviewURL(id string) string {
-	return s.serverURL("/u/" + id)
-}
-
-func (s *service) serverURL(path string) string {
-	switch {
-	case s.hosted != nil:
-		return s.hosted.BaseURL() + path
-	case s.cfg.BaseURL != "":
-		return strings.TrimRight(s.cfg.BaseURL, "/") + path
-	case s.cfg.Port != 0:
-		host := s.cfg.Host
-		if host == "" || host == "0.0.0.0" || host == "::" {
-			host = "localhost"
-		}
-
-		return "http://" + net.JoinHostPort(host, strconv.Itoa(s.cfg.Port)) + path
-	default:
-		return ""
+func (s *service) uploadAuthority(ctx context.Context, owner, grantID string) (*authority, error) {
+	if grantID == "" {
+		return s.operatorAuthority(), nil
 	}
+
+	if s.listeners.Public == nil {
+		return nil, errNoAuthority
+	}
+
+	conn, err := s.listeners.Public.Identity.Connection(ctx, owner, grantID)
+	if err != nil {
+		return nil, err
+	}
+
+	return s.connectionAuthority(conn), nil
 }
 
 func previewCSP(contentType string) string {
@@ -447,10 +438,7 @@ func (s *service) handleUploadServeRaw(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	csp := previewCSP(it.contentType)
-	if s.hosted != nil {
-		csp = strings.TrimPrefix(csp+"; frame-ancestors 'self'", "; ")
-	}
+	csp := strings.TrimPrefix(previewCSP(it.contentType)+"; frame-ancestors 'self'", "; ")
 
 	w.Header().Set("Content-Type", it.contentType)
 	if csp != "" {
@@ -486,15 +474,14 @@ func (s *service) handleUploadPublish(w http.ResponseWriter, r *http.Request) {
 
 	ctx := r.Context()
 
-	if s.hosted != nil {
-		var err error
-		if ctx, err = s.hosted.WithConnection(ctx, requestOwner(ctx), it.grantID); err != nil {
+	auth, _ := authorityFrom(ctx)
+	if it.grantID != "" || auth.kind != principalOperator {
+		if auth, err = s.uploadAuthority(ctx, auth.owner(), it.grantID); err != nil || auth.kind != principalConnection {
 			writeAPIError(w, http.StatusForbidden, "the agent connection that prepared this upload was revoked or has expired")
 			return
 		}
 
-		conn, _ := hosted.CallerFrom(ctx)
-		ctx = withAuthority(ctx, s.connectionAuthority(conn))
+		ctx = withAuthority(ctx, auth)
 	}
 
 	requestPath := "/uploads?name=" + url.QueryEscape(it.name)
@@ -558,12 +545,12 @@ func (s *service) handleUploadPreviewPage(w http.ResponseWriter, r *http.Request
 		Where:   "this machine",
 	}
 
-	if s.hosted != nil {
+	if auth, ok := authorityFrom(r.Context()); ok && auth.kind == principalPerson {
 		data.Where = "panda, visible only to you"
-
-		w.Header().Set("Content-Security-Policy", "frame-ancestors 'none'")
-		w.Header().Set("X-Frame-Options", "DENY")
 	}
+
+	w.Header().Set("Content-Security-Policy", "frame-ancestors 'none'")
+	w.Header().Set("X-Frame-Options", "DENY")
 
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if err := uploadPreviewTmpl.Execute(w, data); err != nil {

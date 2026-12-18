@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"io"
 	"maps"
 	"net/http"
@@ -18,7 +19,7 @@ import (
 	"github.com/mark3labs/mcp-go/mcp"
 	"github.com/sirupsen/logrus"
 
-	"github.com/ethpandaops/panda/pkg/hosted"
+	"github.com/ethpandaops/panda/pkg/grant"
 	"github.com/ethpandaops/panda/pkg/module"
 	"github.com/ethpandaops/panda/pkg/operations"
 	"github.com/ethpandaops/panda/pkg/proxy"
@@ -43,46 +44,71 @@ func localAgentService(t *testing.T, transport http.RoundTripper) *service {
 	return svc
 }
 
-func localMCPHandler(svc *service) http.Handler {
-	svc.buildLocalMCP()
-
-	handler, err := svc.listener()
-	if err != nil {
-		panic(err)
+func testTrustedListener(svc *service) *TrustedListener {
+	if svc.listeners.Trusted == nil {
+		svc.listeners.Trusted = &TrustedListener{Host: "127.0.0.1", Port: 2480}
 	}
 
-	return handler
+	return svc.listeners.Trusted
 }
 
-func trustedRouter(svc *service) http.Handler {
-	svc.buildLocalMCP()
+func localMCPHandler(svc *service) http.Handler {
+	return trustedRouter(svc, refuseWebPages(testTrustedListener(svc)))
+}
 
-	handler, err := svc.trustedHandler()
-	if err != nil {
-		panic(err)
+func trustedRouter(svc *service, guards ...func(http.Handler) http.Handler) http.Handler {
+	svc.buildLocalMCP()
+	svc.buildMCPTransports(testTrustedListener(svc))
+
+	return svc.trustedHandler(guards...)
+}
+
+type testIdentity struct {
+	agent      func(http.Handler) http.Handler
+	person     func(http.Handler) http.Handler
+	connection func(ctx context.Context, principal, grantID string) (*grant.Connection, error)
+}
+
+func (i testIdentity) AgentMiddleware(next http.Handler) http.Handler  { return i.agent(next) }
+func (i testIdentity) PersonMiddleware(next http.Handler) http.Handler { return i.person(next) }
+func (testIdentity) Routes(chi.Router)                                 {}
+
+func (i testIdentity) Connection(ctx context.Context, principal, grantID string) (*grant.Connection, error) {
+	if i.connection == nil {
+		return nil, errors.New("no such connection")
 	}
 
-	return handler
+	return i.connection(ctx, principal, grantID)
+}
+
+func publicTestHandlerFor(svc *service, identity testIdentity) http.Handler {
+	if svc.listeners.Public == nil {
+		svc.listeners.Public = &PublicListener{URL: "https://panda.test"}
+	}
+
+	svc.listeners.Public.Identity = identity
+	svc.connectionMCP = svc.buildConnectionMCP()
+
+	return svc.publicHandler(identity)
 }
 
 func publicTestHandler(svc *service, agent func(http.Handler) http.Handler) http.Handler {
-	handler, err := svc.publicHandler(publicAuth{agent: agent, person: passThrough, ownRoutes: func(chi.Router) {}})
-	if err != nil {
-		panic(err)
-	}
-
-	return handler
+	return publicTestHandlerFor(svc, testIdentity{agent: agent, person: passThrough})
 }
 
 func hostedMCPHandler(svc *service) http.Handler {
 	return publicTestHandler(svc, passThrough)
 }
 
-func testConnection(svc *service, perms hosted.Permissions, record func(context.Context, string, bool, bool)) *authority {
-	auth := svc.connectionAuthority(&hosted.Caller{Principal: "alice", GrantID: "grt_test", Permissions: perms})
-	auth.record = record
+func testProxyHeaders(_ context.Context, audience string) (http.Header, error) {
+	return http.Header{
+		"Authorization":        []string{"Bearer " + personToken},
+		proxy.DelegationHeader: []string{"assertion-for-" + audience},
+	}, nil
+}
 
-	return auth
+func testConnection(svc *service, perms grant.Permissions, record func(context.Context, string, bool, bool)) *authority {
+	return svc.connectionAuthority(&grant.Connection{Principal: "alice", GrantID: "grt_test", Permissions: perms, ProxyHeaders: testProxyHeaders, Record: record})
 }
 
 func asTestConnection(auth *authority) func(http.Handler) http.Handler {
@@ -91,6 +117,10 @@ func asTestConnection(auth *authority) func(http.Handler) http.Handler {
 			next.ServeHTTP(w, r.WithContext(withAuthority(r.Context(), auth)))
 		})
 	}
+}
+
+func operatorAuthority() *authority {
+	return &authority{kind: principalOperator, proxy: proxyAccess{ownCredentials: true, signedIn: func() bool { return true }}}
 }
 
 func operatorContext() context.Context {
@@ -102,7 +132,7 @@ func asOperatorRequest(r *http.Request) *http.Request {
 }
 
 func serveAsOperator(svc *service, operationID string, w http.ResponseWriter, r *http.Request) bool {
-	return svc.serveOperation(operationID, w, asOperatorRequest(r))
+	return svc.serveOperation(operationID, w, r.WithContext(withAuthority(r.Context(), svc.operatorAuthority())))
 }
 
 func connectMCP(t *testing.T, handler http.Handler) (*client.Client, *mcp.InitializeResult) {
@@ -317,7 +347,7 @@ func TestSearchReturnsOperationsAndKnowledge(t *testing.T) {
 	}
 }
 
-func connectionMCPHandler(svc *service, perms hosted.Permissions) http.Handler {
+func connectionMCPHandler(svc *service, perms grant.Permissions) http.Handler {
 	return publicTestHandler(svc, asTestConnection(testConnection(svc, perms, nil)))
 }
 
@@ -361,7 +391,7 @@ func TestHostedConnectionOnlyQueriesGrantedDatasources(t *testing.T) {
 		Client: &routingProxyClient{url: "https://hosted.proxy", clickhouse: []types.DatasourceInfo{{Name: "xatu"}, {Name: "secret"}}},
 	}})
 
-	c, _ := connectMCP(t, connectionMCPHandler(svc, hosted.Permissions{Datasources: []string{"clickhouse/xatu"}}))
+	c, _ := connectMCP(t, connectionMCPHandler(svc, grant.Permissions{Datasources: []string{"clickhouse/xatu"}}))
 
 	if _, ok := listTools(t, c)["trigger"]; ok {
 		t.Fatal("trigger is listed for a connection without actions")
@@ -416,7 +446,7 @@ func TestHostedConnectionOnlyDispatchesGrantedWorkflows(t *testing.T) {
 		Client: &routingProxyClient{url: "https://hosted.proxy"},
 	}})
 
-	c, _ := connectMCP(t, connectionMCPHandler(svc, hosted.Permissions{Workflows: []string{"deploy"}}))
+	c, _ := connectMCP(t, connectionMCPHandler(svc, grant.Permissions{Workflows: []string{"deploy"}}))
 
 	if _, ok := listTools(t, c)["trigger"]; !ok {
 		t.Fatal("trigger is not listed for a connection with a workflow")
@@ -619,7 +649,7 @@ func TestUploadLinkCarriesOneFileFromDisk(t *testing.T) {
 
 	svc := localAgentService(t, &recordingTransport{})
 	svc.uploads = newUploadStore()
-	svc.cfg.BaseURL = "https://panda.test"
+	testTrustedListener(svc).BaseURL = "https://panda.test"
 	handler := localMCPHandler(svc)
 	c, _ := connectMCP(t, handler)
 
@@ -695,7 +725,7 @@ func TestWorkflowRunStatusPassesLargeRunIDsUnchanged(t *testing.T) {
 	}
 
 	hostedSvc := parityService(t, upstream, true)
-	connection := asTestConnection(testConnection(hostedSvc, hosted.Permissions{Workflows: []string{"deploy"}}, nil))
+	connection := asTestConnection(testConnection(hostedSvc, grant.Permissions{Workflows: []string{"deploy"}}, nil))
 
 	req := httptest.NewRequest(http.MethodPost, "/api/v2/operations/workflows.run_status",
 		strings.NewReader(`{"args":{"workflow":"deploy","run_id":9007199254740993}}`))
@@ -718,7 +748,7 @@ func TestAConnectionsCallWithArgumentsThatAreNotAnObjectIsRecordedAsFailed(t *te
 	t.Parallel()
 
 	usage := &usageCapture{}
-	c := parityAgentClient(t, parityService(t, &parityUpstream{}, true), hosted.Permissions{AllData: true}, usage)
+	c := parityAgentClient(t, parityService(t, &parityUpstream{}, true), grant.Permissions{AllData: true}, usage)
 
 	text, isErr := callTool(t, c, "query", map[string]any{"operation": "network.list", "args": "not an object"})
 	if !isErr {

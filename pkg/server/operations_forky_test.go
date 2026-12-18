@@ -14,7 +14,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/ethpandaops/panda/pkg/hosted"
+	"github.com/ethpandaops/panda/pkg/grant"
 	"github.com/ethpandaops/panda/pkg/operations"
 )
 
@@ -102,7 +102,7 @@ func TestTheQueryToolPagesAForkChoiceFrame(t *testing.T) {
 	svc.cartographoorClient = forkyOperationCartographoor{networks: map[string]discovery.Network{
 		"mainnet": {ServiceURLs: &discovery.ServiceURLs{Forky: "https://forky.mainnet.example"}},
 	}}
-	c, _ := connectMCP(t, publicTestHandler(svc, asTestConnection(testConnection(svc, hosted.Permissions{}, usage.record))))
+	c, _ := connectMCP(t, publicTestHandler(svc, asTestConnection(testConnection(svc, grant.Permissions{}, usage.record))))
 
 	res, err := c.CallTool(context.Background(), mcp.CallToolRequest{Params: mcp.CallToolParams{Name: "query", Arguments: map[string]any{
 		"operation": operations.ForkyGetFrame.ID,

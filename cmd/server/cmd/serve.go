@@ -61,9 +61,14 @@ func runServe(_ *cobra.Command, _ []string) error {
 		}
 	}()
 
-	builder := server.NewBuilder(log, cfg)
+	listeners, closeListeners, err := composeListeners(ctx, log, cfg)
+	if err != nil {
+		return err
+	}
 
-	svc, err := builder.Build(ctx)
+	defer closeListeners()
+
+	svc, err := server.NewBuilder(log, cfg).Build(ctx, listeners)
 	if err != nil {
 		return fmt.Errorf("building server: %w", err)
 	}

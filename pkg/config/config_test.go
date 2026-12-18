@@ -325,50 +325,36 @@ local_proxy:
 	}
 }
 
-func TestLoadHostedDisablesLocalProxyByDefault(t *testing.T) {
+func TestLoadKeepsTheLocalProxyDefaultWithAHostedSection(t *testing.T) {
 	t.Parallel()
 
 	cfg, err := Load(writeConfig(t, `
 proxy:
   url: "https://proxy.example.com"
-  delegation_audience: "panda-proxy"
 hosted:
   base_url: "https://panda.example.com"
 `))
 	require.NoError(t, err)
 
-	assert.False(t, cfg.LocalProxy.IsEnabled())
+	assert.True(t, cfg.LocalProxy.IsEnabled())
+	assert.False(t, cfg.Hosted.IsZero())
 }
 
-func TestLoadRejectsLocalProxyInHostedMode(t *testing.T) {
+func TestDecodeSectionRefusesUnknownKeys(t *testing.T) {
 	t.Parallel()
 
-	_, err := Load(writeConfig(t, `
-proxy:
-  url: "https://proxy.example.com"
-  delegation_audience: "panda-proxy"
-local_proxy:
-  enabled: true
+	cfg, err := Load(writeConfig(t, `
 hosted:
   base_url: "https://panda.example.com"
+  bse_url: "typo"
 `))
-	require.ErrorContains(t, err, "local_proxy cannot be enabled together with hosted")
-}
+	require.NoError(t, err)
 
-func TestLoadHostedRequiresTheFirstProxysDelegationAudience(t *testing.T) {
-	t.Parallel()
+	var section struct {
+		BaseURL string `yaml:"base_url"`
+	}
 
-	_, err := Load(writeConfig(t, `
-proxies:
-  - name: plain
-    url: "https://plain.example.com"
-  - name: delegated
-    url: "https://proxy.example.com"
-    delegation_audience: "panda-proxy"
-hosted:
-  base_url: "https://panda.example.com"
-`))
-	require.ErrorContains(t, err, "proxies[0].delegation_audience is required with hosted")
+	require.ErrorContains(t, DecodeSection(&cfg.Hosted, &section), "bse_url")
 }
 
 func writeConfig(t *testing.T, content string) string {

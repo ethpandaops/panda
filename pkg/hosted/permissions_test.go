@@ -98,7 +98,7 @@ func TestChangingPermissionsAppliesToTheNextCall(t *testing.T) {
 
 	rec := env.web(http.MethodPatch, "/connections/"+before.Grant, session, map[string]any{"permissions": narrowed})
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-	assert.Equal(t, narrowed.normalized(), decodeJSON[connectionView](t, rec).Permissions)
+	assert.Equal(t, narrowed.Normalized(), decodeJSON[connectionView](t, rec).Permissions)
 
 	assert.Equal(t, narrowed, env.assertion(tokens.AccessToken).Perm)
 

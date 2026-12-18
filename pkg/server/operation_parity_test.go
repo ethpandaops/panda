@@ -27,7 +27,7 @@ import (
 	"github.com/sirupsen/logrus"
 
 	blockarchive "github.com/ethpandaops/panda/modules/block_archive"
-	"github.com/ethpandaops/panda/pkg/hosted"
+	"github.com/ethpandaops/panda/pkg/grant"
 	"github.com/ethpandaops/panda/pkg/module"
 	"github.com/ethpandaops/panda/pkg/operations"
 	"github.com/ethpandaops/panda/pkg/proxy"
@@ -263,7 +263,7 @@ func parityService(t *testing.T, upstream *parityUpstream, delegated bool) *serv
 	svc.moduleRegistry = modules
 	svc.resourceRegistry = resource.NewRegistry(log)
 	svc.uploads = newUploadStore()
-	svc.cfg.BaseURL = "https://panda.test"
+	testTrustedListener(svc).BaseURL = "https://panda.test"
 	svc.cartographoorClient = tracoorOperationCartographoor{networks: map[string]discovery.Network{
 		"testnet": {ServiceURLs: &discovery.ServiceURLs{
 			Dora:    "https://dora.testnet.example",
@@ -420,7 +420,7 @@ func (u *usageCapture) take() []string {
 	return uses
 }
 
-func parityAgentClient(t *testing.T, svc *service, perms hosted.Permissions, usage *usageCapture) *client.Client {
+func parityAgentClient(t *testing.T, svc *service, perms grant.Permissions, usage *usageCapture) *client.Client {
 	t.Helper()
 
 	c, _ := connectMCP(t, publicTestHandler(svc, asTestConnection(testConnection(svc, perms, usage.record))))
@@ -493,7 +493,7 @@ func parityHTTPCall(t *testing.T, h http.Handler, target string, body []byte, up
 
 var paritySampleDatasource = map[string]string{"clickhouse": "xatu", "prometheus": "metrics", "benchmarkoor": "bench"}
 
-func parityPartialGrants(t *testing.T, svc *service) map[string]hosted.Permissions {
+func parityPartialGrants(t *testing.T, svc *service) map[string]grant.Permissions {
 	t.Helper()
 
 	registry, err := svc.operationRegistry()
@@ -501,27 +501,27 @@ func parityPartialGrants(t *testing.T, svc *service) map[string]hosted.Permissio
 		t.Fatalf("operation registry: %v", err)
 	}
 
-	grants := map[string]hosted.Permissions{}
+	grants := map[string]grant.Permissions{}
 
 	for _, def := range registry.Definitions() {
 		switch needs := def.Needs; needs.Kind {
 		case operations.RequiresDatasource:
-			grants["datasource "+needs.Name] = hosted.Permissions{Datasources: []string{needs.Name + "/" + paritySampleDatasource[needs.Name]}}
-			grants["other datasource "+needs.Name] = hosted.Permissions{Datasources: []string{needs.Name + "/other"}}
+			grants["datasource "+needs.Name] = grant.Permissions{Datasources: []string{needs.Name + "/" + paritySampleDatasource[needs.Name]}}
+			grants["other datasource "+needs.Name] = grant.Permissions{Datasources: []string{needs.Name + "/other"}}
 		case operations.RequiresNodes:
-			grants["nodes"] = hosted.Permissions{Features: []string{proxy.FeatureEthNode}}
+			grants["nodes"] = grant.Permissions{Features: []string{proxy.FeatureEthNode}}
 		case operations.RequiresWorkflow:
-			grants["workflow"] = hosted.Permissions{Workflows: []string{"deploy"}}
-			grants["other workflow"] = hosted.Permissions{Workflows: []string{"other"}}
+			grants["workflow"] = grant.Permissions{Workflows: []string{"deploy"}}
+			grants["other workflow"] = grant.Permissions{Workflows: []string{"other"}}
 		case operations.RequiresFeature:
-			grants["feature "+needs.Name] = hosted.Permissions{Features: []string{needs.Name}}
+			grants["feature "+needs.Name] = grant.Permissions{Features: []string{needs.Name}}
 		}
 	}
 
 	return grants
 }
 
-func parityGrantAllows(t *testing.T, svc *service, perms hosted.Permissions, ids []string, upstream *parityUpstream) []string {
+func parityGrantAllows(t *testing.T, svc *service, perms grant.Permissions, ids []string, upstream *parityUpstream) []string {
 	t.Helper()
 
 	usage := &usageCapture{}
@@ -561,19 +561,19 @@ func TestOperationsKeepTheirRoutesResultsAndUsage(t *testing.T) {
 
 	local := parityService(t, localUpstream, false)
 	localRouter := trustedRouter(local)
-	localHandler := local.refuseWebPages(localRouter)
+	localHandler := refuseWebPages(testTrustedListener(local))(localRouter)
 	localMCP, _ := connectMCP(t, localHandler)
 
 	hostedSvc := parityService(t, hostedUpstream, true)
 
 	allUsage, noneUsage, hostedHTTPUsage := &usageCapture{}, &usageCapture{}, &usageCapture{}
-	everything := hosted.Permissions{
+	everything := grant.Permissions{
 		AllData:   true,
 		Workflows: []string{"deploy"},
 		Features:  []string{proxy.FeatureEthNode, proxy.FeatureFaucet, proxy.FeatureUploads, "spamoor", "assertoor", "upgradoor"},
 	}
 	agentAll := parityAgentClient(t, hostedSvc, everything, allUsage)
-	agentNone := parityAgentClient(t, hostedSvc, hosted.Permissions{}, noneUsage)
+	agentNone := parityAgentClient(t, hostedSvc, grant.Permissions{}, noneUsage)
 	hostedHTTP := publicTestHandler(hostedSvc, asTestConnection(testConnection(hostedSvc, everything, hostedHTTPUsage.record)))
 
 	got := parityGoldenFile{

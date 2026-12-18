@@ -15,8 +15,8 @@ import (
 )
 
 const (
-	hostedRequestBodyLimit   = 1 << 20
-	hostedProxyResponseLimit = 4 << 20
+	publicRequestBodyLimit = 1 << 20
+	delegatedResponseLimit = 4 << 20
 )
 
 func requestOwner(ctx context.Context) string {
@@ -34,7 +34,7 @@ func requestGrant(ctx context.Context) string {
 	return auth.grantID
 }
 
-func (s *service) buildHostedMCP() http.Handler {
+func (s *service) buildConnectionMCP() http.Handler {
 	return serveSkills(agentSkills, mcpserver.NewStreamableHTTPServer(s.newAgentMCPServer(),
 		mcpserver.WithStateLess(true),
 		mcpserver.WithHTTPContextFunc(func(ctx context.Context, r *http.Request) context.Context {
@@ -43,7 +43,7 @@ func (s *service) buildHostedMCP() http.Handler {
 	))
 }
 
-func (s *service) handleHostedSearch(w http.ResponseWriter, r *http.Request) {
+func (s *service) handleConnectionSearch(w http.ResponseWriter, r *http.Request) {
 	caller, ok := connectionFrom(r.Context())
 	if !ok {
 		writeAPIError(w, http.StatusUnauthorized, "not authenticated")
@@ -63,7 +63,7 @@ func (s *service) handleHostedSearch(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, result)
 }
 
-func (s *service) handleHostedOperation(w http.ResponseWriter, r *http.Request) {
+func (s *service) handleConnectionOperation(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "operationID")
 	caller, ok := connectionFrom(r.Context())
 
@@ -79,7 +79,7 @@ func (s *service) handleHostedOperation(w http.ResponseWriter, r *http.Request) 
 
 			var tooLarge *http.MaxBytesError
 			if errors.As(err, &tooLarge) {
-				writeAPIError(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("request body is larger than %d bytes", hostedRequestBodyLimit))
+				writeAPIError(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("request body is larger than %d bytes", publicRequestBodyLimit))
 				return
 			}
 
@@ -98,7 +98,7 @@ func (s *service) handleHostedOperation(w http.ResponseWriter, r *http.Request) 
 	media, err := s.callOperation(r.Context(), id, req.Args, found && op.trigger())
 
 	if err == nil {
-		media, err = boundedResult(media, hostedProxyResponseLimit)
+		media, err = boundedResult(media, delegatedResponseLimit)
 	}
 
 	status := resultStatus(media, err)
