@@ -81,6 +81,16 @@ func uploadOne(cmd *cobra.Command, arg string, single bool) error {
 		}
 	}
 
+	target, err := loadServerTarget()
+	if err != nil {
+		return err
+	}
+
+	if target.hosted && (uploadPublic || uploadTeam) {
+		return fmt.Errorf("hosted panda publishes an upload only from its preview page, where you are signed in; " +
+			"upload without --public or --team and click \"Make public\" there")
+	}
+
 	ctx := commandContext(cmd)
 
 	link, err := call(ctx, operations.UploadsCreate, operations.UploadsCreateArgs{Name: name})
@@ -102,12 +112,7 @@ func uploadOne(cmd *cobra.Command, arg string, single bool) error {
 		return publishUpload(cmd, stored.ID, visibility)
 	}
 
-	base, err := serverBaseURL()
-	if err != nil {
-		return err
-	}
-
-	previewURL := strings.TrimRight(base, "/") + stored.PreviewPath
+	previewURL := target.url + stored.PreviewPath
 
 	if isJSON() {
 		return printJSON(map[string]string{
@@ -119,7 +124,11 @@ func uploadOne(cmd *cobra.Command, arg string, single bool) error {
 	}
 
 	fmt.Println(previewURL)
-	fmt.Fprintln(os.Stderr, "private preview (session-only) — click \"Make public\" to publish")
+	if target.hosted {
+		fmt.Fprintln(os.Stderr, "private preview for the person who approved this panda; sign in there and click \"Make public\" to publish")
+	} else {
+		fmt.Fprintln(os.Stderr, "private preview (session-only) — click \"Make public\" to publish")
+	}
 
 	if single && !uploadNoOpen {
 		_ = openBrowser(previewURL)
