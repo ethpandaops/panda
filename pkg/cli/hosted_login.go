@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -25,8 +26,9 @@ const (
 var hostedScopes = []string{"panda", "offline_access"}
 
 type serverTarget struct {
-	url    string
-	hosted bool
+	url        string
+	hosted     bool
+	configPath string
 }
 
 func loadServerTarget() (serverTarget, error) {
@@ -35,9 +37,14 @@ func loadServerTarget() (serverTarget, error) {
 		return serverTarget{}, fmt.Errorf("loading config: %w", err)
 	}
 
-	target := serverTarget{url: strings.TrimRight(cfg.ServerURL(), "/")}
+	target := serverTarget{url: strings.TrimRight(cfg.ServerURL(), "/"), configPath: cfg.Path()}
 
 	if auth := cfg.Server.Auth; auth != nil {
+		if configpath.FromWorkingDirectory(cfgFile) {
+			return serverTarget{}, fmt.Errorf("panda refuses the server.auth section of %s, which is relative to the working directory: "+
+				"name the config with --config or $PANDA_CONFIG, or keep it in ~/.config/panda with HOME set", cfg.Path())
+		}
+
 		if auth.Mode != serverAuthHosted {
 			return serverTarget{}, fmt.Errorf("server.auth.mode %q in %s is not one panda knows; use %q to sign in to hosted panda, or remove server.auth",
 				auth.Mode, cfg.Path(), serverAuthHosted)
@@ -61,10 +68,11 @@ func (t serverTarget) hostedClient() client.Client {
 
 func (t serverTarget) hostedClientConfig() client.Config {
 	return client.Config{
-		IssuerURL:    t.url,
-		ClientID:     hostedClientID,
-		Scopes:       hostedScopes,
-		DeviceParams: url.Values{"agent_name": {hostedAgentName}},
+		IssuerURL:           t.url,
+		ClientID:            hostedClientID,
+		Scopes:              hostedScopes,
+		DeviceParams:        url.Values{"agent_name": {hostedAgentName}},
+		SameOriginEndpoints: true,
 	}
 }
 
@@ -94,6 +102,53 @@ type hostedRouteError struct {
 func (e *hostedRouteError) Error() string {
 	return fmt.Sprintf("this command needs a panda server you run yourself, and %s is hosted panda (server.auth.mode: hosted), "+
 		"which runs only the operations your connection allows; it does not serve %s", e.url, e.path)
+}
+
+type hostedModeNeededError struct {
+	url        string
+	configPath string
+}
+
+func (e *hostedModeNeededError) Error() string {
+	return fmt.Sprintf("%s is hosted panda, which runs only for a connection you approve; "+
+		"set auth.mode: hosted under server in %s, then run 'panda auth login'", e.url, e.configPath)
+}
+
+func (t serverTarget) hostedButNotConfigured(ctx context.Context, path string, resp *http.Response) bool {
+	if t.hosted {
+		return false
+	}
+
+	switch {
+	case resp.StatusCode == http.StatusUnauthorized:
+		return strings.HasPrefix(resp.Header.Get("WWW-Authenticate"), "Bearer ")
+	case resp.StatusCode == http.StatusNotFound && strings.HasPrefix(path, "/api/v1/auth/"):
+		return servesProtectedResourceMetadata(ctx, t.url)
+	default:
+		return false
+	}
+}
+
+func servesProtectedResourceMetadata(ctx context.Context, baseURL string) bool {
+	ctx, cancel := context.WithTimeout(ctx, authHintTimeout)
+	defer cancel()
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, baseURL+"/.well-known/oauth-protected-resource", nil)
+	if err != nil {
+		return false
+	}
+
+	resp, err := serverHTTP.Do(req)
+	if err != nil {
+		return false
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	var metadata struct {
+		Resource string `json:"resource"`
+	}
+
+	return resp.StatusCode == http.StatusOK && json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&metadata) == nil && metadata.Resource != ""
 }
 
 type hostedSignInError struct {
@@ -143,12 +198,16 @@ func hostedSignIn(ctx context.Context, t serverTarget, openInBrowser bool, out i
 		verify = auth.VerificationURI
 	}
 
+	if !t.sameOrigin(verify) {
+		return fmt.Errorf("hosted panda at %s sent a sign-in page on another site; panda signs in only on the server's own address", t.url)
+	}
+
 	_, _ = fmt.Fprintf(out, "Sign in to hosted panda at %s and approve this panda.\n"+
 		"Open %s and confirm the code %s.\n"+
 		"You choose there what panda may do; it gets exactly that and nothing the server's own account can do.\n",
 		printable(t.url), printable(verify), printable(auth.UserCode))
 
-	if openInBrowser && t.sameOrigin(verify) {
+	if openInBrowser {
 		openSignInURL(out, verify)
 	}
 

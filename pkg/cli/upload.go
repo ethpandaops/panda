@@ -257,7 +257,7 @@ func uploadKeyFromArg(arg string) string {
 	return strings.TrimPrefix(strings.TrimSpace(arg), "/")
 }
 
-func openBrowser(target string) error {
+var openBrowser = func(target string) error {
 	switch runtime.GOOS {
 	case "darwin":
 		return exec.Command("open", target).Start()

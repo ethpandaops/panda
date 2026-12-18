@@ -111,6 +111,10 @@ type Config struct {
 	// request, such as the name the issuer shows the person approving it.
 	DeviceParams url.Values
 
+	// SameOriginEndpoints refuses metadata whose token, device authorization
+	// or revocation endpoint is not on IssuerURL's scheme and host.
+	SameOriginEndpoints bool
+
 	Username string
 
 	Password string
@@ -460,6 +464,10 @@ func (c *client) discover(ctx context.Context) error {
 
 	for _, discoveryPath := range discoveryPaths {
 		oidc, err := c.fetchDiscovery(ctx, issuer+discoveryPath)
+		if err == nil && c.cfg.SameOriginEndpoints {
+			err = endpointsOnOrigin(issuer, oidc)
+		}
+
 		if err == nil {
 			c.oidc = oidc
 			c.loaded = true
@@ -470,6 +478,30 @@ func (c *client) discover(ctx context.Context) error {
 	}
 
 	return fmt.Errorf("discovering auth metadata failed: %s", strings.Join(errs, "; "))
+}
+
+func endpointsOnOrigin(issuer string, metadata *OIDCConfig) error {
+	origin, err := url.Parse(issuer)
+	if err != nil {
+		return fmt.Errorf("parsing issuer: %w", err)
+	}
+
+	for name, endpoint := range map[string]string{
+		"token_endpoint":                metadata.TokenEndpoint,
+		"device_authorization_endpoint": metadata.DeviceAuthorizationEndpoint,
+		"revocation_endpoint":           metadata.RevocationEndpoint,
+	} {
+		if endpoint == "" {
+			continue
+		}
+
+		u, err := url.Parse(endpoint)
+		if err != nil || u.Scheme != origin.Scheme || u.Host != origin.Host {
+			return fmt.Errorf("%s %q is not on %s://%s", name, endpoint, origin.Scheme, origin.Host)
+		}
+	}
+
+	return nil
 }
 
 func (c *client) fetchDiscovery(ctx context.Context, discoveryURL string) (*OIDCConfig, error) {
