@@ -1,0 +1,2 @@
+$ panda ethnode chain-id
+560048

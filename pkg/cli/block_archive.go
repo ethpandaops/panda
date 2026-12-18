@@ -14,6 +14,16 @@ var blockArchiveCmd = holder(&cobra.Command{
 	GroupID: groupDirect,
 	Use:     "block-archive",
 	Short:   "Fetch raw beacon blocks from the block archive",
+	Long: `Fetch canonical beacon blocks (SSZ or decoded JSON) from the public block archive.
+
+Block-root lookups are intended to be sourced from clickhouse (clickhouse-raw) — this
+command group is the raw-data fetcher, not a search/index API.
+
+Examples:
+  panda block-archive networks
+  panda block-archive download mainnet 9000000 0x... --out block.ssz
+  panda block-archive get mainnet 9000000 0x...
+  panda block-archive link mainnet 9000000 0x...`,
 })
 
 var blockArchiveDownloadOut string

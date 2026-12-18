@@ -1,0 +1,6 @@
+$ panda ethnode peers
+Connected:      199
+Disconnected:   532
+Connecting:     0
+Disconnecting:  0
+Total:          731

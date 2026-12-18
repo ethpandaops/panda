@@ -1,0 +1,3 @@
+$ panda ethnode deposit-contract
+Address:   0x00000000219ab540356cbb839cbe05303d7705fa
+Chain id:  560048

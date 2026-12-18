@@ -1,0 +1,6 @@
+$ panda dora validators
+INDEX  STATUS  BALANCE             EFFECTIVE BALANCE  SLASHED  NAME
+0      Active  2040.227737159 ETH  2039 ETH           false    ethpandaops
+1      Active  2039.81942467 ETH   2039 ETH           false    ethpandaops
+2      Active  2039.799179023 ETH  2039 ETH           false    ethpandaops
+3 of 1751517 validators

@@ -1,0 +1,5 @@
+$ panda spamoor <network> get-spammer-list
+ID   NAME                         SCENARIO         STATUS
+105  -                            frametx-lean     1
+33   Invalid Transaction Fuzzing  tx-fuzz-invalid  0
+30   Fuzzing                      group            0

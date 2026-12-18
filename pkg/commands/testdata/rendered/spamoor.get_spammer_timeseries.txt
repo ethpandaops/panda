@@ -1,0 +1,5 @@
+$ panda spamoor <network> get-spammer-timeseries
+BLOCKNUMBER  CONFIRMEDTXCOUNT  GASUSED  PENDINGTXCOUNT  TIMESTAMP
+0            0                 0        1               2026-12-17T20:53:03.892687023Z
+0            0                 0        1               2026-12-17T20:53:03.92940438Z
+0            2                 654773   0               2026-12-17T20:53:07.178843203Z

@@ -1,0 +1,17 @@
+{
+  "source": "constructed from spamoor e6bc9fb's spec: the live stats path answers 400 (see the upstream_bug in modules/devnet/testdata/recorded), so no real answer can be recorded",
+  "args": {"network": "hegota-devnet-0", "days": 7},
+  "status": 200,
+  "content_type": "application/json",
+  "body": {
+    "total_logs": 14,
+    "logs_by_action_type": {"spammer_create": 4, "spammer_update": 6, "spammer_delete": 4},
+    "logs_by_entity_type": {"spammer": 14},
+    "logs_by_user": {"api": 14},
+    "time_range": {"from": "2026-12-10T00:00:00Z", "to": "2026-12-17T00:00:00Z"},
+    "recent_activity": [
+      {"id": 15, "user_email": "api", "action_type": "spammer_delete", "entity_type": "spammer", "entity_id": "101", "entity_name": "contract fixture group", "diff": "", "metadata": "{}", "timestamp": 1797540865},
+      {"id": 13, "user_email": "api", "action_type": "spammer_update", "entity_type": "spammer", "entity_id": "102", "entity_name": "imported fixture eoatx", "diff": "", "metadata": "{}", "timestamp": 1797540859}
+    ]
+  }
+}

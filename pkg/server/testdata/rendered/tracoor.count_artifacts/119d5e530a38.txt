@@ -1,0 +1,14 @@
+$ panda tracoor count
+301406
+$ panda tracoor states
+301406
+$ panda tracoor blocks
+301406
+$ panda tracoor bad-blocks
+301406
+$ panda tracoor bad-blobs
+301406
+$ panda tracoor traces
+301406
+$ panda tracoor bad-execution-blocks
+301406

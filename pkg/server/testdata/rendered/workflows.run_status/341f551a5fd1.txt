@@ -1,0 +1,2 @@
+$ panda workflow status
+run=50156567935 status=completed conclusion=success url=https://github.com/ethpandaops/panda/actions/runs/50156567935

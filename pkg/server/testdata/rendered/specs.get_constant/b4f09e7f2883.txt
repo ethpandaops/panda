@@ -1,0 +1,2 @@
+$ panda specs constant
+ELECTRA_FORK_EPOCH = 364032 (_config)

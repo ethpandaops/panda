@@ -4,9 +4,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"reflect"
 	"strings"
 	"text/tabwriter"
-	"unicode"
 
 	"golang.org/x/term"
 
@@ -21,12 +21,66 @@ func isJSON() bool {
 
 func printable(s string) string {
 	return strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) {
+		if r == '\n' || r == '\t' {
 			return -1
 		}
 
 		return r
-	}, s)
+	}, catalog.Sanitize(s))
+}
+
+func cleanStrings(v any) {
+	cleanValue(reflect.ValueOf(v))
+}
+
+func cleanValue(v reflect.Value) {
+	switch v.Kind() {
+	case reflect.Pointer:
+		if !v.IsNil() {
+			cleanValue(v.Elem())
+		}
+	case reflect.Interface:
+		if v.IsNil() || !v.CanSet() {
+			return
+		}
+
+		inner := reflect.New(v.Elem().Type()).Elem()
+		inner.Set(v.Elem())
+		cleanValue(inner)
+		v.Set(inner)
+	case reflect.String:
+		if v.CanSet() {
+			v.SetString(catalog.Sanitize(v.String()))
+		}
+	case reflect.Struct:
+		for i := range v.NumField() {
+			if v.Type().Field(i).IsExported() {
+				cleanValue(v.Field(i))
+			}
+		}
+	case reflect.Slice, reflect.Array:
+		for i := range v.Len() {
+			cleanValue(v.Index(i))
+		}
+	case reflect.Map:
+		if v.IsNil() {
+			return
+		}
+
+		iter := v.MapRange()
+		cleaned := reflect.MakeMapWithSize(v.Type(), v.Len())
+
+		for iter.Next() {
+			key, value := reflect.New(v.Type().Key()).Elem(), reflect.New(v.Type().Elem()).Elem()
+			key.Set(iter.Key())
+			value.Set(iter.Value())
+			cleanValue(key)
+			cleanValue(value)
+			cleaned.SetMapIndex(key, value)
+		}
+
+		v.Set(cleaned)
+	}
 }
 
 func printJSON(v any) error {

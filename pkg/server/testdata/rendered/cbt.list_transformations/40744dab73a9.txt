@@ -1,0 +1,4 @@
+$ panda cbt transformations
+Transformations (521 total):
+  mainnet.fct_attestation_vote_correctness_by_validator  (incremental)
+  mainnet.dim_address_irregular_balance  (scheduled)

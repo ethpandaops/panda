@@ -1,0 +1,4 @@
+$ panda upgradoor <network> list-packages
+NAME
+curl
+openssl

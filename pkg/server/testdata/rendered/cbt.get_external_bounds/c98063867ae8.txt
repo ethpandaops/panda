@@ -1,0 +1,2 @@
+$ panda cbt bounds
+  default.canonical_beacon_block  1606824023..1797539147  (2020-12-01T12:00:23Z → 2026-12-17T20:25:47Z)  last_scan=2026-12-17T20:40:00Z

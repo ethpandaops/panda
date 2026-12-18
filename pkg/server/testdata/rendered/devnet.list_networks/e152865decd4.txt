@@ -1,0 +1,9 @@
+$ panda devnets services
+glamsterdam-devnet-8         assertoor  https://assertoor.glamsterdam-devnet-8.ethpandaops.io      read-only (not relayed for you)
+glamsterdam-devnet-8         spamoor    https://spamoor.glamsterdam-devnet-8.ethpandaops.io        relayed
+hegota-devnet-0              assertoor  https://assertoor.hegota-devnet-0.ethpandaops.io           read-only (not relayed for you)
+hegota-devnet-0              spamoor    https://spamoor.hegota-devnet-0.ethpandaops.io             relayed
+hegota-devnet-0              upgradoor  https://upgradoor.hegota-devnet-0.ethpandaops.io           relayed
+pilot-devnet-3               assertoor  https://assertoor.pilot-devnet-3.ethpandaops.io            read-only (not relayed for you)
+pilot-devnet-3               spamoor    https://spamoor.pilot-devnet-3.ethpandaops.io              relayed
+pilot-devnet-3               upgradoor  https://upgradoor.pilot-devnet-3.ethpandaops.io            relayed

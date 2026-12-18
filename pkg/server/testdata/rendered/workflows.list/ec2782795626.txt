@@ -1,0 +1,5 @@
+$ panda workflow list
+ci  ethpandaops/panda/ci.yml@master
+  Run panda's CI on a ref
+  --input image  fixed to "ethpandaops/panda:master"
+  --input mode  one of fast, full

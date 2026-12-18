@@ -1,0 +1,18 @@
+$ panda tracoor states
+  slot=  utility-mainnet-nimbus-besu-001 ()  root=  id=0c06e95f-0f66-410c-93ba-be88f7621aa6  fetched_at=2026-12-17T20:36:48.688067Z
+  slot=  utility-mainnet-teku-erigon-001 ()  root=  id=3d0c80b1-5ed4-47d2-9b14-f746fceb452b  fetched_at=2026-12-17T20:36:48.647842Z
+$ panda tracoor blocks
+  slot=  utility-mainnet-nimbus-besu-001 ()  root=  id=0c06e95f-0f66-410c-93ba-be88f7621aa6  fetched_at=2026-12-17T20:36:48.688067Z
+  slot=  utility-mainnet-teku-erigon-001 ()  root=  id=3d0c80b1-5ed4-47d2-9b14-f746fceb452b  fetched_at=2026-12-17T20:36:48.647842Z
+$ panda tracoor bad-blocks
+  slot=  utility-mainnet-nimbus-besu-001 ()  root=  id=0c06e95f-0f66-410c-93ba-be88f7621aa6  fetched_at=2026-12-17T20:36:48.688067Z
+  slot=  utility-mainnet-teku-erigon-001 ()  root=  id=3d0c80b1-5ed4-47d2-9b14-f746fceb452b  fetched_at=2026-12-17T20:36:48.647842Z
+$ panda tracoor bad-blobs
+  slot=  utility-mainnet-nimbus-besu-001 ()  root=  id=0c06e95f-0f66-410c-93ba-be88f7621aa6  fetched_at=2026-12-17T20:36:48.688067Z
+  slot=  utility-mainnet-teku-erigon-001 ()  root=  id=3d0c80b1-5ed4-47d2-9b14-f746fceb452b  fetched_at=2026-12-17T20:36:48.647842Z
+$ panda tracoor traces
+  block=26652495  utility-mainnet-nimbus-besu-001 (besu)  hash=0x210676e93a3a4464d480bc0cc639dc5d726f4591bda6cb03533d850471d2ac6b  id=0c06e95f-0f66-410c-93ba-be88f7621aa6  fetched_at=2026-12-17T20:36:48.688067Z
+  block=26652495  utility-mainnet-teku-erigon-001 (erigon)  hash=0x210676e93a3a4464d480bc0cc639dc5d726f4591bda6cb03533d850471d2ac6b  id=3d0c80b1-5ed4-47d2-9b14-f746fceb452b  fetched_at=2026-12-17T20:36:48.647842Z
+$ panda tracoor bad-execution-blocks
+  block=26652495  utility-mainnet-nimbus-besu-001 (besu)  hash=0x210676e93a3a4464d480bc0cc639dc5d726f4591bda6cb03533d850471d2ac6b  id=0c06e95f-0f66-410c-93ba-be88f7621aa6  fetched_at=2026-12-17T20:36:48.688067Z
+  block=26652495  utility-mainnet-teku-erigon-001 (erigon)  hash=0x210676e93a3a4464d480bc0cc639dc5d726f4591bda6cb03533d850471d2ac6b  id=3d0c80b1-5ed4-47d2-9b14-f746fceb452b  fetched_at=2026-12-17T20:36:48.647842Z

@@ -1,0 +1,9 @@
+$ panda ethnode block
+Number:          4233209
+Hash:            0x24475678c9994b25dc259c520a78f37e2ddce79b6afd72fd865d691255b1f7f3
+Parent hash:     0xafafeb8ad24f523cf70009b328621c0adaaa3aaeda742e62b6f37b2592478024
+Timestamp:       1797539784
+Gas used:        273560
+Gas limit:       200000000
+Base fee (wei):  1081167508
+Transactions:    7

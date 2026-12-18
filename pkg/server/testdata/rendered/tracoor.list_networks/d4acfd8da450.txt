@@ -1,0 +1,6 @@
+$ panda tracoor networks
+NAME             URL
+hegota-devnet-0  https://tracoor.hegota-devnet-0.ethpandaops.io
+hoodi            https://tracoor.hoodi.ethpandaops.io
+mainnet          https://tracoor.mainnet.ethpandaops.io
+pilot-devnet-3   https://tracoor.pilot-devnet-3.ethpandaops.io

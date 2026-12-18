@@ -1,0 +1,5 @@
+$ panda ethnode header
+Slot:            4610530
+Proposer index:  861860
+Root:            0xbd052b944b10527d34a40a2093c6ab7e0e7eacfa3e827159adc9306e79708c5a
+Parent root:     0x3bc4bdf8f44ea5d4b51788214950aedfdbb41ef1bdb4c1fb5f748a13b4756296

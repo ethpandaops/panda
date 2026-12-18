@@ -1,0 +1,5 @@
+$ panda assertoor <network> get-logs
+DATALEN  LEVEL  MSG                                                                                          TIDX  TIME
+2        4      starting assertoor                                                                           1     2026-12-17T20:58:52.474Z
+0        4      initializing sqlite connection to /tmp/assertoordata/assertoor.sqlite with 10/50 conn limit  2     2026-12-17T20:58:52.514Z
+1        4      initialized client pool with 1 clients (chain id: 1337)                                      3     2026-12-17T20:58:52.548Z

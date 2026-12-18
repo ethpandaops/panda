@@ -1,0 +1,2 @@
+$ panda cbt runs
+  mainnet.fct_data_column_availability_by_epoch  last_run=2026-12-17T20:28:41Z

@@ -29,7 +29,7 @@ Finalized epoch start slot:	{{.finalized_epoch_start_slot}}
 Epochs since finality:	{{.epochs_since_finality}}
 Finalizing:	{{.finalizing}}
 Synced:	{{.is_synced}}
-{{with .participation}}{{with .rate}}Participation rate:	{{decimals 2 .}}%
+{{with .participation}}{{if ne (json .rate) "null"}}Participation rate:	{{decimals 2 .rate}}%
 {{end}}{{end}}Active validators:	{{.active_validator_count}}
 Total validators:	{{.total_validator_count}}
 Pending validators:	{{.pending_validator_count}}
@@ -280,17 +280,6 @@ func tracoorCommands() map[string][]*spec {
 		},
 	}
 }
-
-const blockArchiveLong = `Fetch canonical beacon blocks (SSZ or decoded JSON) from the public block archive.
-
-Block-root lookups are intended to be sourced from clickhouse (clickhouse-raw) — this
-command group is the raw-data fetcher, not a search/index API.
-
-Examples:
-  panda block-archive networks
-  panda block-archive download mainnet 9000000 0x... --out block.ssz
-  panda block-archive get mainnet 9000000 0x...
-  panda block-archive link mainnet 9000000 0x...`
 
 func blockArchiveCommands() map[string][]*spec {
 	networks := catalog.Table{

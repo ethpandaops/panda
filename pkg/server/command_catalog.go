@@ -31,15 +31,6 @@ func (s *service) commandCatalog(caller *authority) (catalog.Catalog, error) {
 	return commands.Catalog(offered), nil
 }
 
-func (s *service) checkCommandCatalog() error {
-	c, err := s.commandCatalog(s.operatorAuthority())
-	if err != nil {
-		return err
-	}
-
-	return catalog.Check(c)
-}
-
 func (s *service) handleCommandCatalog(w http.ResponseWriter, r *http.Request) {
 	caller, ok := authorityFrom(r.Context())
 	if !ok {

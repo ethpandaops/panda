@@ -1,0 +1,12 @@
+$ panda tracoor states
+  slot=18446744073709551615  index=3  node-1 (lighthouse)  root=0xab  id=11111111-2222-3333-4444-555555555555  fetched_at=2026-06-11T00:00:00Z
+$ panda tracoor blocks
+  slot=18446744073709551615  index=3  node-1 (lighthouse)  root=0xab  id=11111111-2222-3333-4444-555555555555  fetched_at=2026-06-11T00:00:00Z
+$ panda tracoor bad-blocks
+  slot=18446744073709551615  index=3  node-1 (lighthouse)  root=0xab  id=11111111-2222-3333-4444-555555555555  fetched_at=2026-06-11T00:00:00Z
+$ panda tracoor bad-blobs
+  slot=18446744073709551615  index=3  node-1 (lighthouse)  root=0xab  id=11111111-2222-3333-4444-555555555555  fetched_at=2026-06-11T00:00:00Z
+$ panda tracoor traces
+  block=  node-1 ()  hash=  id=11111111-2222-3333-4444-555555555555  fetched_at=2026-06-11T00:00:00Z
+$ panda tracoor bad-execution-blocks
+  block=  node-1 ()  hash=  id=11111111-2222-3333-4444-555555555555  fetched_at=2026-06-11T00:00:00Z

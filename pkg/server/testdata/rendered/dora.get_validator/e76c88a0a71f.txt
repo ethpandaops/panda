@@ -1,0 +1,14 @@
+$ panda dora validator
+Index:                         1
+Pubkey:                        0x939143908dd85e009588e04044b9b3049ed903cad85f1f900fae294a7cc980d35763dd98adb011654244765894445876
+Name:                          ethpandaops
+Status:                        active_ongoing
+Online:                        true
+Slashed:                       false
+Balance:                       2039.800834525 ETH
+Effective balance:             2039 ETH
+Activation eligibility epoch:  0
+Activation epoch:              0
+Exit epoch:                    not set
+Withdrawable epoch:            not set
+Withdrawal credentials:        0x02000000000000000000000026c5f25a969bf63804701db7f16e931d91d17a32

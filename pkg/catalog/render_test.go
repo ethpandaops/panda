@@ -112,3 +112,54 @@ func jsonEscape(s string) string {
 
 	return string(data[1 : len(data)-1])
 }
+
+func TestATableShowsWhatItHasRows(t *testing.T) {
+	table := func(empty string) catalog.Render {
+		return catalog.Render{Kind: catalog.RenderTable, Table: &catalog.Table{
+			Rows: "data.items", Empty: empty, Columns: []catalog.Column{{Header: "NAME", Value: "{{.name}}"}},
+		}}
+	}
+
+	for name, tc := range map[string]struct {
+		render catalog.Render
+		body   string
+		want   string
+	}{
+		"rows":                      {table(""), `{"data":{"items":[{"name":"a"}]}}`, "NAME\na\n"},
+		"no rows, no empty text":    {table(""), `{"data":{"items":[]}}`, "NAME\n"},
+		"null rows, no empty text":  {table(""), `{"data":{"items":null}}`, "NAME\n"},
+		"no rows, empty text":       {table("Nothing."), `{"data":{"items":[]}}`, "Nothing.\n"},
+		"null rows, empty text":     {table("Nothing."), `{"data":{"items":null}}`, "Nothing.\n"},
+		"rows key missing":          {table("Nothing."), `{"data":{"first":7}}`, "{\n  \"data\": {\n    \"first\": 7\n  }\n}\n"},
+		"rows not a list":           {table("Nothing."), `{"data":{"items":{"name":"a"}}}`, "{\n  \"data\": {\n    \"items\": {\n      \"name\": \"a\"\n    }\n  }\n}\n"},
+		"path through a non-object": {table("Nothing."), `{"data":[1]}`, "{\n  \"data\": [\n    1\n  ]\n}\n"},
+	} {
+		out, _, err := printed(t, tc.render, jsonAnswer(tc.body), false, false)
+		require.NoError(t, err, name)
+		assert.Equal(t, tc.want, out, name)
+	}
+}
+
+func TestTextAnswersPrintAsJSONWhenTheyAreJSON(t *testing.T) {
+	text := func(body string) catalog.Answer {
+		return catalog.Answer{ContentType: "text/plain; charset=utf-8", Body: []byte(body)}
+	}
+
+	for name, tc := range map[string]struct {
+		body string
+		want string
+	}{
+		"JSON in text/plain": {`{"name":"check","steps":[1]}`, "{\n  \"name\": \"check\",\n  \"steps\": [\n    1\n  ]\n}\n"},
+		"markdown":           {"# Title\n", "{\n  \"content\": \"# Title\\n\",\n  \"mime_type\": \"text/plain; charset=utf-8\"\n}\n"},
+		"empty":              {"", ""},
+	} {
+		out, _, err := printed(t, catalog.Render{Kind: catalog.RenderJSON}, text(tc.body), false, true)
+		require.NoError(t, err, name)
+		assert.Equal(t, tc.want, out, name)
+	}
+}
+
+func TestAMissingRequiredValueFailsWithItsMessageAlone(t *testing.T) {
+	_, _, err := printed(t, catalog.Render{Kind: catalog.RenderTemplate, Template: `{{required "the server answered without a devnet token" .token}}`}, jsonAnswer(`{}`), false, false)
+	require.EqualError(t, err, "the server answered without a devnet token")
+}

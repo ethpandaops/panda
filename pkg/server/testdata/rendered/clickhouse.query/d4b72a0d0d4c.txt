@@ -1,0 +1,4 @@
+$ panda clickhouse query-raw
+{"slot":0,"proposer":"0","graffiti":"tab\tand\nnewline"}
+{"slot":1,"proposer":"3","graffiti":null}
+{"slot":2,"proposer":"6","graffiti":"tab\tand\nnewline"}

@@ -223,9 +223,6 @@ Examples:
 	{Path: []string{"forky"}, Section: catalog.SectionDirect, Short: "Query Forky fork-choice snapshots", Long: forkyLong},
 	{Path: []string{"forky", "link"}, Short: "Print Forky UI URLs for frames and nodes"},
 	{Path: []string{"tracoor"}, Section: catalog.SectionDirect, Short: "Query Tracoor forensics archives: beacon states, bad blocks/blobs, execution traces", Long: tracoorLong},
-	{Path: []string{"block-archive"}, Section: catalog.SectionDirect, Short: "Fetch raw beacon blocks from the block archive", Long: blockArchiveLong},
-	{Path: []string{"ethnode"}, Section: catalog.SectionDirect, Short: "Query Ethereum beacon and execution nodes", Long: ethnodeLong},
 	{Path: []string{"cbt"}, Section: catalog.SectionDirect, Short: "Query CBT pipeline status: models, table bounds, coverage", Long: cbtLong},
 	{Path: []string{"benchmarkoor"}, Section: catalog.SectionDirect, Short: "Query execution-client benchmark results: runs, suites, throughput", Long: benchmarkoorLong},
-	{Path: []string{"workflow"}, Section: catalog.SectionWorkflow, Short: "Dispatch the GitHub Actions workflows you have been granted", Long: workflowLong},
 }

@@ -1,0 +1,2 @@
+$ panda tracoor link
+https://tracoor.example.com/beacon_bad_block/11111111-2222-3333-4444-555555555555

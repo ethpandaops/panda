@@ -1,0 +1,4 @@
+$ panda assertoor <network> get-test-runs
+RUN_ID  TEST_ID     NAME             STATUS   START_TIME  STOP_TIME
+5       long-sleep  Long sleep test  aborted  1797541337  1797541363
+4       long-sleep  Long sleep test  success  1797541291  1797541337

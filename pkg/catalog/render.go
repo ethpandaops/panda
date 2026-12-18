@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"text/tabwriter"
+	"text/template"
 	"unicode"
 	"unicode/utf8"
 )
@@ -145,7 +146,14 @@ func isNDJSONType(contentType string) bool {
 // Print prints answer as r says. Its errors carry no control characters,
 // since they may quote the answer or the catalog.
 func (r Render) Print(answer Answer, out Output) error {
-	if err := r.print(answer, out); err != nil {
+	err := r.print(answer, out)
+
+	var missing *requiredError
+	if errors.As(err, &missing) {
+		return missing
+	}
+
+	if err != nil {
 		return errors.New(sanitizeText(err.Error()))
 	}
 
@@ -153,6 +161,7 @@ func (r Render) Print(answer Answer, out Output) error {
 }
 
 func (r Render) print(answer Answer, out Output) error {
+	b := newBudget()
 	jsonAnswer := isJSONType(answer.ContentType)
 
 	switch {
@@ -172,7 +181,7 @@ func (r Render) print(answer Answer, out Output) error {
 	}
 
 	if r.Notes != "" {
-		notes, err := runTemplate(r.Notes, data, out.Options)
+		notes, err := runTemplate(r.Notes, data, out.Options, b)
 		if err != nil {
 			return fmt.Errorf("rendering the notes: %w", err)
 		}
@@ -184,9 +193,13 @@ func (r Render) print(answer Answer, out Output) error {
 
 	var rendered string
 	if r.Kind == RenderTable {
-		rendered, err = r.Table.render(data, out.Options)
+		rendered, err = r.Table.render(data, out.Options, b)
 	} else {
-		rendered, err = runTemplate(r.Template, data, out.Options)
+		rendered, err = runTemplate(r.Template, data, out.Options, b)
+	}
+
+	if errors.Is(err, errNoRows) {
+		return printIndented(out, answer.Body)
 	}
 
 	if err != nil {
@@ -278,6 +291,14 @@ func printTextAsJSON(out Output, answer Answer) error {
 		return fmt.Errorf("the answer is binary %s, not JSON; drop -o json and redirect it to a file", contentTypeName(answer.ContentType))
 	}
 
+	if len(bytes.TrimSpace(answer.Body)) == 0 {
+		return nil
+	}
+
+	if json.Valid(answer.Body) {
+		return printIndented(out, answer.Body)
+	}
+
 	data, err := json.Marshal(map[string]string{"mime_type": answer.ContentType, "content": string(answer.Body)})
 	if err != nil {
 		return err
@@ -319,25 +340,32 @@ func unescapeFields(line string) []any {
 	return values
 }
 
-func (t *Table) render(data any, options map[string]any) (string, error) {
-	rows, err := lookup(data, t.Rows)
-	if err != nil {
-		return "", err
+var errNoRows = errors.New("the answer has no list of rows")
+
+func (t *Table) items(data any) ([]any, error) {
+	rows, found := lookup(data, t.Rows)
+	if !found {
+		return nil, errNoRows
 	}
 
 	items, err := list(rows)
 	if err != nil {
-		return "", fmt.Errorf("rows %q: %w", t.Rows, err)
+		return nil, errNoRows
 	}
 
-	var b strings.Builder
+	return items, nil
+}
 
-	if len(items) == 0 {
-		if t.Empty == "" {
-			return "", nil
-		}
+func (t *Table) render(data any, options map[string]any, b *budget) (string, error) {
+	items, err := t.items(data)
+	if err != nil {
+		return "", err
+	}
 
-		empty, err := runTemplate(t.Empty, data, options)
+	var out strings.Builder
+
+	if len(items) == 0 && t.Empty != "" {
+		empty, err := runTemplate(t.Empty, data, options, b)
 		if err != nil {
 			return "", err
 		}
@@ -346,12 +374,12 @@ func (t *Table) render(data any, options map[string]any) (string, error) {
 	}
 
 	if t.Header != "" {
-		header, err := runTemplate(t.Header, data, options)
+		header, err := runTemplate(t.Header, data, options, b)
 		if err != nil {
 			return "", err
 		}
 
-		b.WriteString(header)
+		out.WriteString(header)
 	}
 
 	headers := make([]string, len(t.Columns))
@@ -359,24 +387,22 @@ func (t *Table) render(data any, options map[string]any) (string, error) {
 		headers[i] = cell(c.Header)
 	}
 
-	b.WriteString(strings.Join(headers, "\t") + "\n")
+	out.WriteString(strings.Join(headers, "\t") + "\n")
 
-	compiled := make([]func(any) (string, error), len(t.Columns))
+	compiled := make([]*template.Template, len(t.Columns))
 
 	for i, c := range t.Columns {
-		tmpl, err := compileTemplateWith(c.Value, options)
+		compiled[i], err = compileTemplateWith(c.Value, options, b)
 		if err != nil {
 			return "", err
 		}
-
-		compiled[i] = func(item any) (string, error) { return execute(tmpl, item) }
 	}
 
 	for _, item := range items {
 		values := make([]string, len(compiled))
 
-		for i, value := range compiled {
-			v, err := value(item)
+		for i, tmpl := range compiled {
+			v, err := execute(tmpl, item, b)
 			if err != nil {
 				return "", err
 			}
@@ -384,46 +410,42 @@ func (t *Table) render(data any, options map[string]any) (string, error) {
 			values[i] = cell(v)
 		}
 
-		b.WriteString(strings.Join(values, "\t") + "\n")
-
-		if b.Len() > outputLimit {
-			return "", errOutputLimit
-		}
+		out.WriteString(strings.Join(values, "\t") + "\n")
 	}
 
 	if t.Footer != "" {
-		footer, err := runTemplate(t.Footer, data, options)
+		footer, err := runTemplate(t.Footer, data, options, b)
 		if err != nil {
 			return "", err
 		}
 
-		b.WriteString(footer)
+		out.WriteString(footer)
 	}
 
-	return b.String(), nil
+	return out.String(), nil
 }
 
 func cell(s string) string {
 	return strings.Join(strings.Fields(s), " ")
 }
 
-func lookup(data any, path string) (any, error) {
+func lookup(data any, path string) (any, bool) {
 	if path == "" {
-		return data, nil
+		return data, true
 	}
 
 	for _, key := range strings.Split(path, ".") {
-		switch m := data.(type) {
-		case nil:
-			return nil, nil
-		case map[string]any:
-			data = m[key]
-		default:
-			return nil, fmt.Errorf("rows %q: %s is not an object", path, key)
+		m, ok := data.(map[string]any)
+		if !ok {
+			return nil, false
+		}
+
+		if data, ok = m[key]; !ok {
+			return nil, false
 		}
 	}
 
-	return data, nil
+	return data, true
 }
 
 // Decode reads a JSON answer into the values templates see: objects,

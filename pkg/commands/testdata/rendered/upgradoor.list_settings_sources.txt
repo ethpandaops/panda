@@ -1,0 +1,4 @@
+$ panda upgradoor <network> list-settings-sources
+ERROR                              ERRORAT               FINALIZEDEPOCH  HEADROOT    HEADSLOT  LABEL
+-                                  -                     -               0x5f1c0de7  7199      http://beacon-1:5052
+GET /eth/v1/node/health: HTTP 503  2026-11-14T11:59:00Z  -               -           -         http://beacon-2:5052

@@ -1,0 +1,12 @@
+$ panda tracoor states
+No captures found.
+$ panda tracoor blocks
+No captures found.
+$ panda tracoor bad-blocks
+No captures found.
+$ panda tracoor bad-blobs
+No captures found.
+$ panda tracoor traces
+No captures found.
+$ panda tracoor bad-execution-blocks
+No captures found.

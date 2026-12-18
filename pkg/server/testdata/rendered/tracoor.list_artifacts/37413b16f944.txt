@@ -1,0 +1,18 @@
+$ panda tracoor states
+  slot=15892982  utility-mainnet-nimbus-besu-001 (nimbus)  root=0xfafad7b155e621b54d8bf31bd801788b0015037bac842b2000da2c4cc6e107a6  id=d755138a-ece0-4fb1-8bb0-e32fd53ef30c  fetched_at=2026-12-17T20:36:50.693764Z
+  slot=15892982  utility-mainnet-teku-ethrex-001 (teku)  root=0xfafad7b155e621b54d8bf31bd801788b0015037bac842b2000da2c4cc6e107a6  id=3457f215-c7cf-47e2-a1a2-d71cff040514  fetched_at=2026-12-17T20:36:50.609340Z
+$ panda tracoor blocks
+  slot=15892982  utility-mainnet-nimbus-besu-001 (nimbus)  root=0xfafad7b155e621b54d8bf31bd801788b0015037bac842b2000da2c4cc6e107a6  id=d755138a-ece0-4fb1-8bb0-e32fd53ef30c  fetched_at=2026-12-17T20:36:50.693764Z
+  slot=15892982  utility-mainnet-teku-ethrex-001 (teku)  root=0xfafad7b155e621b54d8bf31bd801788b0015037bac842b2000da2c4cc6e107a6  id=3457f215-c7cf-47e2-a1a2-d71cff040514  fetched_at=2026-12-17T20:36:50.609340Z
+$ panda tracoor bad-blocks
+  slot=15892982  utility-mainnet-nimbus-besu-001 (nimbus)  root=0xfafad7b155e621b54d8bf31bd801788b0015037bac842b2000da2c4cc6e107a6  id=d755138a-ece0-4fb1-8bb0-e32fd53ef30c  fetched_at=2026-12-17T20:36:50.693764Z
+  slot=15892982  utility-mainnet-teku-ethrex-001 (teku)  root=0xfafad7b155e621b54d8bf31bd801788b0015037bac842b2000da2c4cc6e107a6  id=3457f215-c7cf-47e2-a1a2-d71cff040514  fetched_at=2026-12-17T20:36:50.609340Z
+$ panda tracoor bad-blobs
+  slot=15892982  utility-mainnet-nimbus-besu-001 (nimbus)  root=0xfafad7b155e621b54d8bf31bd801788b0015037bac842b2000da2c4cc6e107a6  id=d755138a-ece0-4fb1-8bb0-e32fd53ef30c  fetched_at=2026-12-17T20:36:50.693764Z
+  slot=15892982  utility-mainnet-teku-ethrex-001 (teku)  root=0xfafad7b155e621b54d8bf31bd801788b0015037bac842b2000da2c4cc6e107a6  id=3457f215-c7cf-47e2-a1a2-d71cff040514  fetched_at=2026-12-17T20:36:50.609340Z
+$ panda tracoor traces
+  block=  utility-mainnet-nimbus-besu-001 ()  hash=  id=d755138a-ece0-4fb1-8bb0-e32fd53ef30c  fetched_at=2026-12-17T20:36:50.693764Z
+  block=  utility-mainnet-teku-ethrex-001 ()  hash=  id=3457f215-c7cf-47e2-a1a2-d71cff040514  fetched_at=2026-12-17T20:36:50.609340Z
+$ panda tracoor bad-execution-blocks
+  block=  utility-mainnet-nimbus-besu-001 ()  hash=  id=d755138a-ece0-4fb1-8bb0-e32fd53ef30c  fetched_at=2026-12-17T20:36:50.693764Z
+  block=  utility-mainnet-teku-ethrex-001 ()  hash=  id=3457f215-c7cf-47e2-a1a2-d71cff040514  fetched_at=2026-12-17T20:36:50.609340Z

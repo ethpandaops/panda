@@ -1,0 +1,30 @@
+$ panda upgradoor <network> get-public-slots
+{
+  "assigned": [
+    9,
+    9,
+    9
+  ],
+  "bucketSlots": 1,
+  "epochSeconds": 384,
+  "firstSlot": 7150,
+  "firstTime": "2026-11-14T11:50:00Z",
+  "included": [
+    9,
+    9,
+    9
+  ],
+  "minParticipationPercent": 90,
+  "missed": [
+    0,
+    0,
+    0
+  ],
+  "recorded": [
+    1,
+    1,
+    1
+  ],
+  "slotMs": 12000,
+  "slotsPerEpoch": 32
+}

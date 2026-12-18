@@ -1,0 +1,5 @@
+$ panda forky frames
+Frames (521704 total):
+  d8f39cbb-bd07-49ad-86ef-f86f0e9e3d66  slot=15879598  node=ethpandaops/mainnet/berlin-mainnet-lighthouse-nethermind-fcr-001  client=lighthouse  source=xatu_polling  fetched=2026-12-16T00:00:02Z
+  868382b4-094d-4b52-974a-33024dd8d01d  slot=15879598  node=ethpandaops/mainnet/utility-mainnet-teku-erigon-004  client=teku  source=xatu_polling  fetched=2026-12-16T00:00:02Z
+  cf9d222c-ee08-4d4a-bc7d-91b74a20801f  slot=15879598  node=ethpandaops/mainnet/utility-mainnet-teku-erigon-001  client=teku  source=xatu_polling  fetched=2026-12-16T00:00:02Z

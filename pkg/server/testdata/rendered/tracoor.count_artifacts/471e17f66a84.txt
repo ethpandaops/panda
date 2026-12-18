@@ -1,0 +1,14 @@
+$ panda tracoor count
+0
+$ panda tracoor states
+0
+$ panda tracoor blocks
+0
+$ panda tracoor bad-blocks
+0
+$ panda tracoor bad-blobs
+0
+$ panda tracoor traces
+0
+$ panda tracoor bad-execution-blocks
+0

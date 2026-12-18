@@ -1,0 +1,4 @@
+$ panda ethnode exec-syncing
+Starting block:  0
+Current block:   31
+Highest block:   4233209

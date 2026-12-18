@@ -1,0 +1,5 @@
+$ panda upgradoor <network> list-audit
+ID  ACTION                     ACTOR                 TARGET                 TIME
+33  action.forget              alice@ethpandaops.io  retired-1              2026-11-14T12:00:46Z
+32  hostgroup.settings.update  alice@ethpandaops.io  hostgroup:snapshotter  2026-11-14T12:00:45Z
+31  settings.update            alice@ethpandaops.io  settings               2026-11-14T12:00:44Z

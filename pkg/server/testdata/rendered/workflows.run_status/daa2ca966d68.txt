@@ -1,0 +1,2 @@
+$ panda workflow status
+run=50156376479 status=in_progress conclusion= url=https://github.com/ethpandaops/panda/actions/runs/50156376479

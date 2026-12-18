@@ -71,6 +71,7 @@ func TestCBTRoutesMatchSpec(t *testing.T) {
 			rec := httptest.NewRecorder()
 			require.True(t, serveAsOperator(svc, route.operation, rec, newCBTOpRequest(t, args)))
 			require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+			renderRecorded(t, route.operation, rec)
 			require.NotNil(t, transport.last)
 			assert.Equal(t, http.MethodGet, transport.last.Method)
 			assert.Equal(t, "/api/v1"+strings.NewReplacer("{id}", stringArgOf(args, "id"), "{position}", stringArgOf(args, "position")).Replace(route.path), transport.last.URL.Path)

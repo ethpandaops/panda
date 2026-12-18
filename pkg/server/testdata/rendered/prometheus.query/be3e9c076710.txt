@@ -1,0 +1,3 @@
+$ panda prometheus query
+{__name__="up", instance="localhost:9090", job="prometheus"} => 1
+{__name__="prometheus_http_request_duration_seconds", handler="/api/v1/query", instance="localhost:9090", job="prometheus"} => histogram count=6 sum=0.0021050269999999998 buckets=6

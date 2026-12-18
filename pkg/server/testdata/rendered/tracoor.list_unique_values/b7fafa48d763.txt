@@ -1,0 +1,3 @@
+$ panda tracoor unique
+node:
+  a

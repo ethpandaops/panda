@@ -1,0 +1,2 @@
+$ panda benchmarkoor link
+https://benchmarkoor.example.com/runs/abc123

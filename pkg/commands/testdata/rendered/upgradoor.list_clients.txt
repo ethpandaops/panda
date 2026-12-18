@@ -1,0 +1,8 @@
+$ panda upgradoor <network> list-clients
+NAME        CURRENT  FAILED  FLAGOVERRIDES  HELD  HOSTS
+lighthouse  0        0       1              0     1
+prysm       1        0       0              0     1
+teku        0        0       1              0     1
+besu        1        0       0              0     1
+geth        0        0       0              0     1
+nethermind  0        0       0              0     1

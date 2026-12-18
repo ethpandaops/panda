@@ -22,6 +22,15 @@ var workflowCmd = holder(&cobra.Command{
 	GroupID: groupWorkflow,
 	Use:     "workflow",
 	Short:   "Dispatch the GitHub Actions workflows you have been granted",
+	Long: `Dispatch GitHub Actions workflows through the proxy. Only workflows the
+proxy operator has configured, and that you have been granted, are available,
+and each accepts only the inputs it declares.
+
+Examples:
+  panda workflow list
+  panda workflow run <id> --input mode=full
+  panda workflow run <id> --input-file client_config=clients.yaml --wait
+  panda workflow status <id> <run-id>`,
 })
 
 var workflowRunCmd = recipe(&cobra.Command{
@@ -50,6 +59,12 @@ func runWorkflowRun(cmd *cobra.Command, args []string) error {
 	inputs, err := parseWorkflowInputs(workflowInputs, workflowInputFiles)
 	if err != nil {
 		return err
+	}
+
+	if workflowWait {
+		if err := requireOperation(cmd, operations.WorkflowsRunStatus.Definition); err != nil {
+			return err
+		}
 	}
 
 	ctx := commandContext(cmd)

@@ -1,0 +1,2 @@
+$ panda devnets token
+eyJ.minted.jwt

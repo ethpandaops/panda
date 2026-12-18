@@ -1,0 +1,2 @@
+$ panda ethnode health
+Not initialized (503)

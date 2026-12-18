@@ -45,13 +45,13 @@ func TestTemplatesCallOnlyTheFormatters(t *testing.T) {
 		for name, render := range map[string]catalog.Render{
 			"template": {Kind: catalog.RenderTemplate, Template: src},
 			"notes":    {Kind: catalog.RenderTemplate, Template: "ok", Notes: src},
-			"column":   {Kind: catalog.RenderTable, Table: &catalog.Table{Columns: []catalog.Column{{Header: "A", Value: src}}}},
+			"column":   {Kind: catalog.RenderTable, Table: &catalog.Table{Rows: "items", Columns: []catalog.Column{{Header: "A", Value: src}}}},
 		} {
 			assert.Error(t, catalog.Check(validCatalog(render)), "%s %.60q", name, src)
 
 			var out bytes.Buffer
 
-			err := render.Print(jsonAnswer(`{"name":"x","items":[1]}`), catalog.Output{Stdout: &out, Stderr: &out})
+			err := render.Print(jsonAnswer(`{"name":"x","items":[{"name":"x","items":[1]}]}`), catalog.Output{Stdout: &out, Stderr: &out})
 			assert.Error(t, err, "%s %.60q runs", name, src)
 		}
 

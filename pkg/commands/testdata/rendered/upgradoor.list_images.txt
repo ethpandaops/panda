@@ -1,0 +1,5 @@
+$ panda upgradoor <network> list-images
+NAME
+consensys/teku:25.10.0
+ethereum/client-go:stable
+ethpandaops/bootnodoor:latest

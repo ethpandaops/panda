@@ -27,5 +27,8 @@ func readResource(ctx context.Context, uri string) (*serverapi.ResourceResponse,
 		return nil, fmt.Errorf("reading %s: %w", uri, err)
 	}
 
-	return &serverapi.ResourceResponse{URI: uri, MIMEType: res.value.ContentType, Content: string(content)}, nil
+	response := &serverapi.ResourceResponse{URI: uri, MIMEType: res.value.ContentType, Content: string(content)}
+	cleanStrings(response)
+
+	return response, nil
 }

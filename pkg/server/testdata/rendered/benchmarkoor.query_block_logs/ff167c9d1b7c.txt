@@ -1,0 +1,2 @@
+$ panda benchmarkoor block-logs
+  block=2  geth         total=2470ms exec=2412.5ms  121.46 MGas/s
