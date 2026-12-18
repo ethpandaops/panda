@@ -367,6 +367,7 @@ func (s *service) newAgentMCPServer(opts ...mcpserver.ServerOption) *mcpserver.M
 	srv := mcpserver.NewMCPServer("panda", version.Version, append([]mcpserver.ServerOption{
 		mcpserver.WithToolCapabilities(false),
 		mcpserver.WithResourceCapabilities(false, false),
+		mcpserver.WithHooks(s.resourceHooks()),
 		mcpserver.WithExtensions(map[string]any{skillsExtension: map[string]any{}}),
 		mcpserver.WithInstructions(agentInstructions),
 		mcpserver.WithToolFilter(func(ctx context.Context, tools []mcp.Tool) []mcp.Tool {
@@ -457,6 +458,7 @@ func (s *service) newAgentMCPServer(opts ...mcpserver.ServerOption) *mcpserver.M
 	operationTool("query", "Run a read operation", "Run a read-only panda operation found with search.", false)
 	operationTool("trigger", "Run an action", "Run a panda operation with side effects, such as starting a workflow, claiming from a faucet or preparing an upload.", true)
 
+	s.addResources(srv)
 	addSkillResources(srv, agentSkills)
 
 	return srv

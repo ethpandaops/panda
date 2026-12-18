@@ -163,6 +163,19 @@ func (a *authority) mayQuery(typ, name string) bool {
 	}
 }
 
+func (a *authority) mayReadResources(uri string) bool {
+	switch {
+	case !strings.HasPrefix(uri, "clickhouse://"):
+		return true
+	case a == nil:
+		return false
+	case a.kind == principalOperator:
+		return true
+	default:
+		return a.kind == principalConnection && a.grant.DatasourceOfType("clickhouse")
+	}
+}
+
 func (a *authority) queryRefusal(typ, name string) string {
 	if a.kind != principalConnection {
 		return "this request may not query datasources"

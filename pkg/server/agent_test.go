@@ -57,7 +57,7 @@ func localMCPHandler(svc *service) http.Handler {
 }
 
 func trustedRouter(svc *service, guards ...func(http.Handler) http.Handler) http.Handler {
-	svc.buildLocalMCP()
+	svc.buildMCP()
 	svc.buildMCPTransports(testTrustedListener(svc))
 
 	return svc.trustedHandler(guards...)
@@ -87,6 +87,11 @@ func publicTestHandlerFor(svc *service, identity testIdentity) http.Handler {
 	}
 
 	svc.listeners.Public.Identity = identity
+
+	if svc.mcpServer == nil {
+		svc.buildMCP()
+	}
+
 	svc.connectionMCP = svc.buildConnectionMCP()
 
 	return svc.publicHandler(identity)
