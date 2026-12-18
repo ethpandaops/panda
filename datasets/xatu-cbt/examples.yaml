@@ -413,8 +413,8 @@ entity_analysis:
       SELECT
         organisation,
         SUM(attested_count) / SUM(total_duties) AS liveness_rate,
-        SUM(head_correct_count) / SUM(attested_count) AS head_correctness_rate,
-        SUM(target_correct_count) / SUM(attested_count) AS target_correctness_rate,
+        SUM(head_correct_count) / nullIf(SUM(attested_count), 0) AS head_correctness_rate,
+        SUM(target_correct_count) / nullIf(SUM(attested_count), 0) AS target_correctness_rate,
         SUM(total_duties) AS duties
       FROM {network}.fct_attestation_vote_correctness_by_entity_hourly FINAL
       WHERE hour_start_date_time >= now() - INTERVAL 1 DAY
