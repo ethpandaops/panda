@@ -35,7 +35,7 @@ func requestGrant(ctx context.Context) string {
 }
 
 func (s *service) buildConnectionMCP() http.Handler {
-	return serveSkills(agentSkills, mcpserver.NewStreamableHTTPServer(s.newAgentMCPServer(),
+	return serveSkills(agentSkills, mcpserver.NewStreamableHTTPServer(s.mcpServer,
 		mcpserver.WithStateLess(true),
 		mcpserver.WithHTTPContextFunc(func(ctx context.Context, r *http.Request) context.Context {
 			return carryAuthority(ctx, r.Context())

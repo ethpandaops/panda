@@ -6,12 +6,16 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/mark3labs/mcp-go/client"
 	"github.com/mark3labs/mcp-go/mcp"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/ethpandaops/panda/pkg/grant"
 	"github.com/ethpandaops/panda/pkg/operations"
@@ -179,7 +183,7 @@ func TestTheTrustedListenerGuardsEveryRoute(t *testing.T) {
 	t.Parallel()
 
 	svc := parityService(t, &parityUpstream{}, false)
-	svc.buildLocalMCP()
+	svc.buildMCP()
 
 	refuseAll := func(http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(refusedByTest) })
@@ -259,43 +263,129 @@ func TestPublicRoutesRefuseCallersWithoutTheirCredential(t *testing.T) {
 	}
 }
 
-func TestOnlyTheTrustedListenerServesMCPResources(t *testing.T) {
+func TestEveryListenerServesMCPResourcesWithinItsCallersGrant(t *testing.T) {
+	t.Parallel()
+
+	upstream := &parityUpstream{}
+	svc := parityService(t, upstream, true)
+	resource.RegisterDatasourcesResources(svc.log, svc.resourceRegistry, svc.callerDatasources)
+	svc.resourceRegistry.RegisterTemplate(types.TemplateResource{
+		Template: mcp.NewResourceTemplate("clickhouse://tables/{cluster}", "ClickHouse Cluster Databases"),
+		Pattern:  regexp.MustCompile(`^clickhouse://tables/([^/]+)$`),
+		Handler:  func(context.Context, string) (string, error) { return `{"databases":["default"]}`, nil },
+	})
+
+	everything, nothing := &usageCapture{}, &usageCapture{}
+	local, _ := connectMCP(t, localMCPHandler(svc))
+	allData, _ := connectMCP(t, publicTestHandler(svc, asTestConnection(testConnection(svc, grant.Permissions{AllData: true}, everything.record))))
+	noData, _ := connectMCP(t, publicTestHandler(svc, asTestConnection(testConnection(svc, grant.Permissions{}, nothing.record))))
+
+	ctx := context.Background()
+	read := func(uri string) mcp.ReadResourceRequest {
+		return mcp.ReadResourceRequest{Params: mcp.ReadResourceParams{URI: uri}}
+	}
+
+	listed := func(c *client.Client) (resources, templates []string) {
+		t.Helper()
+
+		res, err := c.ListResources(ctx, mcp.ListResourcesRequest{})
+		require.NoError(t, err)
+
+		for _, r := range res.Resources {
+			if !strings.HasPrefix(r.URI, skillScheme) {
+				resources = append(resources, r.URI)
+			}
+		}
+
+		tmpl, err := c.ListResourceTemplates(ctx, mcp.ListResourceTemplatesRequest{})
+		require.NoError(t, err)
+
+		for _, t := range tmpl.ResourceTemplates {
+			templates = append(templates, t.URITemplate.Raw())
+		}
+
+		return resources, templates
+	}
+
+	for name, c := range map[string]*client.Client{"operator": local, "connection with all data": allData} {
+		resources, templates := listed(c)
+		assert.ElementsMatch(t, []string{"datasources://list", "datasources://clickhouse", "datasources://prometheus"}, resources, name)
+		assert.Equal(t, []string{"clickhouse://tables/{cluster}"}, templates, name)
+
+		_, err := c.ReadResource(ctx, read("datasources://clickhouse"))
+		require.NoError(t, err, name)
+
+		_, err = c.ReadResource(ctx, read("clickhouse://tables/xatu"))
+		require.NoError(t, err, name)
+	}
+
+	resources, templates := listed(noData)
+	assert.ElementsMatch(t, []string{"datasources://list", "datasources://clickhouse", "datasources://prometheus"}, resources)
+	assert.Empty(t, templates, "a connection without ClickHouse listed its schema templates")
+
+	upstream.take()
+
+	_, err := noData.ReadResource(ctx, read("clickhouse://tables/xatu"))
+	require.ErrorContains(t, err, `may not query clickhouse datasource "xatu"`)
+	assert.Empty(t, upstream.take(), "a refused resource read reached the proxy")
+
+	const (
+		listOK     = "resources.list failed=false denied=false"
+		readOK     = "resources.read failed=false denied=false"
+		readDenied = "resources.read failed=false denied=true"
+	)
+
+	assert.Equal(t, []string{listOK, listOK, readOK, readOK}, everything.take())
+	assert.Equal(t, []string{listOK, listOK, readDenied}, nothing.take())
+}
+
+func TestMCPResourcesFailClosedAndStayWithinTheirLimit(t *testing.T) {
 	t.Parallel()
 
 	svc := parityService(t, &parityUpstream{}, true)
 	resource.RegisterDatasourcesResources(svc.log, svc.resourceRegistry, svc.callerDatasources)
+	svc.resourceRegistry.RegisterStatic(types.StaticResource{
+		Resource: mcp.NewResource("docs://large", "Large"),
+		Handler: func(context.Context, string) (string, error) {
+			return strings.Repeat("x", delegatedResponseLimit+1), nil
+		},
+	})
 
-	local, _ := connectMCP(t, localMCPHandler(svc))
-	agent, _ := connectMCP(t, connectionMCPHandler(svc, grant.Permissions{AllData: true}))
-	read := mcp.ReadResourceRequest{Params: mcp.ReadResourceParams{URI: "datasources://clickhouse"}}
+	operator, _ := connectMCP(t, localMCPHandler(svc))
 
-	if listed, err := local.ListResources(context.Background(), mcp.ListResourcesRequest{}); err != nil || len(listed.Resources) == 0 {
-		t.Fatalf("trusted resources/list = %v, %v; want the registered resources", listed, err)
+	_, err := operator.ReadResource(context.Background(), mcp.ReadResourceRequest{Params: mcp.ReadResourceParams{URI: "docs://large"}})
+	require.ErrorContains(t, err, "result too large", "an operator read a resource over the result limit")
+
+	failing := parityService(t, &parityUpstream{}, true)
+	failing.resourceRegistry = nil
+	hooks := failing.resourceHooks()
+
+	for name, ctx := range map[string]context.Context{
+		"a caller without authority":      context.Background(),
+		"a caller whose list call failed": operatorContext(),
+	} {
+		resources := &mcp.ListResourcesResult{Resources: []mcp.Resource{
+			mcp.NewResource("skill://panda/SKILL.md", "panda"),
+			mcp.NewResource("datasources://clickhouse", "ClickHouse"),
+		}}
+		hooks.OnAfterListResources[0](ctx, nil, &mcp.ListResourcesRequest{}, resources)
+		assert.Equal(t, []string{"skill://panda/SKILL.md"}, resourceURIs(resources.Resources), name)
+
+		templates := &mcp.ListResourceTemplatesResult{ResourceTemplates: []mcp.ResourceTemplate{
+			mcp.NewResourceTemplate("clickhouse://tables/{cluster}", "Tables"),
+		}}
+		hooks.OnAfterListResourceTemplates[0](ctx, nil, &mcp.ListResourceTemplatesRequest{}, templates)
+		assert.Empty(t, templates.ResourceTemplates, name)
+	}
+}
+
+func resourceURIs(resources []mcp.Resource) []string {
+	uris := make([]string, 0, len(resources))
+	for _, r := range resources {
+		uris = append(uris, r.URI)
 	}
 
-	if _, err := local.ListResourceTemplates(context.Background(), mcp.ListResourceTemplatesRequest{}); err != nil {
-		t.Fatalf("trusted resources/templates/list: %v", err)
-	}
-
-	if _, err := local.ReadResource(context.Background(), read); err != nil {
-		t.Fatalf("trusted resources/read: %v", err)
-	}
-
-	if listed, err := agent.ListResources(context.Background(), mcp.ListResourcesRequest{}); err == nil {
-		for _, r := range listed.Resources {
-			if !strings.HasPrefix(r.URI, "skill://") {
-				t.Errorf("a connection listed the MCP resource %s", r.URI)
-			}
-		}
-	}
-
-	if templates, err := agent.ListResourceTemplates(context.Background(), mcp.ListResourceTemplatesRequest{}); err == nil && len(templates.ResourceTemplates) > 0 {
-		t.Errorf("a connection listed MCP resource templates: %v", templates.ResourceTemplates)
-	}
-
-	if result, err := agent.ReadResource(context.Background(), read); err == nil {
-		t.Errorf("a connection read an MCP resource: %v", result)
-	}
+	return uris
 }
 
 func operationStatus(err error) int {

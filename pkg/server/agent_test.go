@@ -57,7 +57,7 @@ func localMCPHandler(svc *service) http.Handler {
 }
 
 func trustedRouter(svc *service, guards ...func(http.Handler) http.Handler) http.Handler {
-	svc.buildLocalMCP()
+	svc.buildMCP()
 	svc.buildMCPTransports(testTrustedListener(svc))
 
 	return svc.trustedHandler(guards...)
@@ -87,6 +87,11 @@ func publicTestHandlerFor(svc *service, identity testIdentity) http.Handler {
 	}
 
 	svc.listeners.Public.Identity = identity
+
+	if svc.mcpServer == nil {
+		svc.buildMCP()
+	}
+
 	svc.connectionMCP = svc.buildConnectionMCP()
 
 	return svc.publicHandler(identity)
@@ -590,6 +595,19 @@ func TestAgentMCPServesThePandaSkill(t *testing.T) {
 			t.Fatalf("%s capabilities = %+v, want resources and the skills extension", name, init.Capabilities)
 		}
 
+		if res := init.Capabilities.Resources; res.Subscribe || res.ListChanged || init.Capabilities.Logging != nil {
+			t.Errorf("%s advertises resource subscriptions, list changes or logging, which it never sends: %+v", name, init.Capabilities)
+		}
+
+		session := rawMCPSession(t, srv.URL+"/mcp")
+
+		for _, method := range []string{"logging/setLevel", "resources/subscribe"} {
+			answer := rawMCP(t, srv.URL+"/mcp", session, method, map[string]any{"level": "info", "uri": "skill://panda/SKILL.md"})
+			if failure, _ := answer["error"].(map[string]any); failure["code"] != float64(mcp.METHOD_NOT_FOUND) {
+				t.Errorf("%s %s answered %v, want error code %d", name, method, answer, mcp.METHOD_NOT_FOUND)
+			}
+		}
+
 		read, err := c.ReadResource(context.Background(), mcp.ReadResourceRequest{Params: mcp.ReadResourceParams{URI: "skill://panda/SKILL.md"}})
 		if err != nil || len(read.Contents) != 1 {
 			t.Fatalf("%s resources/read: %v %v", name, read, err)
@@ -603,6 +621,54 @@ func TestAgentMCPServesThePandaSkill(t *testing.T) {
 			t.Fatalf("%s SKILL.md does not match its manifest entry %v", name, file)
 		}
 	}
+}
+
+func rawMCPSession(t *testing.T, endpoint string) string {
+	t.Helper()
+
+	body, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": map[string]any{
+		"protocolVersion": "2025-06-18", "capabilities": map[string]any{}, "clientInfo": map[string]any{"name": "test", "version": "1"},
+	}})
+
+	resp, err := http.Post(endpoint, "application/json", strings.NewReader(string(body)))
+	if err != nil {
+		t.Fatalf("initialize: %v", err)
+	}
+
+	_ = resp.Body.Close()
+
+	return resp.Header.Get("Mcp-Session-Id")
+}
+
+func rawMCP(t *testing.T, endpoint, session, method string, params map[string]any) map[string]any {
+	t.Helper()
+
+	body, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 7, "method": method, "params": params})
+
+	req, err := http.NewRequest(http.MethodPost, endpoint, strings.NewReader(string(body)))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Mcp-Protocol-Version", "2025-06-18")
+
+	if session != "" {
+		req.Header.Set("Mcp-Session-Id", session)
+	}
+
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("%s: %v", method, err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	var out map[string]any
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+		t.Fatalf("%s: decoding: %v", method, err)
+	}
+
+	return out
 }
 
 type fixedSimilarity map[string]map[string]float64
