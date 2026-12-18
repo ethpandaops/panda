@@ -269,7 +269,7 @@ func (s *store) adminConnections(ctx context.Context, activeSince time.Time, sco
 	})
 
 	for i := range conns {
-		conns[i].Permissions = conns[i].Permissions.normalized()
+		conns[i].Permissions = conns[i].Permissions.Normalized()
 		conns[i].Agent = agentFromClient(conns[i].client, conns[i].agentName)
 	}
 

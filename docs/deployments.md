@@ -315,6 +315,14 @@ proxies:
       username: "panda-server"
       password: "${PANDA_SERVER_PASSWORD}"
 
+local_proxy:
+  enabled: false   # required: agents reach data only through delegated proxies
+
+server:
+  host: 0.0.0.0
+  port: 2480
+  # operator_address: "127.0.0.1:2481"   # optional loopback listener for the operator
+
 hosted:
   base_url: "https://panda.example.com"
   database_url: "${HOSTED_DATABASE_URL}"        # Postgres
@@ -332,6 +340,13 @@ hosted:
 
 - `base_url` must be https; plain http is only accepted when the host is
   exactly `localhost`, `127.0.0.1` or `[::1]`.
+- With `hosted:`, the listener on `server.host` and `server.port` is public:
+  it accepts only connections' bearer tokens, signed-in people's sessions
+  and one-time upload links, never the operator. `server.operator_address`
+  adds a second listener for the operator, such as `panda` run on the host,
+  with the same operations a local server has. It must be a loopback address,
+  since it answers without credentials, and the server refuses to start
+  otherwise. Without `hosted:`, `server.operator_address` is a config error.
 - Hosted panda revalidates each person's upstream identity every
   `upstream_refresh_interval`, so the identity provider must return an
   `id_token` on refresh or expose a userinfo endpoint. When it can't

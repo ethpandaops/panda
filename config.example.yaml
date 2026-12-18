@@ -37,6 +37,9 @@ proxies:
 # Hosted panda for agents (docs/deployments.md). Turns this server into a shared
 # OAuth server and web app; agents call the proxy on behalf of the person who
 # connected them, capped at the permissions that person chose.
+# A hosted server also needs local_proxy.enabled: false and a delegation_audience
+# on proxies[0]. Its own listener is then public; server.operator_address adds a
+# loopback listener for the operator.
 # hosted:
 #   base_url: "https://panda.example.com"
 #   database_url: "${HOSTED_DATABASE_URL}"

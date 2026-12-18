@@ -52,7 +52,7 @@ func (s *service) faucetJobStore() *faucetJobs {
 }
 
 func (s *service) faucetStart(ctx context.Context, args operations.EVMFaucetStartArgs) (operations.FaucetJob, error) {
-	if !s.faucetAuthenticated(ctx) {
+	if !faucetCredentialsReady(ctx) {
 		return operations.FaucetJob{}, operations.NewError(http.StatusUnauthorized, "panda auth required to use the faucet: run 'panda auth login' first")
 	}
 
@@ -78,7 +78,7 @@ func (s *service) faucetStart(ctx context.Context, args operations.EVMFaucetStar
 }
 
 func (s *service) faucetStatus(ctx context.Context, args operations.EVMFaucetStatusArgs) (operations.FaucetJob, error) {
-	if !s.faucetAuthenticated(ctx) {
+	if !faucetCredentialsReady(ctx) {
 		return operations.FaucetJob{}, operations.NewError(http.StatusUnauthorized, "panda auth required: run 'panda auth login' first")
 	}
 

@@ -13,7 +13,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/mark3labs/mcp-go/mcp"
 
-	"github.com/ethpandaops/panda/pkg/hosted"
+	"github.com/ethpandaops/panda/pkg/grant"
 	"github.com/ethpandaops/panda/pkg/operations"
 	"github.com/ethpandaops/panda/pkg/proxy"
 	"github.com/ethpandaops/panda/pkg/proxy/handlers"
@@ -77,6 +77,18 @@ func expectedRoutes(routes []route) []string {
 	return listed
 }
 
+func servedBy(routes []route, auth listenerAuth) []route {
+	return slices.DeleteFunc(slices.Clone(routes), func(rt route) bool { return !auth.accepts(rt) })
+}
+
+func (s *service) trustedRoutes() []route {
+	return servedBy(s.routes(), s.trustedCredentials())
+}
+
+func (s *service) publicRoutes() []route {
+	return servedBy(s.routes(), s.publicCredentials(testIdentity{agent: passThrough, person: passThrough}))
+}
+
 func TestTheRouteMatrixListsEveryRouteEachListenerServes(t *testing.T) {
 	t.Parallel()
 
@@ -92,6 +104,28 @@ func TestTheRouteMatrixListsEveryRouteEachListenerServes(t *testing.T) {
 		t.Fatalf("public listener serves %v\nthe matrix lists %v", got, want)
 	}
 
+	sameRoute := func(a route) func(route) bool {
+		return func(b route) bool {
+			return a.method == b.method && a.pattern == b.pattern && a.credential == b.credential
+		}
+	}
+
+	for _, rt := range svc.routes() {
+		if !slices.ContainsFunc(svc.trustedRoutes(), sameRoute(rt)) && !slices.ContainsFunc(svc.publicRoutes(), sameRoute(rt)) {
+			t.Errorf("no listener serves %s %s, which takes a %s credential", rt.method, rt.pattern, rt.credential)
+		}
+	}
+
+	for listener, routes := range map[string][]route{"trusted": svc.trustedRoutes(), "public": svc.publicRoutes()} {
+		for i, a := range routes {
+			for _, b := range routes[i+1:] {
+				if a.pattern == b.pattern && (a.method == b.method || a.method == anyMethod || b.method == anyMethod) {
+					t.Errorf("the %s listener has two routes for %s %s", listener, b.method, b.pattern)
+				}
+			}
+		}
+	}
+
 	for _, rt := range svc.trustedRoutes() {
 		if rt.credential != credOperator && rt.credential != credAnyone && rt.credential != credUploadLink {
 			t.Errorf("trusted route %s %s takes a %s credential", rt.method, rt.pattern, rt.credential)
@@ -105,33 +139,37 @@ func TestTheRouteMatrixListsEveryRouteEachListenerServes(t *testing.T) {
 			t.Errorf("public route %s %s trusts the operator", rt.method, rt.pattern)
 		}
 
-		if slices.ContainsFunc(svc.trustedRoutes(), func(trusted route) bool { return trusted.pattern == rt.pattern }) {
+		if slices.ContainsFunc(svc.trustedRoutes(), func(trusted route) bool { return trusted.pattern == rt.pattern }) && !slices.Contains(shared, rt.pattern) {
 			shared = append(shared, rt.pattern)
 		}
 	}
 
 	slices.Sort(shared)
 
-	want := []string{"/api/v1/operations/{operationID}", "/api/v1/uploads/publish", "/api/v2/operations/{operationID}", "/health", "/mcp", "/ready", "/u/{id}", "/u/{id}/raw", "/upload/{token}"}
+	want := []string{"/api/v1/operations/{operationID}", "/api/v1/uploads/publish", "/api/v2/operations/{operationID}", "/health", "/mcp", "/ready", "/skills/*", "/u/{id}", "/u/{id}/raw", "/upload/{token}"}
 	if !slices.Equal(shared, want) {
 		t.Fatalf("paths on both listeners = %v, want %v", shared, want)
 	}
 }
 
-func TestListenersRefuseRoutesWhoseCredentialTheyDoNotAccept(t *testing.T) {
+func TestListenersServeOnlyRoutesWhoseCredentialTheyAccept(t *testing.T) {
 	t.Parallel()
 
 	svc := parityService(t, &parityUpstream{}, true)
-	public := svc.publicCredentials(publicAuth{agent: passThrough, person: passThrough})
+	public := svc.publicCredentials(testIdentity{agent: passThrough, person: passThrough})
 
-	for listener, accepts := range map[string]listenerAuth{"trusted": trustedCredentials(), "public": public} {
+	for listener, accepts := range map[string]listenerAuth{"trusted": svc.trustedCredentials(), "public": public} {
 		for _, cred := range []credential{credAnyone, credOperator, credConnection, credSession, credUploadLink} {
-			err := mountRoutes(chi.NewRouter(), []route{{http.MethodGet, "/x", cred, http.NotFoundHandler()}}, accepts)
+			r := chi.NewRouter()
+			mountRoutes(r, []route{{http.MethodGet, "/x", cred, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })}}, accepts)
+
+			rec := httptest.NewRecorder()
+			r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/x", nil))
 
 			wantRefused := (listener == "trusted" && (cred == credConnection || cred == credSession)) ||
 				(listener == "public" && cred == credOperator)
-			if (err != nil) != wantRefused {
-				t.Errorf("%s listener mounting a %s route: err = %v, want refused %v", listener, cred, err, wantRefused)
+			if (rec.Code == http.StatusNotFound) != wantRefused {
+				t.Errorf("%s listener with a %s route answered %d, want refused %v", listener, cred, rec.Code, wantRefused)
 			}
 		}
 	}
@@ -147,10 +185,7 @@ func TestTheTrustedListenerGuardsEveryRoute(t *testing.T) {
 		return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(refusedByTest) })
 	}
 
-	guarded, err := svc.trustedHandler(refuseAll)
-	if err != nil {
-		t.Fatal(err)
-	}
+	guarded := trustedRouter(svc, refuseAll)
 
 	for _, rt := range svc.trustedRoutes() {
 		rec := httptest.NewRecorder()
@@ -168,14 +203,11 @@ func TestPublicRoutesRefuseCallersWithoutTheirCredential(t *testing.T) {
 	upstream := &parityUpstream{}
 	svc := parityService(t, upstream, true)
 
-	everything := hosted.Permissions{AllData: true, Features: []string{proxy.FeatureEthNode}}
+	everything := grant.Permissions{AllData: true, Features: []string{proxy.FeatureEthNode}}
 	agent := refuseWithoutHeader("X-Test-Agent", asTestConnection(testConnection(svc, everything, nil)))
 	person := refuseWithoutHeader("X-Test-Person", passThrough)
 
-	public, err := svc.publicHandler(publicAuth{agent: agent, person: person, ownRoutes: func(chi.Router) {}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	public := publicTestHandlerFor(svc, testIdentity{agent: agent, person: person})
 
 	header := map[credential]string{credConnection: "X-Test-Agent", credSession: "X-Test-Person"}
 
@@ -234,7 +266,7 @@ func TestOnlyTheTrustedListenerServesMCPResources(t *testing.T) {
 	resource.RegisterDatasourcesResources(svc.log, svc.resourceRegistry, svc.callerDatasources)
 
 	local, _ := connectMCP(t, localMCPHandler(svc))
-	agent, _ := connectMCP(t, connectionMCPHandler(svc, hosted.Permissions{AllData: true}))
+	agent, _ := connectMCP(t, connectionMCPHandler(svc, grant.Permissions{AllData: true}))
 	read := mcp.ReadResourceRequest{Params: mcp.ReadResourceParams{URI: "datasources://clickhouse"}}
 
 	if listed, err := local.ListResources(context.Background(), mcp.ListResourcesRequest{}); err != nil || len(listed.Resources) == 0 {
@@ -312,7 +344,7 @@ func TestConnectionsRunOnlyAgentOperationsTheirGrantCovers(t *testing.T) {
 
 	upstream := &parityUpstream{}
 	svc := parityService(t, upstream, true)
-	empty := withAuthority(context.Background(), testConnection(svc, hosted.Permissions{}, nil))
+	empty := withAuthority(context.Background(), testConnection(svc, grant.Permissions{}, nil))
 
 	registry, err := svc.operationRegistry()
 	if err != nil {
@@ -364,7 +396,7 @@ func TestOnlyTheOperatorRunsOperatorOperations(t *testing.T) {
 		svc := parityService(t, upstream, true)
 		body, _ := json.Marshal(operations.Request{Args: paritySampleArgs(id)})
 
-		everything := hosted.Permissions{AllData: true, Workflows: []string{"deploy"}, Features: []string{proxy.FeatureEthNode, "spamoor", "assertoor", "upgradoor", "devnet-token"}}
+		everything := grant.Permissions{AllData: true, Workflows: []string{"deploy"}, Features: []string{proxy.FeatureEthNode, "spamoor", "assertoor", "upgradoor", "devnet-token"}}
 		if _, err := svc.execute(withAuthority(context.Background(), testConnection(svc, everything, nil)), id, body); operationStatus(err) != http.StatusForbidden {
 			t.Errorf("a connection with every grant ran %s: %v", id, err)
 		}
@@ -391,7 +423,7 @@ func TestProxyCallsNeverFallBackToTheServersCredentials(t *testing.T) {
 
 	upstream := &parityUpstream{}
 	svc := parityService(t, upstream, true)
-	everything := hosted.Permissions{AllData: true}
+	everything := grant.Permissions{AllData: true}
 
 	noAudience := testConnection(svc, everything, nil)
 	noAudience.proxy.audiences = map[string]string{}
@@ -460,7 +492,7 @@ func TestExecutionRPCOnlyPassesReadMethods(t *testing.T) {
 		t.Fatalf("read methods reached the node %d times, want 3: %v", len(calls), calls)
 	}
 
-	agent, _ := connectMCP(t, connectionMCPHandler(svc, hosted.Permissions{Features: []string{proxy.FeatureEthNode}}))
+	agent, _ := connectMCP(t, connectionMCPHandler(svc, grant.Permissions{Features: []string{proxy.FeatureEthNode}}))
 
 	text, isErr := callTool(t, agent, "query", map[string]any{
 		"operation": "ethnode.execution_rpc",
@@ -481,7 +513,7 @@ func TestGrantsAreCheckedAgainstTheTargetTheOperationResolves(t *testing.T) {
 	upstream := &parityUpstream{}
 	svc := parityService(t, upstream, true)
 
-	call := func(perms hosted.Permissions, id, args string) int {
+	call := func(perms grant.Permissions, id, args string) int {
 		h := publicTestHandler(svc, asTestConnection(testConnection(svc, perms, nil)))
 		req := httptest.NewRequest(http.MethodPost, "/api/v2/operations/"+id, strings.NewReader(`{"args":`+args+`}`))
 		req.Header.Set("Content-Type", "application/json")
@@ -492,13 +524,13 @@ func TestGrantsAreCheckedAgainstTheTargetTheOperationResolves(t *testing.T) {
 		return rec.Code
 	}
 
-	deploy := hosted.Permissions{Workflows: []string{"deploy"}}
-	otherBench := hosted.Permissions{Datasources: []string{"benchmarkoor/other"}}
-	bench := hosted.Permissions{Datasources: []string{"benchmarkoor/bench"}}
+	deploy := grant.Permissions{Workflows: []string{"deploy"}}
+	otherBench := grant.Permissions{Datasources: []string{"benchmarkoor/other"}}
+	bench := grant.Permissions{Datasources: []string{"benchmarkoor/bench"}}
 
 	for _, tc := range []struct {
 		name    string
-		perms   hosted.Permissions
+		perms   grant.Permissions
 		id      string
 		args    string
 		reaches bool
@@ -536,13 +568,13 @@ func TestBenchmarkoorLinksAreCheckedAgainstTheDatasourceTheyResolve(t *testing.T
 		}},
 	}})
 
-	bench := hosted.Permissions{Datasources: []string{"benchmarkoor/bench"}}
-	other := hosted.Permissions{Datasources: []string{"benchmarkoor/other"}}
+	bench := grant.Permissions{Datasources: []string{"benchmarkoor/bench"}}
+	other := grant.Permissions{Datasources: []string{"benchmarkoor/other"}}
 
 	for id, idArg := range map[string]string{"benchmarkoor.link_run": `"run_id":"r1"`, "benchmarkoor.link_suite": `"suite_hash":"s1"`} {
 		for _, tc := range []struct {
 			name  string
-			perms hosted.Permissions
+			perms grant.Permissions
 			args  string
 			want  int
 		}{
@@ -575,7 +607,7 @@ func TestConnectionsNeverReachTheDevnetTokenRoute(t *testing.T) {
 		"route name":   {handlers.DevnetTokenRoute},
 		"feature name": {proxy.FeatureDevnetToken},
 	} {
-		ctx := withAuthority(context.Background(), testConnection(svc, hosted.Permissions{AllData: true, Features: features}, nil))
+		ctx := withAuthority(context.Background(), testConnection(svc, grant.Permissions{AllData: true, Features: features}, nil))
 		upstream.take()
 
 		_, status, _, err := svc.proxyDatasourceRequest(ctx, "devnet", handlers.DevnetTokenRoute, http.MethodPost, "/devnet/token/devnet-a", nil, nil)
@@ -602,13 +634,13 @@ func TestDevnetRelaysNeedTheirOwnFeature(t *testing.T) {
 
 	for _, tc := range []struct {
 		name    string
-		perms   hosted.Permissions
+		perms   grant.Permissions
 		reaches bool
 	}{
-		{"the relay's feature", hosted.Permissions{Features: []string{"spamoor"}}, true},
-		{"another relay's feature", hosted.Permissions{Features: []string{"assertoor"}}, false},
-		{"all data", hosted.Permissions{AllData: true}, false},
-		{"the relay as a datasource", hosted.Permissions{Datasources: []string{"devnet/spamoor"}}, false},
+		{"the relay's feature", grant.Permissions{Features: []string{"spamoor"}}, true},
+		{"another relay's feature", grant.Permissions{Features: []string{"assertoor"}}, false},
+		{"all data", grant.Permissions{AllData: true}, false},
+		{"the relay as a datasource", grant.Permissions{Datasources: []string{"devnet/spamoor"}}, false},
 	} {
 		ctx := withAuthority(context.Background(), testConnection(svc, tc.perms, nil))
 		upstream.take()

@@ -25,6 +25,7 @@ import (
 	"github.com/zitadel/oidc/v3/pkg/op"
 	"golang.org/x/text/language"
 
+	"github.com/ethpandaops/panda/pkg/grant"
 	"github.com/ethpandaops/panda/pkg/proxy"
 )
 
@@ -536,101 +537,55 @@ func (b *bufferedWriter) Write(p []byte) (int, error) {
 	return b.ResponseWriter.Write(p)
 }
 
-// Caller is the agent connection a request is made through.
-type Caller struct {
-	Principal string
-	Username  string
-	GrantID   string
-	ClientID  string
-	AgentName string
-	Product   string
-	// Permissions are what the person granted the connection when the
-	// request was authenticated.
-	Permissions Permissions
-}
-
-type callerKey struct{}
-
-type callerContext struct {
-	caller    *Caller
-	service   *Service
-	userAgent string
-}
-
-// CallerFrom returns the agent connection of an authenticated agent request.
-func CallerFrom(ctx context.Context) (*Caller, bool) {
-	c, ok := ctx.Value(callerKey{}).(*callerContext)
-	if !ok {
-		return nil, false
+func (s *Service) connection(g grantRecord, userAgent string) *grant.Connection {
+	return &grant.Connection{
+		Principal:   g.Principal,
+		GrantID:     g.ID,
+		Permissions: g.Permissions,
+		ProxyHeaders: func(ctx context.Context, audience string) (http.Header, error) {
+			return s.grantProxyHeaders(ctx, audience, g.Principal, g.ID)
+		},
+		Record: func(ctx context.Context, operation string, failed, denied bool) {
+			s.recordUse(ctx, g.ID, operation, userAgent, failed, denied)
+		},
 	}
-
-	return c.caller, true
 }
 
-// ProxyHeaders returns the headers that authenticate a proxy request as the
-// person, delegated to the agent: their current upstream token and a short
-// assertion, for the proxy that expects audience, that binds the connection
-// and its current permissions to that token. It fails once the connection is
-// revoked or expired.
-func ProxyHeaders(ctx context.Context, audience string) (http.Header, error) {
-	c, ok := ctx.Value(callerKey{}).(*callerContext)
-	if !ok {
-		return nil, errors.New("no agent connection on this request")
-	}
-
-	grant, err := c.service.store.getGrant(ctx, c.caller.GrantID)
+func (s *Service) grantProxyHeaders(ctx context.Context, audience, principal, grantID string) (http.Header, error) {
+	g, err := s.store.getGrant(ctx, grantID)
 	if err != nil && !errors.Is(err, errNotFound) {
 		return nil, err
 	}
 
-	if err != nil || grant.Principal != c.caller.Principal || !grant.active(time.Now(), c.service.cfg.IdleExpiry) {
+	if err != nil || g.Principal != principal || !g.active(time.Now(), s.cfg.IdleExpiry) {
 		return nil, errGrantInactive
 	}
 
-	return c.service.proxyHeaders(ctx, audience, grant.Principal, grant.ClientID, grant.ID, grant.Permissions)
+	return s.proxyHeaders(ctx, audience, g.Principal, g.ClientID, g.ID, g.Permissions)
 }
 
-// WithConnection returns ctx acting through the person's connection grantID,
-// for requests the person makes themselves on a connection's behalf, such as
+// Connection returns the person's connection grantID while it is active, for
+// requests the person makes themselves on a connection's behalf, such as
 // publishing an upload the agent prepared.
-func (s *Service) WithConnection(ctx context.Context, principal, grantID string) (context.Context, error) {
-	grant, err := s.store.getGrant(ctx, grantID)
+func (s *Service) Connection(ctx context.Context, principal, grantID string) (*grant.Connection, error) {
+	g, err := s.store.getGrant(ctx, grantID)
 	if err != nil && !errors.Is(err, errNotFound) {
-		return ctx, err
+		return nil, err
 	}
 
-	if err != nil || grant.Principal != principal || !grant.active(time.Now(), s.cfg.IdleExpiry) {
-		return ctx, errGrantInactive
+	if err != nil || g.Principal != principal || !g.active(time.Now(), s.cfg.IdleExpiry) {
+		return nil, errGrantInactive
 	}
 
-	return context.WithValue(ctx, callerKey{}, &callerContext{caller: callerFromGrant(grant, ""), service: s}), nil
+	return s.connection(g, ""), nil
 }
 
-func callerFromGrant(g grantRecord, username string) *Caller {
-	return &Caller{
-		Principal:   g.Principal,
-		Username:    username,
-		GrantID:     g.ID,
-		ClientID:    g.ClientID,
-		AgentName:   g.AgentName,
-		Product:     g.Product,
-		Permissions: g.Permissions,
-	}
-}
-
-// RecordUse counts one call of operation on the request's connection and
-// adds it to the audit log.
-func RecordUse(ctx context.Context, operation string, failed, denied bool) {
-	c, ok := ctx.Value(callerKey{}).(*callerContext)
-	if !ok {
-		return
-	}
-
+func (s *Service) recordUse(ctx context.Context, grantID, operation, userAgent string, failed, denied bool) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), useRecordLimit)
 	defer cancel()
 
-	if err := c.service.store.recordUse(ctx, c.caller.GrantID, operation, c.userAgent, failed, denied); err != nil {
-		c.service.log.WithError(err).Warn("Failed to record connection use")
+	if err := s.store.recordUse(ctx, grantID, operation, userAgent, failed, denied); err != nil {
+		s.log.WithError(err).Warn("Failed to record connection use")
 	}
 }
 
@@ -658,7 +613,7 @@ func (s *Service) proxyHeaders(ctx context.Context, audience, principal, clientI
 		TokenHash:   proxy.TokenHash(tok.raw),
 		ClientID:    clientID,
 		GrantID:     grantID,
-		Permissions: perms.delegated(),
+		Permissions: delegated(perms),
 	}
 
 	token := jwt.NewWithClaims(jwt.SigningMethodES256, claims)
@@ -677,11 +632,11 @@ func (s *Service) proxyHeaders(ctx context.Context, audience, principal, clientI
 }
 
 // AgentMiddleware authenticates agent requests by their access token and
-// puts the connection on the request context. Requests without a valid
-// token get a 401 that points at the protected-resource metadata.
+// puts their grant.Connection on the request context. Requests without a
+// valid token get a 401 that points at the protected-resource metadata.
 func (s *Service) AgentMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		caller, err := s.authenticateAgent(r)
+		g, err := s.authenticateAgent(r)
 		if errors.Is(err, errIdentityUnavailable) {
 			s.log.WithError(err).Warn("Could not revalidate an agent's person")
 			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "unavailable", "message": unavailableMessage(err)})
@@ -694,16 +649,14 @@ func (s *Service) AgentMiddleware(next http.Handler) http.Handler {
 			return
 		}
 
-		if ok, retry := s.limits.calls.allow(caller.Principal); !ok {
+		if ok, retry := s.limits.calls.allow(g.Principal); !ok {
 			w.Header().Set("Retry-After", strconv.Itoa(int(retry.Seconds())+1))
 			writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "rate_limited", "message": "too many calls; slow down and retry after the Retry-After delay"})
 
 			return
 		}
 
-		ctx := context.WithValue(r.Context(), callerKey{}, &callerContext{caller: caller, service: s, userAgent: r.UserAgent()})
-
-		next.ServeHTTP(w, r.WithContext(ctx))
+		next.ServeHTTP(w, r.WithContext(grant.WithConnection(r.Context(), s.connection(g, r.UserAgent()))))
 	})
 }
 
@@ -712,44 +665,41 @@ var (
 	errIdentityUnavailable = errors.New("the identity provider could not be reached; try again shortly")
 )
 
-func (s *Service) authenticateAgent(r *http.Request) (*Caller, error) {
+func (s *Service) authenticateAgent(r *http.Request) (grantRecord, error) {
 	header := r.Header.Get("Authorization")
 	if !strings.HasPrefix(header, "Bearer ") {
-		return nil, errNoToken
+		return grantRecord{}, errNoToken
 	}
 
 	plain, err := s.provider.Crypto().Decrypt(strings.TrimSpace(strings.TrimPrefix(header, "Bearer ")))
 	if err != nil {
-		return nil, errors.New("invalid token")
+		return grantRecord{}, errors.New("invalid token")
 	}
 
 	tokenID, grantID, ok := strings.Cut(plain, ":")
 	if !ok {
-		return nil, errors.New("invalid token")
+		return grantRecord{}, errors.New("invalid token")
 	}
 
 	access, err := s.store.accessToken(r.Context(), tokenID)
 	if err != nil || access.GrantID != grantID {
-		return nil, errors.New("invalid or expired token")
+		return grantRecord{}, errors.New("invalid or expired token")
 	}
 
-	grant, err := s.store.getGrant(r.Context(), access.GrantID)
-	if err != nil || !grant.active(time.Now(), s.cfg.IdleExpiry) {
-		return nil, errors.New("the connection was revoked or expired")
+	g, err := s.store.getGrant(r.Context(), access.GrantID)
+	if err != nil || !g.active(time.Now(), s.cfg.IdleExpiry) {
+		return grantRecord{}, errors.New("the connection was revoked or expired")
 	}
 
-	principal := grant.Principal
-
-	if err := s.revalidate(r.Context(), principal); err != nil {
-		return nil, err
+	if err := s.revalidate(r.Context(), g.Principal); err != nil {
+		return grantRecord{}, err
 	}
 
-	u, err := s.store.getUser(r.Context(), principal)
-	if err != nil {
-		return nil, errors.New("unknown person")
+	if _, err := s.store.getUser(r.Context(), g.Principal); err != nil {
+		return grantRecord{}, errors.New("unknown person")
 	}
 
-	return callerFromGrant(grant, u.Username), nil
+	return g, nil
 }
 
 func unavailableMessage(err error) string {

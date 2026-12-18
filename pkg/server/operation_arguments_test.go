@@ -12,7 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/ethpandaops/panda/pkg/hosted"
+	"github.com/ethpandaops/panda/pkg/grant"
 	"github.com/ethpandaops/panda/pkg/operations"
 	"github.com/ethpandaops/panda/pkg/proxy"
 )
@@ -38,7 +38,7 @@ func TestArgumentKeysMustMatchExactlyOnBothListeners(t *testing.T) {
 			})
 		},
 		"public": func(svc *service) http.Handler {
-			return publicTestHandler(svc, asTestConnection(testConnection(svc, hosted.Permissions{Features: []string{"uploads"}}, nil)))
+			return publicTestHandler(svc, asTestConnection(testConnection(svc, grant.Permissions{Features: []string{"uploads"}}, nil)))
 		},
 	}
 
@@ -103,7 +103,7 @@ func TestBlockArchiveDownloadRefusesABadNetworkOrRootBeforeFetching(t *testing.T
 	assert.True(t, bytes.Equal([]byte("ssz"), data))
 }
 
-func hostedOperation(t *testing.T, svc *service, perms hosted.Permissions, id, args string) *httptest.ResponseRecorder {
+func hostedOperation(t *testing.T, svc *service, perms grant.Permissions, id, args string) *httptest.ResponseRecorder {
 	t.Helper()
 
 	handler := publicTestHandler(svc, asTestConnection(testConnection(svc, perms, nil)))
@@ -125,15 +125,15 @@ func TestHostedHTTPPassesResultsThroughWholeUpToItsLimit(t *testing.T) {
 	svc := doraListenerService(t, transport)
 	args := `{"network":"testnet","index_or_pubkey":"1"}`
 
-	rec := hostedOperation(t, svc, hosted.Permissions{}, operations.DoraGetValidator.ID, args)
+	rec := hostedOperation(t, svc, grant.Permissions{}, operations.DoraGetValidator.ID, args)
 	require.Equal(t, http.StatusOK, rec.Code)
 	assert.Greater(t, rec.Body.Len(), 100_000, "the result is not cut at the agent limit")
 	assert.True(t, json.Valid(rec.Body.Bytes()))
 	assert.Equal(t, "nosniff", rec.Header().Get("X-Content-Type-Options"))
 	assert.Equal(t, "sandbox", rec.Header().Get("Content-Security-Policy"))
 
-	transport.body = validator(strings.Repeat("a", hostedProxyResponseLimit))
-	rec = hostedOperation(t, svc, hosted.Permissions{}, operations.DoraGetValidator.ID, args)
+	transport.body = validator(strings.Repeat("a", delegatedResponseLimit))
+	rec = hostedOperation(t, svc, grant.Permissions{}, operations.DoraGetValidator.ID, args)
 	assert.Equal(t, http.StatusRequestEntityTooLarge, rec.Code)
 	assert.Equal(t, "application/json", rec.Header().Get("Content-Type"))
 }
@@ -149,7 +149,7 @@ func TestHostedHTTPAnswersUpstreamErrorsAsJSON(t *testing.T) {
 		{operations.WorkflowsRunStatus.ID, `{"workflow":"deploy","run_id":1}`},
 		{operations.WorkflowsDispatch.ID, `{"workflow":"deploy"}`},
 	} {
-		rec := hostedOperation(t, svc, hosted.Permissions{Workflows: []string{"deploy"}}, call.id, call.args)
+		rec := hostedOperation(t, svc, grant.Permissions{Workflows: []string{"deploy"}}, call.id, call.args)
 
 		var body struct {
 			Error string `json:"error"`

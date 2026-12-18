@@ -18,7 +18,7 @@ import (
 
 	"github.com/ethpandaops/cartographoor/pkg/discovery"
 
-	"github.com/ethpandaops/panda/pkg/hosted"
+	"github.com/ethpandaops/panda/pkg/grant"
 	"github.com/ethpandaops/panda/pkg/operations"
 )
 
@@ -262,7 +262,7 @@ func TestAgentResultCutsALongOneLineErrorOnACharacter(t *testing.T) {
 	assert.True(t, strings.HasPrefix(message, shown))
 }
 
-func hostedToolCall(t *testing.T, transport *recordingTransport, perms hosted.Permissions, tool, id string, args map[string]any) (*mcp.CallToolResult, []string) {
+func hostedToolCall(t *testing.T, transport *recordingTransport, perms grant.Permissions, tool, id string, args map[string]any) (*mcp.CallToolResult, []string) {
 	t.Helper()
 
 	usage := &usageCapture{}
@@ -292,7 +292,7 @@ func TestTheQueryToolPagesTheLargestMemberOfAnObject(t *testing.T) {
 	answer := `{"meta": [{"name": "slot"}, {"name": "root"}], "data": [` + strings.Join(rows, ", ") + `], "rows": 100}`
 	transport := &recordingTransport{body: answer, contentType: "application/json; charset=UTF-8"}
 
-	res, usage := hostedToolCall(t, transport, hosted.Permissions{Datasources: []string{"clickhouse/xatu"}},
+	res, usage := hostedToolCall(t, transport, grant.Permissions{Datasources: []string{"clickhouse/xatu"}},
 		"query", operations.ClickHouseQuery.ID, map[string]any{"datasource": "xatu", "sql": "SELECT slot, root FROM blocks FORMAT JSON"})
 	require.False(t, res.IsError)
 	assert.Equal(t, []string{operations.ClickHouseQuery.ID + " failed=false denied=false"}, usage)
@@ -324,7 +324,7 @@ func TestTheTriggerToolReportsAnActionThatRanAsASuccess(t *testing.T) {
 		"one big line": {body: strings.Repeat("a", agentResultLimit+1), contentType: "text/plain"},
 		"binary":       {status: http.StatusAccepted, body: "\x00\x01\x02", contentType: "application/octet-stream"},
 	} {
-		res, usage := hostedToolCall(t, transport, hosted.Permissions{Workflows: []string{"deploy"}, Features: []string{"spamoor"}},
+		res, usage := hostedToolCall(t, transport, grant.Permissions{Workflows: []string{"deploy"}, Features: []string{"spamoor"}},
 			"trigger", "spamoor.start_spammer", map[string]any{"network": "devnet-a", "id": 1})
 		assert.False(t, res.IsError, name)
 		assert.Len(t, resultTexts(t, res), 1, name)
@@ -338,17 +338,17 @@ func TestATriggerThatRanReturnsAnAnswerThatDoesNotFitWithANote(t *testing.T) {
 
 	for _, tc := range []struct {
 		id, answer, shown string
-		perms             hosted.Permissions
+		perms             grant.Permissions
 		args              map[string]any
 	}{
 		{
 			operations.WorkflowsDispatch.ID, `{"run_id":7,"run_url":"https://github.com/example/app/actions/runs/7"}`,
 			`{"workflow_url":"","run_id":7,"run_url":"https://github.com/example/app/actions/runs/7"}`,
-			hosted.Permissions{Workflows: []string{"deploy"}}, map[string]any{"workflow": "deploy"},
+			grant.Permissions{Workflows: []string{"deploy"}}, map[string]any{"workflow": "deploy"},
 		},
 		{
 			"upgradoor.abort", `{"hosts":["host-1"]}`, `{"hosts":["host-1"],"message":""}`,
-			hosted.Permissions{Features: []string{"upgradoor"}, Workflows: []string{"deploy"}}, map[string]any{"network": "devnet-a", "rollout": "r-1"},
+			grant.Permissions{Features: []string{"upgradoor"}, Workflows: []string{"deploy"}}, map[string]any{"network": "devnet-a", "rollout": "r-1"},
 		},
 	} {
 		transport := &recordingTransport{body: tc.answer, contentType: "application/json"}
@@ -377,7 +377,7 @@ func TestATriggerThatRanReturnsAnAnswerThatDoesNotFitWithANote(t *testing.T) {
 	}
 
 	transport := &recordingTransport{body: `{"unexpected":true}`, contentType: "application/json"}
-	res, usage := hostedToolCall(t, transport, hosted.Permissions{Features: []string{"spamoor"}, Workflows: []string{"deploy"}},
+	res, usage := hostedToolCall(t, transport, grant.Permissions{Features: []string{"spamoor"}, Workflows: []string{"deploy"}},
 		"trigger", "spamoor.create_spammer", map[string]any{"network": "devnet-a", "name": "x", "scenario": "eoatx"})
 	assert.True(t, res.IsError, "an answer that is not even the result's kind is still a failure")
 	assert.Equal(t, []string{"spamoor.create_spammer failed=true denied=false"}, usage)

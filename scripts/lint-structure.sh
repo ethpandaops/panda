@@ -24,4 +24,10 @@ if grep -qx testing <<<"$deps"; then
   fail=1
 fi
 
+if matches=$(go list -deps ./pkg/server ./pkg/app ./pkg/config | grep -E '^github.com/ethpandaops/panda/pkg/hosted(/|$)'); then
+  echo "pkg/server, pkg/app and pkg/config depend on hosted panda; cmd/server/cmd composes it and injects what they need:"
+  echo "$matches" | sed 's/^/  /'
+  fail=1
+fi
+
 exit "$fail"
