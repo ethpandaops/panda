@@ -1,0 +1,5 @@
+$ panda spamoor <network> get-audit-logs
+ID  ACTION_TYPE     DIFF  ENTITY_ID  ENTITY_NAME             ENTITY_TYPE
+15  spammer_delete  -     101        contract fixture group  spammer
+14  spammer_delete  -     102        imported fixture eoatx  spammer
+13  spammer_update  -     102        imported fixture eoatx  spammer

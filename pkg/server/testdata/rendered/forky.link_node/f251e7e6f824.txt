@@ -1,0 +1,2 @@
+$ panda forky link node
+https://forky.testnet.example.com/node/ethpandaops/testnet/utility-node%20001

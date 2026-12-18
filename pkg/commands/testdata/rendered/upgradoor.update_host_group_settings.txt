@@ -1,0 +1,4 @@
+$ panda upgradoor <network> update-host-group-settings
+NAME
+-
+snapshotter

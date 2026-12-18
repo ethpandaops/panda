@@ -33,17 +33,13 @@ type graftedChild struct {
 	parent, child *cobra.Command
 }
 
-type holderText struct {
-	short, long string
-}
-
 type catalogState struct {
 	catalog *catalog.Catalog
 	entries map[string]catalog.Entry
 	err     error
 	added   []graftedChild
-	holders map[*cobra.Command]holderText
 	byOp    map[string][]*cobra.Command
+	dropped int
 }
 
 var grafted catalogState
@@ -51,10 +47,6 @@ var grafted catalogState
 func ungraftCatalog() {
 	for i := len(grafted.added) - 1; i >= 0; i-- {
 		grafted.added[i].parent.RemoveCommand(grafted.added[i].child)
-	}
-
-	for holder, text := range grafted.holders {
-		holder.Short, holder.Long = text.short, text.long
 	}
 
 	grafted = catalogState{}
@@ -144,12 +136,13 @@ func graftCatalog(root *cobra.Command, c catalog.Catalog) {
 
 	grafted.catalog = &c
 	grafted.entries = map[string]catalog.Entry{}
-	grafted.holders = map[*cobra.Command]holderText{}
 	grafted.byOp = map[string][]*cobra.Command{}
 
 	for _, e := range c.Operations {
 		if err := catalog.CheckEntry(e); err != nil {
 			log.WithError(err).Debugf("Leaving out catalog operation %q", catalog.Sanitize(e.ID))
+
+			grafted.dropped += len(e.Commands)
 
 			continue
 		}
@@ -176,6 +169,8 @@ func graftCatalog(root *cobra.Command, c catalog.Catalog) {
 			if err := catalog.CheckCommand(e, cmd, grafted.entries); err != nil {
 				log.WithError(err).Debugf("Leaving out catalog command %q", catalog.Sanitize(pathKey(cmd.Path)))
 
+				grafted.dropped++
+
 				continue
 			}
 
@@ -201,6 +196,10 @@ func graftCatalog(root *cobra.Command, c catalog.Catalog) {
 	for _, key := range keys {
 		variants := leaves[key]
 		if !consistentVariants(variants) {
+			log.Debugf("Leaving out catalog command %q, whose variants conflict", catalog.Sanitize(key))
+
+			grafted.dropped += len(variants)
+
 			continue
 		}
 
@@ -294,18 +293,6 @@ func ensureGroup(root, parent *cobra.Command, path []string, groups map[string]c
 		case isCatalogMade(existing):
 			return existing
 		case isHolder(existing):
-			if _, saved := grafted.holders[existing]; !saved {
-				grafted.holders[existing] = holderText{existing.Short, existing.Long}
-			}
-
-			if g.Short != "" {
-				existing.Short = catalog.Sanitize(g.Short)
-			}
-
-			if g.Long != "" {
-				existing.Long = catalog.Sanitize(g.Long)
-			}
-
 			return existing
 		default:
 			return nil
@@ -493,6 +480,7 @@ type flagSpec struct {
 	kind             flagKind
 	typ, items       string
 	pairs            bool
+	enum             []string
 }
 
 func argSchema(e catalog.Entry) map[string]catalog.Arg {
@@ -549,12 +537,12 @@ func flagSpecs(v variant) []flagSpec {
 			usage = arg.Description
 		}
 
-		specs = append(specs, flagSpec{name: f.Name, usage: usage, arg: f.Arg, typ: arg.Type, items: arg.Items, pairs: f.Pairs})
+		specs = append(specs, flagSpec{name: f.Name, usage: usage, arg: f.Arg, typ: arg.Type, items: arg.Items, pairs: f.Pairs, enum: arg.Enum})
 	}
 
 	for _, arg := range v.entry.Args {
 		if !given[arg.Name] {
-			specs = append(specs, flagSpec{name: catalog.FlagName(arg.Name), usage: arg.Description, arg: arg.Name, typ: arg.Type, items: arg.Items})
+			specs = append(specs, flagSpec{name: catalog.FlagName(arg.Name), usage: arg.Description, arg: arg.Name, typ: arg.Type, items: arg.Items, enum: arg.Enum})
 		}
 	}
 
@@ -585,6 +573,15 @@ func registerFlags(cmd *cobra.Command, variants []variant) map[string]*catalogVa
 			flag := cmd.Flags().VarPF(value, spec.name, "", usage)
 			if spec.typ == "boolean" {
 				flag.NoOptDefVal = "true"
+			}
+
+			if len(spec.enum) > 0 {
+				choices := make([]string, len(spec.enum))
+				for i, choice := range spec.enum {
+					choices[i] = printable(choice)
+				}
+
+				_ = cmd.RegisterFlagCompletionFunc(spec.name, cobra.FixedCompletions(choices, cobra.ShellCompDirectiveNoFileComp))
 			}
 		}
 	}

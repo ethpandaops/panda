@@ -1,0 +1,15 @@
+$ panda dora overview
+Network:                     hoodi
+Current epoch:               144078
+Current slot:                4610520
+Current epoch start slot:    4610496
+Finalized epoch:             144076
+Finalized epoch start slot:  4610432
+Epochs since finality:       2
+Finalizing:                  true
+Synced:                      true
+Participation rate:          0.00%
+Active validators:           1089067
+Total validators:            1751517
+Pending validators:          399956
+Exited validators:           262494

@@ -1,0 +1,18 @@
+$ panda tracoor states
+  slot=15892981  utility-mainnet-teku-erigon-001 (teku)  root=0x4a89086742d5a262af387ce0e744720cb9fe05ca8140e6283ff900b80139f2a2  id=808d8d02-4e6b-4803-bd88-139a49e4a56f  fetched_at=2026-12-17T20:36:50.485196Z
+  slot=15892981  utility-mainnet-prysm-reth-001 (prysm)  root=0x4a89086742d5a262af387ce0e744720cb9fe05ca8140e6283ff900b80139f2a2  id=87ea2392-c871-4c21-89cd-f26d1482438d  fetched_at=2026-12-17T20:36:40.351316Z
+$ panda tracoor blocks
+  slot=15892981  utility-mainnet-teku-erigon-001 (teku)  root=0x4a89086742d5a262af387ce0e744720cb9fe05ca8140e6283ff900b80139f2a2  id=808d8d02-4e6b-4803-bd88-139a49e4a56f  fetched_at=2026-12-17T20:36:50.485196Z
+  slot=15892981  utility-mainnet-prysm-reth-001 (prysm)  root=0x4a89086742d5a262af387ce0e744720cb9fe05ca8140e6283ff900b80139f2a2  id=87ea2392-c871-4c21-89cd-f26d1482438d  fetched_at=2026-12-17T20:36:40.351316Z
+$ panda tracoor bad-blocks
+  slot=15892981  utility-mainnet-teku-erigon-001 (teku)  root=0x4a89086742d5a262af387ce0e744720cb9fe05ca8140e6283ff900b80139f2a2  id=808d8d02-4e6b-4803-bd88-139a49e4a56f  fetched_at=2026-12-17T20:36:50.485196Z
+  slot=15892981  utility-mainnet-prysm-reth-001 (prysm)  root=0x4a89086742d5a262af387ce0e744720cb9fe05ca8140e6283ff900b80139f2a2  id=87ea2392-c871-4c21-89cd-f26d1482438d  fetched_at=2026-12-17T20:36:40.351316Z
+$ panda tracoor bad-blobs
+  slot=15892981  utility-mainnet-teku-erigon-001 (teku)  root=0x4a89086742d5a262af387ce0e744720cb9fe05ca8140e6283ff900b80139f2a2  id=808d8d02-4e6b-4803-bd88-139a49e4a56f  fetched_at=2026-12-17T20:36:50.485196Z
+  slot=15892981  utility-mainnet-prysm-reth-001 (prysm)  root=0x4a89086742d5a262af387ce0e744720cb9fe05ca8140e6283ff900b80139f2a2  id=87ea2392-c871-4c21-89cd-f26d1482438d  fetched_at=2026-12-17T20:36:40.351316Z
+$ panda tracoor traces
+  block=  utility-mainnet-teku-erigon-001 ()  hash=  id=808d8d02-4e6b-4803-bd88-139a49e4a56f  fetched_at=2026-12-17T20:36:50.485196Z
+  block=  utility-mainnet-prysm-reth-001 ()  hash=  id=87ea2392-c871-4c21-89cd-f26d1482438d  fetched_at=2026-12-17T20:36:40.351316Z
+$ panda tracoor bad-execution-blocks
+  block=  utility-mainnet-teku-erigon-001 ()  hash=  id=808d8d02-4e6b-4803-bd88-139a49e4a56f  fetched_at=2026-12-17T20:36:50.485196Z
+  block=  utility-mainnet-prysm-reth-001 ()  hash=  id=87ea2392-c871-4c21-89cd-f26d1482438d  fetched_at=2026-12-17T20:36:40.351316Z

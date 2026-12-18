@@ -1,0 +1,2 @@
+$ panda prometheus query
+1.5

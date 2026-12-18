@@ -1,0 +1,5 @@
+$ panda upgradoor <network> get-public-maintenance
+FAILED  FROM                  FROMSLOT  HOST               LEASE             OPEN
+true    2026-11-14T06:02:00Z  5410      teku-nethermind-1  lease-failed      -
+-       2026-11-14T10:51:00Z  6855      prysm-besu-1       lease-reboot      -
+-       2026-11-14T11:41:00Z  7105      lighthouse-geth-1  lease-lighthouse  true

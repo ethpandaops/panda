@@ -53,6 +53,8 @@ func call[A, R any](ctx context.Context, op *operations.Operation[A, R], args A)
 			"panda and the server may be different versions, so upgrade the older one", op.ID, err)
 	}
 
+	cleanStrings(&res.value)
+
 	return res, nil
 }
 

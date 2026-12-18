@@ -1,0 +1,7 @@
+$ panda cbt networks
+NETWORK               URL
+glamsterdam-devnet-8  https://cbt.glamsterdam-devnet-8.ethpandaops.io
+hegota-devnet-0       https://cbt.hegota-devnet-0.ethpandaops.io
+hoodi                 https://cbt.hoodi.ethpandaops.io
+mainnet               https://cbt.mainnet.ethpandaops.io
+pilot-devnet-3        https://cbt.pilot-devnet-3.ethpandaops.io

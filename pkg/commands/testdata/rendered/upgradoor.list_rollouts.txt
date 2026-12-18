@@ -1,0 +1,9 @@
+$ panda upgradoor <network> list-rollouts
+ID                TITLE                                                                     TEAM        CONTAINERKIND  STATE   POLICY  APPROVED  PAUSED
+6b9fc4916752763d  packages: openssl 3.5.1-1+deb13u1                                         -           -              active  auto    false     false
+45083d3d6a6fc890  reboot                                                                    -           -              active  manual  false     false
+446e62ca7d50aa93  lighthouse-geth-1: override lighthouse-validator                          -           -              active  auto    false     false
+30e43981678fc474  geth el: geth to ethereum/client-go:stable to 9e1a, command line changed  geth        el             active  auto    false     false
+r-nethermind      nethermind nethermindeth/nethermind:1.33.0                                nethermind  el             active  auto    false     false
+r-lighthouse      lighthouse sigp/lighthouse:v8.0.0                                         lighthouse  cl             active  auto    false     false
+r-halted          roll teku and prysm by hand                                               -           -              halted  auto    true      false

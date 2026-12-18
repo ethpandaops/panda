@@ -8,10 +8,12 @@ import (
 	"io"
 	"math"
 	"math/big"
+	"regexp"
 	"slices"
 	"sort"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"text/template"
 	"text/template/parse"
 	"time"
@@ -19,10 +21,46 @@ import (
 
 const (
 	templateLimit = 16 << 10
-	outputLimit   = 64 << 20
-	renderTimeout = 10 * time.Second
+	formatWidth   = 4096
 	textFunc      = "_text"
 )
+
+var (
+	outputLimit   int64 = 64 << 20
+	renderTimeout       = 10 * time.Second
+)
+
+type budget struct {
+	deadline time.Time
+	left     atomic.Int64
+}
+
+func newBudget() *budget {
+	b := &budget{deadline: time.Now().Add(renderTimeout)}
+	b.left.Store(outputLimit)
+
+	return b
+}
+
+func (b *budget) charge(n int) error {
+	if b.left.Add(-int64(n)) < 0 {
+		return errOutputLimit
+	}
+
+	if time.Now().After(b.deadline) {
+		return errRenderTimeout
+	}
+
+	return nil
+}
+
+func (b *budget) string(s string) (string, error) {
+	if err := b.charge(len(s)); err != nil {
+		return "", err
+	}
+
+	return s, nil
+}
 
 var builtins = []string{"and", "or", "not", "eq", "ne", "lt", "le", "gt", "ge", "len", "index", "slice", "print", "printf"}
 
@@ -34,19 +72,21 @@ var Formatters = []string{
 	"pretty", "required", "option",
 }
 
-func formatterFuncs(options map[string]any) template.FuncMap {
+func formatterFuncs(options map[string]any, b *budget) template.FuncMap {
 	return template.FuncMap{
 		textFunc:   text,
+		"print":    func(args ...any) (string, error) { return b.print(args) },
+		"printf":   b.printf,
 		"gwei":     gwei,
 		"epoch":    epoch,
 		"quantity": quantity,
 		"unix":     unix,
 		"utc":      utc,
-		"json":     compactJSON,
-		"join":     join,
+		"json":     func(v any) (string, error) { return b.charged(compactJSON(v)) },
+		"join":     b.join,
 		"default":  defaultValue,
-		"upper":    func(v any) string { return strings.ToUpper(text(v)) },
-		"lower":    func(v any) string { return strings.ToLower(text(v)) },
+		"upper":    func(v any) (string, error) { return b.string(strings.ToUpper(text(v))) },
+		"lower":    func(v any) (string, error) { return b.string(strings.ToLower(text(v))) },
 		"add":      add,
 		"sum":      sum,
 		"contains": func(v, sub any) bool { return strings.Contains(strings.ToLower(text(v)), strings.ToLower(text(sub))) },
@@ -57,23 +97,69 @@ func formatterFuncs(options map[string]any) template.FuncMap {
 		"uniq":     uniq,
 		"entries":  entries,
 		"decimals": decimals,
-		"pretty":   pretty,
+		"pretty":   func(v any) (string, error) { return b.charged(pretty(v)) },
 		"required": required,
-		"labels":   labels,
+		"labels":   func(v any) (string, error) { return b.charged(labels(v)) },
 		"option":   func(name string) any { return options[name] },
 	}
 }
 
-func compileTemplate(src string) (*template.Template, error) {
-	return compileTemplateWith(src, nil)
+func (b *budget) charged(s string, err error) (string, error) {
+	if err != nil {
+		return "", err
+	}
+
+	return b.string(s)
 }
 
-func compileTemplateWith(src string, options map[string]any) (*template.Template, error) {
+func stringBytes(args []any) int {
+	n := 0
+
+	for _, arg := range args {
+		if s, ok := arg.(string); ok {
+			n += len(s)
+		}
+	}
+
+	return n
+}
+
+func (b *budget) print(args []any) (string, error) {
+	if err := b.charge(stringBytes(args)); err != nil {
+		return "", err
+	}
+
+	return b.string(fmt.Sprint(args...))
+}
+
+var formatVerb = regexp.MustCompile(`%[-+# 0]*(\*|[0-9]+)?(\.(\*|[0-9]+))?`)
+
+func (b *budget) printf(format string, args ...any) (string, error) {
+	for _, verb := range formatVerb.FindAllStringSubmatch(format, -1) {
+		for _, size := range []string{verb[1], verb[3]} {
+			if n, err := strconv.Atoi(size); size == "*" || (err == nil && n > formatWidth) {
+				return "", fmt.Errorf("printf width and precision are limited to %d", formatWidth)
+			}
+		}
+	}
+
+	if err := b.charge(len(format) + stringBytes(args)); err != nil {
+		return "", err
+	}
+
+	return b.string(fmt.Sprintf(format, args...))
+}
+
+func compileTemplate(src string) (*template.Template, error) {
+	return compileTemplateWith(src, nil, newBudget())
+}
+
+func compileTemplateWith(src string, options map[string]any, b *budget) (*template.Template, error) {
 	if len(src) > templateLimit {
 		return nil, fmt.Errorf("template is longer than %d bytes", templateLimit)
 	}
 
-	t, err := template.New("render").Option("missingkey=zero").Funcs(formatterFuncs(options)).Parse(src)
+	t, err := template.New("render").Option("missingkey=zero").Funcs(formatterFuncs(options, b)).Parse(src)
 	if err != nil {
 		return nil, err
 	}
@@ -192,30 +278,31 @@ func rewriteNode(tree *parse.Tree, node parse.Node) {
 	}
 }
 
-var errOutputLimit = fmt.Errorf("the rendered answer is longer than %d bytes", outputLimit)
+var (
+	errOutputLimit   = fmt.Errorf("the rendered answer is longer than %d bytes", outputLimit)
+	errRenderTimeout = fmt.Errorf("rendering the answer took longer than %s", renderTimeout)
+)
 
 type limitedWriter struct {
-	w    io.Writer
-	left int
+	w io.Writer
+	b *budget
 }
 
 func (l *limitedWriter) Write(p []byte) (int, error) {
-	if len(p) > l.left {
-		return 0, errOutputLimit
+	if err := l.b.charge(len(p)); err != nil {
+		return 0, err
 	}
-
-	l.left -= len(p)
 
 	return l.w.Write(p)
 }
 
-func runTemplate(src string, data any, options map[string]any) (string, error) {
-	t, err := compileTemplateWith(src, options)
+func runTemplate(src string, data any, options map[string]any, b *budget) (string, error) {
+	t, err := compileTemplateWith(src, options, b)
 	if err != nil {
 		return "", err
 	}
 
-	return execute(t, data)
+	return execute(t, data, b)
 }
 
 // Expand runs a template from a catalog over data, such as the arguments a
@@ -225,12 +312,12 @@ func Expand(src string, data any) (string, error) {
 		return "", nil
 	}
 
-	out, err := runTemplate(src, data, nil)
+	out, err := runTemplate(src, data, nil, newBudget())
 
 	return sanitizeText(out), err
 }
 
-func execute(t *template.Template, data any) (string, error) {
+func execute(t *template.Template, data any, b *budget) (string, error) {
 	type result struct {
 		out string
 		err error
@@ -241,15 +328,18 @@ func execute(t *template.Template, data any) (string, error) {
 	go func() {
 		var buf bytes.Buffer
 
-		err := t.Execute(&limitedWriter{w: &buf, left: outputLimit}, data)
+		err := t.Execute(&limitedWriter{w: &buf, b: b}, data)
 		done <- result{buf.String(), err}
 	}()
+
+	timer := time.NewTimer(time.Until(b.deadline))
+	defer timer.Stop()
 
 	select {
 	case r := <-done:
 		return r.out, r.err
-	case <-time.After(renderTimeout):
-		return "", fmt.Errorf("rendering the answer took longer than %s", renderTimeout)
+	case <-timer.C:
+		return "", errRenderTimeout
 	}
 }
 
@@ -395,9 +485,13 @@ func pretty(v any) (string, error) {
 	return sanitizeText(string(data)), err
 }
 
+type requiredError struct{ message string }
+
+func (e *requiredError) Error() string { return e.message }
+
 func required(message string, v any) (any, error) {
 	if s, ok := v.(string); v == nil || ok && strings.TrimSpace(s) == "" {
-		return nil, errors.New(sanitizeValue(message))
+		return nil, &requiredError{sanitizeValue(message)}
 	}
 
 	return v, nil
@@ -420,15 +514,22 @@ func list(v any) ([]any, error) {
 	}
 }
 
-func join(v any, sep string) (string, error) {
+func (b *budget) join(v any, sep string) (string, error) {
 	items, err := list(v)
 	if err != nil {
 		return "", err
 	}
 
 	parts := make([]string, len(items))
+	size := len(sep) * max(len(items)-1, 0)
+
 	for i, item := range items {
 		parts[i] = text(item)
+		size += len(parts[i])
+	}
+
+	if err := b.charge(size); err != nil {
+		return "", err
 	}
 
 	return strings.Join(parts, sep), nil

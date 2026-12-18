@@ -152,12 +152,6 @@ func (b *Builder) Build(ctx context.Context, listeners Listeners) (Service, erro
 		return nil, fmt.Errorf("building the operation registry: %w", err)
 	}
 
-	if err := built.checkCommandCatalog(); err != nil {
-		_ = cleanup(ctx)
-
-		return nil, fmt.Errorf("building the command catalog: %w", err)
-	}
-
 	if searchRuntime.OperationIndex != nil {
 		built.operationIndex = searchRuntime.OperationIndex
 	}

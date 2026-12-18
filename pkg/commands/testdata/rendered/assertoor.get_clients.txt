@@ -1,0 +1,5 @@
+$ panda assertoor <network> get-clients
+NAME                        CL_ERROR                                                                   CL_HEAD_ROOT                                                        CL_HEAD_SLOT  CL_READY  CL_REFRESH
+bootnode-1                  beacon node is optimistic                                                  0x863a4bfa130f4c725d35aa896cd2bb53be547965d91fd18cdaeec7c8ec22ef66  639           true      2026-12-17T20:56:45Z
+buildoor-lighthouse-geth-1  initialization of ethpandaops/go-eth2-client failed: client is not active  0x863a4bfa130f4c725d35aa896cd2bb53be547965d91fd18cdaeec7c8ec22ef66  639           true      2026-12-17T20:56:48Z
+ethlambda-ethrex-1          -                                                                          0x863a4bfa130f4c725d35aa896cd2bb53be547965d91fd18cdaeec7c8ec22ef66  639           true      2026-12-17T20:56:49Z

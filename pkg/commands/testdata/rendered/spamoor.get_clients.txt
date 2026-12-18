@@ -1,0 +1,5 @@
+$ panda spamoor <network> get-clients
+NAME                        BLOCK_HEIGHT  ENABLED  GROUP    INDEX  NAME_OVERRIDE
+bootnode-1                  24399         true     default  0      bootnode-1
+buildoor-lighthouse-geth-1  24399         true     default  1      buildoor-lighthouse-geth-1
+ethlambda-ethrex-1          24399         true     default  2      ethlambda-ethrex-1

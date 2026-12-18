@@ -7,15 +7,25 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/ethpandaops/panda/pkg/catalog"
 	"github.com/ethpandaops/panda/pkg/configpath"
 )
 
-const catalogPath = "/api/v2/catalog"
+const (
+	catalogPath  = "/api/v2/catalog"
+	catalogLimit = 8 << 20
+)
+
+var (
+	catalogTimeout  = 10 * time.Second
+	catalogFreshFor = 5 * time.Minute
+)
 
 type catalogMissingError struct{ url string }
 
@@ -37,6 +47,7 @@ type cachedCatalog struct {
 	Server  string          `json:"server"`
 	ETag    string          `json:"etag"`
 	Catalog json.RawMessage `json:"catalog"`
+	checked time.Time
 }
 
 func catalogCachePath(serverURL string) string {
@@ -46,7 +57,14 @@ func catalogCachePath(serverURL string) string {
 }
 
 func readCachedCatalog(serverURL string) (*cachedCatalog, catalog.Catalog, bool) {
-	data, err := os.ReadFile(catalogCachePath(serverURL))
+	path := catalogCachePath(serverURL)
+
+	info, err := os.Stat(path)
+	if err != nil || info.Size() > catalogLimit+64<<10 {
+		return nil, catalog.Catalog{}, false
+	}
+
+	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, catalog.Catalog{}, false
 	}
@@ -55,6 +73,8 @@ func readCachedCatalog(serverURL string) (*cachedCatalog, catalog.Catalog, bool)
 	if json.Unmarshal(data, &cached) != nil || cached.Server != serverURL {
 		return nil, catalog.Catalog{}, false
 	}
+
+	cached.checked = info.ModTime()
 
 	c, err := decodeCatalog(serverURL, cached.Catalog)
 	if err != nil {
@@ -95,6 +115,12 @@ func writeCachedCatalog(serverURL, etag string, body []byte) error {
 	return os.Rename(tmp.Name(), path)
 }
 
+func forgetCachedCatalog(serverURL string) {
+	if err := os.Remove(catalogCachePath(serverURL)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		log.WithError(err).Debug("Could not remove the cached command catalog")
+	}
+}
+
 func decodeCatalog(serverURL string, body []byte) (catalog.Catalog, error) {
 	var c catalog.Catalog
 	if err := json.Unmarshal(body, &c); err != nil {
@@ -108,45 +134,70 @@ func decodeCatalog(serverURL string, body []byte) (catalog.Catalog, error) {
 	return c, nil
 }
 
-func loadCatalog(ctx context.Context, cached bool) (catalog.Catalog, error) {
+func loadCatalog(ctx context.Context, browsing bool, maxAge time.Duration) (catalog.Catalog, error) {
 	target, err := loadServerTarget()
 	if err != nil {
 		return catalog.Catalog{}, err
 	}
 
 	previous, current, ok := readCachedCatalog(target.url)
-	if ok && cached {
+	if ok && browsing && time.Since(previous.checked) < maxAge {
 		return current, nil
 	}
 
-	headers := map[string]string{}
-	if ok && previous.ETag != "" {
-		headers["If-None-Match"] = previous.ETag
-	}
-
-	data, status, header, err := serverDo(ctx, http.MethodGet, catalogPath, nil, nil, headers)
+	c, err := fetchCatalog(ctx, target.url, previous)
 
 	var unreachable *serverUnreachableError
 
 	switch {
-	case err != nil && ok && errors.As(err, &unreachable):
+	case err == nil:
+		return c, nil
+	case errors.Is(err, errCatalogNotModified):
+		now := time.Now()
+		_ = os.Chtimes(catalogCachePath(target.url), now, now)
+
 		return current, nil
+	case ok && (browsing || errors.Is(err, context.DeadlineExceeded) || errors.As(err, &unreachable)):
+		log.WithError(err).Debug("Using the cached command catalog")
+
+		return current, nil
+	default:
+		return catalog.Catalog{}, err
+	}
+}
+
+var errCatalogNotModified = errors.New("the command catalog has not changed")
+
+func fetchCatalog(ctx context.Context, serverURL string, previous *cachedCatalog) (catalog.Catalog, error) {
+	headers := map[string]string{}
+	if previous != nil && previous.ETag != "" {
+		headers["If-None-Match"] = previous.ETag
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, catalogTimeout)
+	defer cancel()
+
+	data, status, header, err := serverDoLimit(ctx, http.MethodGet, catalogPath, nil, nil, headers, catalogLimit)
+
+	switch {
+	case err != nil && ctx.Err() != nil:
+		return catalog.Catalog{}, fmt.Errorf("the panda server at %s did not send its commands within %s: %w", serverURL, catalogTimeout, errors.Join(err, ctx.Err()))
 	case err != nil:
 		return catalog.Catalog{}, err
-	case status == http.StatusNotModified && ok:
-		return current, nil
+	case status == http.StatusNotModified && previous != nil:
+		return catalog.Catalog{}, errCatalogNotModified
 	case status == http.StatusNotFound || status == http.StatusMethodNotAllowed:
-		return catalog.Catalog{}, &catalogMissingError{url: target.url}
+		return catalog.Catalog{}, &catalogMissingError{url: serverURL}
 	case status != http.StatusOK:
 		return catalog.Catalog{}, decodeAPIError(status, data)
 	}
 
-	c, err := decodeCatalog(target.url, data)
+	c, err := decodeCatalog(serverURL, data)
 	if err != nil {
 		return c, err
 	}
 
-	if err := writeCachedCatalog(target.url, header.Get("ETag"), data); err != nil {
+	if err := writeCachedCatalog(serverURL, header.Get("ETag"), data); err != nil {
 		log.WithError(err).Debug("Could not cache the server's command catalog")
 	}
 

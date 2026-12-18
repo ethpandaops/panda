@@ -1,0 +1,20 @@
+$ panda resources
+Resources:
+  networks://active                           Compact Cartographoor list of active Ethereum networks and active devnet groups
+  networks://all                              All Ethereum networks including inactive ones
+  panda://getting-started                     Essential guide for querying data - read this first!
+
+Templates:
+  networks://{name}                           Get details for a specific network, including parsed devnet spec links when available, or all networks in a devnet group
+
+Read a resource: panda resources <uri>
+$ panda resources list
+Resources:
+  networks://active                           Compact Cartographoor list of active Ethereum networks and active devnet groups
+  networks://all                              All Ethereum networks including inactive ones
+  panda://getting-started                     Essential guide for querying data - read this first!
+
+Templates:
+  networks://{name}                           Get details for a specific network, including parsed devnet spec links when available, or all networks in a devnet group
+
+Read a resource: panda resources <uri>

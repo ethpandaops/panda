@@ -1,0 +1,4 @@
+$ panda specs constants
+NAME                                        VALUE  FORK
+MAX_PENDING_DEPOSITS_PER_EPOCH              16     electra
+MAX_PENDING_PARTIALS_PER_WITHDRAWALS_SWEEP  8      electra

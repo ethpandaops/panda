@@ -1,0 +1,2 @@
+$ panda ethnode exec-rpc
+0x10e96f85d737c5e3f38c00

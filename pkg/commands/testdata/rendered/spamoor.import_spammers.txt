@@ -1,0 +1,3 @@
+$ panda spamoor <network> import-spammers
+ID   NAME                    DESCRIPTION                              SCENARIO  START
+102  imported fixture eoatx  imported by the panda contract fixtures  eoatx     -

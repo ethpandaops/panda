@@ -1,0 +1,4 @@
+$ panda spamoor <network> get-spammer-library-index
+NAME          DESCRIPTION               FILE               MIN_VERSION  SPAMMER_COUNT
+blob-load     Steady blob transactions  blob-load.yaml     v1.1.0       2
+eoa-baseline  Plain EOA transfers       eoa-baseline.yaml  v1.0.0       1

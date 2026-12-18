@@ -1,0 +1,5 @@
+$ panda prometheus query
+{__name__="up", instance="127.0.0.1:PORT", job="victoriametrics"} => 1
+{__name__="vm_app_uptime_seconds", instance="127.0.0.1:PORT", job="victoriametrics"} => 93
+[stderr]
+warning: the answer is partial: VictoriaMetrics could not reach every storage node, so some series may be missing

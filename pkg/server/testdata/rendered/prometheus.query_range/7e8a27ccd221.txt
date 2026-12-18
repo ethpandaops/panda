@@ -1,0 +1,9 @@
+$ panda prometheus query-range
+{__name__="prometheus_http_request_duration_seconds", handler="/api/v1/query", instance="localhost:9090", job="prometheus"}:
+  2026-12-17T20:43:52Z => histogram count=5 sum=0.001790618 buckets=5
+  2026-12-17T20:43:56Z => histogram count=5 sum=0.001790618 buckets=5
+  2026-12-17T20:44:00Z => histogram count=6 sum=0.0021050269999999998 buckets=6
+{__name__="up", instance="localhost:9090", job="prometheus"}:
+  2026-12-17T20:43:52Z => 1
+  2026-12-17T20:43:56Z => 1
+  2026-12-17T20:44:00Z => 1

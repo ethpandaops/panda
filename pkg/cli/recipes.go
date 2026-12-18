@@ -85,7 +85,7 @@ func catalogEntries(ctx context.Context) (map[string]catalog.Entry, error) {
 		return grafted.entries, nil
 	}
 
-	c, err := loadCatalog(ctx, false)
+	c, err := loadCatalog(ctx, false, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -96,12 +96,20 @@ func catalogEntries(ctx context.Context) (map[string]catalog.Entry, error) {
 }
 
 func requireOperations(cmd *cobra.Command) error {
+	return requireOperationIDs(cmd, strings.Split(cmd.Annotations[annotationRequires], ","))
+}
+
+func requireOperation(cmd *cobra.Command, def operations.Definition) error {
+	return requireOperationIDs(cmd, []string{def.ID})
+}
+
+func requireOperationIDs(cmd *cobra.Command, ids []string) error {
 	entries, err := catalogEntries(commandContext(cmd))
 	if err != nil {
 		return err
 	}
 
-	for _, id := range strings.Split(cmd.Annotations[annotationRequires], ",") {
+	for _, id := range ids {
 		if _, ok := entries[id]; id != "" && !ok {
 			target, _ := loadServerTarget()
 
@@ -214,16 +222,26 @@ func prepareCommands(ctx context.Context, args []string) error {
 		return nil
 	}
 
-	c, err := loadCatalog(ctx, need == needCached)
+	c, err := loadCatalog(ctx, need == needCached, catalogFreshFor)
+	if err == nil && need == needCached && target == nil {
+		graftCatalog(rootCmd, c)
+
+		if _, target = catalogNeedFor(args); target == nil {
+			ungraftCatalog()
+
+			c, err = loadCatalog(ctx, true, 0)
+		}
+	}
+
 	if err != nil {
 		grafted.err = err
 
 		switch {
 		case need == needFresh && target == nil:
 			return err
-		case need == needCached && target != nil && target.Annotations[annotationWants] == "" &&
-			!slices.Contains([]string{cobra.ShellCompRequestCmd, cobra.ShellCompNoDescRequestCmd}, firstWord(args)):
-			fmt.Fprintf(os.Stderr, "panda could not read the server's commands, so only its built-in commands are listed: %v\n\n", err)
+		case slices.Contains([]string{cobra.ShellCompRequestCmd, cobra.ShellCompNoDescRequestCmd}, firstWord(args)):
+		case target == nil || target.Annotations[annotationWants] == "":
+			fmt.Fprintf(os.Stderr, "panda could not read the server's commands, so only its built-in commands are listed: %s\n\n", catalog.Sanitize(err.Error()))
 		}
 
 		return nil

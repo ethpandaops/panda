@@ -1,0 +1,5 @@
+$ panda spamoor <network> get-scenarios
+NAME      DESCRIPTION
+Simple    Simple scenarios
+Complex   Complex scenarios (require additional configuration)
+Bloatnet  Scenarios specifically designed for state bloating

@@ -1,0 +1,2 @@
+$ panda prometheus label-values
+prometheus

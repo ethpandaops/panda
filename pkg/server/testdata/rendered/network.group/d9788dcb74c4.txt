@@ -1,0 +1,6 @@
+$ panda devnets group
+ID                    NAME      STATUS    CHAIN_ID    DEVNET_GROUP
+glamsterdam-devnet-7  devnet-7  inactive              glamsterdam
+glamsterdam-devnet-8  devnet-8  active    7091047534  glamsterdam
+
+Source: Cartographoor

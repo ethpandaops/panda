@@ -1,0 +1,8 @@
+$ panda upgradoor <network> list-hosts
+NAME               AGENTPROTOCOL  AGENTVERSION  CHECKSTOTAL  GROUP        INCOMPATIBLE
+bootnode-1         1              v0.9.0        -            -            -
+lighthouse-geth-1  1              v0.9.0        2            -            -
+prysm-besu-1       1              v0.9.0        -            -            -
+retired-1          1              v0.9.0        -            -            -
+snapshotter-1      1              v0.9.0        2            snapshotter  -
+teku-nethermind-1  1              v0.9.0        -            -            -

@@ -1,0 +1,2 @@
+$ panda dora link epoch
+https://dora.testnet.example/epoch/100

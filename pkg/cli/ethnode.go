@@ -13,6 +13,22 @@ var ethnodeCmd = holder(&cobra.Command{
 	GroupID: groupDirect,
 	Use:     "ethnode",
 	Short:   "Query Ethereum beacon and execution nodes",
+	Long: `Direct access to Ethereum beacon and execution node APIs.
+
+Nodes are identified by network id and instance name. Use 'panda ethnode
+networks' to discover network ids before calling a node endpoint. Instance
+names come from the network's node inventory or observability data; direct node
+access does not enumerate every instance. Use instance "lb" for the
+load-balanced endpoint.
+
+Examples:
+  panda ethnode list-datasources
+  panda ethnode networks
+  panda ethnode syncing <network-id> <instance>
+  panda ethnode peers <network-id> <instance>
+  panda ethnode finality <network-id> <instance>
+  panda ethnode block <network-id> <instance> latest
+  panda ethnode beacon-get <network-id> <instance> /eth/v1/node/identity`,
 })
 
 func init() {

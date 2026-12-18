@@ -5,23 +5,6 @@ import (
 	"github.com/ethpandaops/panda/pkg/operations"
 )
 
-const ethnodeLong = `Direct access to Ethereum beacon and execution node APIs.
-
-Nodes are identified by network id and instance name. Use 'panda ethnode
-networks' to discover network ids before calling a node endpoint. Instance
-names come from the network's node inventory or observability data; direct node
-access does not enumerate every instance. Use instance "lb" for the
-load-balanced endpoint.
-
-Examples:
-  panda ethnode list-datasources
-  panda ethnode networks
-  panda ethnode syncing <network-id> <instance>
-  panda ethnode peers <network-id> <instance>
-  panda ethnode finality <network-id> <instance>
-  panda ethnode block <network-id> <instance> latest
-  panda ethnode beacon-get <network-id> <instance> /eth/v1/node/identity`
-
 func ethnodeCommands() map[string][]*spec {
 	networks := listNames(operations.EthNodeListNetworks.ID, "networks")
 	node := func(path, short string, positional ...string) *spec {

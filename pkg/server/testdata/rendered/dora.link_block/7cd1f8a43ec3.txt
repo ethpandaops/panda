@@ -1,0 +1,2 @@
+$ panda dora link block
+https://dora.testnet.example/block/23000000

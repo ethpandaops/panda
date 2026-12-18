@@ -1,0 +1,5 @@
+$ panda assertoor <network> get-tests
+ID              NAME                      BASEPATH            DESCRIPTION  SOURCE                                           VERSION
+config-sleep    Config sleep test         /tmp/assertoordata  -            local-1                                          -
+panda-sleep     panda fixture sleep test  /tmp/assertoordata  -            api-call                                         -
+external-sleep  External sleep test       /tmp/assertoordata  -            external:/tmp/assertoordata/external-sleep.yaml  -

@@ -1,0 +1,5 @@
+$ panda ethnode peer-list
+PEER ID                                                STATE         DIRECTION  LAST SEEN ADDRESS
+16Uiu2HAmCRexX9UDkd1dSnJifek5qbYRHg31BqrHAC1z8pTs6aj2  connected     -          /ip4/176.103.222.59/udp/9001/quic-v1/p2p/16Uiu2HAmCRexX9UDkd1dSnJifek5qbYRHg31BqrHAC1z8pTs6aj2
+16Uiu2HAmPYYMB6k2FwQB1CSTYnX8FurujRcef2j7GpgfpTLAT12C  disconnected  inbound    /ip4/34.101.84.160/udp/54548/quic-v1
+16Uiu2HAmNSVjyna5qVRDKz4C2f1f3TXmbo2V7veQBe4TYjdkdULD  disconnected  outbound   /ip4/3.112.1.199/udp/11000/quic-v1/p2p/16Uiu2HAmNSVjyna5qVRDKz4C2f1f3TXmbo2V7veQBe4TYjdkdULD

@@ -233,10 +233,12 @@ func TestBenchmarkoorLinks(t *testing.T) {
 
 	rec := callBenchmarkoorOp(t, svc, "benchmarkoor.link_run", map[string]any{"run_id": "abc123"})
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	renderRecorded(t, "benchmarkoor.link_run", rec)
 	assert.Contains(t, rec.Body.String(), `"https://benchmarkoor.example.com/runs/abc123"`)
 
 	rec = callBenchmarkoorOp(t, svc, "benchmarkoor.link_suite", map[string]any{"suite_hash": "deadbeef"})
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	renderRecorded(t, "benchmarkoor.link_suite", rec)
 	assert.Contains(t, rec.Body.String(), `"https://benchmarkoor.example.com/suites/deadbeef"`)
 }
 

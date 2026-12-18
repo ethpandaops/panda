@@ -1,0 +1,4 @@
+$ panda upgradoor <network> list-slots
+ASSIGNED  DEPLOYED  FAILED  FROM                  FROMSTART  HOSTS
+0         -         -       2026-11-14T11:40:00Z  true       1
+36        -         -       2026-11-14T11:40:00Z  true       1

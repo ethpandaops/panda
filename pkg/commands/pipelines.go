@@ -334,16 +334,6 @@ broad labels, then query a metric after checking labels with
 	}
 }
 
-const workflowLong = `Dispatch GitHub Actions workflows through the proxy. Only workflows the
-proxy operator has configured, and that you have been granted, are available,
-and each accepts only the inputs it declares.
-
-Examples:
-  panda workflow list
-  panda workflow run <id> --input mode=full
-  panda workflow run <id> --input-file client_config=clients.yaml --wait
-  panda workflow status <id> <run-id>`
-
 const workflowInput = `{{if .value}}fixed to {{printf "%q" .value}}{{else if .enum}}one of {{join .enum ", "}}{{else if .pattern}}matching {{.pattern}}{{else if .format}}{{.format}} checked against a schema{{end}}` +
 	`{{if .required}}{{if or .value .enum .pattern .format}}; {{end}}required{{end}}` +
 	`{{if .description}}{{if or .value .enum .pattern .format .required}}; {{end}}{{.description}}{{end}}`

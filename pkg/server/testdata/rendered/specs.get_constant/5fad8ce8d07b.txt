@@ -1,0 +1,2 @@
+$ panda specs constant
+SLOTS_PER_EPOCH = 32 (phase0)

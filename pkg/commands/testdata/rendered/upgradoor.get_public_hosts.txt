@@ -1,0 +1,8 @@
+$ panda upgradoor <network> get-public-hosts
+NAME               UPDATEPENDING
+bootnode-1         false
+lighthouse-geth-1  true
+prysm-besu-1       true
+retired-1          false
+snapshotter-1      false
+teku-nethermind-1  true
