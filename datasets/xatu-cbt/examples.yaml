@@ -374,18 +374,10 @@ network_health:
       ORDER BY hour DESC
 entity_analysis:
   name: Entity Analysis
-  description: Queries for analyzing staking entities (exchanges, pools, operators) and their performance.
-    Validators are attributed to an organisation (whose staking product holds the stake) and an operator
-    organisation (who runs the keys) as of each epoch, from dim_validator_attribution. That table includes
-    Stakalytics data (pintail.xyz/staking, CC BY 4.0), which needs that credit wherever it is shown. A
-    validator's current attribution is its row with to_epoch IS NULL. dim_validator_attribution only
-    answers queries that filter on validator_index, so add validator_index >= 0 to read every validator.
-    The by-entity tables are keyed by organisation and operator_organisation, so group by organisation to
-    get one row per entity. An unattributed validator has an empty organisation in dim_validator_attribution,
-    'unknown' in the aggregates and NULL in per-slot tables such as fct_block_proposer_entity. For
-    liveness use fct_attestation_liveness_by_entity_head, for head, target and source correctness use
-    fct_attestation_vote_correctness_by_entity_hourly or _daily, and for block proposals use
-    fct_block_proposer_entity. Do not use ethseer_validator_entity or dim_node for entities.
+  description: Queries for analyzing staking entities (exchanges, pools, operators) by organisation and
+    their performance. For liveness use fct_attestation_liveness_by_entity_head, for head, target and
+    source correctness use fct_attestation_vote_correctness_by_entity_hourly or _daily, and for block
+    proposals use fct_block_proposer_entity.
   examples:
   - name: Entity attestation liveness ranking
     description: Rank staking organisations by attestation liveness (attestations vs missed).
