@@ -3,6 +3,7 @@ package client
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -106,6 +107,14 @@ type Config struct {
 
 	Scopes []string
 
+	// DeviceParams are extra form values for the device authorization
+	// request, such as the name the issuer shows the person approving it.
+	DeviceParams url.Values
+
+	// SameOriginEndpoints refuses metadata whose token, device authorization
+	// or revocation endpoint is not on IssuerURL's scheme and host.
+	SameOriginEndpoints bool
+
 	Username string
 
 	Password string
@@ -126,6 +135,7 @@ type OIDCConfig struct {
 	AuthorizationEndpoint       string   `json:"authorization_endpoint"`
 	TokenEndpoint               string   `json:"token_endpoint"`
 	DeviceAuthorizationEndpoint string   `json:"device_authorization_endpoint"`
+	RevocationEndpoint          string   `json:"revocation_endpoint,omitempty"`
 	JwksURI                     string   `json:"jwks_uri"`
 	ScopesSupported             []string `json:"scopes_supported"`
 }
@@ -264,6 +274,47 @@ func (c *client) Refresh(ctx context.Context, refreshToken string) (*Tokens, err
 		ExpiresAt:            time.Now().Add(time.Duration(tokenResp.ExpiresIn) * time.Second),
 		RefreshTokenIssuedAt: refreshTokenIssuedAt,
 	}, nil
+}
+
+// Revoke asks the issuer in cfg to revoke token, a refresh token it issued
+// to cfg's client, through the revocation endpoint its metadata names.
+func Revoke(ctx context.Context, log logrus.FieldLogger, cfg Config, token string) error {
+	c := New(log, cfg).(*client)
+
+	if err := c.discover(ctx); err != nil {
+		return fmt.Errorf("discovering OIDC config: %w", err)
+	}
+
+	if c.oidc.RevocationEndpoint == "" {
+		return errors.New("the issuer names no revocation endpoint")
+	}
+
+	data := url.Values{
+		"token":           {token},
+		"token_type_hint": {"refresh_token"},
+		"client_id":       {c.cfg.ClientID},
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.oidc.RevocationEndpoint, strings.NewReader(data.Encode()))
+	if err != nil {
+		return fmt.Errorf("creating request: %w", err)
+	}
+
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return fmt.Errorf("making request: %w", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	if resp.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
+
+		return fmt.Errorf("revocation endpoint returned status %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+	}
+
+	return nil
 }
 
 func (c *client) ClientCredentials(ctx context.Context) (*Tokens, error) {
@@ -413,6 +464,10 @@ func (c *client) discover(ctx context.Context) error {
 
 	for _, discoveryPath := range discoveryPaths {
 		oidc, err := c.fetchDiscovery(ctx, issuer+discoveryPath)
+		if err == nil && c.cfg.SameOriginEndpoints {
+			err = endpointsOnOrigin(issuer, oidc)
+		}
+
 		if err == nil {
 			c.oidc = oidc
 			c.loaded = true
@@ -423,6 +478,30 @@ func (c *client) discover(ctx context.Context) error {
 	}
 
 	return fmt.Errorf("discovering auth metadata failed: %s", strings.Join(errs, "; "))
+}
+
+func endpointsOnOrigin(issuer string, metadata *OIDCConfig) error {
+	origin, err := url.Parse(issuer)
+	if err != nil {
+		return fmt.Errorf("parsing issuer: %w", err)
+	}
+
+	for name, endpoint := range map[string]string{
+		"token_endpoint":                metadata.TokenEndpoint,
+		"device_authorization_endpoint": metadata.DeviceAuthorizationEndpoint,
+		"revocation_endpoint":           metadata.RevocationEndpoint,
+	} {
+		if endpoint == "" {
+			continue
+		}
+
+		u, err := url.Parse(endpoint)
+		if err != nil || u.Scheme != origin.Scheme || u.Host != origin.Host {
+			return fmt.Errorf("%s %q is not on %s://%s", name, endpoint, origin.Scheme, origin.Host)
+		}
+	}
+
+	return nil
 }
 
 func (c *client) fetchDiscovery(ctx context.Context, discoveryURL string) (*OIDCConfig, error) {
@@ -465,6 +544,12 @@ func (c *client) requestDeviceCode(ctx context.Context) (*deviceAuthResponse, er
 	}
 	if c.cfg.Resource != "" {
 		data.Set("resource", c.cfg.Resource)
+	}
+
+	for key, values := range c.cfg.DeviceParams {
+		if !data.Has(key) {
+			data[key] = values
+		}
 	}
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost,

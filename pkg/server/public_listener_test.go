@@ -445,3 +445,40 @@ func TestHostedV1AnswersExactlyLikeV2(t *testing.T) {
 		"SELECT detail->>'user_agent' FROM hosted_events WHERE kind = 'call' ORDER BY id DESC LIMIT 1").Scan(&agent))
 	assert.Equal(t, "cached-agent/0.9", agent, "a call's usage row keeps the client's User-Agent")
 }
+
+func TestConnectionSearchTakesTheSearchToolsFilters(t *testing.T) {
+	t.Parallel()
+
+	l := newHostedListener(t)
+	token := l.connect(l.person("alice"), grant.Permissions{Datasources: []string{"clickhouse/xatu"}})
+	l.calls()
+
+	search := func(query string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(http.MethodGet, "/api/v2/search?"+query, nil)
+		r.Header.Set("Authorization", "Bearer "+token)
+
+		return l.serve(r)
+	}
+
+	for query, refusal := range map[string]string{
+		"q=blocks&type=runbooks&category=blocks": `category is only supported with type="examples"`,
+		"q=blocks&type=examples&fork=deneb":      `fork is only supported with type="consensus-specs"`,
+		"q=blocks&type=pictures":                 "pictures",
+		"q=blocks&limit=0":                       "limit must be a whole number",
+		"q=blocks&limit=many":                    "limit must be a whole number",
+	} {
+		rec := search(query)
+		assert.Equal(t, http.StatusBadRequest, rec.Code, query)
+		var body struct {
+			Error string `json:"error"`
+		}
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body), query)
+		assert.Contains(t, body.Error, refusal, query)
+		assert.Equal(t, []string{"search error"}, l.calls(), query)
+	}
+
+	rec := search("q=clickhouse.query&type=examples&category=blocks&dataset=xatu&limit=3")
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	assert.Contains(t, rec.Body.String(), `"id":"clickhouse.query"`)
+	assert.Equal(t, []string{"search ok"}, l.calls())
+}

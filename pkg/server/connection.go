@@ -7,11 +7,14 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
+	"strconv"
 
 	"github.com/go-chi/chi/v5"
 	mcpserver "github.com/mark3labs/mcp-go/server"
 
 	"github.com/ethpandaops/panda/pkg/operations"
+	"github.com/ethpandaops/panda/pkg/searchsvc"
 )
 
 const (
@@ -51,7 +54,13 @@ func (s *service) handleConnectionSearch(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	result, err := s.agentSearch(caller, agentSearchRequest{Query: r.URL.Query().Get("q")})
+	req, err := connectionSearchRequest(r.URL.Query())
+
+	var result agentSearchResult
+	if err == nil {
+		result, err = s.agentSearch(caller, req)
+	}
+
 	caller.recordUse(r.Context(), "search", err != nil, false)
 
 	if err != nil {
@@ -61,6 +70,29 @@ func (s *service) handleConnectionSearch(w http.ResponseWriter, r *http.Request)
 	}
 
 	writeJSON(w, http.StatusOK, result)
+}
+
+func connectionSearchRequest(q url.Values) (agentSearchRequest, error) {
+	req := agentSearchRequest{
+		Query:    q.Get("q"),
+		Type:     q.Get("type"),
+		Category: q.Get("category"),
+		Dataset:  q.Get("dataset"),
+		Tag:      q.Get("tag"),
+		Status:   q.Get("status"),
+		Fork:     q.Get("fork"),
+	}
+
+	if raw := q.Get("limit"); raw != "" {
+		limit, err := strconv.Atoi(raw)
+		if err != nil || limit < 1 || limit > searchsvc.MaxExampleSearchLimit {
+			return req, fmt.Errorf("limit must be a whole number from 1 to %d", searchsvc.MaxExampleSearchLimit)
+		}
+
+		req.Limit = limit
+	}
+
+	return req, nil
 }
 
 func (s *service) handleConnectionOperation(w http.ResponseWriter, r *http.Request) {

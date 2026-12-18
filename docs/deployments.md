@@ -415,6 +415,66 @@ hosted:
 - The web app is embedded from `web/dist`; build it with `make build-web`
   before building the server.
 
+### Use panda with hosted panda
+
+People can point `panda` at hosted panda instead of a server they run. It
+signs in as a connection, like any agent, with the permissions its person
+chooses:
+
+```yaml
+# ~/.config/panda/config.yaml
+server:
+  url: "https://panda.example.com"   # hosted panda's base_url
+  auth:
+    mode: hosted
+```
+
+```bash
+panda auth login     # device sign-in; approve it and choose this panda's permissions
+panda auth status    # shows whether panda holds a sign-in for this server
+panda search operations "block count"
+panda auth logout    # revokes the connection and deletes the stored sign-in
+```
+
+- `panda auth login` runs the `panda-agent` device flow from
+  `<base_url>/connect.md` with the scopes `panda` and `offline_access`,
+  under the name "panda CLI". The person approves it on the consent page, signed in,
+  and picks what this panda may do; it shows up on their connections page.
+  panda refuses a sign-in page, token endpoint, device endpoint or
+  revocation endpoint that is not on `server.url`'s scheme and host. It reads
+  no access list, pins nothing and signs in at no other issuer.
+- panda keeps the connection's tokens in
+  `~/.config/panda/logins/<hash>.json` (mode 0600), the same store as its
+  other device sign-ins, and refreshes them when needed. `panda auth logout`
+  revokes the refresh token, which ends the connection, then deletes the
+  file. When hosted panda refuses the token, panda says to run
+  `panda auth login` again.
+- panda sends the bearer only to `<base_url>/api/v2/operations/<id>` and
+  `<base_url>/api/v2/search`, and uses the one-time upload links that
+  `uploads.create` returns. Everything else needs a server you run yourself,
+  and panda refuses it without sending the request: the `/api/v1/auth/*`
+  routes that sign a server in to a proxy, the access list that
+  `panda kube setup` and `panda ssh` read (they use your own `access`
+  config instead), `panda build` and `panda upload delete`. So operator-only
+  operations stay unavailable, and panda never signs hosted panda in to a
+  proxy. panda follows no redirect from its server, so a redirect cannot
+  carry the bearer, arguments or upload bytes elsewhere.
+- Every command gets exactly the connection's grant: `panda search` lists
+  only the operations it may use, and a call outside it fails with 403.
+- `server.url` must be https unless it is a loopback address, so the token
+  never crosses the network in the clear. panda refuses `server.auth` in a
+  `config.yaml` it found in the working directory, as it refuses `access`
+  there; name the config with `--config` or `$PANDA_CONFIG`, or keep it in
+  `~/.config/panda`.
+- A `panda` without `server.auth` pointed at hosted panda says to set
+  `auth.mode: hosted` under `server` and run `panda auth login`.
+- `panda upload` keeps the upload private to the person who approved the
+  connection; they publish it from its preview page, signed in. `--public` and
+  `--team` need a server you run yourself.
+- `panda search eips` takes `--status` but not `--category` or `--type` on
+  hosted panda, since its search filters EIPs by status only.
+- panda-server ignores `server.auth`.
+
 ## Notes
 
 - the proxy sends every ClickHouse request with `readonly=2`: queries can read

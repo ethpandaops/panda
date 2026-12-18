@@ -73,6 +73,10 @@ type ServerConfig struct {
 	// answered.
 	AllowedHosts []string `yaml:"allowed_hosts,omitempty"`
 
+	// Auth says how panda signs in to the server at URL. Without it the
+	// server trusts this machine. panda-server ignores it.
+	Auth *ServerAuthConfig `yaml:"auth,omitempty"`
+
 	// OperatorAddress is a loopback IP and port, such as 127.0.0.1:2481, where a
 	// server whose own listener is public also answers its operator without
 	// credentials.
@@ -86,6 +90,12 @@ type ServerConfig struct {
 	// Deprecated: Transport is accepted for backwards compatibility but ignored.
 	// The server always runs HTTP with both SSE and streamable-http transports.
 	Transport string `yaml:"transport,omitempty"`
+}
+
+// ServerAuthConfig is how panda signs in to its server. Mode "hosted" signs
+// in as a connection the person approves in their browser.
+type ServerAuthConfig struct {
+	Mode string `yaml:"mode"`
 }
 
 func (c ServerConfig) UploadsEnabled() bool {
@@ -292,6 +302,10 @@ func (c *Config) IgnoredKeys() []string {
 
 	if c.Storage.BaseDir != "" {
 		keys = append(keys, "storage.base_dir")
+	}
+
+	if c.Server.Auth != nil {
+		keys = append(keys, "server.auth")
 	}
 
 	return keys
