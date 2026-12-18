@@ -374,156 +374,136 @@ network_health:
       ORDER BY hour DESC
 entity_analysis:
   name: Entity Analysis
-  description: Queries for analyzing staking entities (operators, pools, exchanges) and their performance.
-    For entity-level liveness, use fct_attestation_liveness_by_entity_head (pre-aggregated by entity).
-    For entity-level head correctness, aggregate fct_attestation_vote_correctness_by_validator joined with
-    ethseer_validator_entity — there is no pre-aggregated correctness-by-entity table. For block proposals
-    by entity, use fct_block_proposer_entity.
+  description: Queries for analyzing staking entities (exchanges, pools, operators) and their performance.
+    Validators are attributed to an organisation (whose staking product holds the stake) and an operator
+    organisation (who runs the keys) as of each epoch, from dim_validator_attribution. That table includes
+    Stakalytics data (pintail.xyz/staking, CC BY 4.0), which needs that credit wherever it is shown. A
+    validator's current attribution is its row with to_epoch IS NULL. The by-entity tables are keyed by
+    organisation and operator_organisation, so group by organisation to get one row per entity. Aggregates
+    write 'unknown' for an unattributed validator, and per-slot tables such as fct_block_proposer_entity
+    write NULL. For liveness use fct_attestation_liveness_by_entity_head, for head, target and source
+    correctness use fct_attestation_vote_correctness_by_entity_hourly or _daily, and for block proposals
+    use fct_block_proposer_entity. Do not use ethseer_validator_entity or dim_node for entities.
   examples:
   - name: Entity attestation liveness ranking
-    description: Rank staking entities by attestation liveness (attestations vs missed).
+    description: Rank staking organisations by attestation liveness (attestations vs missed).
     query: |
       SELECT
-        entity,
+        organisation,
         SUM(attestation_count) AS total_attestations,
         SUM(missed_count) AS total_missed,
         SUM(attestation_count) + SUM(missed_count) AS total_duties,
         SUM(attestation_count) / (SUM(attestation_count) + SUM(missed_count)) AS liveness_rate
       FROM {network}.fct_attestation_liveness_by_entity_head FINAL
       WHERE slot_start_date_time >= now() - INTERVAL 1 DAY
-      GROUP BY entity
+      GROUP BY organisation
       ORDER BY total_attestations DESC
   - name: Entity attestation liveness over time
-    description: Track attestation liveness per entity over time (hourly).
+    description: Track attestation liveness per organisation over time (hourly).
     query: |
       SELECT
         toStartOfHour(slot_start_date_time) AS hour,
-        entity,
+        organisation,
         SUM(attestation_count) AS attestations,
         SUM(missed_count) AS missed,
         SUM(attestation_count) / (SUM(attestation_count) + SUM(missed_count)) AS liveness_rate
       FROM {network}.fct_attestation_liveness_by_entity_head FINAL
       WHERE slot_start_date_time >= now() - INTERVAL 1 DAY
-        AND entity != 'unknown'
-      GROUP BY hour, entity
+        AND organisation != 'unknown'
+      GROUP BY hour, organisation
       ORDER BY hour DESC, attestations DESC
   - name: Entity performance comparison (liveness + correctness)
-    description: Compare staking entities by both attestation liveness and head correctness. Use fct_attestation_liveness_by_entity_head
-      for liveness. For entity-level correctness, aggregate fct_attestation_vote_correctness_by_validator
-      joined with ethseer_validator_entity (there is no pre-aggregated correctness-by-entity table).
+    description: Compare staking organisations by attestation liveness and head correctness, from the
+      pre-aggregated fct_attestation_vote_correctness_by_entity_hourly on the finalized chain.
     query: |
-      WITH liveness AS (
-        SELECT
-          entity,
-          SUM(attestation_count) AS total_attestations,
-          SUM(missed_count) AS total_missed,
-          SUM(attestation_count) / (SUM(attestation_count) + SUM(missed_count)) AS liveness_rate
-        FROM {network}.fct_attestation_liveness_by_entity_head FINAL
-        WHERE slot_start_date_time >= now() - INTERVAL 1 DAY
-        GROUP BY entity
-      ),
-      correctness AS (
-        SELECT
-          e.entity,
-          countIf(c.attested = 1) AS observed_attestations,
-          countIf(c.head_correct = 1) AS correct_head_votes,
-          if(observed_attestations > 0, correct_head_votes / observed_attestations, 0) AS correctness_rate
-        FROM (
-          SELECT validator_index, attested, head_correct
-          FROM {network}.fct_attestation_vote_correctness_by_validator FINAL
-          WHERE slot_start_date_time >= now() - INTERVAL 1 DAY
-        ) c
-        GLOBAL INNER JOIN (
-          SELECT validator_index, source AS entity
-          FROM {network}.dim_node FINAL
-          WHERE validator_index > 0
-        ) e ON c.validator_index = e.validator_index
-        GROUP BY e.entity
-        HAVING observed_attestations > 0
-      )
       SELECT
-        l.entity,
-        l.liveness_rate,
-        c.correctness_rate,
-        l.total_attestations
-      FROM liveness l
-      JOIN correctness c ON l.entity = c.entity
-      WHERE l.entity != 'unknown'
-      ORDER BY l.total_attestations DESC
+        organisation,
+        SUM(attested_count) / SUM(total_duties) AS liveness_rate,
+        SUM(head_correct_count) / SUM(attested_count) AS head_correctness_rate,
+        SUM(target_correct_count) / SUM(attested_count) AS target_correctness_rate,
+        SUM(total_duties) AS duties
+      FROM {network}.fct_attestation_vote_correctness_by_entity_hourly FINAL
+      WHERE hour_start_date_time >= now() - INTERVAL 1 DAY
+        AND organisation != 'unknown'
+      GROUP BY organisation
+      HAVING duties > 0
+      ORDER BY duties DESC
       LIMIT 10
   - name: Entity block proposals
-    description: Count block proposals per staking entity.
+    description: Count block proposals per staking organisation.
     query: |
       SELECT
-        entity,
+        organisation,
         COUNT() AS blocks_proposed,
         COUNT(DISTINCT epoch) AS epochs_active,
         MIN(slot_start_date_time) AS first_block,
         MAX(slot_start_date_time) AS last_block
       FROM {network}.fct_block_proposer_entity FINAL
       WHERE slot_start_date_time >= now() - INTERVAL 1 DAY
-      GROUP BY entity
+      GROUP BY organisation
       ORDER BY blocks_proposed DESC
   - name: Entity missed slots
-    description: Identify entities with missed block proposals by comparing scheduled vs proposed.
+    description: Identify organisations with missed block proposals by comparing scheduled vs proposed.
     query: |
       WITH scheduled AS (
         SELECT
-          entity,
+          organisation,
           COUNT() AS scheduled_blocks
         FROM {network}.fct_block_proposer_entity FINAL
         WHERE slot_start_date_time >= now() - INTERVAL 1 DAY
-        GROUP BY entity
+          AND organisation IS NOT NULL
+        GROUP BY organisation
       ),
       proposed AS (
         SELECT
-          e.entity,
+          e.organisation AS organisation,
           COUNT() AS proposed_blocks
         FROM (
-          SELECT slot, entity
+          SELECT slot, organisation
           FROM {network}.fct_block_proposer_entity FINAL
           WHERE slot_start_date_time >= now() - INTERVAL 1 DAY
+            AND organisation IS NOT NULL
         ) e
         GLOBAL INNER JOIN (
           SELECT slot
           FROM {network}.fct_block_head FINAL
           WHERE slot_start_date_time >= now() - INTERVAL 1 DAY
         ) b ON e.slot = b.slot
-        GROUP BY e.entity
+        GROUP BY e.organisation
       )
       SELECT
-        s.entity,
+        s.organisation,
         s.scheduled_blocks,
         COALESCE(p.proposed_blocks, 0) AS proposed_blocks,
         s.scheduled_blocks - COALESCE(p.proposed_blocks, 0) AS missed_blocks,
         COALESCE(p.proposed_blocks, 0) / s.scheduled_blocks AS proposal_rate
       FROM scheduled s
-      LEFT JOIN proposed p ON s.entity = p.entity
+      LEFT JOIN proposed p ON s.organisation = p.organisation
       ORDER BY missed_blocks DESC
   - name: Top staking entities by validator count
-    description: Estimate validator count per entity from attestation duties.
+    description: Estimate validator count per organisation from attestation duties.
     query: |
       SELECT
-        entity,
+        organisation,
         SUM(attestation_count + missed_count) AS total_duties,
         -- Each validator has 1 attestation duty per epoch (~225 duties/day); missed duties are included here.
         SUM(attestation_count + missed_count) / 225 AS estimated_validators,
         SUM(attestation_count) / (SUM(attestation_count) + SUM(missed_count)) AS liveness_rate
       FROM {network}.fct_attestation_liveness_by_entity_head FINAL
       WHERE slot_start_date_time >= now() - INTERVAL 1 DAY
-      GROUP BY entity
+      GROUP BY organisation
       ORDER BY total_duties DESC
       LIMIT 30
   - name: Head vote accuracy by entity vs blob count
-    description: Correlate head vote correctness with blob count per entity (e.g., Lido CSM, Rocketpool).
+    description: Correlate head vote correctness with blob count per organisation (e.g., Lido, Rocket Pool).
       Uses fct_attestation_vote_correctness_by_validator for per-validator correctness,
-      ethseer_validator_entity to map validators to entities, and fct_block_blob_count_head for blob
-      counts per slot.
+      dim_validator_attribution (current rows, to_epoch IS NULL) to map validators to organisations, and
+      fct_block_blob_count_head for blob counts per slot.
     query: |
       WITH entity_correctness AS (
         SELECT
           c.slot,
-          e.entity,
+          e.organisation,
           countIf(c.attested = 1) AS observed_attestations,
           countIf(c.head_correct = 1) AS correct_head_votes
         FROM (
@@ -532,16 +512,16 @@ entity_analysis:
           WHERE slot_start_date_time >= now() - INTERVAL 6 HOUR
         ) c
         GLOBAL INNER JOIN (
-          SELECT validator_index, source AS entity
-          FROM {network}.dim_node FINAL
-          WHERE validator_index > 0 AND source IN ('lido', 'rocketpool', 'solo_stakers')
+          SELECT validator_index, organisation
+          FROM {network}.dim_validator_attribution FINAL
+          WHERE validator_index > 0 AND to_epoch IS NULL AND organisation IN ('lido', 'rocket-pool')
         ) e ON c.validator_index = e.validator_index
-        GROUP BY c.slot, e.entity
+        GROUP BY c.slot, e.organisation
         HAVING observed_attestations > 0
       )
       SELECT
         b.blob_count,
-        ec.entity,
+        ec.organisation,
         AVG(ec.correct_head_votes * 100.0 / ec.observed_attestations) AS avg_head_accuracy_pct,
         count() AS slot_count
       FROM entity_correctness ec
@@ -550,15 +530,15 @@ entity_analysis:
         FROM {network}.fct_block_blob_count_head FINAL
         WHERE slot_start_date_time >= now() - INTERVAL 6 HOUR
       ) b ON ec.slot = b.slot
-      GROUP BY b.blob_count, ec.entity
-      ORDER BY b.blob_count, ec.entity
+      GROUP BY b.blob_count, ec.organisation
+      ORDER BY b.blob_count, ec.organisation
   - name: Timing games by entity
-    description: Identify entities that consistently propose blocks late (timing games to capture more
-      MEV). Uses fct_block_first_seen_by_node for arrival timing and fct_block_proposer_entity for entity
-      identity. These two tables are sufficient — do not add fct_block_mev_head or fct_prepared_block.
+    description: Identify organisations that consistently propose blocks late (timing games to capture more
+      MEV). Uses fct_block_first_seen_by_node for arrival timing and fct_block_proposer_entity for the
+      proposer's organisation. These two tables are sufficient — do not add fct_block_mev_head or fct_prepared_block.
     query: |
       SELECT
-        e.entity,
+        e.organisation,
         AVG(b.seen_slot_start_diff) AS avg_arrival_ms,
         quantile(0.50)(b.seen_slot_start_diff) AS p50_arrival_ms,
         quantile(0.95)(b.seen_slot_start_diff) AS p95_arrival_ms,
@@ -569,11 +549,11 @@ entity_analysis:
         WHERE slot_start_date_time >= now() - INTERVAL 24 HOUR
       ) b
       GLOBAL INNER JOIN (
-        SELECT slot, entity
+        SELECT slot, organisation
         FROM {network}.fct_block_proposer_entity FINAL
-        WHERE slot_start_date_time >= now() - INTERVAL 24 HOUR AND entity != 'unknown'
+        WHERE slot_start_date_time >= now() - INTERVAL 24 HOUR AND organisation IS NOT NULL
       ) e ON b.slot = e.slot
-      GROUP BY e.entity
+      GROUP BY e.organisation
       HAVING slots_proposed >= 10
       ORDER BY avg_arrival_ms DESC
       LIMIT 20
