@@ -4,9 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net"
 	"net/http"
-	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -19,7 +17,6 @@ import (
 	"github.com/ethpandaops/panda/pkg/cartographoor"
 	"github.com/ethpandaops/panda/pkg/config"
 	"github.com/ethpandaops/panda/pkg/consensusspecs"
-	"github.com/ethpandaops/panda/pkg/hosted"
 	"github.com/ethpandaops/panda/pkg/module"
 	"github.com/ethpandaops/panda/pkg/observability"
 	"github.com/ethpandaops/panda/pkg/operations"
@@ -53,7 +50,9 @@ type service struct {
 	mcpServer            *mcpserver.MCPServer
 	sseServer            *mcpserver.SSEServer
 	streamableHTTPServer *mcpserver.StreamableHTTPServer
-	httpServer           *http.Server
+	connectionMCP        http.Handler
+	listeners            Listeners
+	httpServers          []*http.Server
 	mu                   sync.Mutex
 	done                 chan struct{}
 	running              bool
@@ -64,8 +63,7 @@ type service struct {
 	blockArchiveCacheOnce         sync.Once
 	blockArchiveNetworksCacheInst *blockArchiveNetworksCache
 
-	hosted          *hosted.Service
-	connectionProxy proxyAccess
+	delegationAudiences map[string]string
 
 	views callerViews
 
@@ -150,10 +148,8 @@ func (s *service) Stop() error {
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
-	if s.httpServer != nil {
-		if err := s.httpServer.Shutdown(shutdownCtx); err != nil {
-			s.log.WithError(err).Error("Failed to shutdown HTTP server")
-		}
+	if err := s.shutdownHTTP(shutdownCtx); err != nil {
+		s.log.WithError(err).Error("Failed to shutdown HTTP listeners")
 	}
 
 	if s.sseServer != nil {
@@ -275,94 +271,6 @@ func (s *service) resourceReadError(uri string, readErr error) error {
 	}
 
 	return fmt.Errorf("%w; did you mean: %s", readErr, strings.Join(suggestions, ", "))
-}
-
-func (s *service) listener() (http.Handler, error) {
-	if s.hosted != nil {
-		return s.publicHandler(s.hostedAuth())
-	}
-
-	return s.trustedHandler(s.refuseWebPages)
-}
-
-func (s *service) runHTTP(ctx context.Context) error {
-	addr := fmt.Sprintf("%s:%d", s.cfg.Host, s.cfg.Port)
-
-	s.log.WithField("address", addr).Info("Running MCP server with HTTP transport (SSE + streamable-http)")
-
-	handler, err := s.listener()
-	if err != nil {
-		return err
-	}
-
-	s.httpServer = &http.Server{
-		Addr:              addr,
-		Handler:           handler,
-		ReadHeaderTimeout: 10 * time.Second,
-		IdleTimeout:       120 * time.Second,
-	}
-
-	errCh := make(chan error, 1)
-
-	go func() {
-		errCh <- s.httpServer.ListenAndServe()
-	}()
-
-	observability.ActiveConnections.Inc()
-	defer observability.ActiveConnections.Dec()
-
-	select {
-	case <-ctx.Done():
-		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-
-		return s.httpServer.Shutdown(shutdownCtx)
-	case <-s.done:
-		return nil
-	case err := <-errCh:
-		if err != nil && !errors.Is(err, http.ErrServerClosed) {
-			return err
-		}
-
-		return nil
-	}
-}
-
-// refuseWebPages refuses what a web page can make the person's browser send
-// to the local server, which acts as them: cross-origin requests that change
-// something, and requests for a Host other than localhost, an IP address,
-// base_url's host or an allowed host, since a page that points its own DNS
-// name at 127.0.0.1 sends that name.
-func (s *service) refuseWebPages(next http.Handler) http.Handler {
-	names := map[string]bool{"localhost": true}
-
-	if base, err := url.Parse(s.cfg.BaseURL); err == nil && base.Hostname() != "" {
-		names[strings.ToLower(base.Hostname())] = true
-	}
-
-	for _, host := range s.cfg.AllowedHosts {
-		names[strings.ToLower(host)] = true
-	}
-
-	sameOrigin := http.NewCrossOriginProtection().Handler(next)
-
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		host := r.Host
-		if name, _, err := net.SplitHostPort(host); err == nil {
-			host = name
-		}
-
-		host = strings.ToLower(strings.Trim(host, "[]"))
-
-		if !names[host] && net.ParseIP(host) == nil {
-			writeAPIError(w, http.StatusForbidden, fmt.Sprintf("this panda server answers only for localhost, IP addresses, "+
-				"the host of server.base_url and server.allowed_hosts, not %q", host))
-
-			return
-		}
-
-		sameOrigin.ServeHTTP(w, r)
-	})
 }
 
 var _ Service = (*service)(nil)

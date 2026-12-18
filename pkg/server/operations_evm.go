@@ -42,17 +42,10 @@ func (s *service) faucetNetworkKnown(network string) error {
 	return nil
 }
 
-func (s *service) faucetAuthenticated(ctx context.Context) bool {
+func faucetCredentialsReady(ctx context.Context) bool {
 	auth, ok := authorityFrom(ctx)
 
-	switch {
-	case !ok:
-		return false
-	case auth.proxy.ownCredentials:
-		return s.credentials != nil && s.credentials.Status().Authenticated
-	default:
-		return auth.kind == principalConnection
-	}
+	return ok && auth.proxy.ready()
 }
 
 func (s *service) awaitFaucetReceipt(ctx context.Context, network string, result *faucet.Result) error {

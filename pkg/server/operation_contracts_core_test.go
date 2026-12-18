@@ -359,7 +359,7 @@ func TestUploadsCreateAnswersDecodeIntoUpload(t *testing.T) {
 	t.Parallel()
 
 	svc := testUploadService()
-	svc.cfg.BaseURL = "https://panda.example.com"
+	testTrustedListener(svc).BaseURL = "https://panda.example.com"
 
 	stored := runAsOperator[operations.Upload](t, svc, operations.UploadsCreate.ID, map[string]any{"name": "notes.md", "content": "# Notes"})
 	assert.NotEmpty(t, stored.ID)

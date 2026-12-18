@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ethpandaops/panda/pkg/grant"
 	"github.com/ethpandaops/panda/pkg/hosted/hostedtest"
 )
 
@@ -144,7 +145,7 @@ func TestUserinfoAndIDTokensForPrincipalsWithColons(t *testing.T) {
 	require.Equal(t, http.StatusOK, userinfo.Code, userinfo.Body.String())
 	assert.Equal(t, principal, decodeJSON[map[string]any](t, userinfo)["sub"])
 
-	caller := decodeJSON[Caller](t, env.whoami(device.AccessToken))
+	caller := decodeJSON[grant.Connection](t, env.whoami(device.AccessToken))
 	assert.Equal(t, principal, caller.Principal)
 
 	clientID := env.register(testRedirectURI)

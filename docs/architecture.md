@@ -98,7 +98,32 @@ person (browser)    -> hosted server web app
   `search` offers only operations the connection can use, `trigger` is listed
   only for connections with a workflow, `faucet` or `uploads`, and the same
   operations are on `/api/v1`
-- `pkg/hosted` owns sign-in, grants and tokens; `web/` is the web app
+- `pkg/hosted` owns sign-in, grants and tokens and mounts its own routes;
+  `web/` is the web app
+
+## Listeners and Authority
+
+`cmd/server/cmd` is the composition root. It decides which listeners run and
+what each accepts, and injects them into `pkg/server`:
+
+- the trusted listener answers the operator without credentials. A server
+  without `hosted:` runs one on `server.host`, which defaults to `127.0.0.1`
+  natively; binding anywhere else takes `server.host` or the images'
+  `PANDA_SERVER_DEFAULT_HOST`. It refuses cross-site requests and unknown
+  `Host` names. A hosted server may add one on a loopback
+  `server.operator_address`.
+- the public listener, run with `hosted:`, accepts a connection's bearer
+  token, a signed-in person's session or a one-time upload link, each through
+  the `server.Identity` the composition root injects. `pkg/hosted` implements
+  it and mounts its own OAuth, sign-in and web app routes.
+
+One route table in `pkg/server/routes.go` lists every route with the
+credential it takes, and each listener mounts only the routes whose
+credential it accepts, so an operator route never answers on the public
+listener. Authenticators put a `grant.Connection` or a signed-in person on
+the request context (`pkg/grant`); the server turns it into the request's
+authority, and everything below, from operations and their grant checks to
+uploads, the faucet and proxy calls, reads that authority. `internal/boundary` fails the build if non-test code in `pkg/server`, `pkg/app` or `pkg/config` imports `pkg/hosted`, names hosted in an identifier or a string, reads the `hosted:` section through a field not named `Hosted`, refers to `OperatorAddress`, or reads which listeners run outside `pkg/server/listeners.go`; `scripts/lint-structure.sh` fails if those packages depend on `pkg/hosted` at all, or if a package other than `pkg/server`, `pkg/hosted` and `cmd/...` imports `pkg/grant`. Both checks read syntax and imports, so they catch these forms of a mode check, not every branch that could stand in for one.
 
 ## Agent MCP Surface
 
@@ -108,7 +133,7 @@ Every server, local or hosted, exposes the same MCP tools with the same schemas 
 - `query` runs a read operation
 - `trigger` runs an operation with side effects, such as starting a workflow, claiming from a faucet or preparing an upload
 
-Who an agent acts for depends on the mode. Locally it is the person running the server: everything is allowed, `trigger` is always listed, and operations use the server's own proxy credentials. Hosted, it is the agent's connection: operations run as the person within the connection's permissions, each call is recorded on the connection, and a request without a connection is refused. Each operation's definition in `pkg/operations` names its effect and the resource it needs: a datasource (from its `datasource` argument), Ethereum nodes, a workflow (from its `workflow` argument), or a feature such as `faucet` or `uploads`. Every surface runs operations through one registry, which binds each definition exactly once. Every operation is typed: its executor returns a value the transports encode, and the CLI reads that value strictly, so a CLI and server that disagree on its shape fail with an error naming the operation. On `/api/v2/operations/{id}`, an operation whose effect is `Trigger` runs only for POST; any other method gets 405 with `Allow: POST` before the operation runs. On the trusted listener `/api/v1/operations/{id}` and the routes older CLIs called answer 426 asking for `panda upgrade`; on the hosted listener `/api/v1/operations/{id}` and `/api/v1/search` are aliases of their v2 routes, so agents with older instructions keep working. The server checks it to filter `search` and to refuse calls early with a clear message; the proxy is still the enforcement point. A local server also serves MCP resources.
+Who an agent acts for depends on the listener its request arrives on. On the trusted listener it is the person running the server: everything is allowed, `trigger` is always listed, and operations use the server's own proxy credentials. On the public listener it is the agent's connection: operations run as the person within the connection's permissions, each call is recorded on the connection, and a request without a connection is refused. Each operation's definition in `pkg/operations` names its effect and the resource it needs: a datasource (from its `datasource` argument), Ethereum nodes, a workflow (from its `workflow` argument), or a feature such as `faucet` or `uploads`. Every surface runs operations through one registry, which binds each definition exactly once. Every operation is typed: its executor returns a value the transports encode, and the CLI reads that value strictly, so a CLI and server that disagree on its shape fail with an error naming the operation. On `/api/v2/operations/{id}`, an operation whose effect is `Trigger` runs only for POST; any other method gets 405 with `Allow: POST` before the operation runs. On the trusted listener `/api/v1/operations/{id}` and the routes older CLIs called answer 426 asking for `panda upgrade`; on the hosted listener `/api/v1/operations/{id}` and `/api/v1/search` are aliases of their v2 routes, so agents with older instructions keep working. The server checks it to filter `search` and to refuse calls early with a clear message; the proxy is still the enforcement point. A local server also serves MCP resources.
 
 Uploads from agents keep the CLI's private preview: `uploads.create` returns a preview link, and nothing is published until the person opens it and clicks "Make public" (hosted, signed in, through the connection that prepared it). Small files go inline in the call. For a file on the agent's disk, `uploads.create` without `content` returns a one-time `upload_url` that takes one HTTP PUT of up to 100 MB within 15 minutes and answers with the preview link; hosted, it is bound to the connection, which must still be active and have `uploads` when the file arrives. Deleting published uploads stays in the `panda` CLI, where it is confirmed interactively.
 

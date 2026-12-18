@@ -20,6 +20,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/zitadel/oidc/v3/pkg/crypto"
 
+	"github.com/ethpandaops/panda/pkg/grant"
 	"github.com/ethpandaops/panda/pkg/hosted/hostedtest"
 )
 
@@ -431,7 +432,7 @@ func TestExpiredRowsAreCollected(t *testing.T) {
 	live := env.codeTokens(session, clientID, "offline_access")
 
 	old := env.codeTokens(session, clientID, "offline_access")
-	oldGrant := decodeJSON[Caller](t, env.whoami(old.AccessToken)).GrantID
+	oldGrant := decodeJSON[grant.Connection](t, env.whoami(old.AccessToken)).GrantID
 	require.NoError(t, env.svc.store.revokeGrantByID(context.Background(), oldGrant, "test"))
 	env.exec(`UPDATE hosted_grants SET revoked_at = now() - interval '40 days' WHERE id = $1`, oldGrant)
 

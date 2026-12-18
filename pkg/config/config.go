@@ -1,9 +1,6 @@
 package config
 
 import (
-	"github.com/ethpandaops/panda/pkg/access"
-	"github.com/ethpandaops/panda/pkg/hosted"
-
 	"bytes"
 	"errors"
 	"fmt"
@@ -16,6 +13,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/ethpandaops/panda/pkg/access"
 	"github.com/ethpandaops/panda/pkg/configpath"
 )
 
@@ -40,7 +38,7 @@ type Config struct {
 	Storage        StorageConfig        `yaml:"storage"`
 	Observability  ObservabilityConfig  `yaml:"observability"`
 	ConsensusSpecs ConsensusSpecsConfig `yaml:"consensus_specs,omitempty"`
-	Hosted         *hosted.Config       `yaml:"hosted,omitempty"`
+	Hosted         yaml.Node            `yaml:"hosted,omitempty"`
 	Access         []access.Entry       `yaml:"access,omitempty"`
 
 	path string `yaml:"-"`
@@ -74,6 +72,11 @@ type ServerConfig struct {
 	// a local server answers requests for. Requests by IP address are always
 	// answered.
 	AllowedHosts []string `yaml:"allowed_hosts,omitempty"`
+
+	// OperatorAddress is a loopback IP and port, such as 127.0.0.1:2481, where a
+	// server whose own listener is public also answers its operator without
+	// credentials.
+	OperatorAddress string `yaml:"operator_address,omitempty"`
 
 	// SandboxURL is ignored; kept so existing configs still parse.
 	SandboxURL string `yaml:"sandbox_url,omitempty"`
@@ -258,6 +261,20 @@ func BaseUsesProxyList(path string) (bool, error) {
 	return ok && len(proxies) > 0, nil
 }
 
+// DecodeSection decodes a section of the config that another package owns
+// into v, refusing keys v does not have.
+func DecodeSection(section *yaml.Node, v any) error {
+	data, err := yaml.Marshal(section)
+	if err != nil {
+		return err
+	}
+
+	decoder := yaml.NewDecoder(bytes.NewReader(data))
+	decoder.KnownFields(true)
+
+	return decoder.Decode(v)
+}
+
 func (c *Config) Path() string {
 	return c.path
 }
@@ -338,11 +355,6 @@ func applyDefaults(cfg *Config) {
 	}
 
 	normalizeProxyConfigs(&cfg.Proxy, &cfg.Proxies, defaultProxyURL)
-
-	if cfg.Hosted != nil && cfg.LocalProxy.Enabled == nil {
-		disabled := false
-		cfg.LocalProxy.Enabled = &disabled
-	}
 
 	applyLocalProxyDefaults(&cfg.LocalProxy)
 
@@ -499,14 +511,6 @@ func (c *Config) Validate() error {
 				return fmt.Errorf("proxies[%d].auth.password is required for mode client_credentials", i)
 			}
 		}
-	}
-
-	if c.Hosted != nil && (len(c.Proxies) == 0 || strings.TrimSpace(c.Proxies[0].DelegationAudience) == "") {
-		return fmt.Errorf("proxies[0].delegation_audience is required with hosted: people's access is read from the first proxy")
-	}
-
-	if c.Hosted != nil && c.LocalProxy.IsEnabled() {
-		return fmt.Errorf("local_proxy cannot be enabled together with hosted: agents may only reach datasources through the delegated proxy")
 	}
 
 	for i, clickhouse := range c.LocalProxy.ClickHouse {

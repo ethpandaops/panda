@@ -134,10 +134,10 @@ func TestServeRawMirrorsWorkerCSP(t *testing.T) {
 	cases := []struct {
 		name, contentType, wantCSP string
 	}{
-		{"page.html", "text/html; charset=utf-8", "sandbox allow-scripts allow-downloads; connect-src 'none'; form-action 'none'"},
-		{"pic.svg", "image/svg+xml", "sandbox"},
-		{"chart.png", "image/png", ""},
-		{"notes.txt", "text/plain", ""},
+		{"page.html", "text/html; charset=utf-8", "sandbox allow-scripts allow-downloads; connect-src 'none'; form-action 'none'; frame-ancestors 'self'"},
+		{"pic.svg", "image/svg+xml", "sandbox; frame-ancestors 'self'"},
+		{"chart.png", "image/png", "frame-ancestors 'self'"},
+		{"notes.txt", "text/plain", "frame-ancestors 'self'"},
 	}
 
 	svc := testUploadService()
@@ -148,7 +148,7 @@ func TestServeRawMirrorsWorkerCSP(t *testing.T) {
 		id := svc.uploads.put(tc.name, tc.contentType, []byte("<script>alert(1)</script>"))
 
 		rec := httptest.NewRecorder()
-		r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/u/"+id+"/raw", nil))
+		r.ServeHTTP(rec, asOperatorRequest(httptest.NewRequest(http.MethodGet, "/u/"+id+"/raw", nil)))
 
 		if rec.Code != http.StatusOK {
 			t.Fatalf("%s: status = %d, want 200", tc.name, rec.Code)
@@ -193,10 +193,7 @@ func TestDisableUploadsGatesAllRoutes(t *testing.T) {
 
 	svc.mcpServer = svc.newAgentMCPServer()
 
-	r, err := svc.trustedHandler()
-	if err != nil {
-		t.Fatal(err)
-	}
+	r := svc.trustedHandler()
 
 	for _, req := range []*http.Request{
 		httptest.NewRequest(http.MethodPost, "/api/v1/uploads/publish", strings.NewReader(`{"id":"x"}`)),
@@ -214,7 +211,7 @@ func TestDisableUploadsGatesAllRoutes(t *testing.T) {
 		}
 	}
 
-	_, err = svc.uploadsCreate(operatorContext(), operations.UploadsCreateArgs{Name: "x.txt", Content: "hi"})
+	_, err := svc.uploadsCreate(operatorContext(), operations.UploadsCreateArgs{Name: "x.txt", Content: "hi"})
 
 	var failed *operations.Error
 	if !errors.As(err, &failed) || failed.Status != http.StatusForbidden || !strings.Contains(failed.Error(), "server.uploads") {

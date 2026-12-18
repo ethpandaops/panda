@@ -9,6 +9,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	authclient "github.com/ethpandaops/panda/pkg/auth/client"
+	"github.com/ethpandaops/panda/pkg/grant"
+	"github.com/ethpandaops/panda/pkg/proxy"
 )
 
 func authedService(t *testing.T) *service {
@@ -43,6 +45,20 @@ func TestFaucetRequiresAuth(t *testing.T) {
 		rec := httptest.NewRecorder()
 		require.True(t, serveAsOperator(svc, "evm.faucet_start", rec, newNetworkOpRequest(t, args)))
 		require.Equal(t, http.StatusUnauthorized, rec.Code)
+	})
+
+	t.Run("a connection claims with its own credentials", func(t *testing.T) {
+		svc := newNetworkOperationService()
+		conn := svc.connectionAuthority(&grant.Connection{
+			Principal: "alice", GrantID: "grt_alice", Permissions: grant.Permissions{Features: []string{proxy.FeatureFaucet}}, ProxyHeaders: testProxyHeaders,
+		})
+
+		args := map[string]any{"network": "does-not-exist", "address": "0x1111111111111111111111111111111111111111"}
+		r := newNetworkOpRequest(t, args)
+		rec := httptest.NewRecorder()
+
+		require.True(t, svc.serveOperation("evm.faucet_start", rec, r.WithContext(withAuthority(r.Context(), conn))))
+		require.Equal(t, http.StatusNotFound, rec.Code, "the faucet asked a connection for the server's own sign-in: %s", rec.Body.String())
 	})
 }
 

@@ -17,8 +17,8 @@ func TestLocalServerRefusesWebPagesButNotItsClients(t *testing.T) {
 	transport := &recordingTransport{body: `{"ok":true}`, contentType: "application/json"}
 	svc := devnetTestService(t, transport, devnetTestUpgradoor, devnetTestToken)
 	svc.resourceRegistry = resource.NewRegistry(svc.log)
-	svc.cfg.BaseURL = "http://panda.example.test:2480"
-	svc.cfg.AllowedHosts = []string{"Host.Docker.Internal"}
+	testTrustedListener(svc).BaseURL = "http://panda.example.test:2480"
+	testTrustedListener(svc).AllowedHosts = []string{"Host.Docker.Internal"}
 
 	srv := httptest.NewServer(localMCPHandler(svc))
 	t.Cleanup(srv.Close)
@@ -130,8 +130,8 @@ func TestLocalServerAnswersAServiceNameOnlyWhenAllowed(t *testing.T) {
 
 		svc := devnetTestService(t, &recordingTransport{})
 		svc.resourceRegistry = resource.NewRegistry(svc.log)
-		svc.cfg.BaseURL = "https://panda.example.test"
-		svc.cfg.AllowedHosts = allowedHosts
+		testTrustedListener(svc).BaseURL = "https://panda.example.test"
+		testTrustedListener(svc).AllowedHosts = allowedHosts
 
 		req := httptest.NewRequest(http.MethodGet, "/health", nil)
 		req.Host = serviceName + ":2480"

@@ -14,7 +14,7 @@ import (
 
 	"github.com/ethpandaops/panda/pkg/attribution"
 	"github.com/ethpandaops/panda/pkg/faucet"
-	"github.com/ethpandaops/panda/pkg/hosted"
+	"github.com/ethpandaops/panda/pkg/grant"
 	"github.com/ethpandaops/panda/pkg/operations"
 )
 
@@ -192,8 +192,8 @@ func TestFaucetJobsAreReadableOnlyByWhoStartedThem(t *testing.T) {
 	svc := hostedTestService(t, &recordingTransport{}, nil)
 
 	caller := func(principal string) context.Context {
-		return withAuthority(context.Background(), svc.connectionAuthority(&hosted.Caller{
-			Principal: principal, GrantID: "grt_" + principal, Permissions: hosted.Permissions{Features: []string{"faucet"}},
+		return withAuthority(context.Background(), svc.connectionAuthority(&grant.Connection{
+			Principal: principal, GrantID: "grt_" + principal, Permissions: grant.Permissions{Features: []string{"faucet"}},
 		}))
 	}
 
