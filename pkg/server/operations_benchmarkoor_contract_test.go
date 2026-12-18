@@ -201,6 +201,8 @@ func TestBenchmarkoorOperationsDecodeTheRecordedAnswers(t *testing.T) {
 		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 		assert.Equal(t, "application/json", rec.Header().Get("Content-Type"))
 
+		renderEveryHint(t, id, operations.Media{ContentType: rec.Header().Get("Content-Type"), Header: rec.Header()}, rec.Body.Bytes())
+
 		return rec.Body.Bytes()
 	}
 

@@ -21,8 +21,6 @@ const (
 )
 
 func TestEthNodeCommandsCallTheirOperationsAndRenderTheResult(t *testing.T) {
-	t.Cleanup(func() { ethNodeBlockFullTx = false })
-
 	calls := operationServer(t, map[string]operationAnswer{
 		operations.EthNodeListNetworks.ID:           {contentType: "application/json", body: `{"networks":[{"name":"hoodi"},{"name":"mainnet"}]}`},
 		operations.EthNodeGetNodeSyncing.ID:         {contentType: "application/json", body: hoodiSyncing},

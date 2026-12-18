@@ -34,6 +34,10 @@ func TestUploadCreatesALinkAndSendsTheFileThroughIt(t *testing.T) {
 	)
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if serveCatalog(w, r, operatorCatalog()) {
+			return
+		}
+
 		body, _ := io.ReadAll(r.Body)
 
 		switch {
@@ -67,6 +71,10 @@ func TestUploadRefusesAPreviewOnAnotherSite(t *testing.T) {
 	var server *httptest.Server
 
 	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if serveCatalog(w, r, operatorCatalog()) {
+			return
+		}
+
 		switch {
 		case r.Method == http.MethodPost && r.URL.Path == "/api/v2/operations/uploads.create":
 			_, _ = io.WriteString(w, `{"upload_url":"`+server.URL+`/upload/tok123","method":"PUT","max_bytes":100000000,"expires_at":"2026-12-17T10:00:00Z"}`)

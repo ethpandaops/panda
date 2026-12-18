@@ -10,7 +10,6 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/ethpandaops/panda/pkg/operations"
 	"github.com/ethpandaops/panda/pkg/serverapi"
 )
 
@@ -113,6 +112,9 @@ func init() {
 	searchCmd.AddCommand(searchOperationsCmd)
 
 	searchOperationsCmd.ValidArgsFunction = noCompletions
+
+	annotate(searchCmd, annotationWants, wantsCached)
+	annotate(searchOperationsCmd, annotationWants, wantsCached)
 
 	searchCmd.Flags().IntVar(&searchAllLimit, "limit", 3, "Max results per index (default: 3)")
 	searchCmd.ValidArgsFunction = noCompletions
@@ -368,15 +370,7 @@ func printOperationResults(ops []serverapi.SearchOperation) {
 			fmt.Printf("    %s (%s%s): %s\n", arg.Name, arg.Type, required, arg.Description)
 		}
 
-		def, known := knownOperation(op.ID)
-		if !known {
-			def = operations.Definition{ID: op.ID, Effect: operations.Read}
-			if op.Tool == "trigger" {
-				def.Effect = operations.Trigger
-			}
-		}
-
-		fmt.Printf("  CLI: %s\n", operationUsage(def, op.Args))
+		fmt.Printf("  CLI: %s\n", operationUsage(op.ID, op.Tool, op.Args))
 		fmt.Printf("  MCP: %s {\"operation\": %q, \"args\": {...}}\n", op.Tool, op.ID)
 	}
 

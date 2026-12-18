@@ -68,6 +68,8 @@ func executeAsOperator(t *testing.T, svc *service, id string, args map[string]an
 	data, err := io.ReadAll(media.Body)
 	require.NoError(t, err)
 
+	renderEveryHint(t, id, media, data)
+
 	return media, data, nil
 }
 

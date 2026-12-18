@@ -7,6 +7,8 @@ import (
 	"sort"
 
 	"github.com/spf13/cobra"
+
+	"github.com/ethpandaops/panda/pkg/operations"
 )
 
 var datasetsCmd = &cobra.Command{
@@ -42,12 +44,13 @@ type datasetListEntry struct {
 }
 
 func init() {
+	recipe(datasetsCmd, operations.ResourcesRead.Definition)
 	rootCmd.AddCommand(datasetsCmd)
 }
 
 func runDatasets(cmd *cobra.Command, args []string) error {
 	if len(args) == 1 {
-		guide, err := readResource(cmd.Context(), "datasets://"+args[0])
+		guide, err := readResource(commandContext(cmd), "datasets://"+args[0])
 		if err != nil {
 			return fmt.Errorf("reading dataset guide: %w", err)
 		}
@@ -57,7 +60,7 @@ func runDatasets(cmd *cobra.Command, args []string) error {
 		return nil
 	}
 
-	response, err := readResource(cmd.Context(), "datasets://list")
+	response, err := readResource(commandContext(cmd), "datasets://list")
 	if err != nil {
 		return fmt.Errorf("reading datasets list: %w", err)
 	}
@@ -145,7 +148,7 @@ func completeDatasetNames(cmd *cobra.Command, args []string, _ string) ([]string
 		return nil, cobra.ShellCompDirectiveNoFileComp
 	}
 
-	response, err := readResource(cmd.Context(), "datasets://list")
+	response, err := readResource(commandContext(cmd), "datasets://list")
 	if err != nil {
 		return nil, cobra.ShellCompDirectiveNoFileComp
 	}

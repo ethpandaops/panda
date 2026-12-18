@@ -12,8 +12,6 @@ import (
 const cbtCoverageJSON = `{"coverage":[{"id":"mainnet.fct_block_arrival_by_node","ranges":[{"interval":36,"position":1797539939},{"interval":1456715,"position":1796083200}]}],"total":1}`
 
 func TestCBTCommandsCallTheirOperations(t *testing.T) {
-	t.Cleanup(func() { cbtCoverageAt = -1 })
-
 	calls := operationServer(t, map[string]operationAnswer{
 		operations.CBTGetExternalBounds.ID: {contentType: "application/json", body: `{"bounds":[{"id":"default.canonical_beacon_block","min":1606824023,` +
 			`"max":1797540035,"last_incremental_scan":"2026-12-17T20:36:57.523308722Z"}],"total":1}`},
@@ -36,7 +34,7 @@ func TestCBTCommandsCallTheirOperations(t *testing.T) {
 			[]string{"default.canonical_beacon_block  1606824023..1797540035  (2020-12-01T12:00:23Z → 2026-12-17T20:40:35Z)  last_scan=2026-12-17T20:36:57Z"},
 		},
 		{
-			[]string{"cbt", "coverage", "mainnet", "--at=-1"},
+			[]string{"cbt", "coverage", "mainnet"},
 			recordedOperation{id: "cbt.get_transformation_coverage", args: map[string]any{"network": "mainnet"}},
 			[]string{"(2 ranges — gaps between them are unprocessed)", "position=1797539939 interval=36  (2026-12-17T20:38:59Z → 2026-12-17T20:39:35Z)"},
 		},
@@ -69,7 +67,7 @@ func TestCBTCommandsCallTheirOperations(t *testing.T) {
 
 	*calls = nil
 
-	out, err := runCommand(t, "json", "cbt", "coverage", "mainnet", "--at=-1")
+	out, err := runCommand(t, "json", "cbt", "coverage", "mainnet")
 	require.NoError(t, err)
 	assert.JSONEq(t, cbtCoverageJSON, out, "--json prints the operation's result")
 

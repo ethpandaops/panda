@@ -238,6 +238,7 @@ func TestThePublicListenerAcceptsEachRouteOnlyWithItsCredential(t *testing.T) {
 	assert.Equal(t, []string{
 		"* /mcp connection",
 		"GET /api/v1/search connection",
+		"GET /api/v2/catalog connection",
 		"GET /api/v2/search connection",
 		"GET /health anyone",
 		"GET /ready anyone",

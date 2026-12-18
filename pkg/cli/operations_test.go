@@ -36,30 +36,55 @@ func runsFromRoot(cmd *cobra.Command) bool {
 	return false
 }
 
+func commandsByOperation(t *testing.T) map[string][]*cobra.Command {
+	t.Helper()
+
+	graftCatalog(rootCmd, operatorCatalog())
+
+	byOp := map[string][]*cobra.Command{}
+
+	for id, cmds := range grafted.byOp {
+		byOp[id] = append(byOp[id], cmds...)
+	}
+
+	for id, cmds := range recipeCommands {
+		byOp[id] = append(byOp[id], cmds...)
+	}
+
+	return byOp
+}
+
 func TestEveryOperationHasACommandOrASkip(t *testing.T) {
+	c := operatorCatalog()
+	byOp := commandsByOperation(t)
 	known := map[string]bool{}
 
-	for _, def := range knownOperations() {
-		known[def.ID] = true
+	for _, entry := range c.Operations {
+		known[entry.ID] = true
 
-		reason, skipped := skippedOperations[def.ID]
-		covered := slices.ContainsFunc(operationCommands[def.ID], runsFromRoot)
-
-		if skipped && strings.TrimSpace(reason) == "" {
-			t.Errorf("%s is skipped without a reason", def.ID)
-		}
+		covered := slices.ContainsFunc(byOp[entry.ID], runsFromRoot)
+		_, recipe := recipeCommands[entry.ID]
 
 		switch {
-		case skipped && covered:
-			t.Errorf("%s has a command and is skipped; remove the Skip", def.ID)
-		case !skipped && !covered:
-			t.Errorf("%s has no command, adapter or Skip", def.ID)
+		case !covered && strings.TrimSpace(entry.Skip) == "":
+			t.Errorf("%s has no catalog command, recipe or Skip", entry.ID)
+		case len(entry.Commands) > 0 && !slices.ContainsFunc(grafted.byOp[entry.ID], runsFromRoot):
+			t.Errorf("%s has catalog commands, but the CLI built none of them", entry.ID)
+		case entry.Skip != "" && recipe:
+		case entry.Skip != "" && covered:
+			t.Errorf("%s has a command and is skipped; remove the Skip", entry.ID)
 		}
 	}
 
-	for _, id := range slices.Concat(slices.Collect(maps.Keys(operationCommands)), slices.Collect(maps.Keys(skippedOperations))) {
+	for _, entry := range c.Operations {
+		if _, recipe := recipeCommands[entry.ID]; recipe && len(entry.Commands) == 0 && entry.Skip == "" {
+			t.Errorf("%s runs only from a recipe, so its catalog entry needs a Skip naming it", entry.ID)
+		}
+	}
+
+	for id := range recipeCommands {
 		if !known[id] {
-			t.Errorf("a command or Skip names %s, which is not an operation", id)
+			t.Errorf("a recipe names %s, which is not an operation", id)
 		}
 	}
 }
@@ -173,6 +198,9 @@ var coverageSamples = map[string][]string{
 	"panda networks list":               {},
 	"panda prometheus list-datasources": {},
 	"panda read":                        {"runbooks://finality"},
+	"panda schema":                      {"xatu"},
+	"panda datasets":                    {},
+	"panda getting-started":             {},
 	"panda resources list":              {},
 	"panda resources read":              {"panda://getting-started"},
 	"panda specs constant":              {"SLOTS_PER_EPOCH"},
@@ -190,13 +218,30 @@ var operationSamples = map[string][]string{
 	"cbt.get_external_model":  {"mainnet", "default.canonical_beacon_block"},
 }
 
+func sampleValue(typ string) string {
+	switch typ {
+	case "integer", "number":
+		return "1"
+	case "boolean":
+		return "true"
+	case "array":
+		return "[]"
+	case "object":
+		return "{}"
+	default:
+		return "x"
+	}
+}
+
 func sampleInvocation(cmd *cobra.Command, id string) ([]string, bool) {
 	var path []string
 
+	generated := false
+
 	for c := cmd; c != rootCmd; c = c.Parent() {
 		name := c.Name()
-		if c.Annotations[devnetNetworkLevel] != "" {
-			name = "devnet-a"
+		if c.Annotations[annotationPlaceholder] != "" {
+			name, generated = "devnet-a", true
 		}
 
 		path = append([]string{name}, path...)
@@ -206,16 +251,31 @@ func sampleInvocation(cmd *cobra.Command, id string) ([]string, bool) {
 		return append(path, args...), true
 	}
 
-	if args, ok := coverageSamples[cmd.CommandPath()]; ok {
+	if args, ok := coverageSamples[strings.Join(append([]string{"panda"}, path...), " ")]; ok {
 		return append(path, args...), true
 	}
 
-	if cmd.Parent().Annotations[devnetNetworkLevel] == "" {
+	entry, ok := grafted.entries[id]
+	if !generated || !ok || len(entry.Commands) != 1 {
 		return nil, false
 	}
 
-	for range strings.Fields(cmd.Use)[1:] {
-		path = append(path, "1")
+	given := map[string]bool{"network": true}
+	schema := argSchema(entry)
+
+	for _, p := range entry.Commands[0].Positional {
+		path = append(path, sampleValue(schema[p.Arg].Type))
+		given[p.Arg] = true
+	}
+
+	for _, arg := range entry.Args {
+		if arg.Required && !given[arg.Name] {
+			for _, spec := range flagSpecs(variant{entry, entry.Commands[0]}) {
+				if spec.arg == arg.Name {
+					path = append(path, "--"+spec.name, sampleValue(arg.Type))
+				}
+			}
+		}
 	}
 
 	return path, true
@@ -228,30 +288,31 @@ func TestEveryCommandRunsTheOperationsItCovers(t *testing.T) {
 		operations.EthNodeGetNodeVersion.ID: {contentType: "application/json", body: `{"data":{"version":"Lighthouse/v8.4.0"}}`},
 	}
 
-	for _, def := range knownOperations() {
-		if _, ok := answers[def.ID]; !ok {
-			answers[def.ID] = operationAnswer{contentType: "application/json", body: `{}`}
+	for _, entry := range operatorCatalog().Operations {
+		if _, ok := answers[entry.ID]; !ok {
+			answers[entry.ID] = operationAnswer{contentType: "application/json", body: `{}`}
 		}
 	}
 
 	calls := operationServer(t, answers)
+	byOp := commandsByOperation(t)
 
-	for _, id := range slices.Sorted(maps.Keys(operationCommands)) {
-		for _, cmd := range operationCommands[id] {
-			if !runsFromRoot(cmd) {
+	for _, id := range slices.Sorted(maps.Keys(byOp)) {
+		for _, cmd := range byOp[id] {
+			optional := !slices.Contains(strings.Split(cmd.Annotations[annotationRequires], ","), id) && !isCatalogMade(cmd)
+			if !runsFromRoot(cmd) || (optional && len(grafted.byOp[id]) > 0) {
 				continue
 			}
 
 			args, ok := sampleInvocation(cmd, id)
 			if !ok {
-				t.Errorf("%s covers %s but has no sample in coverageSamples, so nothing checks that it runs it", cmd.CommandPath(), id)
+				t.Errorf("%s runs %s but has no sample in coverageSamples, so nothing checks that it runs it", cmd.CommandPath(), id)
 
 				continue
 			}
 
 			*calls = nil
 
-			bindDevnetNetwork(args)
 			_, _ = runCommand(t, "json", args...)
 
 			ran := make([]string, 0, len(*calls))
@@ -260,7 +321,7 @@ func TestEveryCommandRunsTheOperationsItCovers(t *testing.T) {
 			}
 
 			if !slices.Contains(ran, id) {
-				t.Errorf("%s covers %s, but running it called %v", strings.Join(args, " "), id, ran)
+				t.Errorf("%s runs %s, but running it called %v", strings.Join(args, " "), id, ran)
 			}
 		}
 	}
@@ -279,6 +340,10 @@ func operationServer(t *testing.T, answers map[string]operationAnswer) *[]record
 	var calls []recordedOperation
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if serveCatalog(w, r, operatorCatalog()) {
+			return
+		}
+
 		id := strings.TrimPrefix(r.URL.Path, "/api/v2/operations/")
 
 		var req operations.Request
@@ -318,9 +383,18 @@ func runCommand(t *testing.T, format string, args ...string) (string, error) {
 	outputFormat = format
 	t.Cleanup(func() { outputFormat = "text" })
 
+	if err := prepareCommands(context.Background(), args); err != nil {
+		return "", err
+	}
+
+	bindPlaceholders(args)
+
 	cmd, rest, err := rootCmd.Find(args)
 	require.NoError(t, err)
-	require.NoError(t, cmd.ParseFlags(rest))
+
+	if err := cmd.ParseFlags(rest); err != nil {
+		return "", err
+	}
 
 	var runErr error
 
@@ -333,37 +407,19 @@ const doraValidatorJSON = `{"validatorindex":1,"pubkey":"0x93","name":"ethpandao
 	`"balance":2039800834525,"effectivebalance":2039000000000,"activationeligibilityepoch":0,"activationepoch":0,` +
 	`"exitepoch":18446744073709551615,"withdrawableepoch":18446744073709551615,"withdrawalcredentials":"0x02"}`
 
-func TestCommandsRefuseAResultInAnOlderShape(t *testing.T) {
-	older := map[string]string{
-		operations.NetworkList.ID: `{"kind":"object","data":{"networks":[{"id":"hoodi","name":"","status":"active","is_devnet":false}],` +
-			`"groups":[],"active_devnet_groups":null}}`,
-		operations.CBTListNetworks.ID:     `{"kind":"object","data":{"networks":[{"name":"mainnet","description":"","url":"https://cbt.mainnet.ethpandaops.io","type":"cbt"}]}}`,
-		operations.TracoorListNetworks.ID: `{"kind":"object","data":{"networks":[{"name":"mainnet","description":"","url":"https://tracoor.mainnet.example","type":"tracoor"}]}}`,
-		operations.EthNodeListNetworks.ID: `{"kind":"object","data":{"networks":[{"name":"hoodi","description":"","url":"","type":""}]}}`,
-		operations.EthNodeGetNodeSyncing.ID: `{"kind":"object","data":{"data":{"head_slot":"4610521","sync_distance":"0","is_syncing":false,` +
-			`"is_optimistic":false,"el_offline":false}},"meta":{"instance":"lb","network":"hoodi","path":"/eth/v1/node/syncing"}}`,
-		operations.BlockArchiveListNetworks.ID: `{"kind":"object","data":{"networks":[{"name":"hoodi","extra":{"polling":true}}]}}`,
-		operations.DoraGetValidator.ID:         `{"status":"OK","data":` + doraValidatorJSON + `}`,
-	}
-
-	answers := map[string]operationAnswer{}
-	for id, body := range older {
-		answers[id] = operationAnswer{contentType: "application/json", body: body}
-	}
-
-	operationServer(t, answers)
+func TestRecipesRefuseAResultInAnOlderShape(t *testing.T) {
+	operationServer(t, map[string]operationAnswer{
+		operations.EthNodeGetNodeVersion.ID: {contentType: "application/json", body: `{"kind":"object","data":{"data":{"version":"Lighthouse/v8"}}}`},
+		operations.EVMFaucetStatus.ID:       {contentType: "application/json", body: `{"kind":"object","data":{"job_id":"job-1","state":"confirmed","terminal":true}}`},
+	})
 
 	for _, tc := range []struct {
 		format, id string
 		command    []string
 	}{
-		{"text", operations.NetworkList.ID, []string{"networks", "list"}},
-		{"text", operations.CBTListNetworks.ID, []string{"cbt", "networks"}},
-		{"text", operations.TracoorListNetworks.ID, []string{"tracoor", "networks"}},
-		{"text", operations.EthNodeListNetworks.ID, []string{"ethnode", "networks"}},
-		{"text", operations.EthNodeGetNodeSyncing.ID, []string{"ethnode", "syncing", "hoodi", "lb"}},
-		{"json", operations.BlockArchiveListNetworks.ID, []string{"block-archive", "networks"}},
-		{"text", operations.DoraGetValidator.ID, []string{"dora", "validator", "hoodi", "1"}},
+		{"text", operations.EthNodeGetNodeVersion.ID, []string{"ethnode", "version", "hoodi", "lb"}},
+		{"json", operations.EthNodeGetNodeVersion.ID, []string{"ethnode", "version", "hoodi", "lb"}},
+		{"text", operations.EVMFaucetStatus.ID, []string{"evm", "faucet-status", "job-1"}},
 	} {
 		out, err := runCommand(t, tc.format, tc.command...)
 
@@ -543,6 +599,11 @@ func TestEVMFaucetStartsAClaimAndFollowsIt(t *testing.T) {
 	assert.Equal(t, []recordedOperation{{id: "evm.faucet_status", args: map[string]any{"job_id": "job-1"}}}, *calls)
 }
 
+var (
+	blockRoot     = "0x" + strings.Repeat("ab", 32)
+	faucetAddress = "0x" + strings.Repeat("cd", 20)
+)
+
 func TestQueryAndTriggerRunOperationsByID(t *testing.T) {
 	calls := operationServer(t, map[string]operationAnswer{
 		operations.DoraGetValidator.ID:        {contentType: "application/json", body: doraValidatorJSON},
@@ -554,17 +615,17 @@ func TestQueryAndTriggerRunOperationsByID(t *testing.T) {
 	require.NoError(t, err)
 	assert.JSONEq(t, doraValidatorJSON, out)
 
-	out, err = runCommand(t, "text", "query", "block_archive.download_ssz", `{"network":"hoodi","slot":18446744073709551615,"block_root":"0x00"}`)
+	out, err = runCommand(t, "text", "query", "block_archive.download_ssz", `{"network":"hoodi","slot":18446744073709551615,"block_root":"`+blockRoot+`"}`)
 	require.NoError(t, err)
 	assert.Equal(t, "\x00ssz", out)
 
-	_, err = runCommand(t, "text", "trigger", "evm.faucet_start", `{"network":"hoodi","address":"0x00"}`)
+	_, err = runCommand(t, "text", "trigger", "evm.faucet_start", `{"network":"hoodi","address":"`+faucetAddress+`"}`)
 	require.NoError(t, err)
 
 	assert.Equal(t, []recordedOperation{
 		{id: "dora.get_validator", args: map[string]any{"network": "hoodi", "index_or_pubkey": "1"}},
-		{id: "block_archive.download_ssz", args: map[string]any{"network": "hoodi", "slot": 1.8446744073709552e+19, "block_root": "0x00"}},
-		{id: "evm.faucet_start", args: map[string]any{"network": "hoodi", "address": "0x00"}},
+		{id: "block_archive.download_ssz", args: map[string]any{"network": "hoodi", "slot": 1.8446744073709552e+19, "block_root": blockRoot}},
+		{id: "evm.faucet_start", args: map[string]any{"network": "hoodi", "address": faucetAddress}},
 	}, *calls)
 
 	for _, args := range [][]string{
@@ -584,6 +645,10 @@ func TestOperationsSendLargeIntegersUnchanged(t *testing.T) {
 	var body []byte
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if serveCatalog(w, r, operatorCatalog()) {
+			return
+		}
+
 		var buf bytes.Buffer
 		_, _ = buf.ReadFrom(r.Body)
 		body = buf.Bytes()
@@ -593,17 +658,21 @@ func TestOperationsSendLargeIntegersUnchanged(t *testing.T) {
 	t.Cleanup(server.Close)
 	setClientConfig(t, server.URL)
 
-	_, err := runCommand(t, "text", "query", "block_archive.download_ssz", `{"network":"hoodi","slot":18446744073709551615,"block_root":"0x00"}`)
+	_, err := runCommand(t, "text", "query", "block_archive.download_ssz", `{"network":"hoodi","slot":18446744073709551615,"block_root":"`+blockRoot+`"}`)
 	require.NoError(t, err)
 	assert.Contains(t, string(body), `"slot":18446744073709551615`)
 
-	_, err = runCommand(t, "text", "block-archive", "download", "hoodi", "18446744073709551615", "0x00")
+	_, err = runCommand(t, "text", "block-archive", "download", "hoodi", "18446744073709551615", blockRoot)
 	require.NoError(t, err)
 	assert.Contains(t, string(body), `"slot":18446744073709551615`)
 }
 
 func TestSearchOperationsShowsTheCommandAndTheMCPCall(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if serveCatalog(w, r, operatorCatalog()) {
+			return
+		}
+
 		require.Equal(t, "/api/v1/search/operations", r.URL.Path)
 		assert.Equal(t, "validator", r.URL.Query().Get("query"))
 

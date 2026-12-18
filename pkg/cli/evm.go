@@ -12,7 +12,7 @@ import (
 )
 
 func init() {
-	evm := &cobra.Command{GroupID: groupDirect, Use: "evm", Short: "Fund saved wallets with recoverable faucet jobs"}
+	evm := holder(&cobra.Command{GroupID: groupDirect, Use: "evm", Short: "Fund saved wallets with recoverable faucet jobs"})
 	rootCmd.AddCommand(evm)
 	evm.AddCommand(newEVMWalletCommand())
 	var amount, requestID string
@@ -39,7 +39,7 @@ Jobs do not survive a local server restart. --no-wait returns immediately.`,
 				return err
 			}
 			if noWait {
-				return present(job, printFaucetJob)
+				return printJSONBytes(job.raw)
 			}
 			id := job.value.ID
 			if id == "" {
@@ -67,18 +67,14 @@ Jobs do not survive a local server restart. --no-wait returns immediately.`,
 			if err != nil {
 				return err
 			}
-			return present(job, printFaucetJob)
+			return printJSONBytes(job.raw)
 		},
 	}
-	covers(status, operations.EVMFaucetStatus.Definition)
-	covers(claim, operations.EVMFaucetStart.Definition, operations.EVMFaucetStatus.Definition)
+	recipe(status, operations.EVMFaucetStatus.Definition)
+	recipe(claim, operations.EVMFaucetStart.Definition, operations.EVMFaucetStatus.Definition)
 	status.Flags().BoolVar(&wait, "wait", false, "Wait for a successful on-chain receipt")
 	status.Flags().DurationVar(&statusWaitTimeout, "wait-timeout", 13*time.Minute, "CLI wait budget")
 	evm.AddCommand(status)
-}
-
-func printFaucetJob(job operations.FaucetJob) error {
-	return printJSON(job)
 }
 
 func waitFaucetJob(parent context.Context, id string, timeout time.Duration) error {
@@ -94,12 +90,12 @@ func waitFaucetJob(parent context.Context, id string, timeout time.Duration) err
 		}
 		switch {
 		case job.value.State == operations.FaucetJobConfirmed:
-			return present(job, printFaucetJob)
+			return printJSONBytes(job.raw)
 		case job.value.State == operations.FaucetJobFailed || job.value.Terminal:
-			if err := present(job, printFaucetJob); err != nil {
+			if err := printJSONBytes(job.raw); err != nil {
 				return err
 			}
-			return fmt.Errorf("job %s ended without confirmation: %s; check the original balance/receipt before retrying", id, job.value.Error)
+			return fmt.Errorf("job %s ended without confirmation: %s; check the original balance/receipt before retrying", id, printable(job.value.Error))
 		}
 		select {
 		case <-ctx.Done():

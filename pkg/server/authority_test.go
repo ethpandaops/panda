@@ -154,7 +154,7 @@ func TestTheRouteMatrixListsEveryRouteEachListenerServes(t *testing.T) {
 
 	slices.Sort(shared)
 
-	want := []string{"/api/v1/operations/{operationID}", "/api/v1/uploads/publish", "/api/v2/operations/{operationID}", "/health", "/mcp", "/ready", "/skills/*", "/u/{id}", "/u/{id}/raw", "/upload/{token}"}
+	want := []string{"/api/v1/operations/{operationID}", "/api/v1/uploads/publish", "/api/v2/catalog", "/api/v2/operations/{operationID}", "/health", "/mcp", "/ready", "/skills/*", "/u/{id}", "/u/{id}/raw", "/upload/{token}"}
 	if !slices.Equal(shared, want) {
 		t.Fatalf("paths on both listeners = %v, want %v", shared, want)
 	}

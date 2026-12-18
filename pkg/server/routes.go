@@ -53,6 +53,7 @@ func (s *service) routes() []route {
 		{http.MethodPost, "/api/v1/build/trigger", credOperator, http.HandlerFunc(s.handleAPIBuildTrigger)},
 		{http.MethodPost, "/api/v1/build/status", credOperator, http.HandlerFunc(s.handleAPIBuildStatus)},
 		{anyMethod, "/api/v2/operations/{operationID}", credOperator, http.HandlerFunc(s.handleAPIOperation)},
+		{http.MethodGet, "/api/v2/catalog", credOperator, http.HandlerFunc(s.handleCommandCatalog)},
 		{anyMethod, "/api/v1/operations/{operationID}", credOperator, http.HandlerFunc(handleRetiredRoute)},
 		{anyMethod, "/api/v1/datasources", credOperator, http.HandlerFunc(handleRetiredRoute)},
 		{anyMethod, "/api/v1/resources", credOperator, http.HandlerFunc(handleRetiredRoute)},
@@ -70,6 +71,7 @@ func (s *service) routes() []route {
 
 		{anyMethod, "/mcp", credConnection, s.connectionMCP},
 		{http.MethodGet, "/api/v2/search", credConnection, http.HandlerFunc(s.handleConnectionSearch)},
+		{http.MethodGet, "/api/v2/catalog", credConnection, http.HandlerFunc(s.handleCommandCatalog)},
 		{http.MethodPost, "/api/v2/operations/{operationID}", credConnection, http.HandlerFunc(s.handleConnectionOperation)},
 		{http.MethodGet, "/api/v1/search", credConnection, http.HandlerFunc(s.handleConnectionSearch)},
 		{http.MethodPost, "/api/v1/operations/{operationID}", credConnection, http.HandlerFunc(s.handleConnectionOperation)},

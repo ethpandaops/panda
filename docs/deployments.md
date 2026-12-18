@@ -444,14 +444,15 @@ Remove the connection on your connections page to end it.
 
 - If the server rejects your sign-in, run
   `panda auth login` again.
-- panda sends the bearer only to `<base_url>/api/v2/operations/<id>` and
-  `<base_url>/api/v2/search`, and uses the one-time upload links that
+- panda sends the bearer only to `<base_url>/api/v2/operations/<id>`,
+  `<base_url>/api/v2/search` and `<base_url>/api/v2/catalog`, and uses the one-time upload links that
   `uploads.create` returns. Everything else needs a server you run yourself,
   including proxy login, `panda build` and `panda upload delete`.
   The CLI never follows server redirects. `panda kube setup` and `panda ssh`
   use your local `access` config.
 - Every command gets exactly the connection's grant: `panda search` lists
-  only the operations it may use, and a call outside it fails with 403.
+  only the operations it may use, the commands panda builds from the
+  connection's catalog run only those, and a call outside it fails with 403.
 - `server.url` must be https unless it is a loopback address, so the token
   stays encrypted on the network. The CLI rejects `server.auth` in a config
   it finds in the working directory. For a custom path, use `--config` or

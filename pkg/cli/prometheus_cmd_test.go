@@ -20,18 +20,7 @@ const (
 	promLabelsJSON = `{"data":["go_gc_duration_seconds","go_goroutines","process_cpu_seconds_total","up"]}`
 )
 
-func resetPrometheusFlags(t *testing.T) {
-	t.Helper()
-
-	t.Cleanup(func() {
-		promQueryTime, promRangeStart, promRangeEnd, promRangeStep = "", "", "", ""
-		promLabelStart, promLabelEnd, promLabelContains, promLabelLimit = "", "", "", 0
-	})
-}
-
 func TestPrometheusCommandsCallTheirOperations(t *testing.T) {
-	resetPrometheusFlags(t)
-
 	calls := operationServer(t, map[string]operationAnswer{
 		operations.PrometheusQuery.ID:          {contentType: "application/json", body: promVectorJSON},
 		operations.PrometheusQueryRange.ID:     {contentType: "application/json", body: promMatrixJSON},
@@ -54,7 +43,6 @@ func TestPrometheusCommandsCallTheirOperations(t *testing.T) {
 		{[]string{"prometheus", "label-values", "metrics", "__name__", "--start", "now-1h"}, recordedOperation{"prometheus.get_label_values", map[string]any{"datasource": "metrics", "label": "__name__", "start": "now-1h"}}},
 	} {
 		*calls = nil
-		promQueryTime, promRangeStart, promRangeEnd, promLabelStart = "", "", "", ""
 
 		_, err := runCommand(t, "text", tc.args...)
 		require.NoError(t, err, tc.args)
@@ -63,8 +51,6 @@ func TestPrometheusCommandsCallTheirOperations(t *testing.T) {
 }
 
 func TestPrometheusQueryRendersEachResultType(t *testing.T) {
-	resetPrometheusFlags(t)
-
 	for _, tc := range []struct {
 		answer string
 		args   []string
@@ -92,8 +78,6 @@ func TestPrometheusQueryRendersEachResultType(t *testing.T) {
 }
 
 func TestPrometheusLabelValuesFiltersBeforePrinting(t *testing.T) {
-	resetPrometheusFlags(t)
-
 	operationServer(t, map[string]operationAnswer{
 		operations.PrometheusGetLabelValues.ID: {contentType: "application/json", body: promLabelsJSON},
 		operations.PrometheusGetLabels.ID:      {contentType: "application/json", body: promLabelsJSON},
@@ -107,7 +91,6 @@ func TestPrometheusLabelValuesFiltersBeforePrinting(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "go_gc_duration_seconds\n", out)
 
-	promLabelLimit = 0
 	out, err = runCommand(t, "text", "prometheus", "label-values", "metrics", "__name__", "--contains", "seconds")
 	require.NoError(t, err)
 	assert.Equal(t, "go_gc_duration_seconds\nprocess_cpu_seconds_total\n", out)
