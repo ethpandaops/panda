@@ -339,6 +339,55 @@ func TestEveryListenerServesMCPResourcesWithinItsCallersGrant(t *testing.T) {
 	assert.Equal(t, []string{listOK, listOK, readDenied}, nothing.take())
 }
 
+func TestMCPResourcesFailClosedAndStayWithinTheirLimit(t *testing.T) {
+	t.Parallel()
+
+	svc := parityService(t, &parityUpstream{}, true)
+	resource.RegisterDatasourcesResources(svc.log, svc.resourceRegistry, svc.callerDatasources)
+	svc.resourceRegistry.RegisterStatic(types.StaticResource{
+		Resource: mcp.NewResource("docs://large", "Large"),
+		Handler: func(context.Context, string) (string, error) {
+			return strings.Repeat("x", delegatedResponseLimit+1), nil
+		},
+	})
+
+	operator, _ := connectMCP(t, localMCPHandler(svc))
+
+	_, err := operator.ReadResource(context.Background(), mcp.ReadResourceRequest{Params: mcp.ReadResourceParams{URI: "docs://large"}})
+	require.ErrorContains(t, err, "result too large", "an operator read a resource over the result limit")
+
+	failing := parityService(t, &parityUpstream{}, true)
+	failing.resourceRegistry = nil
+	hooks := failing.resourceHooks()
+
+	for name, ctx := range map[string]context.Context{
+		"a caller without authority":      context.Background(),
+		"a caller whose list call failed": operatorContext(),
+	} {
+		resources := &mcp.ListResourcesResult{Resources: []mcp.Resource{
+			mcp.NewResource("skill://panda/SKILL.md", "panda"),
+			mcp.NewResource("datasources://clickhouse", "ClickHouse"),
+		}}
+		hooks.OnAfterListResources[0](ctx, nil, &mcp.ListResourcesRequest{}, resources)
+		assert.Equal(t, []string{"skill://panda/SKILL.md"}, resourceURIs(resources.Resources), name)
+
+		templates := &mcp.ListResourceTemplatesResult{ResourceTemplates: []mcp.ResourceTemplate{
+			mcp.NewResourceTemplate("clickhouse://tables/{cluster}", "Tables"),
+		}}
+		hooks.OnAfterListResourceTemplates[0](ctx, nil, &mcp.ListResourceTemplatesRequest{}, templates)
+		assert.Empty(t, templates.ResourceTemplates, name)
+	}
+}
+
+func resourceURIs(resources []mcp.Resource) []string {
+	uris := make([]string, 0, len(resources))
+	for _, r := range resources {
+		uris = append(uris, r.URI)
+	}
+
+	return uris
+}
+
 func operationStatus(err error) int {
 	var failed *operations.Error
 	if errors.As(err, &failed) {
