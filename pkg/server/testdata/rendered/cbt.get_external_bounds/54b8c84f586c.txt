@@ -1,0 +1,4 @@
+$ panda cbt bounds
+  default.canonical_execution_logs  52029..26652409  last_scan=2026-12-17T20:36:57Z
+  default.canonical_execution_erc721_transfers  937821..26652409  last_scan=2026-12-17T20:36:57Z
+  default.beacon_api_eth_v1_beacon_committee  1735689611..1797539915  (2025-01-01T00:00:11Z → 2026-12-17T20:38:35Z)  last_scan=2026-12-17T20:37:20Z

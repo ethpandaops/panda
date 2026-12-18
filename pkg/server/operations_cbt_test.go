@@ -131,6 +131,7 @@ func TestCBTLinkModelEscapesPathSegments(t *testing.T) {
 
 	require.True(t, handled)
 	require.Equal(t, http.StatusOK, rec.Code)
+	renderRecorded(t, "cbt.link_model", rec)
 
 	var link operations.Link
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &link))

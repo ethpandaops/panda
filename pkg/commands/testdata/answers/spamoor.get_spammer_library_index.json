@@ -1,0 +1,15 @@
+{
+  "source": "constructed from spamoor e6bc9fb's spec: the live index path answers 404 (see the upstream_bug in modules/devnet/testdata/recorded), so no real answer can be recorded",
+  "args": {"network": "hegota-devnet-0"},
+  "status": 200,
+  "content_type": "application/json",
+  "body": {
+    "base_url": "https://raw.githubusercontent.com/ethpandaops/spamoor/master/spammer-configs",
+    "cached_at": "2026-12-17T10:00:00Z",
+    "generated": "2026-12-01T00:00:00Z",
+    "configs": [
+      {"name": "blob-load", "description": "Steady blob transactions", "file": "blob-load.yaml", "min_version": "v1.1.0", "spammer_count": 2, "scenarios": ["blob-combined"], "tags": ["blobs"]},
+      {"name": "eoa-baseline", "description": "Plain EOA transfers", "file": "eoa-baseline.yaml", "min_version": "v1.0.0", "spammer_count": 1, "scenarios": ["eoatx"], "tags": ["baseline"]}
+    ]
+  }
+}

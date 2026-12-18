@@ -1,0 +1,5 @@
+$ panda assertoor <network> get-test-run
+NAME                       TITLE                                  STATUS    COMPLETED  INDEX  PARENT_INDEX
+run_shell                  Write the test result                  complete  true       1      0
+check_clients_are_healthy  Check the execution client is healthy  complete  true       2      0
+sleep                      Sleep for sleepTime                    complete  true       3      0

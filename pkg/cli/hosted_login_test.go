@@ -130,6 +130,10 @@ func (f *fakeHostedPanda) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
+		if serveCatalog(w, r, operatorCatalog()) {
+			return
+		}
+
 		if r.URL.Path == "/api/v2/search" {
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"operations": []serverapi.SearchOperation{{ID: "clickhouse.query", Summary: "Run SQL", Tool: "query"}},
@@ -201,9 +205,15 @@ func TestHostedSignInConnectsAsAnApprovedConnectionAndSignsOutByRevokingIt(t *te
 	f, target := hostedPanda(t)
 	noBrowser(t)
 
+	require.NoError(t, writeCachedCatalog(target.url, `"anonymous"`, []byte(`{}`)))
+
 	stdout, err := runLogin(t, "auth", "login", "--no-browser")
 	require.NoError(t, err)
 	assert.Contains(t, stdout, "WDJB-MJHT")
+
+	_, err = os.Stat(catalogCachePath(target.url))
+	require.ErrorIs(t, err, os.ErrNotExist, "signing in forgets the commands cached for whoever was signed in before")
+	require.NoError(t, writeCachedCatalog(target.url, `"connection"`, []byte(`{}`)))
 	assert.Contains(t, stdout, f.srv.URL+"/device?code=WDJB-MJHT")
 
 	assert.Equal(t, "panda-agent", f.deviceForm.Get("client_id"))
@@ -236,6 +246,9 @@ func TestHostedSignInConnectsAsAnApprovedConnectionAndSignsOutByRevokingIt(t *te
 
 	_, err = os.Stat(target.hostedLogin().Path())
 	assert.ErrorIs(t, err, os.ErrNotExist)
+
+	_, err = os.Stat(catalogCachePath(target.url))
+	require.ErrorIs(t, err, os.ErrNotExist, "signing out forgets the commands cached for the connection")
 
 	f.take()
 
@@ -299,10 +312,14 @@ func TestHostedPandaGetsTheBearerOnlyOnItsAgentAPI(t *testing.T) {
 		require.NoError(t, err, name)
 		assert.Equal(t, http.StatusTemporaryRedirect, status, name)
 
+		_, err = loadCatalog(ctx, false, 0)
+		require.Error(t, err, name)
+
 		requests := f.take()
-		require.Len(t, requests, 2, name)
+		require.Len(t, requests, 3, name)
 		assert.Equal(t, "/api/v2/operations/datasources.list", requests[0].path, name)
 		assert.Equal(t, "/upload/link-token", requests[1].path, name)
+		assert.Equal(t, hostedRequest{http.MethodGet, catalogPath, "", "Bearer access-1"}, requests[2], name)
 		assert.Empty(t, sink.take(), "panda followed a redirect to %s", name)
 	}
 }
@@ -422,7 +439,7 @@ func TestHostedUploadsPublishOnlyFromThePreviewPage(t *testing.T) {
 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "only from its preview page")
-	assert.Empty(t, f.take())
+	assert.Equal(t, []hostedRequest{{http.MethodGet, catalogPath, "", "Bearer access-1"}}, f.take(), "panda only read the server's commands")
 }
 
 func TestHostedSignInRefusesSignInPagesAndEndpointsOffTheServer(t *testing.T) {

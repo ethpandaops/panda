@@ -15,8 +15,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/spf13/cobra"
-
 	"github.com/ethpandaops/panda/internal/version"
 	clickhousemodule "github.com/ethpandaops/panda/modules/clickhouse"
 	"github.com/ethpandaops/panda/pkg/attribution"
@@ -82,6 +80,26 @@ func serverDo(
 	query url.Values,
 	headers map[string]string,
 ) ([]byte, int, http.Header, error) {
+	return serverDoLimit(ctx, method, path, body, query, headers, 0)
+}
+
+type responseTooLargeError struct {
+	url   string
+	limit int64
+}
+
+func (e *responseTooLargeError) Error() string {
+	return fmt.Sprintf("the panda server at %s answered with more than %d bytes, which panda does not read", e.url, e.limit)
+}
+
+func serverDoLimit(
+	ctx context.Context,
+	method, path string,
+	body io.Reader,
+	query url.Values,
+	headers map[string]string,
+	limit int64,
+) ([]byte, int, http.Header, error) {
 	target, err := loadServerTarget()
 	if err != nil {
 		return nil, 0, nil, err
@@ -126,7 +144,16 @@ func serverDo(
 	}
 	defer func() { _ = resp.Body.Close() }()
 
-	data, err := io.ReadAll(resp.Body)
+	var reader io.Reader = resp.Body
+	if limit > 0 {
+		reader = io.LimitReader(resp.Body, limit+1)
+	}
+
+	data, err := io.ReadAll(reader)
+	if err == nil && limit > 0 && int64(len(data)) > limit {
+		return nil, resp.StatusCode, resp.Header.Clone(), &responseTooLargeError{url: baseURL, limit: limit}
+	}
+
 	if err != nil {
 		if unreachable := asServerUnreachable(ctx, baseURL, err); unreachable != nil {
 			return nil, resp.StatusCode, resp.Header.Clone(), unreachable
@@ -221,6 +248,8 @@ func serverGetJSON(ctx context.Context, path string, query url.Values, target an
 		return fmt.Errorf("decoding response: %w", err)
 	}
 
+	cleanStrings(target)
+
 	return nil
 }
 
@@ -283,10 +312,6 @@ func serverOperationRaw(ctx context.Context, operationID string, args map[string
 		Body:        data,
 		ContentType: responseHeaders.Get("Content-Type"),
 	}, nil
-}
-
-func runServerOperationRaw(cmd *cobra.Command, operationID string, args map[string]any) (*rawServerResponse, error) {
-	return serverOperationRaw(commandContext(cmd), operationID, args)
 }
 
 type apiError struct {

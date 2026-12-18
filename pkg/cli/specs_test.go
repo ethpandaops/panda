@@ -16,8 +16,6 @@ func TestSpecsCommandsCallTheSpecsOperations(t *testing.T) {
 		operations.SpecsGetSpec.ID:       {contentType: "application/json", body: `{"fork":"electra","topic":"beacon-chain","title":"Electra -- The Beacon Chain","content":"# Electra -- The Beacon Chain","url":"https://github.com/ethereum/consensus-specs"}`},
 	})
 
-	t.Cleanup(func() { specsFork, specsPrefix = "", "" })
-
 	out, err := runCommand(t, "text", "specs", "constant", "MAX_BLOBS_PER_BLOCK", "--fork", "deneb")
 	require.NoError(t, err)
 	assert.Equal(t, "MAX_BLOBS_PER_BLOCK = 6 (deneb)\n", out)

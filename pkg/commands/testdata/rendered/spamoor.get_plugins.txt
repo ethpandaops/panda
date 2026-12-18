@@ -1,0 +1,3 @@
+$ panda spamoor <network> get-plugins
+NAME            CREATED_AT  DEPRECATED  ENABLED  IS_LOADED  LOAD_ERROR
+example-plugin  1797540911  false       true     true       -

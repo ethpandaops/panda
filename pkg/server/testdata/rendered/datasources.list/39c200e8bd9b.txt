@@ -1,0 +1,40 @@
+$ panda datasources
+DATASOURCE      TYPE          DATASETS
+production      benchmarkoor  
+clickhouse-raw  clickhouse    xatu-raw, otel-logs
+ethnode         ethnode       
+platform        prometheus    
+
+Dataset placements and notes: panda datasets · descriptions: panda datasources --details
+$ panda clickhouse list-datasources
+DATASOURCE      TYPE          DATASETS
+production      benchmarkoor  
+clickhouse-raw  clickhouse    xatu-raw, otel-logs
+ethnode         ethnode       
+platform        prometheus    
+
+Dataset placements and notes: panda datasets · descriptions: panda datasources --details
+$ panda prometheus list-datasources
+DATASOURCE      TYPE          DATASETS
+production      benchmarkoor  
+clickhouse-raw  clickhouse    xatu-raw, otel-logs
+ethnode         ethnode       
+platform        prometheus    
+
+Dataset placements and notes: panda datasets · descriptions: panda datasources --details
+$ panda ethnode list-datasources
+DATASOURCE      TYPE          DATASETS
+production      benchmarkoor  
+clickhouse-raw  clickhouse    xatu-raw, otel-logs
+ethnode         ethnode       
+platform        prometheus    
+
+Dataset placements and notes: panda datasets · descriptions: panda datasources --details
+$ panda benchmarkoor datasources
+DATASOURCE      TYPE          DATASETS
+production      benchmarkoor  
+clickhouse-raw  clickhouse    xatu-raw, otel-logs
+ethnode         ethnode       
+platform        prometheus    
+
+Dataset placements and notes: panda datasets · descriptions: panda datasources --details

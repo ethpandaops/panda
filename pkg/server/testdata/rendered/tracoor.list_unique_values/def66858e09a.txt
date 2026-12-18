@@ -1,0 +1,6 @@
+$ panda tracoor unique
+index:
+  0
+  5
+node:
+  node-1

@@ -11,8 +11,6 @@ import (
 )
 
 func TestBlockArchiveCommandsCallTheirOperations(t *testing.T) {
-	t.Cleanup(func() { blockArchiveNetworksAll = false })
-
 	root := "0x" + strings.Repeat("ab", 32)
 	block := `{"fork":"fulu","block":{"message":{"slot":2000000}}}`
 	calls := operationServer(t, map[string]operationAnswer{

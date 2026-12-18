@@ -1,0 +1,6 @@
+$ panda cbt coverage
+  mainnet.fct_block_arrival_by_node
+    (3 ranges — gaps between them are unprocessed)
+    position=1797539939 interval=36  (2026-12-17T20:38:59Z → 2026-12-17T20:39:35Z)
+    position=1797539915 interval=24  (2026-12-17T20:38:35Z → 2026-12-17T20:38:59Z)
+    position=1796083200 interval=1456715  (2026-12-01T00:00:00Z → 2026-12-17T20:38:35Z)

@@ -1,0 +1,5 @@
+$ panda upgradoor <network> list-ssh-logins
+HOST               IDENTITY             USER    FROM          FIRSTLOGIN            SESSIONS
+lighthouse-geth-1  github:samcm         devops  198.51.100.7  2026-11-14T11:40:00Z  1
+lighthouse-geth-1  github:barnabasbusa  devops  198.51.100.9  2026-11-14T09:00:00Z  2
+lighthouse-geth-1  -                    root    203.0.113.50  2026-11-14T07:00:00Z  1

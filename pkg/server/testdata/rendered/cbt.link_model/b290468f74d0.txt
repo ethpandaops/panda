@@ -1,0 +1,2 @@
+$ panda cbt link
+https://cbt.testnet.ethpandaops.io/models/db%2Fname/table%2Fname%3Fx=1

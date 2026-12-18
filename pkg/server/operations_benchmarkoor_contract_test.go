@@ -82,6 +82,7 @@ func TestBenchmarkoorRoutesMatchSpec(t *testing.T) {
 			svc := newBenchmarkoorService(t, transport, types.DatasourceInfo{Name: "test"})
 			rec := callBenchmarkoorOp(t, svc, route.operation, route.args)
 			require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+			renderRecorded(t, route.operation, rec)
 			require.NotNil(t, transport.last)
 			assert.Equal(t, http.MethodGet, transport.last.Method)
 			assert.Equal(t, "/benchmarkoor/api/v1"+strings.NewReplacer("{hash}", "5f3c1d0a9b8e7f62", "{path}", "file.json").Replace(route.path), transport.last.URL.Path)
@@ -200,6 +201,8 @@ func TestBenchmarkoorOperationsDecodeTheRecordedAnswers(t *testing.T) {
 		rec := callBenchmarkoorOp(t, svc, id, args)
 		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 		assert.Equal(t, "application/json", rec.Header().Get("Content-Type"))
+
+		renderEveryHint(t, id, operations.Media{ContentType: rec.Header().Get("Content-Type"), Header: rec.Header()}, rec.Body.Bytes())
 
 		return rec.Body.Bytes()
 	}

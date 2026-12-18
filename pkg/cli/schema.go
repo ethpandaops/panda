@@ -10,6 +10,7 @@ import (
 	"github.com/spf13/cobra"
 
 	clickhousemodule "github.com/ethpandaops/panda/modules/clickhouse"
+	"github.com/ethpandaops/panda/pkg/operations"
 )
 
 var schemaContains string
@@ -42,13 +43,15 @@ Examples:
 }
 
 func init() {
+	recipe(schemaCmd, operations.ResourcesRead.Definition)
+	alsoCalls(schemaCmd, operations.DatasourcesList.Definition)
 	rootCmd.AddCommand(schemaCmd)
 	schemaCmd.Flags().StringVar(&schemaContains, "contains", "", "Case-insensitive table-name filter for table listings")
 	schemaCmd.ValidArgsFunction = completeSchemaArgs
 }
 
 func runSchema(cmd *cobra.Command, args []string) error {
-	ctx := cmd.Context()
+	ctx := commandContext(cmd)
 
 	var (
 		response     *clickhousemodule.TablesListResponse

@@ -15,6 +15,7 @@ import (
 
 	"github.com/ethpandaops/panda/internal/github"
 	"github.com/ethpandaops/panda/internal/version"
+	"github.com/ethpandaops/panda/pkg/catalog"
 )
 
 const (
@@ -102,7 +103,8 @@ var rootCmd = &cobra.Command{
 
 		return nil
 	},
-	SilenceUsage: true,
+	SilenceUsage:  true,
+	SilenceErrors: true,
 }
 
 func Execute() {
@@ -119,12 +121,21 @@ func executeWithSignals() error {
 	defer stop()
 
 	configureAccessCommandVisibility(os.Args[1:])
-	bindDevnetNetwork(os.Args[1:])
+
+	if err := prepareCommands(ctx, os.Args[1:]); err != nil {
+		printError(err)
+
+		return err
+	}
+
+	bindPlaceholders(os.Args[1:])
 
 	cmd, err := rootCmd.ExecuteContextC(ctx)
 	if err == nil {
 		return nil
 	}
+
+	printError(err)
 
 	var unreachable *serverUnreachableError
 
@@ -139,6 +150,10 @@ func executeWithSignals() error {
 	}
 
 	return err
+}
+
+func printError(err error) {
+	fmt.Fprintln(os.Stderr, "Error: "+catalog.Sanitize(err.Error()))
 }
 
 func noArgs(cmd *cobra.Command, args []string) error {
@@ -160,7 +175,13 @@ func unknownCommandHint(err error) string {
 		return ""
 	}
 
-	return `Tip: panda has fixed workflow, discovery, and datasource commands; most topic words are search terms, not commands. Run 'panda getting-started' for the workflow.`
+	tip := `Tip: panda has fixed workflow, discovery, and datasource commands; most topic words are search terms, not commands. Run 'panda getting-started' for the workflow.`
+
+	if grafted.dropped > 0 {
+		tip = fmt.Sprintf("panda could not read %d of the server's commands, which a newer panda may know; run 'panda upgrade'.\n", grafted.dropped) + tip
+	}
+
+	return tip
 }
 
 func init() {

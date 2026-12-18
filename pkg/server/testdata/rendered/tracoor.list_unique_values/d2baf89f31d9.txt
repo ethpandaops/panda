@@ -1,0 +1,8 @@
+$ panda tracoor unique
+beacon_implementation:
+  grandine
+  lighthouse
+  lodestar
+  nimbus
+  prysm
+  teku

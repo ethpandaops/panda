@@ -1,0 +1,5 @@
+$ panda spamoor <network> get-spammer-logs
+LEVEL  MESSAGE                         TIME
+info   funding child wallets... (0/1)  2026-12-17T20:53:03.949465207Z
+info   initialized 3 child wallets     2026-12-17T20:53:07.202990302Z
+info   starting scenario: eoatx        2026-12-17T20:53:07.203153404Z

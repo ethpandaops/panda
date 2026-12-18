@@ -1,0 +1,2 @@
+$ panda dora link address
+https://dora.testnet.example/address/0xefefefefefefefefefefefefefefefefefefefef

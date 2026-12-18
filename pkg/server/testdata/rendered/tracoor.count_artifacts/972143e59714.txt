@@ -1,0 +1,14 @@
+$ panda tracoor count
+351118
+$ panda tracoor states
+351118
+$ panda tracoor blocks
+351118
+$ panda tracoor bad-blocks
+351118
+$ panda tracoor bad-blobs
+351118
+$ panda tracoor traces
+351118
+$ panda tracoor bad-execution-blocks
+351118

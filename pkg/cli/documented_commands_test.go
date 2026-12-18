@@ -26,6 +26,8 @@ type documentedCommand struct {
 }
 
 func TestEveryDocumentedCommandParses(t *testing.T) {
+	graftCatalog(rootCmd, operatorCatalog())
+
 	var commands []documentedCommand
 
 	for _, pattern := range []string{
@@ -75,6 +77,8 @@ func TestEveryDocumentedCommandParses(t *testing.T) {
 }
 
 func TestDocumentedCommandCheckCatchesWhatDoesNotParse(t *testing.T) {
+	graftCatalog(rootCmd, operatorCatalog())
+
 	for line, want := range map[string]string{
 		"panda dora epochz hoodi 100":                      "not a command",
 		"panda dora epoch hoodi":                           "accepts 2 arg",
@@ -268,7 +272,7 @@ func codeCommands(where string, lines []string, reference bool) []documentedComm
 func checkDocumentedCommand(line string, reference bool) error {
 	words := shellWords(line)[1:]
 
-	bindDevnetNetwork(words)
+	bindPlaceholders(words)
 
 	cmd, rest, err := rootCmd.Find(words)
 	if err != nil {
@@ -313,7 +317,7 @@ func checkDocumentedCommand(line string, reference bool) error {
 		return nil
 	}
 
-	if !cmd.Runnable() || cmd.Annotations[devnetNetworkLevel] != "" {
+	if !cmd.Runnable() || cmd.Annotations[annotationPlaceholder] != "" {
 		if len(positional) == 0 || (cmd.HasSubCommands() && isPlaceholder(positional[0])) {
 			return nil
 		}

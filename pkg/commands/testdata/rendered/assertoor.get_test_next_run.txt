@@ -1,0 +1,3 @@
+$ panda assertoor <network> get-test-next-run
+EXPRESSION  NEXT
+15 2 * * *  1797560100

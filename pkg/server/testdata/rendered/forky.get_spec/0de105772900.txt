@@ -1,0 +1,5 @@
+$ panda forky spec
+Network:           mainnet
+Seconds per slot:  12
+Slots per epoch:   32
+Genesis time:      2020-12-01T12:00:23Z

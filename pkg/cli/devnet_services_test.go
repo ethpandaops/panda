@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -27,7 +28,7 @@ func TestDevnetServiceCommandsTakeTheNetworkFirst(t *testing.T) {
 		"shell completion of a command": {args: []string{cobra.ShellCompRequestCmd, "upgradoor", "devnet-e", "list-"}, command: "devnet-e", completionRequest: true},
 	} {
 		t.Run(name, func(t *testing.T) {
-			bindDevnetNetwork(tc.args)
+			bindPlaceholders(tc.args)
 
 			args := tc.args
 			if tc.completionRequest {
@@ -58,6 +59,10 @@ func devnetOperationServer(t *testing.T, body string, recorded *recordedOperatio
 	t.Helper()
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if serveCatalog(w, r, operatorCatalog()) {
+			return
+		}
+
 		var req operations.Request
 		require.NoError(t, json.NewDecoder(r.Body).Decode(&req))
 
@@ -75,15 +80,10 @@ func devnetOperationServer(t *testing.T, body string, recorded *recordedOperatio
 func runDevnetCommand(t *testing.T, args ...string) string {
 	t.Helper()
 
-	bindDevnetNetwork(args)
-
-	cmd, rest, err := rootCmd.Find(args)
+	out, err := runCommand(t, outputFormat, args...)
 	require.NoError(t, err)
-	require.NoError(t, cmd.ParseFlags(rest))
 
-	return captureStdout(t, func() {
-		require.NoError(t, cmd.RunE(cmd, cmd.Flags().Args()))
-	})
+	return out
 }
 
 func TestDevnetOperationCommandSendsOnlyTheFlagsSet(t *testing.T) {
@@ -108,12 +108,22 @@ func TestDevnetOperationCommandSendsOnlyTheFlagsSet(t *testing.T) {
 }
 
 func TestDevnetFlagsDoNotShadowGlobalFlags(t *testing.T) {
+	graftCatalog(rootCmd, operatorCatalog())
+
 	for _, svc := range devnet.Services {
 		for _, op := range svc.Operations {
+			cmd, _, err := rootCmd.Find([]string{svc.Name, "<network>", op.Command})
+			require.NoError(t, err)
+			require.Equal(t, op.Command, cmd.Name())
+
+			cmd.LocalNonPersistentFlags().VisitAll(func(f *pflag.Flag) {
+				assert.Nil(t, rootCmd.PersistentFlags().Lookup(f.Name), "%s %s --%s shadows a global flag", svc.Name, op.Command, f.Name)
+			})
+
 			for _, p := range op.Params {
-				name := p.Flag()
-				assert.Nil(t, rootCmd.PersistentFlags().Lookup(name), "%s %s --%s shadows a global flag", svc.Name, op.Command, name)
-				assert.NotEqual(t, "help", name)
+				if p.In != "path" {
+					assert.NotNil(t, cmd.Flags().Lookup(p.Flag()), "%s %s has no --%s", svc.Name, op.Command, p.Flag())
+				}
 			}
 		}
 	}
@@ -127,13 +137,8 @@ func TestDevnetPathArgumentsAreSentAsTheirSpecType(t *testing.T) {
 	assert.Equal(t, "/api/v2/operations/spamoor.delete_spammer", recorded.id)
 	assert.Equal(t, map[string]any{"network": "devnet-a", "id": float64(5)}, recorded.args)
 
-	args := []string{"spamoor", "devnet-a", "delete-spammer", "five"}
-	bindDevnetNetwork(args)
-	cmd, rest, err := rootCmd.Find(args)
-	require.NoError(t, err)
-	require.NoError(t, cmd.ParseFlags(rest))
-
 	recorded = recordedOperation{}
-	assert.Error(t, cmd.RunE(cmd, cmd.Flags().Args()))
+	_, err := runCommand(t, "text", "spamoor", "devnet-a", "delete-spammer", "five")
+	assert.Error(t, err)
 	assert.Empty(t, recorded.id, "a malformed integer never reaches the server")
 }

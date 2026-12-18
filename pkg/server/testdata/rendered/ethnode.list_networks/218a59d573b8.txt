@@ -1,0 +1,4 @@
+$ panda ethnode networks
+fusaka-devnet-3
+hoodi
+mainnet

@@ -1,0 +1,5 @@
+$ panda prometheus query-range
+{__name__="up", instance="127.0.0.1:PORT", job="victoriametrics"}:
+  2026-12-17T20:53:50Z => 1
+  2026-12-17T20:54:00Z => 1
+  2026-12-17T20:54:10Z => 1

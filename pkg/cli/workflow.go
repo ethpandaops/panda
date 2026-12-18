@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"strconv"
 	"strings"
 	"time"
 
@@ -19,7 +18,7 @@ var (
 	workflowWait       bool
 )
 
-var workflowCmd = &cobra.Command{
+var workflowCmd = holder(&cobra.Command{
 	GroupID: groupWorkflow,
 	Use:     "workflow",
 	Short:   "Dispatch the GitHub Actions workflows you have been granted",
@@ -32,106 +31,40 @@ Examples:
   panda workflow run <id> --input mode=full
   panda workflow run <id> --input-file client_config=clients.yaml --wait
   panda workflow status <id> <run-id>`,
-}
+})
 
-var workflowListCmd = adapt(&cobra.Command{
-	Use:   "list",
-	Short: "List the workflows you may dispatch and their inputs",
-	Args:  cobra.NoArgs,
-}, operations.WorkflowsList, func([]string) (struct{}, error) { return struct{}{}, nil }, printWorkflows)
-
-var workflowRunCmd = &cobra.Command{
+var workflowRunCmd = recipe(&cobra.Command{
 	Use:   "run <id>",
 	Short: "Dispatch a workflow",
 	Args:  cobra.ExactArgs(1),
 	RunE:  runWorkflowRun,
-}
-
-var workflowStatusCmd = adapt(&cobra.Command{
-	Use:   "status <id> <run-id>",
-	Short: "Check the status of a workflow run",
-	Args:  cobra.ExactArgs(2),
-}, operations.WorkflowsRunStatus, func(args []string) (operations.WorkflowsRunStatusArgs, error) {
-	runID, err := strconv.ParseInt(args[1], 10, 64)
-	if err != nil {
-		return operations.WorkflowsRunStatusArgs{}, fmt.Errorf("invalid run ID: %w", err)
-	}
-
-	return operations.WorkflowsRunStatusArgs{Workflow: args[0], RunID: runID}, nil
-}, printWorkflowRun)
+}, operations.WorkflowsDispatch.Definition)
 
 func init() {
-	covers(workflowRunCmd, operations.WorkflowsDispatch.Definition)
+	alsoCalls(workflowRunCmd, operations.WorkflowsRunStatus.Definition)
 
 	rootCmd.AddCommand(workflowCmd)
-	workflowCmd.AddCommand(workflowListCmd, workflowRunCmd, workflowStatusCmd)
+	workflowCmd.AddCommand(workflowRunCmd)
 
 	workflowRunCmd.Flags().StringArrayVar(&workflowInputs, "input", nil, "workflow input as name=value (repeatable)")
 	workflowRunCmd.Flags().StringArrayVar(&workflowInputFiles, "input-file", nil, "workflow input as name=path, read from the file (repeatable)")
 	workflowRunCmd.Flags().BoolVar(&workflowWait, "wait", false, "block until the run completes")
 }
 
-func printWorkflows(list operations.Workflows) error {
-	if len(list.Workflows) == 0 {
-		fmt.Println("No workflows are available to you.")
-
-		return nil
-	}
-
-	for i, workflow := range list.Workflows {
-		if i > 0 {
-			fmt.Println()
-		}
-
-		fmt.Printf("%s  %s/%s@%s\n", workflow.ID, workflow.Repository, workflow.Workflow, workflow.Ref)
-
-		if workflow.Description != "" {
-			fmt.Printf("  %s\n", workflow.Description)
-		}
-
-		for _, input := range workflow.Inputs {
-			fmt.Printf("  --input %s  %s\n", input.Name, describeWorkflowInput(input))
-		}
-	}
-
-	return nil
-}
-
-func printWorkflowRun(run operations.WorkflowRun) error {
-	fmt.Printf("run=%d status=%s conclusion=%s url=%s\n", run.RunID, run.Status, run.Conclusion, run.HTMLURL)
-
-	return nil
-}
-
-func describeWorkflowInput(input operations.WorkflowInput) string {
-	var parts []string
-
-	switch {
-	case input.Value != nil:
-		parts = append(parts, fmt.Sprintf("fixed to %q", *input.Value))
-	case len(input.Enum) > 0:
-		parts = append(parts, "one of "+strings.Join(input.Enum, ", "))
-	case input.Pattern != "":
-		parts = append(parts, "matching "+input.Pattern)
-	case input.Format != "":
-		parts = append(parts, input.Format+" checked against a schema")
-	}
-
-	if input.Required {
-		parts = append(parts, "required")
-	}
-
-	if input.Description != "" {
-		parts = append(parts, input.Description)
-	}
-
-	return strings.Join(parts, "; ")
+func printWorkflowRun(run operations.WorkflowRun) {
+	fmt.Printf("run=%d status=%s conclusion=%s url=%s\n", run.RunID, printable(run.Status), printable(run.Conclusion), printable(run.HTMLURL))
 }
 
 func runWorkflowRun(cmd *cobra.Command, args []string) error {
 	inputs, err := parseWorkflowInputs(workflowInputs, workflowInputFiles)
 	if err != nil {
 		return err
+	}
+
+	if workflowWait {
+		if err := requireOperation(cmd, operations.WorkflowsRunStatus.Definition); err != nil {
+			return err
+		}
 	}
 
 	ctx := commandContext(cmd)
@@ -154,7 +87,7 @@ func runWorkflowRun(cmd *cobra.Command, args []string) error {
 			url = resp.WorkflowURL
 		}
 
-		fmt.Printf("Dispatched %s\n  url: %s\n", id, url)
+		fmt.Printf("Dispatched %s\n  url: %s\n", id, printable(url))
 
 		if resp.RunID > 0 {
 			fmt.Printf("  run: %d (panda workflow status %s %d)\n", resp.RunID, id, resp.RunID)
@@ -165,7 +98,7 @@ func runWorkflowRun(cmd *cobra.Command, args []string) error {
 		return nil
 	}
 
-	fmt.Fprintf(os.Stderr, "Dispatched %s (run %d), waiting for completion...\n  url: %s\n", id, resp.RunID, resp.RunURL)
+	fmt.Fprintf(os.Stderr, "Dispatched %s (run %d), waiting for completion...\n  url: %s\n", id, resp.RunID, printable(resp.RunURL))
 
 	status, err := pollWorkflowRun(ctx, id, resp.RunID)
 	if err != nil {
@@ -176,7 +109,7 @@ func runWorkflowRun(cmd *cobra.Command, args []string) error {
 		return printJSON(status)
 	}
 
-	_ = printWorkflowRun(status)
+	printWorkflowRun(status)
 
 	if status.Conclusion != "success" {
 		return fmt.Errorf("run %d finished with conclusion %s", status.RunID, status.Conclusion)
@@ -246,7 +179,7 @@ func pollWorkflowRun(ctx context.Context, id string, runID int64) (operations.Wo
 				return status.value, nil
 			}
 
-			fmt.Fprintf(os.Stderr, "  status: %s\n", status.value.Status)
+			fmt.Fprintf(os.Stderr, "  status: %s\n", printable(status.value.Status))
 		}
 	}
 }

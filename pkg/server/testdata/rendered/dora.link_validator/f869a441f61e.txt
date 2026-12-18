@@ -1,0 +1,2 @@
+$ panda dora link validator
+https://dora.testnet.example/validator/12345

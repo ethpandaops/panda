@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/json"
@@ -129,6 +130,12 @@ func runPandaCommand(t *testing.T, args ...string) (stdout, stderr string, err e
 	rootCmd.SetOut(&out)
 	rootCmd.SetErr(&errOut)
 	rootCmd.SetArgs(args)
+
+	if err := prepareCommands(context.Background(), args); err != nil {
+		return "", "", err
+	}
+
+	bindPlaceholders(args)
 
 	t.Cleanup(func() {
 		rootCmd.SetOut(nil)

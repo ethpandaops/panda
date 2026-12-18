@@ -1,0 +1,3 @@
+$ panda forky frames
+Frames (42 total):
+  0d2855c9-cf83-4b0a-9d83-041f25d39bd5  slot=7654321  node=node-1  client=lighthouse  source=xatu_reorg_event  fetched=2026-06-11T00:00:00Z

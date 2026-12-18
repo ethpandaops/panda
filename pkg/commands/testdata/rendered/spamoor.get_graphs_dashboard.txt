@@ -1,0 +1,5 @@
+$ panda spamoor <network> get-graphs-dashboard
+BASEFEE  BLOCKS  ENDBLOCK  GAPFILLS  GASLIMIT   OTHERSGAS
+7        1       24250     0         199804307  8793152
+7        1       24251     0         199609187  2148544
+7        1       24252     0         199804116  894016

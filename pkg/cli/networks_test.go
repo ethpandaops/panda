@@ -31,7 +31,6 @@ func TestNetworkListCommandsCallNetworkList(t *testing.T) {
 		{[]string{"devnets", "list"}, true},
 	} {
 		*calls = nil
-		setNetworksDevnetsOnly(t, false)
 
 		out, err := runCommand(t, "text", run.args...)
 		require.NoError(t, err, run.args)
@@ -64,17 +63,13 @@ func TestDevnetsGroupCallsNetworkGroup(t *testing.T) {
 }
 
 func TestDevnetCommandAliasHasListSubcommand(t *testing.T) {
-	assert.Contains(t, devnetsCmd.Aliases, "devnet")
+	operationServer(t, map[string]operationAnswer{
+		operations.NetworkList.ID: {contentType: "application/json", body: networkListJSON},
+	})
 
-	var found bool
-	for _, cmd := range devnetsCmd.Commands() {
-		if cmd.Name() == "list" {
-			found = true
-			break
-		}
-	}
-
-	assert.True(t, found)
+	out, err := runCommand(t, "text", "devnet", "list")
+	require.NoError(t, err)
+	assert.Contains(t, out, "alpha-devnet-1")
 }
 
 const networkGetJSON = `{
@@ -117,12 +112,4 @@ func TestNetworkDetailCommandsCallNetworkGet(t *testing.T) {
 	require.NoError(t, err)
 	assert.Less(t, strings.Index(out, "deneb"), strings.Index(out, "electra"), "forks are ordered by activation")
 	assert.Less(t, strings.Index(out, "electra"), strings.Index(out, "fulu"), "a far-future epoch sorts last")
-}
-
-func setNetworksDevnetsOnly(t *testing.T, value bool) {
-	t.Helper()
-
-	original := networksDevnetsOnly
-	networksDevnetsOnly = value
-	t.Cleanup(func() { networksDevnetsOnly = original })
 }

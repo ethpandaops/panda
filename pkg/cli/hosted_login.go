@@ -86,7 +86,7 @@ func (t serverTarget) hostedLogin() store.Store {
 }
 
 func hostedRoute(path string) bool {
-	return path == "/health" || path == "/api/v2/search" ||
+	return path == "/health" || path == "/api/v2/search" || path == catalogPath ||
 		strings.HasPrefix(path, "/api/v2/operations/") || strings.HasPrefix(path, "/upload/")
 }
 
@@ -241,6 +241,8 @@ func hostedSignIn(ctx context.Context, t serverTarget, openInBrowser bool, out i
 		return fmt.Errorf("saving the sign-in: %w", err)
 	}
 
+	forgetCachedCatalog(t.url)
+
 	_, _ = fmt.Fprintln(out, "Signed in. panda now runs operations on hosted panda as the connection you approved.")
 
 	return nil
@@ -275,6 +277,8 @@ func hostedSignOut(ctx context.Context, t serverTarget, out io.Writer) error {
 	if err := login.Clear(); err != nil {
 		return fmt.Errorf("removing the stored sign-in: %w", err)
 	}
+
+	forgetCachedCatalog(t.url)
 
 	if revokeErr != nil {
 		return fmt.Errorf("removed the stored sign-in, but hosted panda did not confirm it ended the connection (%w); "+

@@ -1,0 +1,5 @@
+$ panda cbt external
+External models (117 total):
+  default.beacon_api_eth_v1_beacon_blob
+  default.beacon_api_eth_v1_beacon_committee
+  default.beacon_api_eth_v1_debug_fork_choice_summary

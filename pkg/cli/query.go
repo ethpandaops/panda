@@ -4,12 +4,12 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"mime"
-	"os"
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
 
+	"github.com/ethpandaops/panda/pkg/catalog"
 	"github.com/ethpandaops/panda/pkg/operations"
 )
 
@@ -30,7 +30,7 @@ Examples:
   panda query block_archive.download_ssz '{"network": "hoodi", "slot": 2000000, "block_root": "0x..."}' > block.ssz`,
 	Args: cobra.RangeArgs(1, 2),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		return runOperationByID(cmd, operations.Read, args)
+		return runOperationByID(cmd, catalog.EffectRead, args)
 	},
 }
 
@@ -46,66 +46,62 @@ Examples:
   panda trigger evm.faucet_start '{"network": "hoodi", "address": "0x..."}'`,
 	Args: cobra.RangeArgs(1, 2),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		return runOperationByID(cmd, operations.Trigger, args)
+		return runOperationByID(cmd, catalog.EffectTrigger, args)
 	},
 }
 
 func init() {
-	rootCmd.AddCommand(queryCmd, triggerCmd)
+	rootCmd.AddCommand(recipe(queryCmd), recipe(triggerCmd))
 
-	queryCmd.ValidArgsFunction = completeOperationIDs(operations.Read)
-	triggerCmd.ValidArgsFunction = completeOperationIDs(operations.Trigger)
+	queryCmd.ValidArgsFunction = completeOperationIDs(catalog.EffectRead)
+	triggerCmd.ValidArgsFunction = completeOperationIDs(catalog.EffectTrigger)
 }
 
-func runOperationByID(cmd *cobra.Command, effect operations.Effect, args []string) error {
+func runOperationByID(cmd *cobra.Command, effect string, args []string) error {
 	id := args[0]
 
-	def, ok := knownOperation(id)
+	entries, err := catalogEntries(commandContext(cmd))
+	if err != nil {
+		return err
+	}
+
+	entry, ok := entries[id]
+
 	switch {
 	case !ok:
 		return fmt.Errorf("unknown operation %q; find operations with panda search operations \"<topic>\"", id)
-	case def.Effect == operations.Trigger && effect == operations.Read:
+	case entry.Effect == catalog.EffectTrigger && effect == catalog.EffectRead:
 		return fmt.Errorf("%s changes something; run it with panda trigger %s", id, id)
-	case def.Effect == operations.Read && effect == operations.Trigger:
+	case entry.Effect == catalog.EffectRead && effect == catalog.EffectTrigger:
 		return fmt.Errorf("%s changes nothing; run it with panda query %s", id, id)
 	}
 
 	opArgs := map[string]any{}
 
 	if len(args) == 2 {
-		decoder := json.NewDecoder(strings.NewReader(args[1]))
-		decoder.UseNumber()
+		value, err := decodeJSONValue(args[1])
 
-		if err := decoder.Decode(&opArgs); err != nil {
-			return fmt.Errorf("the arguments must be a JSON object, such as '{\"network\": \"hoodi\"}': %w", err)
+		object, isObject := value.(map[string]any)
+		if err != nil || !isObject {
+			return fmt.Errorf("the arguments must be a JSON object, such as '{\"network\": \"hoodi\"}'")
 		}
+
+		opArgs = object
 	}
 
-	response, err := serverOperationRaw(commandContext(cmd), id, opArgs)
+	if err := catalog.ValidateArgs(entry.Args, opArgs); err != nil {
+		return err
+	}
+
+	answer, err := runOperation(commandContext(cmd), id, opArgs)
 	if err != nil {
 		return err
 	}
 
-	if mediaType, _, _ := mime.ParseMediaType(response.ContentType); mediaType == "application/json" {
-		return printJSONBytes(response.Body)
-	}
-
-	_, err = os.Stdout.Write(response.Body)
-
-	return err
+	return catalog.Render{Kind: catalog.RenderJSON}.Print(answer, stdoutOutput(nil))
 }
 
-func knownOperation(id string) (operations.Definition, bool) {
-	for _, def := range knownOperations() {
-		if def.ID == id {
-			return def, true
-		}
-	}
-
-	return operations.Definition{}, false
-}
-
-func completeOperationIDs(effect operations.Effect) cobra.CompletionFunc {
+func completeOperationIDs(effect string) cobra.CompletionFunc {
 	return func(_ *cobra.Command, args []string, prefix string) ([]string, cobra.ShellCompDirective) {
 		if len(args) > 0 {
 			return nil, cobra.ShellCompDirectiveNoFileComp
@@ -113,28 +109,27 @@ func completeOperationIDs(effect operations.Effect) cobra.CompletionFunc {
 
 		var ids []string
 
-		for _, def := range knownOperations() {
-			if def.Effect == effect && strings.HasPrefix(def.ID, prefix) {
-				ids = append(ids, def.ID+"\t"+def.Summary)
+		for id, entry := range grafted.entries {
+			if entry.Effect == effect && strings.HasPrefix(id, prefix) {
+				ids = append(ids, id+"\t"+catalog.Sanitize(entry.Summary))
 			}
 		}
+
+		slices.Sort(ids)
 
 		return ids, cobra.ShellCompDirectiveNoFileComp
 	}
 }
 
-func operationUsage(op operations.Definition, args []operations.Arg) string {
-	if cmds := operationCommands[op.ID]; len(cmds) > 0 && cmds[0].Runnable() {
-		return commandUsage(cmds[0])
-	}
-
-	tool := "query"
-	if op.Effect == operations.Trigger {
-		tool = "trigger"
+func operationUsage(id, tool string, args []operations.Arg) string {
+	for _, cmds := range [][]*cobra.Command{grafted.byOp[id], recipeCommands[id]} {
+		if len(cmds) > 0 {
+			return commandUsage(cmds[0])
+		}
 	}
 
 	if args == nil {
-		return fmt.Sprintf("panda %s %s '<args as JSON>'", tool, op.ID)
+		return fmt.Sprintf("panda %s %s '<args as JSON>'", tool, id)
 	}
 
 	example := map[string]any{}
@@ -150,14 +145,20 @@ func operationUsage(op operations.Definition, args []operations.Arg) string {
 	encoder.SetEscapeHTML(false)
 	_ = encoder.Encode(example)
 
-	return fmt.Sprintf("panda %s %s '%s'", tool, op.ID, strings.TrimSpace(encoded.String()))
+	return fmt.Sprintf("panda %s %s '%s'", tool, id, strings.TrimSpace(encoded.String()))
 }
 
 func commandUsage(cmd *cobra.Command) string {
-	path := cmd.Parent().CommandPath()
-	if network := cmd.Parent(); network.Annotations[devnetNetworkLevel] != "" {
-		path = network.Parent().CommandPath() + " <network>"
+	var words []string
+
+	for c := cmd.Parent(); c != nil; c = c.Parent() {
+		name := c.Name()
+		if arg := c.Annotations[annotationPlaceholder]; arg != "" {
+			name = "<" + arg + ">"
+		}
+
+		words = append([]string{name}, words...)
 	}
 
-	return path + " " + cmd.Use
+	return strings.Join(words, " ") + " " + cmd.Use
 }

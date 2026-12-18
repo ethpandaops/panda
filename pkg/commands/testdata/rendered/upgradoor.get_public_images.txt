@@ -1,0 +1,8 @@
+$ panda upgradoor <network> get-public-images
+DIGEST       IMAGE                            KIND  REVISION
+sha256:9e1a  ethereum/client-go:stable        el    a1b2c3d
+sha256:be50  hyperledger/besu:25.10.0         el    a1b2c3d
+sha256:4e11  nethermindeth/nethermind:1.33.0  el    a1b2c3d
+sha256:3a01  consensys/teku:25.10.0           cl    f00dfeed
+sha256:9a01  prysm/beacon-chain:v6.0.4        cl    f00dfeed
+sha256:7c02  sigp/lighthouse:v8.0.0           cl    f00dfeed

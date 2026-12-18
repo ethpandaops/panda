@@ -1,0 +1,3 @@
+$ panda upgradoor <network> list-client-hosts
+HOST               REASON     SLOT       STALE  STATE
+lighthouse-geth-1  verifying  verifying  -      rolling

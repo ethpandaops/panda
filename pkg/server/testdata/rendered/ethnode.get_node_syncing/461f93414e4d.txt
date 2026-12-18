@@ -1,0 +1,6 @@
+$ panda ethnode syncing
+Head slot:      4610530
+Sync distance:  0
+Is syncing:     false
+Is optimistic:  true
+EL offline:     false

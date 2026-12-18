@@ -1,0 +1,2 @@
+$ panda dora link slot
+https://dora.testnet.example/slot/1000000

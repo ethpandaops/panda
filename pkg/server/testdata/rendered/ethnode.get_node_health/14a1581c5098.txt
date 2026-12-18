@@ -1,0 +1,2 @@
+$ panda ethnode health
+Syncing (206)

@@ -1,0 +1,3 @@
+$ panda tracoor networks
+NAME     URL
+testnet  https://tracoor.example.com

@@ -1,0 +1,4 @@
+$ panda ethnode finality
+Finalized:           epoch 144077 (root: 0x9f47a69dc8da0ea31e5fa11f0263beec4f60585bd488970dc17a6185df2fe220)
+Current justified:   epoch 144078 (root: 0xec0f90c4cf5ea0700dc355fb1e0cd170c7fc3e915296c942636a0b0da04b7f0f)
+Previous justified:  epoch 144077 (root: 0x9f47a69dc8da0ea31e5fa11f0263beec4f60585bd488970dc17a6185df2fe220)

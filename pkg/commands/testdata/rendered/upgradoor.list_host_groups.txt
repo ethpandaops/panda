@@ -1,0 +1,4 @@
+$ panda upgradoor <network> list-host-groups
+NAME
+-
+snapshotter

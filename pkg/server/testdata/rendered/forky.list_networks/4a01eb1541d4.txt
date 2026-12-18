@@ -1,0 +1,7 @@
+$ panda forky networks
+NAME                  URL
+glamsterdam-devnet-8  https://forky.glamsterdam-devnet-8.ethpandaops.io
+hegota-devnet-0       https://forky.hegota-devnet-0.ethpandaops.io
+hoodi                 https://forky.hoodi.ethpandaops.io
+mainnet               https://forky.mainnet.ethpandaops.io
+pilot-devnet-3        https://forky.pilot-devnet-3.ethpandaops.io

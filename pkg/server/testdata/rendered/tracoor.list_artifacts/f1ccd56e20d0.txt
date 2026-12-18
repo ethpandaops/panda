@@ -1,0 +1,18 @@
+$ panda tracoor states
+  slot=  utility-mainnet-nimbus-besu-001 ()  root=  id=649cab52-c84f-4679-80e8-4e3927c3df7a  fetched_at=2026-09-25T22:41:08.334229Z
+  slot=  utility-mainnet-lighthouse-geth-001 ()  root=  id=d7d9d755-83f8-49d3-9894-d43a3c886bc0  fetched_at=2026-09-25T22:40:56.315100Z
+$ panda tracoor blocks
+  slot=  utility-mainnet-nimbus-besu-001 ()  root=  id=649cab52-c84f-4679-80e8-4e3927c3df7a  fetched_at=2026-09-25T22:41:08.334229Z
+  slot=  utility-mainnet-lighthouse-geth-001 ()  root=  id=d7d9d755-83f8-49d3-9894-d43a3c886bc0  fetched_at=2026-09-25T22:40:56.315100Z
+$ panda tracoor bad-blocks
+  slot=  utility-mainnet-nimbus-besu-001 ()  root=  id=649cab52-c84f-4679-80e8-4e3927c3df7a  fetched_at=2026-09-25T22:41:08.334229Z
+  slot=  utility-mainnet-lighthouse-geth-001 ()  root=  id=d7d9d755-83f8-49d3-9894-d43a3c886bc0  fetched_at=2026-09-25T22:40:56.315100Z
+$ panda tracoor bad-blobs
+  slot=  utility-mainnet-nimbus-besu-001 ()  root=  id=649cab52-c84f-4679-80e8-4e3927c3df7a  fetched_at=2026-09-25T22:41:08.334229Z
+  slot=  utility-mainnet-lighthouse-geth-001 ()  root=  id=d7d9d755-83f8-49d3-9894-d43a3c886bc0  fetched_at=2026-09-25T22:40:56.315100Z
+$ panda tracoor traces
+  block=26057506  utility-mainnet-nimbus-besu-001 (besu)  hash=0xad8185b2b9c8e6fd1dfe60bc0da740bbfa1482f927466a5ac5d5a458f16a2102  id=649cab52-c84f-4679-80e8-4e3927c3df7a  fetched_at=2026-09-25T22:41:08.334229Z
+  block=26057506  utility-mainnet-lighthouse-geth-001 (geth)  hash=0xad8185b2b9c8e6fd1dfe60bc0da740bbfa1482f927466a5ac5d5a458f16a2102  id=d7d9d755-83f8-49d3-9894-d43a3c886bc0  fetched_at=2026-09-25T22:40:56.315100Z
+$ panda tracoor bad-execution-blocks
+  block=26057506  utility-mainnet-nimbus-besu-001 (besu)  hash=0xad8185b2b9c8e6fd1dfe60bc0da740bbfa1482f927466a5ac5d5a458f16a2102  id=649cab52-c84f-4679-80e8-4e3927c3df7a  fetched_at=2026-09-25T22:41:08.334229Z
+  block=26057506  utility-mainnet-lighthouse-geth-001 (geth)  hash=0xad8185b2b9c8e6fd1dfe60bc0da740bbfa1482f927466a5ac5d5a458f16a2102  id=d7d9d755-83f8-49d3-9894-d43a3c886bc0  fetched_at=2026-09-25T22:40:56.315100Z

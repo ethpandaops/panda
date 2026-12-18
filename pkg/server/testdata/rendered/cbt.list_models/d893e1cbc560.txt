@@ -1,0 +1,6 @@
+$ panda cbt models
+Models (638 total):
+  default.beacon_api_eth_v1_beacon_blob  (external)
+  default.beacon_api_eth_v1_beacon_committee  (external)
+  mainnet.dim_address_irregular_balance  (transformation)
+  mainnet.dim_asn  (transformation)

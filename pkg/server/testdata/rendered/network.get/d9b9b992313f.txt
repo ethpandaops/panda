@@ -1,0 +1,174 @@
+$ panda networks info
+ID:              glamsterdam-devnet-8
+Name:            devnet-8
+Status:          active
+Chain ID:        7091047534
+Devnet group:    glamsterdam
+Genesis time:    1786622400
+Node inventory:  https://config.glamsterdam-devnet-8.ethpandaops.io/api/v1/nodes/inventory
+
+Forks:
+LAYER      FORK       ACTIVATION
+consensus  altair     epoch 0 (ts 1786622400)
+consensus  bellatrix  epoch 0 (ts 1786622400)
+consensus  capella    epoch 0 (ts 1786622400)
+consensus  deneb      epoch 0 (ts 1786622400)
+consensus  electra    epoch 0 (ts 1786622400)
+consensus  fulu       epoch 0 (ts 1786622400)
+consensus  gloas      epoch 1536 (ts 1787212224)
+
+Clients:
+CLIENT           VERSION
+lighthouse       v8.4.0-rc.1
+lodestar         v2.0.0
+nimbus           multiarch-v26.11.2
+prysm            v7.4.0
+prysm_validator  v7.4.0
+teku             26.11.1
+grandine         3.0.0-rc.5
+besu             26.11.3
+geth             v1.17.11
+erigon           v3.8.3
+nethermind       master
+reth             v2.12.0
+nimbusel         v0.4.5
+ethrex           33.0.0
+
+Endpoints:
+SERVICE          URL
+assertoor        https://assertoor.glamsterdam-devnet-8.ethpandaops.io
+beacon           https://beacon.glamsterdam-devnet-8.ethpandaops.io
+buildoor         https://buildoor.glamsterdam-devnet-8.ethpandaops.io
+checkpoint_sync  https://checkpoint-sync.glamsterdam-devnet-8.ethpandaops.io
+devnet_spec      https://github.com/ethpandaops/glamsterdam-devnets/tree/master/network-configs/devnet-8/metadata
+dora             https://dora.glamsterdam-devnet-8.ethpandaops.io
+faucet           https://faucet.glamsterdam-devnet-8.ethpandaops.io
+forky            https://forky.glamsterdam-devnet-8.ethpandaops.io
+rpc              https://rpc.glamsterdam-devnet-8.ethpandaops.io
+spamoor          https://spamoor.glamsterdam-devnet-8.ethpandaops.io
+syncoor          https://syncoor.glamsterdam-devnet-8.ethpandaops.io
+$ panda networks forks
+LAYER      FORK       ACTIVATION
+consensus  altair     epoch 0 (ts 1786622400)
+consensus  bellatrix  epoch 0 (ts 1786622400)
+consensus  capella    epoch 0 (ts 1786622400)
+consensus  deneb      epoch 0 (ts 1786622400)
+consensus  electra    epoch 0 (ts 1786622400)
+consensus  fulu       epoch 0 (ts 1786622400)
+consensus  gloas      epoch 1536 (ts 1787212224)
+$ panda networks clients
+CLIENT           VERSION
+lighthouse       v8.4.0-rc.1
+lodestar         v2.0.0
+nimbus           multiarch-v26.11.2
+prysm            v7.4.0
+prysm_validator  v7.4.0
+teku             26.11.1
+grandine         3.0.0-rc.5
+besu             26.11.3
+geth             v1.17.11
+erigon           v3.8.3
+nethermind       master
+reth             v2.12.0
+nimbusel         v0.4.5
+ethrex           33.0.0
+$ panda networks endpoints
+SERVICE          URL
+assertoor        https://assertoor.glamsterdam-devnet-8.ethpandaops.io
+beacon           https://beacon.glamsterdam-devnet-8.ethpandaops.io
+buildoor         https://buildoor.glamsterdam-devnet-8.ethpandaops.io
+checkpoint_sync  https://checkpoint-sync.glamsterdam-devnet-8.ethpandaops.io
+devnet_spec      https://github.com/ethpandaops/glamsterdam-devnets/tree/master/network-configs/devnet-8/metadata
+dora             https://dora.glamsterdam-devnet-8.ethpandaops.io
+faucet           https://faucet.glamsterdam-devnet-8.ethpandaops.io
+forky            https://forky.glamsterdam-devnet-8.ethpandaops.io
+rpc              https://rpc.glamsterdam-devnet-8.ethpandaops.io
+spamoor          https://spamoor.glamsterdam-devnet-8.ethpandaops.io
+syncoor          https://syncoor.glamsterdam-devnet-8.ethpandaops.io
+$ panda devnets info
+ID:              glamsterdam-devnet-8
+Name:            devnet-8
+Status:          active
+Chain ID:        7091047534
+Devnet group:    glamsterdam
+Genesis time:    1786622400
+Node inventory:  https://config.glamsterdam-devnet-8.ethpandaops.io/api/v1/nodes/inventory
+
+Forks:
+LAYER      FORK       ACTIVATION
+consensus  altair     epoch 0 (ts 1786622400)
+consensus  bellatrix  epoch 0 (ts 1786622400)
+consensus  capella    epoch 0 (ts 1786622400)
+consensus  deneb      epoch 0 (ts 1786622400)
+consensus  electra    epoch 0 (ts 1786622400)
+consensus  fulu       epoch 0 (ts 1786622400)
+consensus  gloas      epoch 1536 (ts 1787212224)
+
+Clients:
+CLIENT           VERSION
+lighthouse       v8.4.0-rc.1
+lodestar         v2.0.0
+nimbus           multiarch-v26.11.2
+prysm            v7.4.0
+prysm_validator  v7.4.0
+teku             26.11.1
+grandine         3.0.0-rc.5
+besu             26.11.3
+geth             v1.17.11
+erigon           v3.8.3
+nethermind       master
+reth             v2.12.0
+nimbusel         v0.4.5
+ethrex           33.0.0
+
+Endpoints:
+SERVICE          URL
+assertoor        https://assertoor.glamsterdam-devnet-8.ethpandaops.io
+beacon           https://beacon.glamsterdam-devnet-8.ethpandaops.io
+buildoor         https://buildoor.glamsterdam-devnet-8.ethpandaops.io
+checkpoint_sync  https://checkpoint-sync.glamsterdam-devnet-8.ethpandaops.io
+devnet_spec      https://github.com/ethpandaops/glamsterdam-devnets/tree/master/network-configs/devnet-8/metadata
+dora             https://dora.glamsterdam-devnet-8.ethpandaops.io
+faucet           https://faucet.glamsterdam-devnet-8.ethpandaops.io
+forky            https://forky.glamsterdam-devnet-8.ethpandaops.io
+rpc              https://rpc.glamsterdam-devnet-8.ethpandaops.io
+spamoor          https://spamoor.glamsterdam-devnet-8.ethpandaops.io
+syncoor          https://syncoor.glamsterdam-devnet-8.ethpandaops.io
+$ panda devnets forks
+LAYER      FORK       ACTIVATION
+consensus  altair     epoch 0 (ts 1786622400)
+consensus  bellatrix  epoch 0 (ts 1786622400)
+consensus  capella    epoch 0 (ts 1786622400)
+consensus  deneb      epoch 0 (ts 1786622400)
+consensus  electra    epoch 0 (ts 1786622400)
+consensus  fulu       epoch 0 (ts 1786622400)
+consensus  gloas      epoch 1536 (ts 1787212224)
+$ panda devnets clients
+CLIENT           VERSION
+lighthouse       v8.4.0-rc.1
+lodestar         v2.0.0
+nimbus           multiarch-v26.11.2
+prysm            v7.4.0
+prysm_validator  v7.4.0
+teku             26.11.1
+grandine         3.0.0-rc.5
+besu             26.11.3
+geth             v1.17.11
+erigon           v3.8.3
+nethermind       master
+reth             v2.12.0
+nimbusel         v0.4.5
+ethrex           33.0.0
+$ panda devnets endpoints
+SERVICE          URL
+assertoor        https://assertoor.glamsterdam-devnet-8.ethpandaops.io
+beacon           https://beacon.glamsterdam-devnet-8.ethpandaops.io
+buildoor         https://buildoor.glamsterdam-devnet-8.ethpandaops.io
+checkpoint_sync  https://checkpoint-sync.glamsterdam-devnet-8.ethpandaops.io
+devnet_spec      https://github.com/ethpandaops/glamsterdam-devnets/tree/master/network-configs/devnet-8/metadata
+dora             https://dora.glamsterdam-devnet-8.ethpandaops.io
+faucet           https://faucet.glamsterdam-devnet-8.ethpandaops.io
+forky            https://forky.glamsterdam-devnet-8.ethpandaops.io
+rpc              https://rpc.glamsterdam-devnet-8.ethpandaops.io
+spamoor          https://spamoor.glamsterdam-devnet-8.ethpandaops.io
+syncoor          https://syncoor.glamsterdam-devnet-8.ethpandaops.io

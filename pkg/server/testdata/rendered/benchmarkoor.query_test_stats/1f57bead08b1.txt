@@ -1,0 +1,2 @@
+$ panda benchmarkoor tests
+  tests/osaka/eip7883_modexp_gas_increase/test_modexp_worst_case.py::test_modexp[fork_Osaka-blockchain_test]  geth         1765960000_geth_a1b2c3  120 MGas/s

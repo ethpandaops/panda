@@ -11,17 +11,7 @@ import (
 
 const benchmarkoorRunsJSON = `{"data":[{"run_id":"1765960000_geth_a1b2c3","timestamp":1765960000,"client":"geth","status":"completed","tests_passed":11,"tests_total":12}],"limit":100,"offset":0}`
 
-func resetBenchmarkoorFlags() {
-	benchmarkoorDatasource, benchmarkoorClient, benchmarkoorStatus, benchmarkoorSuite = "", "", "", ""
-	benchmarkoorRunID, benchmarkoorTestName, benchmarkoorOrder, benchmarkoorSelect = "", "", "", ""
-	benchmarkoorFilters = nil
-	benchmarkoorLimit, benchmarkoorOffset, benchmarkoorMaxRuns = 0, 0, 0
-	benchmarkoorLinkIsSuite = false
-}
-
 func TestBenchmarkoorCommandsCallTheirOperations(t *testing.T) {
-	t.Cleanup(resetBenchmarkoorFlags)
-
 	calls := operationServer(t, map[string]operationAnswer{
 		operations.BenchmarkoorListRuns.ID:  {contentType: "application/json", body: benchmarkoorRunsJSON},
 		operations.BenchmarkoorLinkRun.ID:   {contentType: "application/json", body: `{"url":"https://benchmarkoor.example/runs/r1","datasource":"production"}`},
@@ -73,15 +63,12 @@ func TestBenchmarkoorCommandsCallTheirOperations(t *testing.T) {
 		},
 	} {
 		*calls = nil
-		resetBenchmarkoorFlags()
 
 		out, err := runCommand(t, "text", tc.args...)
 		require.NoError(t, err, tc.args)
 		assert.Equal(t, []recordedOperation{tc.want}, *calls, tc.args)
 		assert.Equal(t, tc.out, out, tc.args)
 	}
-
-	resetBenchmarkoorFlags()
 
 	out, err := runCommand(t, "json", "benchmarkoor", "runs")
 	require.NoError(t, err)

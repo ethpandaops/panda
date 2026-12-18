@@ -319,6 +319,7 @@ func TestDevnetTokenMintsThroughTheOwningProxy(t *testing.T) {
 			rec := postDevnetOperation(devnetTokenTestService(t, transport, devnetTestToken), "devnet.token", `{"network":"`+network+`"}`)
 
 			require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+			renderRecorded(t, "devnet.token", rec)
 			assert.Equal(t, "no-store", rec.Header().Get("Cache-Control"))
 			assert.JSONEq(t, `{"network":"`+network+`","token":"eyJ.minted.jwt",`+
 				`"user":"alice@example.com","expires_at":"2099-01-01T00:00:00Z"}`, rec.Body.String())
@@ -459,6 +460,7 @@ func TestDevnetListNetworksReadsTheRecordedCartographoorNetworks(t *testing.T) {
 
 	rec := postDevnetOperation(svc, "devnet.list_networks", `{}`)
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	renderRecorded(t, "devnet.list_networks", rec)
 
 	var result operations.DevnetNetworks
 

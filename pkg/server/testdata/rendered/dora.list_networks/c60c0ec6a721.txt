@@ -1,0 +1,4 @@
+$ panda dora networks
+NAME   URL
+alpha  https://dora.alpha.example
+zeta   https://dora.zeta.example

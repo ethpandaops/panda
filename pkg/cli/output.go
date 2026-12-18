@@ -1,14 +1,16 @@
 package cli
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
 	"os"
-	"sort"
+	"reflect"
 	"strings"
 	"text/tabwriter"
-	"unicode"
+
+	"golang.org/x/term"
+
+	"github.com/ethpandaops/panda/pkg/catalog"
 )
 
 var outputFormat string
@@ -19,37 +21,89 @@ func isJSON() bool {
 
 func printable(s string) string {
 	return strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) {
+		if r == '\n' || r == '\t' {
 			return -1
 		}
 
 		return r
-	}, s)
+	}, catalog.Sanitize(s))
+}
+
+func cleanStrings(v any) {
+	cleanValue(reflect.ValueOf(v))
+}
+
+func cleanValue(v reflect.Value) {
+	switch v.Kind() {
+	case reflect.Pointer:
+		if !v.IsNil() {
+			cleanValue(v.Elem())
+		}
+	case reflect.Interface:
+		if v.IsNil() || !v.CanSet() {
+			return
+		}
+
+		inner := reflect.New(v.Elem().Type()).Elem()
+		inner.Set(v.Elem())
+		cleanValue(inner)
+		v.Set(inner)
+	case reflect.String:
+		if v.CanSet() {
+			v.SetString(catalog.Sanitize(v.String()))
+		}
+	case reflect.Struct:
+		for i := range v.NumField() {
+			if v.Type().Field(i).IsExported() {
+				cleanValue(v.Field(i))
+			}
+		}
+	case reflect.Slice, reflect.Array:
+		for i := range v.Len() {
+			cleanValue(v.Index(i))
+		}
+	case reflect.Map:
+		if v.IsNil() {
+			return
+		}
+
+		iter := v.MapRange()
+		cleaned := reflect.MakeMapWithSize(v.Type(), v.Len())
+
+		for iter.Next() {
+			key, value := reflect.New(v.Type().Key()).Elem(), reflect.New(v.Type().Elem()).Elem()
+			key.Set(iter.Key())
+			value.Set(iter.Value())
+			cleanValue(key)
+			cleanValue(value)
+			cleaned.SetMapIndex(key, value)
+		}
+
+		v.Set(cleaned)
+	}
 }
 
 func printJSON(v any) error {
-	data, err := json.MarshalIndent(v, "", "  ")
+	data, err := json.Marshal(v)
 	if err != nil {
 		return fmt.Errorf("marshaling JSON: %w", err)
 	}
 
-	fmt.Println(string(data))
-
-	return nil
+	return printJSONBytes(data)
 }
 
 func printJSONBytes(data []byte) error {
-	var buf bytes.Buffer
-	if err := json.Indent(&buf, data, "", "  "); err != nil {
-		fmt.Println(string(data))
+	return catalog.Render{Kind: catalog.RenderJSON}.Print(catalog.Answer{ContentType: "application/json", Body: data}, stdoutOutput(nil))
+}
 
-		return nil
+func stdoutOutput(options map[string]any) catalog.Output {
+	return catalog.Output{
+		Stdout:   os.Stdout,
+		Stderr:   os.Stderr,
+		JSON:     isJSON(),
+		Terminal: term.IsTerminal(int(os.Stdout.Fd())),
+		Options:  options,
 	}
-
-	buf.WriteByte('\n')
-	_, err := buf.WriteTo(os.Stdout)
-
-	return err
 }
 
 func printTable(headers []string, rows [][]string) {
@@ -64,31 +118,4 @@ func printTable(headers []string, rows [][]string) {
 	}
 
 	_ = w.Flush()
-}
-
-func printKeyValue(pairs [][2]string) {
-	w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
-
-	for _, pair := range pairs {
-		_, _ = fmt.Fprintf(w, "%s:\t%s\n", pair[0], pair[1])
-	}
-
-	_ = w.Flush()
-}
-
-func formatLabelSet(labels map[string]string) string {
-	keys := make([]string, 0, len(labels))
-	for k := range labels {
-		keys = append(keys, k)
-	}
-
-	sort.Strings(keys)
-
-	parts := make([]string, 0, len(keys))
-
-	for _, k := range keys {
-		parts = append(parts, fmt.Sprintf("%s=%q", k, labels[k]))
-	}
-
-	return "{" + strings.Join(parts, ", ") + "}"
 }
