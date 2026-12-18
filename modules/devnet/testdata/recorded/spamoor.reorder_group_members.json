@@ -1,0 +1,22 @@
+{
+  "source": "spamoor e6bc9fb run locally against geth --dev 1.17.11, 2026-12-17",
+  "args": {
+    "network": "local",
+    "id": 101,
+    "order": [
+      100
+    ]
+  },
+  "request": {
+    "method": "PUT",
+    "path": "/api/spammer-group/101/members/order",
+    "body": {
+      "order": [
+        100
+      ]
+    }
+  },
+  "status": 200,
+  "content_type": "",
+  "text": ""
+}

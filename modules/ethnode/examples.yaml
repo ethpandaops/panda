@@ -11,7 +11,7 @@ ethnode_sync_status:
     - name: Check execution node sync status
       description: Get sync status from a specific execution node
       query: |
-        panda ethnode exec-rpc <network> <instance-name> eth_syncing
+        panda ethnode exec-syncing <network> <instance-name>
         panda ethnode block-number <network> <instance-name>
 
     - name: Compare sync across multiple nodes
@@ -34,7 +34,7 @@ ethnode_node_info:
       description: Check peer count and connectivity of a node
       query: |
         panda ethnode peers <network> <instance-name>
-        panda ethnode exec-rpc <network> <instance-name> net_peerCount
+        panda ethnode exec-peers <network> <instance-name>
 
 ethnode_chain_status:
   name: Chain Status
@@ -48,14 +48,14 @@ ethnode_chain_status:
     - name: Get chain configuration
       description: Get the chain spec and fork schedule
       query: |
-        panda ethnode beacon-get <network> <instance-name> /eth/v1/config/spec | jq '.data | {CONFIG_NAME, PRESET_BASE}'
-        panda ethnode beacon-get <network> <instance-name> /eth/v1/config/fork_schedule | jq -c '.data[] | {current_version, epoch}'
+        panda ethnode config-spec <network> <instance-name> --json | jq '.data | {CONFIG_NAME, PRESET_BASE}'
+        panda ethnode fork-schedule <network> <instance-name>
 
     - name: Get latest beacon header and EL block
-      description: Get the latest beacon block header and execution block number
+      description: Get the latest beacon block header and execution block
       query: |
         panda ethnode header <network> <instance-name>
-        panda ethnode block-number <network> <instance-name>
+        panda ethnode block <network> <instance-name> latest
 
     - name: Compare head roots and finality across nodes
       description: Compare direct beacon-node head roots, sync status, and finalized checkpoints across several instances to validate splits or finality lag.

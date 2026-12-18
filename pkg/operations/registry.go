@@ -86,7 +86,7 @@ func Declared() []Definition {
 }
 
 // Body is an operation request exactly as the caller sent it, JSON of the form
-// {"args": {...}}. An operation whose argument type is Body decodes it itself.
+// {"args": {...}}.
 type Body []byte
 
 // Media is a result that carries bytes in the content type the upstream used.
@@ -142,8 +142,7 @@ type Binding struct {
 
 	args      []Arg
 	argsErr   error
-	freeForm  []string
-	typed     bool
+	freeForm  []freeFormField
 	resultFor reflect.Type
 	run       func(ctx context.Context, body Body) (Media, error)
 }
@@ -158,7 +157,6 @@ func Bind[A, R any](op *Operation[A, R], exec func(context.Context, A) (R, error
 		args:       args,
 		argsErr:    argsErr,
 		freeForm:   freeFormFields(reflect.TypeFor[A](), "", map[reflect.Type]bool{}),
-		typed:      reflect.TypeFor[A]() != reflect.TypeFor[Body](),
 		resultFor:  reflect.TypeFor[R](),
 		run: func(ctx context.Context, body Body) (Media, error) {
 			decoded, err := decodeArgs[A](args, patterns, body)
@@ -167,6 +165,19 @@ func Bind[A, R any](op *Operation[A, R], exec func(context.Context, A) (R, error
 			}
 
 			result, err := exec(ctx, decoded)
+
+			var unread *Unread
+			if errors.As(err, &unread) {
+				media, err := encodeResult(result)
+				if media.Header == nil {
+					media.Header = http.Header{}
+				}
+
+				media.Header.Set(NoteHeader, unread.Note)
+
+				return media, err
+			}
+
 			if err != nil {
 				return Media{}, err
 			}
@@ -178,12 +189,6 @@ func Bind[A, R any](op *Operation[A, R], exec func(context.Context, A) (R, error
 
 func decodeArgs[A any](schema []Arg, patterns map[string]*regexp.Regexp, body Body) (A, error) {
 	var args A
-
-	if raw, ok := any(&args).(*Body); ok {
-		*raw = body
-
-		return args, nil
-	}
 
 	var request struct {
 		Args json.RawMessage `json:"args"`
@@ -221,6 +226,10 @@ func strictDecode(data []byte, v any) error {
 	return decoder.Decode(v)
 }
 
+// Credential is a result that carries a credential, such as a bearer token.
+// Transports tell caches not to store it.
+type Credential interface{ Credential() }
+
 func encodeResult[R any](result R) (Media, error) {
 	if media, ok := any(result).(Media); ok {
 		return media, nil
@@ -231,7 +240,12 @@ func encodeResult[R any](result R) (Media, error) {
 		return Media{}, fmt.Errorf("encoding result: %w", err)
 	}
 
-	return Media{ContentType: "application/json", Body: bytes.NewReader(data)}, nil
+	media := Media{ContentType: "application/json", Body: bytes.NewReader(data)}
+	if _, ok := any(result).(Credential); ok {
+		media.Header = http.Header{"Cache-Control": []string{"no-store"}}
+	}
+
+	return media, nil
 }
 
 func errorBody(message string) []byte {
@@ -284,6 +298,10 @@ func NewRegistry(declared []Definition, bindings []Binding) (*Registry, error) {
 		}
 
 		errs = append(errs, b.passthroughErrors()...)
+
+		if untypedResult(b.resultFor) {
+			errs = append(errs, fmt.Errorf("%w: %s returns %s, which holds any answer; give it a type, or return Media", ErrInvalidDefinition, b.ID, b.resultFor))
+		}
 		bound[b.ID] = b
 	}
 
@@ -301,18 +319,35 @@ func NewRegistry(declared []Definition, bindings []Binding) (*Registry, error) {
 }
 
 func (b Binding) passthroughErrors() []error {
-	if !b.typed || b.resultFor == reflect.TypeFor[Media]() {
+	if b.resultFor == reflect.TypeFor[Media]() {
 		return nil
 	}
 
 	errs := make([]error, 0, len(b.freeForm))
 
 	for _, field := range b.freeForm {
-		errs = append(errs, fmt.Errorf("%w: %s passes %s through to the upstream but returns %s; return Media or constrain it with an enum",
-			ErrInvalidDefinition, b.ID, field, b.resultFor))
+		if needs, ok := fixedShapeLanguages[field.language]; ok && needs == b.Needs {
+			continue
+		}
+
+		errs = append(errs, fmt.Errorf("%w: %s passes %s through to the upstream but returns %s; return Media, constrain it with an enum, or tag the expression language whose answers it cannot reshape on an operation that reads its datasource",
+			ErrInvalidDefinition, b.ID, field.path, b.resultFor))
 	}
 
 	return errs
+}
+
+func untypedResult(t reflect.Type) bool {
+	switch {
+	case t == reflect.TypeFor[json.RawMessage](), t.Kind() == reflect.Interface:
+		return true
+	case t.Kind() == reflect.Slice:
+		return t.Elem().Kind() == reflect.Uint8 || untypedResult(t.Elem())
+	case t.Kind() == reflect.Map:
+		return untypedResult(t.Elem())
+	}
+
+	return false
 }
 
 // Definitions returns every registered operation, sorted by id.

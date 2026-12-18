@@ -29,7 +29,7 @@ func TestClickHouseQueryPassesLargeIntegerParametersUnchanged(t *testing.T) {
 
 		body := `{"args": {"datasource": "local-kurtosis", "sql": "SELECT 1", "parameters": ` + clickHouseLargeIntegerParameters + `}}`
 		rec := httptest.NewRecorder()
-		localMCPHandler(svc).ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "http://localhost/api/v1/operations/clickhouse.query", strings.NewReader(body)))
+		localMCPHandler(svc).ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "http://localhost/api/v2/operations/clickhouse.query", strings.NewReader(body)))
 
 		if rec.Code != http.StatusOK {
 			t.Fatalf("status = %d, body = %q, want 200", rec.Code, rec.Body.String())

@@ -3,16 +3,19 @@ package operations
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"reflect"
 	"strings"
 )
 
-// DecodeResult decodes JSON an upstream answered into R. Unlike json.Unmarshal
-// it refuses, at any depth, null, an object without a field R tags
-// required:"true", and an object that shares no field with R, so an answer of
-// another shape is an error instead of a value of zeros. Fields R does not
-// name are dropped.
+// DecodeResult decodes JSON an upstream or the server answered into R. Unlike
+// json.Unmarshal it refuses, at any depth, null, an object without a field R
+// tags required:"true", and an object that shares no field with R, so an
+// answer of another shape is an error instead of a value of zeros. Fields R
+// does not name are dropped, and numbers in fields of type any keep every
+// digit.
 func DecodeResult[R any](data []byte) (R, error) {
 	var result R
 
@@ -20,11 +23,50 @@ func DecodeResult[R any](data []byte) (R, error) {
 		return result, err
 	}
 
-	if err := json.Unmarshal(data, &result); err != nil {
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.UseNumber()
+
+	if err := decoder.Decode(&result); err != nil {
 		return result, err
 	}
 
+	if _, err := decoder.Token(); !errors.Is(err, io.EOF) {
+		return result, errors.New("the answer has data after its JSON value")
+	}
+
 	return result, nil
+}
+
+// NoteHeader carries a note about a result, such as a trigger answer that did
+// not fit the operation's result type, next to the result.
+const NoteHeader = "X-Panda-Note"
+
+// Unread is returned with the result of a trigger that ran but whose answer
+// does not fit R. Bind returns that result with Note in NoteHeader, because
+// reporting a failure would invite running the trigger again.
+type Unread struct{ Note string }
+
+func (u *Unread) Error() string { return u.Note }
+
+// DecodeTriggerResult decodes the answer to trigger id, which has already run.
+// An answer DecodeResult refuses that still decodes into R as plain JSON is the
+// result, returned with an *Unread that says why it does not fit.
+func DecodeTriggerResult[R any](id string, data []byte) (R, error) {
+	result, err := DecodeResult[R](data)
+	if err == nil {
+		return result, nil
+	}
+
+	var plain R
+
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.UseNumber()
+
+	if decoder.Decode(&plain) != nil {
+		return result, err
+	}
+
+	return plain, &Unread{Note: fmt.Sprintf("%s ran, but its answer does not fit its result (%v); values the answer lacks are shown empty", id, err)}
 }
 
 func fits(data json.RawMessage, t reflect.Type, where string) error {
@@ -32,11 +74,26 @@ func fits(data json.RawMessage, t reflect.Type, where string) error {
 		t = t.Elem()
 	}
 
+	if t == reflect.TypeFor[json.RawMessage]() {
+		return nil
+	}
+
 	if bytes.Equal(bytes.TrimSpace(data), []byte("null")) {
 		return fmt.Errorf("%s is null", where)
 	}
 
 	switch t.Kind() {
+	case reflect.Map:
+		var items map[string]json.RawMessage
+		if t.Elem().Kind() == reflect.Interface || json.Unmarshal(data, &items) != nil {
+			return nil
+		}
+
+		for key, item := range items {
+			if err := fits(item, t.Elem(), fmt.Sprintf("%s[%q]", where, key)); err != nil {
+				return err
+			}
+		}
 	case reflect.Slice:
 		var items []json.RawMessage
 		if json.Unmarshal(data, &items) != nil {

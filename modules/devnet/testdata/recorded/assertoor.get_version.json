@@ -1,0 +1,19 @@
+{
+  "source": "assertoor 9c7cca5 on hegota-devnet-0, 2026-12-17",
+  "args": {
+    "network": "hegota-devnet-0"
+  },
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/version"
+  },
+  "status": 200,
+  "content_type": "application/json",
+  "body": {
+    "status": "OK",
+    "data": {
+      "version": "9c7cca5",
+      "release": "snapshot"
+    }
+  }
+}

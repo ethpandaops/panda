@@ -16,6 +16,7 @@ type typedConfig struct {
 	Effect string `yaml:"effect"`
 	Grant  string `yaml:"grant"`
 	Name   string `yaml:"name"`
+	Media  string `yaml:"media"`
 }
 
 var effects = map[string]string{"read": "operations.Read", "trigger": "operations.Trigger"}
@@ -25,6 +26,7 @@ var (
 	errEffect      = errors.New("invalid effect")
 	errWriteAsRead = errors.New("write declared a read")
 	errGrant       = errors.New("grant is not the service")
+	errStaleMedia  = errors.New("media set without a JSON result")
 )
 
 type typedOperation struct {
@@ -83,7 +85,12 @@ func buildTyped(svc *service, cfg typedConfig, spec serviceapi.Operation, op *op
 
 	typed := typedOperation{spec: spec, effect: effect, grant: cfg.Grant, value: value, args: value + "Args"}
 	typed.result = "operations.Media"
-	if media := successContent(op, "application/json"); media != nil {
+	media, only := jsonResult(op)
+
+	switch {
+	case cfg.Media != "" && media == nil:
+		return typedOperation{}, fmt.Errorf("%w: services.yaml passes its answer through, which it does already; remove media", errStaleMedia)
+	case cfg.Media == "" && only:
 		typed.result = g.typeOf(media.Schema, value+"Result", "")
 	}
 
@@ -96,6 +103,22 @@ func buildTyped(svc *service, cfg typedConfig, spec serviceapi.Operation, op *op
 	return typed, nil
 }
 
+func jsonResult(op *openapi3.Operation) (media *openapi3.MediaType, only bool) {
+	if op.Responses == nil {
+		return nil, false
+	}
+
+	for status := 200; status < 300; status++ {
+		if ref := op.Responses.Status(status); ref != nil && ref.Value != nil {
+			media = ref.Value.Content["application/json"]
+
+			return media, media != nil && len(ref.Value.Content) == 1
+		}
+	}
+
+	return nil, false
+}
+
 func argsStruct(service string, params []serviceapi.Param) string {
 	var b strings.Builder
 
@@ -105,8 +128,12 @@ func argsStruct(service string, params []serviceapi.Param) string {
 
 	for _, p := range params {
 		typ, tag := paramType(p), p.Name
-		if !p.Required {
+		switch {
+		case p.Required:
+		case strings.HasPrefix(typ, "*"):
 			tag += ",omitempty"
+		default:
+			tag += ",omitzero"
 		}
 
 		fmt.Fprintf(&b, "%s %s `json:%q", goName(p.Name), typ, tag)
@@ -223,7 +250,7 @@ func (g *goTypes) structOf(schema *openapi3.Schema, name, path string) string {
 		case required:
 			typ, tag = "*"+typ, fmt.Sprintf("`json:%q required:\"true\"`", wire)
 		case strings.HasPrefix(typ, "[]"), strings.HasPrefix(typ, "map["), typ == "any":
-			tag = fmt.Sprintf("`json:%q`", wire+",omitempty")
+			tag = fmt.Sprintf("`json:%q`", wire+",omitzero")
 		default:
 			typ, tag = "*"+typ, fmt.Sprintf("`json:%q`", wire+",omitempty")
 		}

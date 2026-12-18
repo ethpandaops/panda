@@ -19,7 +19,11 @@ import (
 // Arguments come from the json, required, description, enum, pattern and
 // passthrough tags of the argument struct's fields. A passthrough tag names
 // what an argument hands to the upstream unchanged, such as sql, which makes
-// the upstream decide the shape of the result.
+// the upstream decide the shape of the result. An expression tag names the
+// language of an argument that selects data but cannot change the shape of
+// the answer, such as promql, whose every answer is one of Prometheus's four
+// result types; a language counts only on an operation that reads the
+// datasource fixedShapeLanguages names for it.
 type Arg struct {
 	Name        string   `json:"name"`
 	Type        string   `json:"type"`
@@ -30,6 +34,12 @@ type Arg struct {
 }
 
 var freeFormNames = []string{"sql", "query", "path", "url", "uri", "endpoint", "method", "accept", "format"}
+
+var fixedShapeLanguages = map[string]Requirement{"promql": NeedsDatasource("prometheus")}
+
+type freeFormField struct {
+	path, language string
+}
 
 func lastWord(name string) string {
 	start := 0
@@ -46,18 +56,18 @@ func lastWord(name string) string {
 	return strings.ToLower(name[start:])
 }
 
-func freeFormFields(t reflect.Type, prefix string, seen map[reflect.Type]bool) []string {
+func freeFormFields(t reflect.Type, prefix string, seen map[reflect.Type]bool) []freeFormField {
 	for t.Kind() == reflect.Pointer || t.Kind() == reflect.Slice || t.Kind() == reflect.Array || t.Kind() == reflect.Map {
 		t = t.Elem()
 	}
 
-	if t.Kind() != reflect.Struct || t == reflect.TypeFor[Body]() || seen[t] {
+	if t.Kind() != reflect.Struct || seen[t] {
 		return nil
 	}
 
 	seen[t] = true
 
-	var found []string
+	var found []freeFormField
 
 	for i := range t.NumField() {
 		field := t.Field(i)
@@ -73,11 +83,13 @@ func freeFormFields(t reflect.Type, prefix string, seen map[reflect.Type]bool) [
 
 		path := prefix + name
 
-		switch kind := field.Tag.Get("passthrough"); {
+		switch kind, language := field.Tag.Get("passthrough"), field.Tag.Get("expression"); {
 		case kind != "":
-			found = append(found, fmt.Sprintf("%s (%s)", path, kind))
+			found = append(found, freeFormField{path: fmt.Sprintf("%s (%s)", path, kind)})
+		case language != "":
+			found = append(found, freeFormField{path: fmt.Sprintf("%s (%s)", path, language), language: language})
 		case field.Tag.Get("enum") == "" && slices.Contains(freeFormNames, lastWord(name)):
-			found = append(found, path)
+			found = append(found, freeFormField{path: path})
 		}
 
 		found = append(found, freeFormFields(field.Type, path+".", seen)...)
@@ -86,8 +98,8 @@ func freeFormFields(t reflect.Type, prefix string, seen map[reflect.Type]bool) [
 	return found
 }
 
-// Args returns the arguments of op, read from the tags of A. An operation that
-// takes Body has none. The registry refuses to start when the tags are invalid.
+// Args returns the arguments of op, read from the tags of A. The registry
+// refuses to start when A is not a struct or its tags are invalid.
 func (op *Operation[A, R]) Args() []Arg {
 	args, _, _ := argsOf(reflect.TypeFor[A]())
 
@@ -95,10 +107,6 @@ func (op *Operation[A, R]) Args() []Arg {
 }
 
 func argsOf(t reflect.Type) ([]Arg, map[string]*regexp.Regexp, error) {
-	if t == reflect.TypeFor[Body]() {
-		return nil, nil, nil
-	}
-
 	if t.Kind() != reflect.Struct {
 		return nil, nil, fmt.Errorf("arguments must be a struct, not %s", t)
 	}

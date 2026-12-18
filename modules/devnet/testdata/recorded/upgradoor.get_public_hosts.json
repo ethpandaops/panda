@@ -1,0 +1,70 @@
+{
+  "source": "upgradoor 359bae0 userapi handlers over its in-memory store and scheduler (test harness), 2026-12-17",
+  "args": {
+    "network": "hegota-devnet-0"
+  },
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/public/hosts"
+  },
+  "status": 200,
+  "content_type": "application/json; charset=utf-8",
+  "body": {
+    "hosts": [
+      {
+        "name": "bootnode-1",
+        "updatePending": false
+      },
+      {
+        "name": "lighthouse-geth-1",
+        "el": {
+          "image": "ethereum/client-go:stable",
+          "digest": "sha256:9e1a",
+          "revision": "a1b2c3d"
+        },
+        "cl": {
+          "image": "sigp/lighthouse:v8.0.0",
+          "digest": "sha256:7c01",
+          "revision": "a1b2c3d"
+        },
+        "updatePending": true
+      },
+      {
+        "name": "prysm-besu-1",
+        "el": {
+          "image": "hyperledger/besu:25.10.0",
+          "digest": "sha256:be50",
+          "revision": "a1b2c3d"
+        },
+        "cl": {
+          "image": "prysm/beacon-chain:v6.0.4",
+          "digest": "sha256:9a01",
+          "revision": "a1b2c3d"
+        },
+        "updatePending": true
+      },
+      {
+        "name": "retired-1",
+        "updatePending": false
+      },
+      {
+        "name": "snapshotter-1",
+        "updatePending": false
+      },
+      {
+        "name": "teku-nethermind-1",
+        "el": {
+          "image": "nethermindeth/nethermind:1.33.0",
+          "digest": "sha256:4e11",
+          "revision": "a1b2c3d"
+        },
+        "cl": {
+          "image": "consensys/teku:25.10.0",
+          "digest": "sha256:3a01",
+          "revision": "a1b2c3d"
+        },
+        "updatePending": true
+      }
+    ]
+  }
+}

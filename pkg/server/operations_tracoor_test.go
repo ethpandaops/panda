@@ -17,77 +17,62 @@ import (
 	"github.com/ethpandaops/panda/pkg/operations"
 )
 
+const tracoorTestID = "11111111-2222-3333-4444-555555555555"
+
 func TestTracoorListArtifactsBuildsRequest(t *testing.T) {
 	t.Parallel()
 
 	transport := &recordingTransport{body: `{"beacon_states":[]}`, contentType: "application/json"}
 	svc := newTracoorOperationService(transport)
-	rec := httptest.NewRecorder()
 
-	handled := serveAsOperator(svc, "tracoor.list_artifacts", rec, newTracoorOpRequest(t, map[string]any{
+	captures := executeTyped[operations.TracoorCaptures](t, svc, operations.TracoorListArtifacts.ID, map[string]any{
 		"network":               "testnet",
 		"artifact":              "beacon_state",
 		"node":                  "node-1",
 		"slot":                  14535165,
 		"beacon_implementation": "lighthouse",
-	}))
+	})
+	assert.Equal(t, operations.TracoorCaptures{Artifact: "beacon_state", Captures: []operations.TracoorCapture{}}, captures)
 
-	require.True(t, handled)
-	require.Equal(t, http.StatusOK, rec.Code)
 	require.NotNil(t, transport.last)
 	assert.Equal(t, "/v1/api/list-beacon-state", transport.last.URL.EscapedPath())
-
-	var payload map[string]any
-	require.NoError(t, json.Unmarshal(transport.lastBody, &payload))
-	assert.Equal(t, "node-1", payload["node"])
-	assert.Equal(t, float64(14535165), payload["slot"])
-	assert.Equal(t, "lighthouse", payload["beacon_implementation"])
-
-	pagination, ok := payload["pagination"].(map[string]any)
-	require.True(t, ok)
-	assert.Equal(t, float64(defaultTracoorListLimit), pagination["limit"])
-	assert.Equal(t, float64(0), pagination["offset"])
+	assert.JSONEq(t, `{
+		"node": "node-1",
+		"slot": 14535165,
+		"beacon_implementation": "lighthouse",
+		"pagination": {"limit": 100, "offset": 0}
+	}`, string(transport.lastBody))
 }
 
-func TestTracoorListArtifactsRejectsUnknownArtifact(t *testing.T) {
+func TestTracoorOperationsRefuseBadArgumentsBeforeCallingTracoor(t *testing.T) {
 	t.Parallel()
 
 	transport := &recordingTransport{body: `{}`, contentType: "application/json"}
 	svc := newTracoorOperationService(transport)
-	rec := httptest.NewRecorder()
 
-	handled := serveAsOperator(svc, "tracoor.list_artifacts", rec, newTracoorOpRequest(t, map[string]any{
-		"network":  "testnet",
-		"artifact": "beacon_cake",
-	}))
+	for _, tc := range []struct {
+		id      string
+		args    map[string]any
+		message string
+	}{
+		{operations.TracoorListArtifacts.ID, map[string]any{"artifact": "beacon_cake"}, "artifact must be one of"},
+		{operations.TracoorListArtifacts.ID, map[string]any{"artifact": "execution_block_trace", "state_root": "0xabc"}, "state_root does not filter execution_block_trace"},
+		{operations.TracoorCountArtifacts.ID, map[string]any{"artifact": "execution_block_trace", "slot": 123}, "slot does not filter execution_block_trace"},
+		{operations.TracoorCountArtifacts.ID, map[string]any{"artifact": "beacon_state", "index": 1}, "index does not filter beacon_state"},
+		{operations.TracoorListArtifacts.ID, map[string]any{"artifact": "beacon_state", "order_by": "fetched_at; DROP TABLE beacon_state"}, "order_by must match"},
+		{operations.TracoorListArtifacts.ID, map[string]any{"artifact": "beacon_state", "id": "abc/def?x=1"}, "id must match"},
+		{operations.TracoorListUniqueValues.ID, map[string]any{"artifact": "beacon_state", "fields": []any{"node", "block_extra_data"}}, `unknown field "block_extra_data"`},
+		{operations.TracoorListUniqueValues.ID, map[string]any{"artifact": "beacon_state", "fields": []any{}}, "fields is required"},
+		{operations.TracoorDownloadURL.ID, map[string]any{"artifact": "beacon_state", "id": "abc/def?x=1"}, "id must match"},
+		{operations.TracoorLinkArtifact.ID, map[string]any{"artifact": "beacon_state", "id": "some id"}, "id must match"},
+	} {
+		tc.args["network"] = "testnet"
+		_, _, err := executeAsOperator(t, svc, tc.id, tc.args)
+		assert.Equal(t, http.StatusBadRequest, resultStatus(operations.Media{}, err), "%s %v", tc.id, tc.args)
+		assert.ErrorContains(t, err, tc.message)
+	}
 
-	require.True(t, handled)
-	assert.Equal(t, http.StatusBadRequest, rec.Code)
-	assert.Nil(t, transport.last)
-}
-
-func TestTracoorListArtifactsIgnoresUndeclaredFilters(t *testing.T) {
-	t.Parallel()
-
-	transport := &recordingTransport{body: `{"execution_block_traces":[]}`, contentType: "application/json"}
-	svc := newTracoorOperationService(transport)
-	rec := httptest.NewRecorder()
-
-	handled := serveAsOperator(svc, "tracoor.list_artifacts", rec, newTracoorOpRequest(t, map[string]any{
-		"network":    "testnet",
-		"artifact":   "execution_block_trace",
-		"state_root": "0xabc",
-		"slot":       123,
-	}))
-
-	require.True(t, handled)
-	require.Equal(t, http.StatusOK, rec.Code)
-	assert.Equal(t, "/v1/api/list-execution-block-trace", transport.last.URL.EscapedPath())
-
-	var payload map[string]any
-	require.NoError(t, json.Unmarshal(transport.lastBody, &payload))
-	assert.NotContains(t, payload, "state_root")
-	assert.NotContains(t, payload, "slot")
+	assert.Zero(t, transport.calls)
 }
 
 func TestTracoorCountArtifactsParsesStringCount(t *testing.T) {
@@ -95,46 +80,11 @@ func TestTracoorCountArtifactsParsesStringCount(t *testing.T) {
 
 	transport := &recordingTransport{body: `{"count":"301406"}`, contentType: "application/json"}
 	svc := newTracoorOperationService(transport)
-	rec := httptest.NewRecorder()
 
-	handled := serveAsOperator(svc, "tracoor.count_artifacts", rec, newTracoorOpRequest(t, map[string]any{
-		"network":  "testnet",
-		"artifact": "beacon_block",
-	}))
-
-	require.True(t, handled)
-	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, operations.TracoorCount{Artifact: "beacon_block", Count: 301406},
+		executeTyped[operations.TracoorCount](t, svc, operations.TracoorCountArtifacts.ID, map[string]any{"network": "testnet", "artifact": "beacon_block"}))
 	assert.Equal(t, "/v1/api/count-beacon-block", transport.last.URL.EscapedPath())
-
-	var response operations.Response
-	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &response))
-	data, ok := response.Data.(map[string]any)
-	require.True(t, ok)
-	assert.Equal(t, float64(301406), data["count"])
-	assert.Equal(t, "beacon_block", data["artifact"])
-
-	var payload map[string]any
-	require.NoError(t, json.Unmarshal(transport.lastBody, &payload))
-	assert.NotContains(t, payload, "pagination")
-	assert.NotContains(t, payload, "id")
-}
-
-func TestTracoorListUniqueValuesValidatesFields(t *testing.T) {
-	t.Parallel()
-
-	transport := &recordingTransport{body: `{}`, contentType: "application/json"}
-	svc := newTracoorOperationService(transport)
-	rec := httptest.NewRecorder()
-
-	handled := serveAsOperator(svc, "tracoor.list_unique_values", rec, newTracoorOpRequest(t, map[string]any{
-		"network":  "testnet",
-		"artifact": "beacon_state",
-		"fields":   []any{"node", "block_extra_data"},
-	}))
-
-	require.True(t, handled)
-	assert.Equal(t, http.StatusBadRequest, rec.Code)
-	assert.Nil(t, transport.last)
+	assert.JSONEq(t, `{}`, string(transport.lastBody), "a count sends no pagination or id")
 }
 
 func TestTracoorListUniqueValuesForwardsFields(t *testing.T) {
@@ -142,78 +92,33 @@ func TestTracoorListUniqueValuesForwardsFields(t *testing.T) {
 
 	transport := &recordingTransport{body: `{"node":["a"]}`, contentType: "application/json"}
 	svc := newTracoorOperationService(transport)
-	rec := httptest.NewRecorder()
 
-	handled := serveAsOperator(svc, "tracoor.list_unique_values", rec, newTracoorOpRequest(t, map[string]any{
-		"network":  "testnet",
-		"artifact": "execution_bad_block",
-		"fields":   []any{"node", "block_extra_data"},
-	}))
-
-	require.True(t, handled)
-	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, operations.TracoorUniqueValues{"node": {"a"}, "block_extra_data": {}},
+		executeTyped[operations.TracoorUniqueValues](t, svc, operations.TracoorListUniqueValues.ID, map[string]any{
+			"network":  "testnet",
+			"artifact": "execution_bad_block",
+			"fields":   []any{"node", "block_extra_data"},
+		}))
 	assert.Equal(t, "/v1/api/list-unique-execution-bad-block-values", transport.last.URL.EscapedPath())
-
-	var payload map[string]any
-	require.NoError(t, json.Unmarshal(transport.lastBody, &payload))
-	assert.Equal(t, []any{"node", "block_extra_data"}, payload["fields"])
+	assert.JSONEq(t, `{"fields": ["node", "block_extra_data"]}`, string(transport.lastBody))
 }
 
-func TestTracoorDownloadURLEscapesID(t *testing.T) {
-	t.Parallel()
-
-	svc := newTracoorOperationService(nil)
-	rec := httptest.NewRecorder()
-
-	handled := serveAsOperator(svc, "tracoor.download_url", rec, newTracoorOpRequest(t, map[string]any{
-		"network":  "testnet",
-		"artifact": "beacon_state",
-		"id":       "abc/def?x=1",
-	}))
-
-	require.True(t, handled)
-	require.Equal(t, http.StatusOK, rec.Code)
-
-	var response operations.Response
-	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &response))
-	data, ok := response.Data.(map[string]any)
-	require.True(t, ok)
-	assert.Equal(t, "https://tracoor.example.com/download/beacon_state/abc%2Fdef%3Fx=1", data["url"])
-}
-
-func TestTracoorLinkArtifact(t *testing.T) {
+func TestTracoorLinksAndDownloadURLs(t *testing.T) {
 	t.Parallel()
 
 	svc := newTracoorOperationService(nil)
 
-	for name, testCase := range map[string]struct {
+	for _, tc := range []struct {
+		id   string
 		args map[string]any
 		url  string
 	}{
-		"listing": {
-			args: map[string]any{"network": "testnet", "artifact": "beacon_bad_block"},
-			url:  "https://tracoor.example.com/beacon_bad_block",
-		},
-		"single capture": {
-			args: map[string]any{"network": "testnet", "artifact": "beacon_bad_block", "id": "some id"},
-			url:  "https://tracoor.example.com/beacon_bad_block/some%20id",
-		},
+		{operations.TracoorDownloadURL.ID, map[string]any{"artifact": "beacon_state", "id": tracoorTestID}, "https://tracoor.example.com/download/beacon_state/" + tracoorTestID},
+		{operations.TracoorLinkArtifact.ID, map[string]any{"artifact": "beacon_bad_block"}, "https://tracoor.example.com/beacon_bad_block"},
+		{operations.TracoorLinkArtifact.ID, map[string]any{"artifact": "beacon_bad_block", "id": tracoorTestID}, "https://tracoor.example.com/beacon_bad_block/" + tracoorTestID},
 	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-
-			rec := httptest.NewRecorder()
-			handled := serveAsOperator(svc, "tracoor.link_artifact", rec, newTracoorOpRequest(t, testCase.args))
-
-			require.True(t, handled)
-			require.Equal(t, http.StatusOK, rec.Code)
-
-			var response operations.Response
-			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &response))
-			data, ok := response.Data.(map[string]any)
-			require.True(t, ok)
-			assert.Equal(t, testCase.url, data["url"])
-		})
+		tc.args["network"] = "testnet"
+		assert.Equal(t, tc.url, executeTyped[operations.Link](t, svc, tc.id, tc.args).URL, "%s %v", tc.id, tc.args)
 	}
 }
 
@@ -221,57 +126,22 @@ func TestTracoorUnknownNetwork(t *testing.T) {
 	t.Parallel()
 
 	svc := newTracoorOperationService(nil)
-	rec := httptest.NewRecorder()
 
-	handled := serveAsOperator(svc, "tracoor.get_config", rec, newTracoorOpRequest(t, map[string]any{
-		"network": "nope",
-	}))
-
-	require.True(t, handled)
-	assert.Equal(t, http.StatusNotFound, rec.Code)
+	_, _, err := executeAsOperator(t, svc, operations.TracoorGetConfig.ID, map[string]any{"network": "nope"})
+	assert.Equal(t, http.StatusNotFound, resultStatus(operations.Media{}, err))
 }
 
 func TestTracoorListNetworksSkipsNetworksWithoutTracoor(t *testing.T) {
 	t.Parallel()
 
-	log := logrus.New()
-	log.SetOutput(io.Discard)
+	svc := newTracoorOperationService(nil)
+	svc.cartographoorClient = tracoorOperationCartographoor{networks: map[string]discovery.Network{
+		"testnet": {Name: "testnet", Status: "active", ServiceURLs: &discovery.ServiceURLs{Tracoor: "https://tracoor.example.com"}},
+		"bare":    {Name: "bare", Status: "active"},
+	}}
 
-	svc := &service{
-		log: log,
-		cartographoorClient: tracoorOperationCartographoor{
-			networks: map[string]discovery.Network{
-				"testnet": {
-					Name:        "testnet",
-					Status:      "active",
-					ServiceURLs: &discovery.ServiceURLs{Tracoor: "https://tracoor.example.com"},
-				},
-				"bare": {
-					Name:   "bare",
-					Status: "active",
-				},
-			},
-		},
-	}
-
-	rec := httptest.NewRecorder()
-	handled := serveAsOperator(svc, "tracoor.list_networks", rec, httptest.NewRequest(http.MethodPost, "/api/v1/operations/tracoor.list_networks", nil))
-
-	require.True(t, handled)
-	require.Equal(t, http.StatusOK, rec.Code)
-
-	var response operations.Response
-	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &response))
-	data, ok := response.Data.(map[string]any)
-	require.True(t, ok)
-	networks, ok := data["networks"].([]any)
-	require.True(t, ok)
-	require.Len(t, networks, 1)
-
-	network, ok := networks[0].(map[string]any)
-	require.True(t, ok)
-	assert.Equal(t, "testnet", network["name"])
-	assert.Equal(t, "tracoor", network["type"])
+	assert.Equal(t, operations.ServiceNetworks{Networks: []operations.ServiceNetwork{{Name: "testnet", URL: "https://tracoor.example.com"}}},
+		executeTyped[operations.ServiceNetworks](t, svc, operations.TracoorListNetworks.ID, map[string]any{}))
 }
 
 func newTracoorOperationService(transport http.RoundTripper) *service {

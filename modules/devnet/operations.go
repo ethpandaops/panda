@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"mime"
@@ -55,61 +56,12 @@ func generateOperations() []GeneratedOperation {
 
 	for _, svc := range Services {
 		for _, spec := range svc.Operations {
-			op := GeneratedOperation{Service: svc, Spec: spec}
-
-			if t, ok := typedOperations[spec.ID]; ok {
-				op.Definition, op.Args, op.bind = t.definition, t.args, t.bind
-			} else {
-				op.Definition, op.Args, op.bind = inferredDefinition(svc, spec), inferredArgs(svc, spec), bindRelayed
-			}
-
-			ops = append(ops, op)
+			t := typedOperations[spec.ID]
+			ops = append(ops, GeneratedOperation{Definition: t.definition, Args: t.args, Service: svc, Spec: spec, bind: t.bind})
 		}
 	}
 
 	return ops
-}
-
-func inferredDefinition(svc serviceapi.Service, spec serviceapi.Operation) operations.Definition {
-	effect := operations.Read
-	if spec.Trigger() {
-		effect = operations.Trigger
-	}
-
-	return operations.Definition{
-		ID:      spec.ID,
-		Summary: serviceapi.Summary(svc, spec),
-		Effect:  effect,
-		Needs:   operations.NeedsFeature(svc.Name),
-		Agent:   true,
-	}
-}
-
-func inferredArgs(svc serviceapi.Service, spec serviceapi.Operation) []operations.Arg {
-	args := []operations.Arg{{Name: serviceapi.NetworkArg, Type: "string", Required: true, Description: serviceapi.NetworkDescription(svc.Name)}}
-
-	for _, p := range spec.Params {
-		args = append(args, operations.Arg{Name: p.Name, Type: p.Type, Required: p.Required, Description: p.Description, Enum: p.Enum})
-	}
-
-	return args
-}
-
-func bindRelayed(svc serviceapi.Service, spec serviceapi.Operation, relay Relay) operations.Binding {
-	op := &operations.Operation[operations.Body, operations.Media]{Definition: inferredDefinition(svc, spec)}
-
-	return operations.Bind(op, func(ctx context.Context, body operations.Body) (operations.Media, error) {
-		var request operations.Request
-
-		decoder := json.NewDecoder(bytes.NewReader(body))
-		decoder.UseNumber()
-
-		if err := decoder.Decode(&request); err != nil {
-			return operations.Media{}, operations.NewError(http.StatusBadRequest, "invalid request body: "+err.Error())
-		}
-
-		return send(ctx, relay, svc, spec, request.Args)
-	})
 }
 
 func send(ctx context.Context, relay Relay, svc serviceapi.Service, spec serviceapi.Operation, args map[string]any) (operations.Media, error) {
@@ -171,11 +123,18 @@ func execute[A, R any](ctx context.Context, relay Relay, svc serviceapi.Service,
 		return result, unreadable(fmt.Sprintf("%s answered %s with %q, not JSON", svc.Name, spec.ID, media.ContentType))
 	}
 
-	if result, err = operations.DecodeResult[R](data); err != nil {
+	if effect == operations.Trigger {
+		result, err = operations.DecodeTriggerResult[R](spec.ID, data)
+	} else {
+		result, err = operations.DecodeResult[R](data)
+	}
+
+	var unread *operations.Unread
+	if err != nil && !errors.As(err, &unread) {
 		return result, unreadable(fmt.Sprintf("%s answered %s with JSON panda cannot read: %v", svc.Name, spec.ID, err))
 	}
 
-	return result, nil
+	return result, err
 }
 
 // Operations returns every generated service operation in spec order.

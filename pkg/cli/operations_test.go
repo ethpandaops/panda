@@ -2,139 +2,25 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ethpandaops/panda/internal/version"
 	"github.com/ethpandaops/panda/pkg/operations"
 )
-
-const pendingCLICoverageCeiling = 103
-
-var pendingCLICoverage = strings.Fields(`
-	benchmarkoor.get_file
-	benchmarkoor.get_index
-	benchmarkoor.get_run
-	benchmarkoor.get_suite_stats
-	benchmarkoor.link_run
-	benchmarkoor.link_suite
-	benchmarkoor.list_datasources
-	benchmarkoor.list_live_runs
-	benchmarkoor.list_runs
-	benchmarkoor.list_suites
-	benchmarkoor.query_block_logs
-	benchmarkoor.query_test_stats
-	block_archive.get_base_url
-	block_archive.get_block_json
-	block_archive.link
-	block_archive.list_networks
-	cbt.debug_coverage
-	cbt.get_external_bounds
-	cbt.get_external_model
-	cbt.get_interval_types
-	cbt.get_scheduled_runs
-	cbt.get_transformation
-	cbt.get_transformation_coverage
-	cbt.link_model
-	cbt.list_external_models
-	cbt.list_models
-	cbt.list_networks
-	cbt.list_transformations
-	clickhouse.list_datasources
-	datasources.list
-	devnet.list_networks
-	devnet.request
-	devnet.token
-	dora.get_base_url
-	dora.get_epoch
-	dora.get_network_overview
-	dora.get_slot
-	dora.get_validators
-	dora.link_address
-	dora.link_block
-	dora.link_epoch
-	dora.link_slot
-	dora.link_validator
-	dora.list_networks
-	ethnode.beacon_get
-	ethnode.beacon_post
-	ethnode.eth_block_number
-	ethnode.eth_chain_id
-	ethnode.eth_get_block_by_number
-	ethnode.eth_syncing
-	ethnode.execution_rpc
-	ethnode.get_beacon_headers
-	ethnode.get_config_spec
-	ethnode.get_deposit_contract
-	ethnode.get_finality_checkpoints
-	ethnode.get_fork_schedule
-	ethnode.get_node_health
-	ethnode.get_node_syncing
-	ethnode.get_node_version
-	ethnode.get_peer_count
-	ethnode.get_peers
-	ethnode.list_datasources
-	ethnode.list_networks
-	ethnode.net_peer_count
-	ethnode.web3_client_version
-	evm.faucet
-	forky.get_base_url
-	forky.get_frame
-	forky.get_now
-	forky.get_spec
-	forky.link_frame
-	forky.link_node
-	forky.list_epochs
-	forky.list_frames
-	forky.list_labels
-	forky.list_networks
-	forky.list_nodes
-	forky.list_slots
-	network.get
-	network.group
-	network.list
-	prometheus.get_label_values
-	prometheus.get_labels
-	prometheus.list_datasources
-	prometheus.query
-	prometheus.query_range
-	resources.list
-	resources.read
-	specs.get_constant
-	specs.get_spec
-	specs.list_constants
-	tracoor.count_artifacts
-	tracoor.download_url
-	tracoor.get_base_url
-	tracoor.get_config
-	tracoor.link_artifact
-	tracoor.list_artifacts
-	tracoor.list_networks
-	tracoor.list_unique_values
-	uploads.create
-	workflows.dispatch
-	workflows.list
-	workflows.run_status
-`)
-
-var sliceOperations = []string{
-	operations.DoraGetValidator.ID,
-	operations.ClickHouseQuery.ID,
-	operations.ClickHouseQueryRaw.ID,
-	"spamoor.get_spammer_list",
-	operations.BlockArchiveDownloadSSZ.ID,
-	operations.EVMFaucetStart.ID,
-	operations.EVMFaucetStatus.ID,
-}
 
 func runsFromRoot(cmd *cobra.Command) bool {
 	if !cmd.Runnable() {
@@ -153,8 +39,6 @@ func runsFromRoot(cmd *cobra.Command) bool {
 func TestEveryOperationHasACommandOrASkip(t *testing.T) {
 	known := map[string]bool{}
 
-	var uncovered []string
-
 	for _, def := range knownOperations() {
 		known[def.ID] = true
 
@@ -169,7 +53,7 @@ func TestEveryOperationHasACommandOrASkip(t *testing.T) {
 		case skipped && covered:
 			t.Errorf("%s has a command and is skipped; remove the Skip", def.ID)
 		case !skipped && !covered:
-			uncovered = append(uncovered, def.ID)
+			t.Errorf("%s has no command, adapter or Skip", def.ID)
 		}
 	}
 
@@ -178,44 +62,135 @@ func TestEveryOperationHasACommandOrASkip(t *testing.T) {
 			t.Errorf("a command or Skip names %s, which is not an operation", id)
 		}
 	}
-
-	for _, id := range uncovered {
-		if !slices.Contains(pendingCLICoverage, id) {
-			t.Errorf("%s has no command, adapter or Skip", id)
-		}
-	}
-
-	for _, id := range pendingCLICoverage {
-		if !slices.Contains(uncovered, id) {
-			t.Errorf("%s is covered now; remove it from pendingCLICoverage", id)
-		}
-	}
-
-	if len(pendingCLICoverage) != pendingCLICoverageCeiling {
-		t.Errorf("pendingCLICoverage has %d operations and its ceiling is %d; lower the ceiling when an operation gets a command, and give a new operation a command, adapter or Skip instead of raising it",
-			len(pendingCLICoverage), pendingCLICoverageCeiling)
-	}
-
-	for _, id := range sliceOperations {
-		if slices.Contains(pendingCLICoverage, id) {
-			t.Errorf("%s is a vertical slice, so it must have a command; it cannot be pending", id)
-		}
-	}
-
-	t.Logf("%d of %d operations still reach the CLI only through panda query or trigger:\n%s",
-		len(uncovered), len(known), strings.Join(uncovered, "\n"))
 }
 
 var coverageSamples = map[string][]string{
 	"panda block-archive download": {"hoodi", "1", "0x" + strings.Repeat("ab", 32)},
 	"panda clickhouse query":       {"xatu", "SELECT 1"},
 	"panda clickhouse query-raw":   {"xatu", "SELECT 1"},
+	"panda devnets request":        {"devnet-a", "spamoor", "GET", "/api/spammers"},
+	"panda devnets services":       {},
+	"panda devnets token":          {"devnet-a"},
 	"panda dora validator":         {"hoodi", "1"},
 	"panda evm faucet":             {"hoodi", "0x" + strings.Repeat("ab", 20)},
 	"panda evm faucet-status":      {"job-1"},
+
+	"panda prometheus label-values":      {"metrics", "job"},
+	"panda prometheus labels":            {"metrics"},
+	"panda prometheus query":             {"metrics", "up"},
+	"panda prometheus query-range":       {"metrics", "up"},
+	"panda dora epoch":                   {"hoodi", "100"},
+	"panda dora link address":            {"hoodi", "0x" + strings.Repeat("ab", 20)},
+	"panda dora link block":              {"hoodi", "23000000"},
+	"panda dora link epoch":              {"hoodi", "100"},
+	"panda dora link slot":               {"hoodi", "1000000"},
+	"panda dora link validator":          {"hoodi", "1"},
+	"panda dora networks":                {},
+	"panda dora overview":                {"hoodi"},
+	"panda dora slot":                    {"hoodi", "1000000"},
+	"panda dora validators":              {"hoodi"},
+	"panda forky epochs":                 {"mainnet"},
+	"panda forky frame":                  {"mainnet", forkyFrameID},
+	"panda forky frames":                 {"mainnet"},
+	"panda forky labels":                 {"mainnet"},
+	"panda forky link frame":             {"mainnet", forkyFrameID},
+	"panda forky link node":              {"mainnet", "ethpandaops/mainnet/node-1"},
+	"panda forky networks":               {},
+	"panda forky nodes":                  {"mainnet"},
+	"panda forky now":                    {"mainnet"},
+	"panda forky slots":                  {"mainnet"},
+	"panda forky spec":                   {"mainnet"},
+	"panda tracoor bad-blobs":            {"mainnet"},
+	"panda tracoor bad-blocks":           {"mainnet"},
+	"panda tracoor bad-execution-blocks": {"mainnet"},
+	"panda tracoor blocks":               {"mainnet"},
+	"panda tracoor config":               {"mainnet"},
+	"panda tracoor count":                {"mainnet", "beacon_state"},
+	"panda tracoor link":                 {"mainnet", "beacon_state"},
+	"panda tracoor networks":             {},
+	"panda tracoor states":               {"mainnet"},
+	"panda tracoor traces":               {"mainnet"},
+	"panda tracoor unique":               {"mainnet", "beacon_state", "node"},
+	"panda tracoor url":                  {"mainnet", "beacon_state", tracoorCaptureID},
+	"panda ethnode beacon-get":           {"hoodi", "lb", "/eth/v1/node/identity"},
+	"panda ethnode block":                {"hoodi", "lb"},
+	"panda ethnode block-number":         {"hoodi", "lb"},
+	"panda ethnode chain-id":             {"hoodi", "lb"},
+	"panda ethnode config-spec":          {"hoodi", "lb"},
+	"panda ethnode deposit-contract":     {"hoodi", "lb"},
+	"panda ethnode exec-peers":           {"hoodi", "lb"},
+	"panda ethnode exec-rpc":             {"hoodi", "lb", "eth_getBalance", `["0x00000000219ab540356cbb839cbe05303d7705fa", "latest"]`},
+	"panda ethnode exec-syncing":         {"hoodi", "lb"},
+	"panda ethnode finality":             {"hoodi", "lb"},
+	"panda ethnode fork-schedule":        {"hoodi", "lb"},
+	"panda ethnode header":               {"hoodi", "lb"},
+	"panda ethnode health":               {"hoodi", "lb"},
+	"panda ethnode networks":             {},
+	"panda ethnode peer-list":            {"hoodi", "lb"},
+	"panda ethnode peers":                {"hoodi", "lb"},
+	"panda ethnode syncing":              {"hoodi", "lb"},
+	"panda ethnode version":              {"hoodi", "lb"},
+	"panda benchmarkoor block-logs":      {},
+	"panda benchmarkoor file":            {"repricings/results/runs/r1/result.json"},
+	"panda benchmarkoor index":           {},
+	"panda benchmarkoor link":            {"r1", "--suite=false"},
+	"panda benchmarkoor live":            {},
+	"panda benchmarkoor run":             {"r1"},
+	"panda benchmarkoor runs":            {},
+	"panda benchmarkoor suite-stats":     {"s1"},
+	"panda benchmarkoor suites":          {},
+	"panda benchmarkoor tests":           {},
+	"panda block-archive get":            {"hoodi", "1", "0x" + strings.Repeat("ab", 32)},
+	"panda block-archive link":           {"hoodi", "1", "0x" + strings.Repeat("ab", 32)},
+	"panda block-archive networks":       {},
+	"panda cbt bounds":                   {"mainnet"},
+	"panda cbt coverage":                 {"mainnet", "--at=-1"},
+	"panda cbt external":                 {"mainnet"},
+	"panda cbt intervals":                {"mainnet"},
+	"panda cbt link":                     {"mainnet", "mainnet.fct_block"},
+	"panda cbt models":                   {"mainnet"},
+	"panda cbt networks":                 {},
+	"panda cbt runs":                     {"mainnet"},
+	"panda cbt transformation":           {"mainnet", "mainnet.fct_block"},
+	"panda cbt transformations":          {"mainnet"},
+
+	"panda benchmarkoor datasources":    {},
+	"panda clickhouse list-datasources": {},
+	"panda datasources":                 {},
+	"panda devnets":                     {},
+	"panda devnets clients":             {"devnet-a"},
+	"panda devnets endpoints":           {"devnet-a"},
+	"panda devnets forks":               {"devnet-a"},
+	"panda devnets group":               {"alpha"},
+	"panda devnets info":                {"devnet-a"},
+	"panda devnets list":                {},
+	"panda ethnode list-datasources":    {},
+	"panda networks":                    {},
+	"panda networks clients":            {"hoodi"},
+	"panda networks endpoints":          {"hoodi"},
+	"panda networks forks":              {"hoodi"},
+	"panda networks info":               {"hoodi"},
+	"panda networks list":               {},
+	"panda prometheus list-datasources": {},
+	"panda read":                        {"runbooks://finality"},
+	"panda resources list":              {},
+	"panda resources read":              {"panda://getting-started"},
+	"panda specs constant":              {"SLOTS_PER_EPOCH"},
+	"panda specs constants":             {},
+	"panda specs get":                   {"electra", "beacon-chain"},
+	"panda upload":                      {"testdata/clickhouse_tsv.body"},
+	"panda workflow list":               {},
+	"panda workflow run":                {"deploy"},
+	"panda workflow status":             {"deploy", "1"},
 }
 
-func sampleInvocation(cmd *cobra.Command) ([]string, bool) {
+var operationSamples = map[string][]string{
+	"benchmarkoor.link_suite": {"s1", "--suite=true"},
+	"cbt.debug_coverage":      {"mainnet", "mainnet.fct_block", "--at=1749600000"},
+	"cbt.get_external_model":  {"mainnet", "default.canonical_beacon_block"},
+}
+
+func sampleInvocation(cmd *cobra.Command, id string) ([]string, bool) {
 	var path []string
 
 	for c := cmd; c != rootCmd; c = c.Parent() {
@@ -225,6 +200,10 @@ func sampleInvocation(cmd *cobra.Command) ([]string, bool) {
 		}
 
 		path = append([]string{name}, path...)
+	}
+
+	if args, ok := operationSamples[id]; ok {
+		return append(path, args...), true
 	}
 
 	if args, ok := coverageSamples[cmd.CommandPath()]; ok {
@@ -244,8 +223,9 @@ func sampleInvocation(cmd *cobra.Command) ([]string, bool) {
 
 func TestEveryCommandRunsTheOperationsItCovers(t *testing.T) {
 	answers := map[string]operationAnswer{
-		operations.EVMFaucetStart.ID:  {contentType: "application/json", body: `{"job_id":"job-1","state":"mining","terminal":false}`},
-		operations.EVMFaucetStatus.ID: {contentType: "application/json", body: `{"job_id":"job-1","state":"confirmed","terminal":true}`},
+		operations.EVMFaucetStart.ID:        {contentType: "application/json", body: `{"job_id":"job-1","state":"mining","terminal":false}`},
+		operations.EVMFaucetStatus.ID:       {contentType: "application/json", body: `{"job_id":"job-1","state":"confirmed","terminal":true}`},
+		operations.EthNodeGetNodeVersion.ID: {contentType: "application/json", body: `{"data":{"version":"Lighthouse/v8.4.0"}}`},
 	}
 
 	for _, def := range knownOperations() {
@@ -262,7 +242,7 @@ func TestEveryCommandRunsTheOperationsItCovers(t *testing.T) {
 				continue
 			}
 
-			args, ok := sampleInvocation(cmd)
+			args, ok := sampleInvocation(cmd, id)
 			if !ok {
 				t.Errorf("%s covers %s but has no sample in coverageSamples, so nothing checks that it runs it", cmd.CommandPath(), id)
 
@@ -287,6 +267,7 @@ func TestEveryCommandRunsTheOperationsItCovers(t *testing.T) {
 }
 
 type operationAnswer struct {
+	status      int
 	contentType string
 	header      http.Header
 	body        string
@@ -298,7 +279,7 @@ func operationServer(t *testing.T, answers map[string]operationAnswer) *[]record
 	var calls []recordedOperation
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		id := strings.TrimPrefix(r.URL.Path, "/api/v1/operations/")
+		id := strings.TrimPrefix(r.URL.Path, "/api/v2/operations/")
 
 		var req operations.Request
 		require.NoError(t, json.NewDecoder(r.Body).Decode(&req))
@@ -317,6 +298,11 @@ func operationServer(t *testing.T, answers map[string]operationAnswer) *[]record
 		}
 
 		w.Header().Set("Content-Type", answer.contentType)
+
+		if answer.status != 0 {
+			w.WriteHeader(answer.status)
+		}
+
 		_, _ = w.Write([]byte(answer.body))
 	}))
 	t.Cleanup(server.Close)
@@ -346,6 +332,64 @@ func runCommand(t *testing.T, format string, args ...string) (string, error) {
 const doraValidatorJSON = `{"validatorindex":1,"pubkey":"0x93","name":"ethpandaops","status":"active_ongoing","isonline":true,"slashed":false,` +
 	`"balance":2039800834525,"effectivebalance":2039000000000,"activationeligibilityepoch":0,"activationepoch":0,` +
 	`"exitepoch":18446744073709551615,"withdrawableepoch":18446744073709551615,"withdrawalcredentials":"0x02"}`
+
+func TestCommandsRefuseAResultInAnOlderShape(t *testing.T) {
+	older := map[string]string{
+		operations.NetworkList.ID: `{"kind":"object","data":{"networks":[{"id":"hoodi","name":"","status":"active","is_devnet":false}],` +
+			`"groups":[],"active_devnet_groups":null}}`,
+		operations.CBTListNetworks.ID:     `{"kind":"object","data":{"networks":[{"name":"mainnet","description":"","url":"https://cbt.mainnet.ethpandaops.io","type":"cbt"}]}}`,
+		operations.TracoorListNetworks.ID: `{"kind":"object","data":{"networks":[{"name":"mainnet","description":"","url":"https://tracoor.mainnet.example","type":"tracoor"}]}}`,
+		operations.EthNodeListNetworks.ID: `{"kind":"object","data":{"networks":[{"name":"hoodi","description":"","url":"","type":""}]}}`,
+		operations.EthNodeGetNodeSyncing.ID: `{"kind":"object","data":{"data":{"head_slot":"4610521","sync_distance":"0","is_syncing":false,` +
+			`"is_optimistic":false,"el_offline":false}},"meta":{"instance":"lb","network":"hoodi","path":"/eth/v1/node/syncing"}}`,
+		operations.BlockArchiveListNetworks.ID: `{"kind":"object","data":{"networks":[{"name":"hoodi","extra":{"polling":true}}]}}`,
+		operations.DoraGetValidator.ID:         `{"status":"OK","data":` + doraValidatorJSON + `}`,
+	}
+
+	answers := map[string]operationAnswer{}
+	for id, body := range older {
+		answers[id] = operationAnswer{contentType: "application/json", body: body}
+	}
+
+	operationServer(t, answers)
+
+	for _, tc := range []struct {
+		format, id string
+		command    []string
+	}{
+		{"text", operations.NetworkList.ID, []string{"networks", "list"}},
+		{"text", operations.CBTListNetworks.ID, []string{"cbt", "networks"}},
+		{"text", operations.TracoorListNetworks.ID, []string{"tracoor", "networks"}},
+		{"text", operations.EthNodeListNetworks.ID, []string{"ethnode", "networks"}},
+		{"text", operations.EthNodeGetNodeSyncing.ID, []string{"ethnode", "syncing", "hoodi", "lb"}},
+		{"json", operations.BlockArchiveListNetworks.ID, []string{"block-archive", "networks"}},
+		{"text", operations.DoraGetValidator.ID, []string{"dora", "validator", "hoodi", "1"}},
+	} {
+		out, err := runCommand(t, tc.format, tc.command...)
+
+		require.Error(t, err, tc.command)
+		assert.Contains(t, err.Error(), "the server answered "+tc.id+" in a shape this panda does not read", tc.command)
+		assert.Empty(t, out, "%v prints nothing from an answer it cannot read", tc.command)
+	}
+}
+
+func TestCommandsShowTheNoteOfATriggerWhoseAnswerDidNotFit(t *testing.T) {
+	note := "workflows.dispatch ran, but its answer does not fit its result (the answer has no workflow_url); values the answer lacks are shown empty"
+	operationServer(t, map[string]operationAnswer{operations.WorkflowsDispatch.ID: {
+		contentType: "application/json",
+		header:      http.Header{operations.NoteHeader: {note}},
+		body:        `{"workflow_url":"","run_id":7}`,
+	}})
+
+	var out string
+
+	var err error
+
+	stderr := capture(t, &os.Stderr, func() { out, err = runCommand(t, "text", "workflow", "run", "deploy") })
+	require.NoError(t, err)
+	assert.Contains(t, stderr, note)
+	assert.Contains(t, out, "7")
+}
 
 func TestDoraValidatorCallsDoraGetValidator(t *testing.T) {
 	calls := operationServer(t, map[string]operationAnswer{
@@ -567,7 +611,9 @@ func TestSearchOperationsShowsTheCommandAndTheMCPCall(t *testing.T) {
 		_, _ = w.Write([]byte(`{"query":"validator","operations":[
 			{"id":"dora.get_validator","summary":"Get one validator","tool":"query"},
 			{"id":"dora.get_validators","summary":"List validators","tool":"query"},
-			{"id":"network.get","summary":"Get a network","tool":"query","args":[{"name":"network","type":"string","required":true,"description":"Network name"}]}
+			{"id":"network.get","summary":"Get a network","tool":"query","args":[{"name":"network","type":"string","required":true,"description":"Network name"}]},
+			{"id":"example.get_thing","summary":"Get a thing","tool":"query","args":[{"name":"network","type":"string","required":true,"description":"Network name"}]},
+			{"id":"example.list_things","summary":"List things","tool":"query"}
 		]}`))
 	}))
 	t.Cleanup(server.Close)
@@ -578,9 +624,46 @@ func TestSearchOperationsShowsTheCommandAndTheMCPCall(t *testing.T) {
 
 	for _, want := range []string{
 		"  CLI: panda dora validator <network> <index-or-pubkey>\n  MCP: query {\"operation\": \"dora.get_validator\"",
-		"  CLI: panda query dora.get_validators '<args as JSON>'\n",
-		"    network (string, required): Network name\n  CLI: panda query network.get '{\"network\":\"<network>\"}'\n",
+		"  CLI: panda dora validators <network>\n",
+		"  CLI: panda query example.list_things '<args as JSON>'\n",
+		"    network (string, required): Network name\n  CLI: panda networks info <network>\n",
+		"    network (string, required): Network name\n  CLI: panda query example.get_thing '{\"network\":\"<network>\"}'\n",
 	} {
 		assert.Contains(t, out, want)
+	}
+}
+
+func TestTheCLITellsTheServerItsVersion(t *testing.T) {
+	var (
+		mu     sync.Mutex
+		agents = map[string]string{}
+	)
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		agents[r.Method+" "+r.URL.Path] = r.UserAgent()
+		mu.Unlock()
+
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"networks":[],"groups":[],"results":[]}`))
+	}))
+	t.Cleanup(server.Close)
+
+	setClientConfig(t, server.URL)
+
+	_, err := call(context.Background(), operations.NetworkList, operations.NetworkListArgs{})
+	require.NoError(t, err)
+	require.NoError(t, serverGetJSON(context.Background(), "/api/v1/search/examples", nil, &map[string]any{}))
+
+	want := "panda/" + version.Version + " (" + runtime.GOOS + "/" + runtime.GOARCH + ")"
+
+	mu.Lock()
+	defer mu.Unlock()
+
+	require.Contains(t, agents, "POST /api/v2/operations/"+operations.NetworkList.ID)
+	require.Contains(t, agents, "GET /api/v1/search/examples")
+
+	for request, agent := range agents {
+		assert.Equal(t, want, agent, request)
 	}
 }

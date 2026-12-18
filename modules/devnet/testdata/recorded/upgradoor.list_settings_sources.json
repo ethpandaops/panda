@@ -1,0 +1,88 @@
+{
+  "source": "upgradoor 359bae0 userapi handlers over its in-memory store and scheduler (test harness), 2026-12-17",
+  "args": {
+    "network": "hegota-devnet-0"
+  },
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/settings/sources"
+  },
+  "status": 200,
+  "content_type": "application/json; charset=utf-8",
+  "body": {
+    "beacon": [
+      {
+        "label": "http://beacon-1:5052",
+        "state": "ok",
+        "headSlot": 7199,
+        "headRoot": "0x5f1c0de7",
+        "successAt": "2026-11-14T12:00:00Z"
+      },
+      {
+        "label": "http://beacon-2:5052",
+        "state": "down",
+        "error": "GET /eth/v1/node/health: HTTP 503",
+        "errorAt": "2026-11-14T11:59:00Z"
+      }
+    ],
+    "chain": {},
+    "validatorRanges": {
+      "url": "http://127.0.0.1:43219/ranges.json",
+      "attemptAt": "2026-11-14T12:00:00Z",
+      "successAt": "2026-11-14T12:00:00Z",
+      "changedAt": "2026-11-14T12:00:00Z",
+      "validators": 310,
+      "unknownHosts": 1,
+      "ranges": [
+        {
+          "start": 0,
+          "end": 100,
+          "host": "lighthouse-geth-1",
+          "count": 100
+        },
+        {
+          "start": 100,
+          "end": 200,
+          "host": "teku-nethermind-1",
+          "count": 100
+        },
+        {
+          "start": 200,
+          "end": 300,
+          "host": "prysm-besu-1",
+          "count": 100
+        },
+        {
+          "start": 300,
+          "end": 310,
+          "host": "gone-host-1",
+          "count": 10,
+          "unknown": true
+        }
+      ],
+      "hosts": [
+        {
+          "host": "gone-host-1",
+          "ranges": 1,
+          "validators": 10,
+          "unknown": true
+        },
+        {
+          "host": "lighthouse-geth-1",
+          "ranges": 1,
+          "validators": 100
+        },
+        {
+          "host": "prysm-besu-1",
+          "ranges": 1,
+          "validators": 100
+        },
+        {
+          "host": "teku-nethermind-1",
+          "ranges": 1,
+          "validators": 100
+        }
+      ]
+    }
+  }
+}

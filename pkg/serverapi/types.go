@@ -5,12 +5,7 @@ import (
 
 	"github.com/ethpandaops/panda/pkg/access"
 	"github.com/ethpandaops/panda/pkg/operations"
-	"github.com/ethpandaops/panda/pkg/types"
 )
-
-type DatasourcesResponse struct {
-	Datasources []types.DatasourceInfo `json:"datasources"`
-}
 
 type InfrastructureResponse struct {
 	Access []access.Entry `json:"access"`
@@ -66,25 +61,6 @@ type ResourceResponse struct {
 	URI      string `json:"uri"`
 	MIMEType string `json:"mime_type"`
 	Content  string `json:"content"`
-}
-
-type ResourceInfo struct {
-	URI         string `json:"uri"`
-	Name        string `json:"name"`
-	Description string `json:"description,omitempty"`
-	MIMEType    string `json:"mime_type,omitempty"`
-}
-
-type ResourceTemplateInfo struct {
-	URITemplate string `json:"uri_template"`
-	Name        string `json:"name"`
-	Description string `json:"description,omitempty"`
-	MIMEType    string `json:"mime_type,omitempty"`
-}
-
-type ListResourcesResponse struct {
-	Resources []ResourceInfo         `json:"resources"`
-	Templates []ResourceTemplateInfo `json:"templates,omitempty"`
 }
 
 type ResourceCandidate struct {
@@ -214,53 +190,6 @@ type BuildStatusRequest struct {
 }
 
 type BuildStatusResponse struct {
-	RunID      int64  `json:"run_id"`
-	Status     string `json:"status"`
-	Conclusion string `json:"conclusion"`
-	HTMLURL    string `json:"html_url"`
-}
-
-type WorkflowListResponse struct {
-	Workflows []WorkflowSummary `json:"workflows"`
-}
-
-type WorkflowSummary struct {
-	ID          string                 `json:"id"`
-	Description string                 `json:"description,omitempty"`
-	Repository  string                 `json:"repository"`
-	Workflow    string                 `json:"workflow"`
-	Ref         string                 `json:"ref"`
-	Inputs      []WorkflowInputSummary `json:"inputs,omitempty"`
-}
-
-type WorkflowInputSummary struct {
-	Name        string   `json:"name"`
-	Description string   `json:"description,omitempty"`
-	Required    bool     `json:"required,omitempty"`
-	Value       *string  `json:"value,omitempty"`
-	Enum        []string `json:"enum,omitempty"`
-	Pattern     string   `json:"pattern,omitempty"`
-	Format      string   `json:"format,omitempty"`
-	MaxLength   int      `json:"max_length"`
-}
-
-type WorkflowDispatchRequest struct {
-	Workflow string            `json:"workflow"`
-	Inputs   map[string]string `json:"inputs,omitempty"`
-}
-
-type WorkflowDispatchResponse struct {
-	WorkflowURL string `json:"workflow_url"`
-	RunID       int64  `json:"run_id,omitempty"`
-	RunURL      string `json:"run_url,omitempty"`
-}
-
-type WorkflowRunStatusRequest struct {
-	Workflow string `json:"workflow"`
-	RunID    int64  `json:"run_id"`
-}
-
-type WorkflowRunStatusResponse struct {
 	RunID      int64  `json:"run_id"`
 	Status     string `json:"status"`
 	Conclusion string `json:"conclusion"`

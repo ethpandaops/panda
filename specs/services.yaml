@@ -21,6 +21,102 @@ services:
     tables:
       getTestRuns:
         columns: [run_id, test_id, name, status, start_time, stop_time]
+    typed:
+      GET /api/v1/logs/{since}:
+        effect: read
+        grant: assertoor
+      GET /api/v1/task_descriptor/{name}:
+        effect: read
+        grant: assertoor
+        media: the spec types configSchema as an integer array, but assertoor sends the task's JSON Schema object, labelled text/plain
+      GET /api/v1/task_descriptors:
+        effect: read
+        grant: assertoor
+        media: the spec types configSchema as an integer array, but assertoor sends the task's JSON Schema object, labelled text/plain
+      getClients:
+        effect: read
+        grant: assertoor
+      getDashboardConfig:
+        effect: read
+        grant: assertoor
+        media: the spec says an integer array; assertoor answers the stored layout object, or 204 when there is none
+      getGlobalVariables:
+        effect: read
+        grant: assertoor
+      getNetworkStatus:
+        effect: read
+        grant: assertoor
+        media: before genesis assertoor answers current_slot as a uint64 above 2^63, which the spec's integer cannot hold
+      getPlaybookLibrary:
+        effect: read
+        grant: assertoor
+      getPlaybookLibraryCheck:
+        effect: read
+        grant: assertoor
+      getTest:
+        effect: read
+        grant: assertoor
+      getTestLatestResult:
+        effect: read
+        grant: assertoor
+      getTestNextRun:
+        effect: read
+        grant: assertoor
+      getTestQueue:
+        effect: read
+        grant: assertoor
+      getTestRun:
+        effect: read
+        grant: assertoor
+      getTestRunDetails:
+        effect: read
+        grant: assertoor
+      getTestRunResult:
+        effect: read
+        grant: assertoor
+        name: AssertoorGetRunResult
+      getTestRunStatus:
+        effect: read
+        grant: assertoor
+      getTestRunTaskDetails:
+        effect: read
+        grant: assertoor
+      getTestRuns:
+        effect: read
+        grant: assertoor
+      getTestYaml:
+        effect: read
+        grant: assertoor
+      getTests:
+        effect: read
+        grant: assertoor
+      getVersion:
+        effect: read
+        grant: assertoor
+      postTestRunCancel:
+        effect: trigger
+        grant: assertoor
+      postTestRunsDelete:
+        effect: trigger
+        grant: assertoor
+      postTestRunsSchedule:
+        effect: trigger
+        grant: assertoor
+      postTestsDelete:
+        effect: trigger
+        grant: assertoor
+      postTestsRegister:
+        effect: trigger
+        grant: assertoor
+      postTestsRegisterExternal:
+        effect: trigger
+        grant: assertoor
+      putDashboardConfig:
+        effect: trigger
+        grant: assertoor
+      putTestSchedule:
+        effect: trigger
+        grant: assertoor
 
   - name: spamoor
     title: transaction spammer
@@ -36,8 +132,117 @@ services:
       getSpammerList:
         columns: [id, name, scenario, status]
     typed:
+      GET /api/graphs/dashboard:
+        effect: read
+        grant: spamoor
+      GET /api/graphs/spammer/{id}/timeseries:
+        effect: read
+        grant: spamoor
+      createSpammer:
+        effect: trigger
+        grant: spamoor
+      createSpammerGroup:
+        effect: trigger
+        grant: spamoor
+      deletePlugin:
+        effect: trigger
+        grant: spamoor
+      deleteSpammer:
+        effect: trigger
+        grant: spamoor
+      exportSpammers:
+        effect: trigger
+        grant: spamoor
+      getAuditLog:
+        effect: read
+        grant: spamoor
+      getAuditLogStats:
+        effect: read
+        grant: spamoor
+      getAuditLogs:
+        effect: read
+        grant: spamoor
+      getClients:
+        effect: read
+        grant: spamoor
+      getEffectiveConfig:
+        effect: read
+        grant: spamoor
+      getPendingTransactions:
+        effect: read
+        grant: spamoor
+      getPlugin:
+        effect: read
+        grant: spamoor
+      getPlugins:
+        effect: read
+        grant: spamoor
+      getScenarioConfig:
+        effect: read
+        grant: spamoor
+      getScenarios:
+        effect: read
+        grant: spamoor
+      getSpammerDetails:
+        effect: read
+        grant: spamoor
+        media: the spec's SpammerDetails lacks the is_group, group_id, member_config and group_config fields spamoor sends
+      getSpammerLibraryIndex:
+        effect: read
+        grant: spamoor
       getSpammerList:
         effect: read
+        grant: spamoor
+      getSpammerLogs:
+        effect: read
+        grant: spamoor
+      getVersion:
+        effect: read
+        grant: spamoor
+      importSpammers:
+        effect: trigger
+        grant: spamoor
+      pauseSpammer:
+        effect: trigger
+        grant: spamoor
+      reclaimFunds:
+        effect: trigger
+        grant: spamoor
+      reloadPlugin:
+        effect: trigger
+        grant: spamoor
+      removeSpammerGroup:
+        effect: trigger
+        grant: spamoor
+      reorderGroupMembers:
+        effect: trigger
+        grant: spamoor
+      sendTransaction:
+        effect: trigger
+        grant: spamoor
+      setSpammerGroup:
+        effect: trigger
+        grant: spamoor
+      startSpammer:
+        effect: trigger
+        grant: spamoor
+      updateClientEnabled:
+        effect: trigger
+        grant: spamoor
+      updateClientGroup:
+        effect: trigger
+        grant: spamoor
+      updateClientName:
+        effect: trigger
+        grant: spamoor
+      updateClientType:
+        effect: trigger
+        grant: spamoor
+      updateSpammer:
+        effect: trigger
+        grant: spamoor
+      updateSpammerGroup:
+        effect: trigger
         grant: spamoor
 
   - name: upgradoor
@@ -50,3 +255,149 @@ services:
       listSSHLogins:
         rows: [groups]
         columns: [host, identity, user, from, firstLogin, sessions]
+    typed:
+      abort:
+        effect: trigger
+        grant: upgradoor
+      approveLease:
+        effect: trigger
+        grant: upgradoor
+      armDeployWindow:
+        effect: trigger
+        grant: upgradoor
+      clientOverride:
+        effect: trigger
+        grant: upgradoor
+      clientPolicy:
+        effect: trigger
+        grant: upgradoor
+      endLease:
+        effect: trigger
+        grant: upgradoor
+      flagOverride:
+        effect: trigger
+        grant: upgradoor
+      forget:
+        effect: trigger
+        grant: upgradoor
+      getConfig:
+        effect: read
+        grant: upgradoor
+      getHost:
+        effect: read
+        grant: upgradoor
+      getPlan:
+        effect: read
+        grant: upgradoor
+      getPublicHosts:
+        effect: read
+        grant: upgradoor
+      getPublicImages:
+        effect: read
+        grant: upgradoor
+      getPublicLease:
+        effect: read
+        grant: upgradoor
+      getPublicMaintenance:
+        effect: read
+        grant: upgradoor
+      getPublicNetwork:
+        effect: read
+        grant: upgradoor
+      getPublicSlots:
+        effect: read
+        grant: upgradoor
+      getSettings:
+        effect: read
+        grant: upgradoor
+      hold:
+        effect: trigger
+        grant: upgradoor
+        name: UpgradoorHoldHosts
+      hostAction:
+        effect: trigger
+        grant: upgradoor
+      ignoreBudget:
+        effect: trigger
+        grant: upgradoor
+      ignoreGate:
+        effect: trigger
+        grant: upgradoor
+      ignoreWindow:
+        effect: trigger
+        grant: upgradoor
+      imageOverride:
+        effect: trigger
+        grant: upgradoor
+      listAudit:
+        effect: read
+        grant: upgradoor
+      listClientHosts:
+        effect: read
+        grant: upgradoor
+      listClients:
+        effect: read
+        grant: upgradoor
+      listHostGroups:
+        effect: read
+        grant: upgradoor
+      listHosts:
+        effect: read
+        grant: upgradoor
+      listImages:
+        effect: read
+        grant: upgradoor
+      listPackages:
+        effect: read
+        grant: upgradoor
+      listRollouts:
+        effect: read
+        grant: upgradoor
+      listSSHLogins:
+        effect: read
+        grant: upgradoor
+      listSettingsSources:
+        effect: read
+        grant: upgradoor
+      listSlots:
+        effect: read
+        grant: upgradoor
+      markOffline:
+        effect: trigger
+        grant: upgradoor
+      pause:
+        effect: trigger
+        grant: upgradoor
+      reboot:
+        effect: trigger
+        grant: upgradoor
+      refreshImages:
+        effect: trigger
+        grant: upgradoor
+      refreshValidatorRanges:
+        effect: trigger
+        grant: upgradoor
+      resume:
+        effect: trigger
+        grant: upgradoor
+      retry:
+        effect: trigger
+        grant: upgradoor
+      roll:
+        effect: trigger
+        grant: upgradoor
+      skip:
+        effect: trigger
+        grant: upgradoor
+      unhold:
+        effect: trigger
+        grant: upgradoor
+      unmarkOffline:
+        effect: trigger
+        grant: upgradoor
+      updateHostGroupSettings:
+        effect: trigger
+        grant: upgradoor
+      updateSettings:
+        effect: trigger
+        grant: upgradoor

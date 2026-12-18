@@ -1,0 +1,31 @@
+{
+  "source": "upgradoor 359bae0 userapi handlers over its in-memory store and scheduler (test harness), 2026-12-17",
+  "args": {
+    "network": "hegota-devnet-0",
+    "rollout": "r-halted",
+    "hosts": [
+      "teku-nethermind-1"
+    ],
+    "reason": "the registry is back"
+  },
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/actions/retry",
+    "body": {
+      "hosts": [
+        "teku-nethermind-1"
+      ],
+      "reason": "the registry is back",
+      "rollout": "r-halted"
+    }
+  },
+  "status": 200,
+  "content_type": "application/json; charset=utf-8",
+  "body": {
+    "message": "1 host(s) retried",
+    "rollout": "r-halted",
+    "hosts": [
+      "teku-nethermind-1"
+    ]
+  }
+}

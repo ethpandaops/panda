@@ -1,0 +1,48 @@
+{
+  "source": "assertoor 9c7cca5 run locally against geth --dev 1.17.11 (no beacon node), 2026-12-17",
+  "args": {
+    "network": "local",
+    "file": "/tmp/assertoordata/external-sleep.yaml",
+    "name": "External sleep test",
+    "timeout": 600,
+    "config": {
+      "label": "external fixture"
+    },
+    "schedule": {
+      "startup": false,
+      "cron": [
+        "30 4 * * *"
+      ]
+    }
+  },
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/tests/register_external",
+    "body": {
+      "config": {
+        "label": "external fixture"
+      },
+      "file": "/tmp/assertoordata/external-sleep.yaml",
+      "name": "External sleep test",
+      "schedule": {
+        "cron": [
+          "30 4 * * *"
+        ],
+        "startup": false
+      },
+      "timeout": 600
+    }
+  },
+  "status": 200,
+  "content_type": "application/json",
+  "body": {
+    "status": "OK",
+    "data": {
+      "test_id": "external-sleep",
+      "name": "External sleep test",
+      "config": {
+        "label": "external fixture"
+      }
+    }
+  }
+}

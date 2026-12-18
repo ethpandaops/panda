@@ -1,0 +1,31 @@
+{
+  "source": "upgradoor 359bae0 userapi handlers over its in-memory store and scheduler (test harness), 2026-12-17",
+  "args": {
+    "network": "hegota-devnet-0",
+    "action": "flush-caches",
+    "hosts": [
+      "lighthouse-geth-1"
+    ],
+    "reason": "free memory"
+  },
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/actions/host-action",
+    "body": {
+      "action": "flush-caches",
+      "hosts": [
+        "lighthouse-geth-1"
+      ],
+      "reason": "free memory"
+    }
+  },
+  "status": 200,
+  "content_type": "application/json; charset=utf-8",
+  "body": {
+    "message": "action flush-caches on 1 host(s): free memory",
+    "rollout": "77ce2972639a8d4b",
+    "hosts": [
+      "lighthouse-geth-1"
+    ]
+  }
+}

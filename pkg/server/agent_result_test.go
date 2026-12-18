@@ -16,6 +16,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ethpandaops/cartographoor/pkg/discovery"
+
 	"github.com/ethpandaops/panda/pkg/hosted"
 	"github.com/ethpandaops/panda/pkg/operations"
 )
@@ -47,6 +49,7 @@ func TestAgentResultReturnsTextWholeAndRefusesBinary(t *testing.T) {
 		{"text/tab-separated-values; charset=UTF-8", "slot\troot\n1\t0xab\n"},
 		{"application/x-ndjson; charset=UTF-8", "{\"a\":1}\n"},
 		{"text/csv; charset=UTF-8; header=present", "a,b\n1,2\n"},
+		{"application/x-yaml", "spammers:\n- id: 100\n"},
 	} {
 		res, status := agentResult("x.read", false, mediaOf(tc.contentType, tc.body), nil)
 		assert.False(t, res.IsError, tc.contentType)
@@ -264,6 +267,12 @@ func hostedToolCall(t *testing.T, transport *recordingTransport, perms hosted.Pe
 
 	usage := &usageCapture{}
 	svc := hostedTestService(t, transport, parityRoutes)
+	svc.cartographoorClient = tracoorOperationCartographoor{networks: map[string]discovery.Network{
+		"devnet-a": {Status: "active", ServiceURLs: &discovery.ServiceURLs{
+			Spamoor:   "https://spamoor.devnet-a.ethpandaops.io",
+			Upgradoor: "https://upgradoor.devnet-a.ethpandaops.io",
+		}},
+	}}
 	c, _ := connectMCP(t, publicTestHandler(svc, asTestConnection(testConnection(svc, perms, usage.record))))
 
 	res, err := c.CallTool(context.Background(), mcp.CallToolRequest{Params: mcp.CallToolParams{Name: tool, Arguments: map[string]any{"operation": id, "args": args}}})
@@ -315,11 +324,61 @@ func TestTheTriggerToolReportsAnActionThatRanAsASuccess(t *testing.T) {
 		"one big line": {body: strings.Repeat("a", agentResultLimit+1), contentType: "text/plain"},
 		"binary":       {status: http.StatusAccepted, body: "\x00\x01\x02", contentType: "application/octet-stream"},
 	} {
-		res, usage := hostedToolCall(t, transport, hosted.Permissions{Workflows: []string{"deploy"}},
-			"trigger", operations.WorkflowsDispatch.ID, map[string]any{"workflow": "deploy"})
+		res, usage := hostedToolCall(t, transport, hosted.Permissions{Workflows: []string{"deploy"}, Features: []string{"spamoor"}},
+			"trigger", "spamoor.start_spammer", map[string]any{"network": "devnet-a", "id": 1})
 		assert.False(t, res.IsError, name)
 		assert.Len(t, resultTexts(t, res), 1, name)
 		assert.Equal(t, 1, transport.calls, name)
-		assert.Equal(t, []string{operations.WorkflowsDispatch.ID + " failed=false denied=false"}, usage, name)
+		assert.Equal(t, []string{"spamoor.start_spammer failed=false denied=false"}, usage, name)
 	}
+}
+
+func TestATriggerThatRanReturnsAnAnswerThatDoesNotFitWithANote(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		id, answer, shown string
+		perms             hosted.Permissions
+		args              map[string]any
+	}{
+		{
+			operations.WorkflowsDispatch.ID, `{"run_id":7,"run_url":"https://github.com/example/app/actions/runs/7"}`,
+			`{"workflow_url":"","run_id":7,"run_url":"https://github.com/example/app/actions/runs/7"}`,
+			hosted.Permissions{Workflows: []string{"deploy"}}, map[string]any{"workflow": "deploy"},
+		},
+		{
+			"upgradoor.abort", `{"hosts":["host-1"]}`, `{"hosts":["host-1"],"message":""}`,
+			hosted.Permissions{Features: []string{"upgradoor"}, Workflows: []string{"deploy"}}, map[string]any{"network": "devnet-a", "rollout": "r-1"},
+		},
+	} {
+		transport := &recordingTransport{body: tc.answer, contentType: "application/json"}
+		res, usage := hostedToolCall(t, transport, tc.perms, "trigger", tc.id, tc.args)
+		require.False(t, res.IsError, tc.id)
+		assert.Equal(t, 1, transport.calls, tc.id)
+		assert.Equal(t, []string{tc.id + " failed=false denied=false"}, usage, tc.id)
+
+		texts := resultTexts(t, res)
+		require.Len(t, texts, 2, tc.id)
+		assert.JSONEq(t, tc.shown, texts[0], tc.id)
+		assert.Contains(t, texts[1], tc.id+" ran", tc.id)
+
+		args, err := json.Marshal(tc.args)
+		require.NoError(t, err)
+
+		transport = &recordingTransport{body: tc.answer, contentType: "application/json"}
+		svc := hostedTestService(t, transport, parityRoutes)
+		svc.cartographoorClient = tracoorOperationCartographoor{networks: map[string]discovery.Network{
+			"devnet-a": {Status: "active", ServiceURLs: &discovery.ServiceURLs{Upgradoor: "https://upgradoor.devnet-a.ethpandaops.io"}},
+		}}
+		rec := hostedOperation(t, svc, tc.perms, tc.id, string(args))
+		assert.Equal(t, http.StatusOK, rec.Code, tc.id)
+		assert.JSONEq(t, tc.shown, rec.Body.String(), tc.id)
+		assert.Contains(t, rec.Header().Get(operations.NoteHeader), tc.id+" ran", tc.id)
+	}
+
+	transport := &recordingTransport{body: `{"unexpected":true}`, contentType: "application/json"}
+	res, usage := hostedToolCall(t, transport, hosted.Permissions{Features: []string{"spamoor"}, Workflows: []string{"deploy"}},
+		"trigger", "spamoor.create_spammer", map[string]any{"network": "devnet-a", "name": "x", "scenario": "eoatx"})
+	assert.True(t, res.IsError, "an answer that is not even the result's kind is still a failure")
+	assert.Equal(t, []string{"spamoor.create_spammer failed=true denied=false"}, usage)
 }

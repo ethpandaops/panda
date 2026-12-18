@@ -1,0 +1,24 @@
+{
+  "source": "spamoor e6bc9fb run locally against geth --dev 1.17.11, 2026-12-17",
+  "args": {
+    "network": "local",
+    "id": 7
+  },
+  "request": {
+    "method": "GET",
+    "path": "/api/audit-logs/7"
+  },
+  "status": 200,
+  "content_type": "application/json",
+  "body": {
+    "id": 7,
+    "user_email": "api",
+    "action_type": "spammer_update",
+    "entity_type": "spammer",
+    "entity_id": "100",
+    "entity_name": "contract fixture eoatx",
+    "diff": "--- description\n+++ description\n@@ -1 +1 @@\n-low-rate EOA transfers for the panda contract fixtures\n+low-rate EOA transfers for the panda contract fixtures (updated)",
+    "metadata": "{\"new_value\":\"low-rate EOA transfers for the panda contract fixtures (updated)\",\"old_value\":\"low-rate EOA transfers for the panda contract fixtures\",\"property_name\":\"description\",\"single_property_change\":true}",
+    "timestamp": 1797540828
+  }
+}

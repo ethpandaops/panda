@@ -1,0 +1,67 @@
+{
+  "source": "spamoor e6bc9fb run locally against geth --dev 1.17.11, 2026-12-17",
+  "args": {
+    "network": "local",
+    "entity_type": "spammer",
+    "page": 1,
+    "page_size": 3
+  },
+  "request": {
+    "method": "GET",
+    "path": "/api/audit-logs",
+    "query": {
+      "entity_type": [
+        "spammer"
+      ],
+      "page": [
+        "1"
+      ],
+      "page_size": [
+        "3"
+      ]
+    }
+  },
+  "status": 200,
+  "content_type": "application/json",
+  "body": {
+    "logs": [
+      {
+        "id": 15,
+        "user_email": "api",
+        "action_type": "spammer_delete",
+        "entity_type": "spammer",
+        "entity_id": "101",
+        "entity_name": "contract fixture group",
+        "diff": "",
+        "metadata": "{}",
+        "timestamp": 1797540865
+      },
+      {
+        "id": 14,
+        "user_email": "api",
+        "action_type": "spammer_delete",
+        "entity_type": "spammer",
+        "entity_id": "102",
+        "entity_name": "imported fixture eoatx",
+        "diff": "",
+        "metadata": "{}",
+        "timestamp": 1797540865
+      },
+      {
+        "id": 13,
+        "user_email": "api",
+        "action_type": "spammer_update",
+        "entity_type": "spammer",
+        "entity_id": "102",
+        "entity_name": "imported fixture eoatx",
+        "diff": "",
+        "metadata": "{\"group_config\":\"{\\\"weight\\\":1,\\\"enabled\\\":true,\\\"sort_order\\\":0}\",\"group_id\":101}",
+        "timestamp": 1797540859
+      }
+    ],
+    "total_count": 14,
+    "page": 1,
+    "page_size": 3,
+    "total_pages": 5
+  }
+}

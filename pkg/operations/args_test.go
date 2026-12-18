@@ -2,6 +2,7 @@ package operations_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"slices"
@@ -51,10 +52,6 @@ func TestArgsComeFromTheArgumentStruct(t *testing.T) {
 			a.Pattern == b.Pattern && slices.Equal(a.Enum, b.Enum)
 	}) {
 		t.Fatalf("Args = %+v, want %+v", got, want)
-	}
-
-	if raw.Args() != nil {
-		t.Fatalf("an operation that takes Body has arguments %+v", raw.Args())
 	}
 }
 
@@ -181,6 +178,18 @@ type queryArgs struct {
 	Query string `json:"query"`
 }
 
+type promQLArgs struct {
+	Query string `json:"query" expression:"promql"`
+}
+
+type unlistedExpressionArgs struct {
+	Query string `json:"query" expression:"sql"`
+}
+
+type passthroughExpressionArgs struct {
+	Statement string `json:"statement" expression:"promql" passthrough:"sql"`
+}
+
 type apiPathArgs struct {
 	APIPath string `json:"api_path"`
 }
@@ -206,7 +215,11 @@ type sliceOfPathsArgs struct {
 }
 
 func bindingReturning[A, R any](id string) (operations.Definition, operations.Binding) {
-	op := &operations.Operation[A, R]{Definition: operations.Definition{ID: id, Summary: id, Effect: operations.Read}}
+	return bindingNeeding[A, R](id, operations.Requirement{})
+}
+
+func bindingNeeding[A, R any](id string, needs operations.Requirement) (operations.Definition, operations.Binding) {
+	op := &operations.Operation[A, R]{Definition: operations.Definition{ID: id, Summary: id, Effect: operations.Read, Needs: needs}}
 
 	return op.Definition, operations.Bind(op, func(context.Context, A) (R, error) {
 		var r R
@@ -261,6 +274,18 @@ func TestTypedOperationsCannotPassFreeFormArgumentsThrough(t *testing.T) {
 		"path in a slice of structs": func() (operations.Definition, operations.Binding) {
 			return bindingReturning[sliceOfPathsArgs, greeting]("test.steps")
 		},
+		"query in an expression language that can reshape the answer": func() (operations.Definition, operations.Binding) {
+			return bindingReturning[unlistedExpressionArgs, greeting]("test.sql_expression")
+		},
+		"passthrough beside an expression language": func() (operations.Definition, operations.Binding) {
+			return bindingReturning[passthroughExpressionArgs, greeting]("test.passthrough_expression")
+		},
+		"promql on an operation that reads no prometheus": func() (operations.Definition, operations.Binding) {
+			return bindingReturning[promQLArgs, greeting]("test.promql")
+		},
+		"promql on an operation that reads another datasource": func() (operations.Definition, operations.Binding) {
+			return bindingNeeding[promQLArgs, greeting]("test.promql", operations.NeedsDatasource("clickhouse"))
+		},
 	}
 
 	for name, build := range refused {
@@ -278,6 +303,9 @@ func TestTypedOperationsCannotPassFreeFormArgumentsThrough(t *testing.T) {
 		},
 		"enum": func() (operations.Definition, operations.Binding) {
 			return bindingReturning[narrowedPathArgs, greeting]("test.path")
+		},
+		"promql": func() (operations.Definition, operations.Binding) {
+			return bindingNeeding[promQLArgs, greeting]("test.promql", operations.NeedsDatasource("prometheus"))
 		},
 		"untyped":  func() (operations.Definition, operations.Binding) { return raw.Definition, rawBinding() },
 		"no paths": func() (operations.Definition, operations.Binding) { return greet.Definition, greetBinding() },
@@ -298,6 +326,63 @@ type badPatternArgs struct {
 
 type intEnumArgs struct {
 	Count int `json:"count" enum:"1,2"`
+}
+
+type fieldsOfAnyShape struct {
+	Name  string                     `json:"name"`
+	Extra map[string]json.RawMessage `json:"extra"`
+}
+
+func TestTypedOperationsReturnATypedResultOrMedia(t *testing.T) {
+	t.Parallel()
+
+	for name, build := range map[string]func() (operations.Definition, operations.Binding){
+		"json.RawMessage": func() (operations.Definition, operations.Binding) {
+			return bindingReturning[greetArgs, json.RawMessage]("test.raw")
+		},
+		"map[string]any": func() (operations.Definition, operations.Binding) {
+			return bindingReturning[greetArgs, map[string]any]("test.map")
+		},
+		"any": func() (operations.Definition, operations.Binding) {
+			return bindingReturning[greetArgs, any]("test.any")
+		},
+		"[]byte": func() (operations.Definition, operations.Binding) {
+			return bindingReturning[greetArgs, []byte]("test.bytes")
+		},
+		"[]any": func() (operations.Definition, operations.Binding) {
+			return bindingReturning[greetArgs, []any]("test.list")
+		},
+		"map[string]json.RawMessage": func() (operations.Definition, operations.Binding) {
+			return bindingReturning[greetArgs, map[string]json.RawMessage]("test.raws")
+		},
+	} {
+		def, binding := build()
+
+		if _, err := operations.NewRegistry([]operations.Definition{def}, []operations.Binding{binding}); !errors.Is(err, operations.ErrInvalidDefinition) {
+			t.Errorf("%s: NewRegistry = %v, want ErrInvalidDefinition", name, err)
+		}
+	}
+
+	for name, build := range map[string]func() (operations.Definition, operations.Binding){
+		"struct with a field of any shape": func() (operations.Definition, operations.Binding) {
+			return bindingReturning[greetArgs, fieldsOfAnyShape]("test.struct")
+		},
+		"[]string": func() (operations.Definition, operations.Binding) {
+			return bindingReturning[greetArgs, []string]("test.strings")
+		},
+		"int64": func() (operations.Definition, operations.Binding) {
+			return bindingReturning[greetArgs, int64]("test.id")
+		},
+		"operations.Media": func() (operations.Definition, operations.Binding) {
+			return bindingReturning[greetArgs, operations.Media]("test.media")
+		},
+	} {
+		def, binding := build()
+
+		if _, err := operations.NewRegistry([]operations.Definition{def}, []operations.Binding{binding}); err != nil {
+			t.Errorf("%s: NewRegistry = %v, want it accepted", name, err)
+		}
+	}
 }
 
 func TestRegistryRefusesArgumentTagsItCannotEnforce(t *testing.T) {

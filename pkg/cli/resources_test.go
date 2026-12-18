@@ -2,79 +2,65 @@ package cli
 
 import (
 	"context"
-	"encoding/json"
-	"fmt"
 	"net/http"
-	"net/http/httptest"
 	"testing"
 
 	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/ethpandaops/panda/pkg/serverapi"
+	"github.com/ethpandaops/panda/pkg/operations"
 )
 
-func TestRunResourcesReadsDirectURI(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/api/v1/resources/read" {
-			t.Errorf("path = %q, want /api/v1/resources/read", r.URL.Path)
-			http.NotFound(w, r)
-			return
-		}
-
-		if got := r.URL.Query().Get("uri"); got != "panda://getting-started" {
-			t.Errorf("uri = %q, want panda://getting-started", got)
-			http.Error(w, "bad uri", http.StatusBadRequest)
-			return
-		}
-
-		w.Header().Set("Content-Type", "text/markdown")
-		_, _ = fmt.Fprint(w, "guide content")
-	}))
-	defer server.Close()
-
-	setClientConfig(t, server.URL)
-	setOutputFormat(t, "text")
-
-	output := captureStdout(t, func() {
-		err := runResources(testCommand(), []string{"panda://getting-started"})
-		require.NoError(t, err)
+func TestResourceCommandsCallResourcesRead(t *testing.T) {
+	calls := operationServer(t, map[string]operationAnswer{
+		operations.ResourcesRead.ID: {contentType: "text/markdown", body: "guide content"},
 	})
 
-	assert.Equal(t, "guide content", output)
+	for _, args := range [][]string{
+		{"resources", "panda://getting-started"},
+		{"resources", "read", "panda://getting-started"},
+		{"read", "panda://getting-started"},
+	} {
+		*calls = nil
+
+		out, err := runCommand(t, "text", args...)
+		require.NoError(t, err, args)
+		assert.Equal(t, "guide content", out, args)
+		assert.Equal(t, []recordedOperation{{id: "resources.read", args: map[string]any{"uri": "panda://getting-started"}}}, *calls, args)
+	}
+
+	out, err := runCommand(t, "json", "resources", "read", "panda://getting-started")
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"uri":"panda://getting-started","mime_type":"text/markdown","content":"guide content"}`, out)
+}
+
+func TestReadOffersTheCandidatesTheServerSuggests(t *testing.T) {
+	operationServer(t, map[string]operationAnswer{
+		operations.ResourcesRead.ID: {status: http.StatusBadRequest, contentType: "application/json",
+			body: `{"error":"unknown resource","candidates":[{"uri":"runbooks://finality_delay","title":"Finality delay","kind":"runbook","score":0.9}]}`},
+	})
+
+	_, err := runCommand(t, "text", "read", "runbooks://finality")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "panda read runbooks://finality_delay  — Finality delay")
 }
 
 func TestRunResourcesListsWithoutURI(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/api/v1/resources" {
-			t.Errorf("path = %q, want /api/v1/resources", r.URL.Path)
-			http.NotFound(w, r)
-			return
-		}
-
-		w.Header().Set("Content-Type", "application/json")
-		if err := json.NewEncoder(w).Encode(serverapi.ListResourcesResponse{
-			Resources: []serverapi.ResourceInfo{{
-				URI:         "panda://getting-started",
-				Name:        "Getting Started",
-				Description: "Start here",
-			}},
-		}); err != nil {
-			t.Errorf("encoding response: %v", err)
-		}
-	}))
-	defer server.Close()
-
-	setClientConfig(t, server.URL)
-	setOutputFormat(t, "text")
-
-	output := captureStdout(t, func() {
-		err := runResources(testCommand(), nil)
-		require.NoError(t, err)
+	calls := operationServer(t, map[string]operationAnswer{
+		operations.ResourcesList.ID: {contentType: "application/json", body: `{"resources":[{"uri":"panda://getting-started","name":"Getting Started","description":"Start here"}],
+			"templates":[{"uri_template":"clickhouse://tables/{datasource}","name":"Tables"}]}`},
 	})
 
-	assert.Contains(t, output, "panda://getting-started")
+	for _, args := range [][]string{{"resources"}, {"resources", "list"}} {
+		*calls = nil
+
+		out, err := runCommand(t, "text", args...)
+		require.NoError(t, err, args)
+		assert.Equal(t, []recordedOperation{{id: "resources.list", args: map[string]any{}}}, *calls, args)
+		assert.Contains(t, out, "panda://getting-started", args)
+		assert.Contains(t, out, "clickhouse://tables/{datasource}", args)
+	}
 }
 
 func TestResourcesReadHasGetAliasAndListSubcommand(t *testing.T) {

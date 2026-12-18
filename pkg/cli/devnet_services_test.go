@@ -93,7 +93,7 @@ func TestDevnetOperationCommandSendsOnlyTheFlagsSet(t *testing.T) {
 	runDevnetCommand(t, "upgradoor", "devnet-a", "roll",
 		"--hosts", "node-1", "--hosts", "node-2", "--staggered", "--reason", "new image")
 
-	assert.Equal(t, "/api/v1/operations/upgradoor.roll", recorded.id)
+	assert.Equal(t, "/api/v2/operations/upgradoor.roll", recorded.id)
 	assert.Equal(t, map[string]any{
 		"network":   "devnet-a",
 		"hosts":     []any{"node-1", "node-2"},
@@ -124,7 +124,7 @@ func TestDevnetPathArgumentsAreSentAsTheirSpecType(t *testing.T) {
 	devnetOperationServer(t, `{}`, &recorded)
 
 	runDevnetCommand(t, "spamoor", "devnet-a", "delete-spammer", "5")
-	assert.Equal(t, "/api/v1/operations/spamoor.delete_spammer", recorded.id)
+	assert.Equal(t, "/api/v2/operations/spamoor.delete_spammer", recorded.id)
 	assert.Equal(t, map[string]any{"network": "devnet-a", "id": float64(5)}, recorded.args)
 
 	args := []string{"spamoor", "devnet-a", "delete-spammer", "five"}

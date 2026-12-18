@@ -1,0 +1,44 @@
+{
+  "source": "spamoor e6bc9fb run locally against geth --dev 1.17.11, 2026-12-17",
+  "args": {
+    "network": "local",
+    "id": 100
+  },
+  "request": {
+    "method": "GET",
+    "path": "/api/graphs/spammer/100/timeseries"
+  },
+  "status": 200,
+  "content_type": "application/json",
+  "body": {
+    "spammerId": 100,
+    "spammerName": "contract fixture eoatx",
+    "timeRange": {
+      "start": "2026-12-17T20:50:57.097486021Z",
+      "end": "2026-12-17T20:53:50.457690733Z"
+    },
+    "dataPoints": [
+      {
+        "timestamp": "2026-12-17T20:53:03.892687023Z",
+        "blockNumber": 0,
+        "gasUsed": 0,
+        "confirmedTxCount": 0,
+        "pendingTxCount": 1
+      },
+      {
+        "timestamp": "2026-12-17T20:53:03.92940438Z",
+        "blockNumber": 0,
+        "gasUsed": 0,
+        "confirmedTxCount": 0,
+        "pendingTxCount": 1
+      },
+      {
+        "timestamp": "2026-12-17T20:53:07.178843203Z",
+        "blockNumber": 0,
+        "gasUsed": 654773,
+        "confirmedTxCount": 2,
+        "pendingTxCount": 0
+      }
+    ]
+  }
+}

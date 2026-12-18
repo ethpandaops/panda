@@ -1,0 +1,31 @@
+{
+  "source": "upgradoor 359bae0 userapi handlers over its in-memory store and scheduler (test harness), 2026-12-17",
+  "args": {
+    "network": "hegota-devnet-0",
+    "rollout": "r-halted",
+    "hosts": [
+      "prysm-besu-1"
+    ],
+    "reason": "besu is being replaced"
+  },
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/actions/skip",
+    "body": {
+      "hosts": [
+        "prysm-besu-1"
+      ],
+      "reason": "besu is being replaced",
+      "rollout": "r-halted"
+    }
+  },
+  "status": 200,
+  "content_type": "application/json; charset=utf-8",
+  "body": {
+    "message": "1 host(s) skipped",
+    "rollout": "r-halted",
+    "hosts": [
+      "prysm-besu-1"
+    ]
+  }
+}

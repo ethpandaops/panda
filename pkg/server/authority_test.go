@@ -112,7 +112,7 @@ func TestTheRouteMatrixListsEveryRouteEachListenerServes(t *testing.T) {
 
 	slices.Sort(shared)
 
-	want := []string{"/api/v1/operations/{operationID}", "/api/v1/uploads/publish", "/health", "/mcp", "/ready", "/u/{id}", "/u/{id}/raw", "/upload/{token}"}
+	want := []string{"/api/v1/operations/{operationID}", "/api/v1/uploads/publish", "/api/v2/operations/{operationID}", "/health", "/mcp", "/ready", "/u/{id}", "/u/{id}/raw", "/upload/{token}"}
 	if !slices.Equal(shared, want) {
 		t.Fatalf("paths on both listeners = %v, want %v", shared, want)
 	}
@@ -430,7 +430,7 @@ func TestExecutionRPCOnlyPassesReadMethods(t *testing.T) {
 
 	call := func(method string) int {
 		body, _ := json.Marshal(operations.Request{Args: map[string]any{"network": "testnet", "instance": "node-1", "method": method, "params": []any{"0x00"}}})
-		req := httptest.NewRequest(http.MethodPost, "http://localhost/api/v1/operations/ethnode.execution_rpc", strings.NewReader(string(body)))
+		req := httptest.NewRequest(http.MethodPost, "http://localhost/api/v2/operations/ethnode.execution_rpc", strings.NewReader(string(body)))
 		rec := httptest.NewRecorder()
 		trusted.ServeHTTP(rec, req)
 
@@ -480,7 +480,7 @@ func TestGrantsAreCheckedAgainstTheTargetTheOperationResolves(t *testing.T) {
 
 	call := func(perms hosted.Permissions, id, args string) int {
 		h := publicTestHandler(svc, asTestConnection(testConnection(svc, perms, nil)))
-		req := httptest.NewRequest(http.MethodPost, "/api/v1/operations/"+id, strings.NewReader(`{"args":`+args+`}`))
+		req := httptest.NewRequest(http.MethodPost, "/api/v2/operations/"+id, strings.NewReader(`{"args":`+args+`}`))
 		req.Header.Set("Content-Type", "application/json")
 
 		rec := httptest.NewRecorder()
@@ -503,6 +503,7 @@ func TestGrantsAreCheckedAgainstTheTargetTheOperationResolves(t *testing.T) {
 		{"granted workflow", deploy, "workflows.dispatch", `{"workflow":"deploy"}`, true},
 		{"workflow key in another case", deploy, "workflows.dispatch", `{"Workflow":"release"}`, false},
 		{"workflow key with a Kelvin sign after the granted one", deploy, "workflows.dispatch", `{"workflow":"deploy","wor\u212aflow":"release"}`, false},
+		{"workflow key with a Kelvin sign before the granted one", deploy, "workflows.dispatch", `{"wor\u212aflow":"release","workflow":"deploy"}`, false},
 		{"granted default datasource", bench, "benchmarkoor.list_runs", `{}`, true},
 		{"ungranted default datasource", otherBench, "benchmarkoor.list_runs", `{}`, false},
 		{"ungranted named datasource", otherBench, "benchmarkoor.list_runs", `{"datasource":"bench"}`, false},
@@ -535,19 +536,20 @@ func TestBenchmarkoorLinksAreCheckedAgainstTheDatasourceTheyResolve(t *testing.T
 	bench := hosted.Permissions{Datasources: []string{"benchmarkoor/bench"}}
 	other := hosted.Permissions{Datasources: []string{"benchmarkoor/other"}}
 
-	for _, id := range []string{"benchmarkoor.link_run", "benchmarkoor.link_suite"} {
+	for id, idArg := range map[string]string{"benchmarkoor.link_run": `"run_id":"r1"`, "benchmarkoor.link_suite": `"suite_hash":"s1"`} {
 		for _, tc := range []struct {
 			name  string
 			perms hosted.Permissions
 			args  string
 			want  int
 		}{
-			{"granted default datasource", bench, `{"run_id":"r1","suite_hash":"s1"}`, http.StatusOK},
-			{"ungranted default datasource", other, `{"run_id":"r1","suite_hash":"s1"}`, http.StatusForbidden},
-			{"datasource that is not a string", other, `{"datasource":5,"run_id":"r1","suite_hash":"s1"}`, http.StatusForbidden},
+			{"granted default datasource", bench, `{` + idArg + `}`, http.StatusOK},
+			{"ungranted default datasource", other, `{` + idArg + `}`, http.StatusForbidden},
+			{"ungranted named datasource", other, `{"datasource":"bench",` + idArg + `}`, http.StatusForbidden},
+			{"datasource that is not a string", other, `{"datasource":5,` + idArg + `}`, http.StatusBadRequest},
 		} {
 			h := publicTestHandler(svc, asTestConnection(testConnection(svc, tc.perms, nil)))
-			req := httptest.NewRequest(http.MethodPost, "/api/v1/operations/"+id, strings.NewReader(`{"args":`+tc.args+`}`))
+			req := httptest.NewRequest(http.MethodPost, "/api/v2/operations/"+id, strings.NewReader(`{"args":`+tc.args+`}`))
 			req.Header.Set("Content-Type", "application/json")
 
 			rec := httptest.NewRecorder()

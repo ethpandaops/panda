@@ -17,6 +17,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/ethpandaops/panda/internal/version"
 	clickhousemodule "github.com/ethpandaops/panda/modules/clickhouse"
 	"github.com/ethpandaops/panda/pkg/attribution"
 	"github.com/ethpandaops/panda/pkg/config"
@@ -29,7 +30,7 @@ const (
 	serverProbeTimeout  = 5 * time.Second
 )
 
-var serverHTTP = &http.Client{Transport: serverTransport()}
+var serverHTTP = &http.Client{Transport: &version.Transport{Base: serverTransport()}}
 
 func serverTransport() *http.Transport {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
@@ -251,17 +252,6 @@ func serverPostJSON(ctx context.Context, path string, payload any, target any) e
 	return nil
 }
 
-func serverOperation(ctx context.Context, operationID string, args map[string]any) (*operations.Response, error) {
-	var response operations.Response
-
-	err := serverPostJSON(ctx, "/api/v1/operations/"+operationID, operations.Request{Args: args}, &response)
-	if err != nil {
-		return nil, err
-	}
-
-	return &response, nil
-}
-
 func serverOperationRaw(ctx context.Context, operationID string, args map[string]any) (*rawServerResponse, error) {
 	body, err := json.Marshal(operations.Request{Args: args})
 	if err != nil {
@@ -271,7 +261,7 @@ func serverOperationRaw(ctx context.Context, operationID string, args map[string
 	data, status, responseHeaders, err := serverDo(
 		ctx,
 		http.MethodPost,
-		"/api/v1/operations/"+operationID,
+		"/api/v2/operations/"+operationID,
 		bytes.NewReader(body),
 		nil,
 		map[string]string{"Content-Type": "application/json"},
@@ -290,10 +280,6 @@ func serverOperationRaw(ctx context.Context, operationID string, args map[string
 	}, nil
 }
 
-func runServerOperation(cmd *cobra.Command, operationID string, args map[string]any) (*operations.Response, error) {
-	return serverOperation(commandContext(cmd), operationID, args)
-}
-
 func runServerOperationRaw(cmd *cobra.Command, operationID string, args map[string]any) (*rawServerResponse, error) {
 	return serverOperationRaw(commandContext(cmd), operationID, args)
 }
@@ -301,6 +287,7 @@ func runServerOperationRaw(cmd *cobra.Command, operationID string, args map[stri
 type apiError struct {
 	Status  int
 	Message string
+	Body    []byte
 }
 
 func (e *apiError) Error() string {
@@ -325,7 +312,7 @@ func decodeAPIError(status int, data []byte) error {
 		message = strings.TrimSpace(string(data))
 	}
 
-	return &apiError{Status: status, Message: message}
+	return &apiError{Status: status, Message: message, Body: data}
 }
 
 func serverErrorHint(status int, message string) string {

@@ -1,0 +1,472 @@
+{
+  "source": "upgradoor 359bae0 userapi handlers over its in-memory store and scheduler (test harness), 2026-12-17",
+  "args": {
+    "network": "hegota-devnet-0",
+    "limit": 3
+  },
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/rollouts",
+    "query": {
+      "limit": [
+        "3"
+      ]
+    }
+  },
+  "status": 200,
+  "content_type": "application/json; charset=utf-8",
+  "body": {
+    "open": [
+      {
+        "id": "6b9fc4916752763d",
+        "kind": "packages",
+        "key": "packages:6f1790b0be786d1f",
+        "title": "packages: openssl 3.5.1-1+deb13u1",
+        "packages": [
+          {
+            "name": "openssl",
+            "from": "3.5.1-1",
+            "to": "3.5.1-1+deb13u1"
+          }
+        ],
+        "state": "active",
+        "paused": false,
+        "approved": false,
+        "force": false,
+        "ignoreBudget": false,
+        "ignoreGate": false,
+        "ignoreWindow": false,
+        "canary": "prysm-besu-1",
+        "createdBy": "scheduler",
+        "createdAt": "2026-11-14T12:00:00Z",
+        "updatedAt": "2026-11-14T12:00:00Z",
+        "hosts": [
+          {
+            "host": "lighthouse-geth-1",
+            "state": "pending",
+            "stage": 3,
+            "needId": "packages/6f1790b0be786d1f",
+            "updatedAt": "2026-11-14T12:00:00Z"
+          },
+          {
+            "host": "prysm-besu-1",
+            "state": "pending",
+            "stage": 2,
+            "needId": "packages/6f1790b0be786d1f",
+            "updatedAt": "2026-11-14T12:00:00Z"
+          }
+        ],
+        "policy": "auto"
+      },
+      {
+        "id": "45083d3d6a6fc890",
+        "kind": "reboot",
+        "key": "reboot",
+        "title": "reboot",
+        "state": "active",
+        "paused": false,
+        "approved": false,
+        "force": false,
+        "ignoreBudget": false,
+        "ignoreGate": false,
+        "ignoreWindow": false,
+        "createdBy": "scheduler",
+        "createdAt": "2026-11-14T12:00:00Z",
+        "updatedAt": "2026-11-14T12:00:00Z",
+        "hosts": [
+          {
+            "host": "prysm-besu-1",
+            "state": "pending",
+            "stage": 3,
+            "needId": "reboot",
+            "updatedAt": "2026-11-14T12:00:00Z"
+          }
+        ],
+        "policy": "manual"
+      },
+      {
+        "id": "446e62ca7d50aa93",
+        "kind": "local",
+        "key": "local:lighthouse-geth-1:3acf7905319e",
+        "title": "lighthouse-geth-1: override lighthouse-validator",
+        "state": "active",
+        "paused": false,
+        "approved": false,
+        "force": false,
+        "ignoreBudget": false,
+        "ignoreGate": false,
+        "ignoreWindow": false,
+        "createdBy": "scheduler",
+        "createdAt": "2026-11-14T12:00:00Z",
+        "updatedAt": "2026-11-14T12:00:00Z",
+        "hosts": [
+          {
+            "host": "lighthouse-geth-1",
+            "state": "pending",
+            "stage": 3,
+            "needId": "override/lighthouse-validator/sigp/lighthouse:v8.0.1-rc.0",
+            "updatedAt": "2026-11-14T12:00:00Z"
+          }
+        ],
+        "policy": "auto"
+      },
+      {
+        "id": "30e43981678fc474",
+        "kind": "group",
+        "key": "unit:el#geth@f23d1af10a54217d",
+        "title": "geth el: geth to ethereum/client-go:stable to 9e1a, command line changed",
+        "containerKind": "el",
+        "team": "geth",
+        "targets": [
+          {
+            "image": "ethereum/client-go:stable",
+            "digest": "sha256:9e1a",
+            "spec": "k7",
+            "container": "geth",
+            "flags": true,
+            "command": {
+              "added": [
+                "--cache=8192"
+              ],
+              "removed": [
+                "--cache=4096"
+              ]
+            }
+          }
+        ],
+        "state": "active",
+        "paused": false,
+        "approved": false,
+        "force": false,
+        "ignoreBudget": false,
+        "ignoreGate": false,
+        "ignoreWindow": false,
+        "createdBy": "scheduler",
+        "createdAt": "2026-11-14T12:00:00Z",
+        "updatedAt": "2026-11-14T12:00:00Z",
+        "hosts": [
+          {
+            "host": "lighthouse-geth-1",
+            "state": "pending",
+            "stage": 3,
+            "needId": "spec/geth/k7",
+            "updatedAt": "2026-11-14T12:00:00Z"
+          }
+        ],
+        "policy": "auto",
+        "policySource": "deploy"
+      },
+      {
+        "id": "r-nethermind",
+        "kind": "group",
+        "key": "unit:el#nethermind@4e12",
+        "title": "nethermind nethermindeth/nethermind:1.33.0",
+        "containerKind": "el",
+        "team": "nethermind",
+        "targets": [
+          {
+            "image": "nethermindeth/nethermind:1.33.0",
+            "digest": "sha256:4e12"
+          }
+        ],
+        "state": "active",
+        "paused": false,
+        "approved": false,
+        "force": false,
+        "ignoreBudget": false,
+        "ignoreGate": false,
+        "ignoreWindow": false,
+        "createdBy": "scheduler",
+        "createdAt": "2026-11-14T11:39:00Z",
+        "updatedAt": "2026-11-14T12:00:00Z",
+        "hosts": [
+          {
+            "host": "teku-nethermind-1",
+            "state": "leased",
+            "stage": 3,
+            "needId": "image/nethermind/sha256:4e12",
+            "leaseId": "lease-nethermind",
+            "updatedAt": "2026-11-14T11:40:00Z"
+          }
+        ],
+        "policy": "auto",
+        "policySource": "default"
+      },
+      {
+        "id": "r-lighthouse",
+        "kind": "group",
+        "key": "unit:cl#lighthouse@7c02",
+        "title": "lighthouse sigp/lighthouse:v8.0.0",
+        "containerKind": "cl",
+        "team": "lighthouse",
+        "targets": [
+          {
+            "image": "sigp/lighthouse:v8.0.0",
+            "digest": "sha256:7c02",
+            "revision": "f00dfeed"
+          }
+        ],
+        "state": "active",
+        "paused": false,
+        "approved": false,
+        "force": false,
+        "ignoreBudget": false,
+        "ignoreGate": false,
+        "ignoreWindow": false,
+        "canary": "lighthouse-geth-1",
+        "createdBy": "scheduler",
+        "createdAt": "2026-11-14T11:39:00Z",
+        "updatedAt": "2026-11-14T12:00:00Z",
+        "hosts": [
+          {
+            "host": "lighthouse-geth-1",
+            "state": "leased",
+            "stage": 2,
+            "needId": "image/lighthouse/sha256:7c02",
+            "leaseId": "lease-lighthouse",
+            "updatedAt": "2026-11-14T11:40:00Z"
+          }
+        ],
+        "policy": "auto",
+        "policySource": "default"
+      },
+      {
+        "id": "r-halted",
+        "kind": "manual",
+        "key": "manual:r-halted",
+        "title": "roll teku and prysm by hand",
+        "state": "halted",
+        "reason": "teku-nethermind-1 failed: image pull failed: registry answered 503",
+        "paused": false,
+        "approved": true,
+        "force": true,
+        "ignoreBudget": false,
+        "ignoreGate": false,
+        "ignoreWindow": false,
+        "createdBy": "sam@ethpandaops.io",
+        "createdAt": "2026-11-14T11:00:00Z",
+        "updatedAt": "2026-11-14T11:10:00Z",
+        "hosts": [
+          {
+            "host": "prysm-besu-1",
+            "state": "expected",
+            "stage": 3,
+            "updatedAt": "2026-11-14T11:00:00Z"
+          },
+          {
+            "host": "teku-nethermind-1",
+            "state": "failed",
+            "stage": 3,
+            "error": "image pull failed: registry answered 503",
+            "updatedAt": "2026-11-14T11:10:00Z"
+          }
+        ],
+        "policy": "auto"
+      }
+    ],
+    "recent": [
+      {
+        "id": "r-reboot",
+        "kind": "reboot",
+        "key": "reboot-done",
+        "title": "reboot for kernel 6.12.48",
+        "state": "completed",
+        "paused": false,
+        "approved": false,
+        "force": false,
+        "ignoreBudget": false,
+        "ignoreGate": false,
+        "ignoreWindow": false,
+        "createdBy": "scheduler",
+        "createdAt": "2026-11-14T10:49:00Z",
+        "updatedAt": "2026-11-14T11:04:00Z",
+        "endedAt": "2026-11-14T11:04:00Z",
+        "hosts": [
+          {
+            "host": "prysm-besu-1",
+            "state": "done",
+            "stage": 0,
+            "needId": "reboot",
+            "leaseId": "lease-reboot",
+            "updatedAt": "2026-11-14T11:04:00Z"
+          }
+        ],
+        "policy": "manual"
+      }
+    ],
+    "leases": [
+      {
+        "id": "lease-nethermind",
+        "host": "teku-nethermind-1",
+        "state": "running",
+        "needs": [
+          {
+            "id": "image/nethermind/sha256:4e12",
+            "kind": "image",
+            "image": {
+              "container": "nethermind",
+              "kind": "el",
+              "team": "nethermind",
+              "image": "nethermindeth/nethermind:1.33.0",
+              "fromDigest": "sha256:4e11",
+              "toDigest": "sha256:4e12"
+            }
+          }
+        ],
+        "rollouts": {
+          "image/nethermind/sha256:4e12": "r-nethermind"
+        },
+        "weight": 100,
+        "charged": 80,
+        "impact": "node",
+        "force": false,
+        "grantedBy": "scheduler",
+        "grantedAt": "2026-11-14T11:40:00Z",
+        "expiresAt": "2026-11-14T13:00:00Z",
+        "operation": {
+          "leaseId": "lease-nethermind",
+          "phase": "pulling",
+          "startedAt": "2026-11-14T11:41:00Z",
+          "updatedAt": "2026-11-14T12:00:00Z",
+          "steps": [
+            {
+              "needId": "image/nethermind/sha256:4e12",
+              "status": "running"
+            }
+          ],
+          "disrupted": false,
+          "pull": {
+            "image": "nethermindeth/nethermind:1.33.0",
+            "attempt": 1,
+            "bytesDone": 125829120,
+            "bytesTotal": 429916160,
+            "layersDone": 3,
+            "layersTotal": 9
+          }
+        }
+      },
+      {
+        "id": "lease-lighthouse",
+        "host": "lighthouse-geth-1",
+        "state": "verifying",
+        "needs": [
+          {
+            "id": "image/lighthouse/sha256:7c02",
+            "kind": "image",
+            "image": {
+              "container": "lighthouse",
+              "kind": "cl",
+              "team": "lighthouse",
+              "image": "sigp/lighthouse:v8.0.0",
+              "fromDigest": "sha256:7c01",
+              "toDigest": "sha256:7c02",
+              "toRevision": "f00dfeed"
+            }
+          }
+        ],
+        "rollouts": {
+          "image/lighthouse/sha256:7c02": "r-lighthouse"
+        },
+        "weight": 100,
+        "charged": 100,
+        "impact": "node",
+        "force": false,
+        "grantedBy": "scheduler",
+        "grantedAt": "2026-11-14T11:40:00Z",
+        "expiresAt": "2026-11-14T13:00:00Z",
+        "disruptedAt": "2026-11-14T11:41:00Z",
+        "agentDoneAt": "2026-11-14T11:44:00Z",
+        "operation": {
+          "leaseId": "lease-lighthouse",
+          "phase": "done",
+          "startedAt": "2026-11-14T11:41:00Z",
+          "updatedAt": "2026-11-14T11:44:00Z",
+          "steps": [
+            {
+              "needId": "image/lighthouse/sha256:7c02",
+              "status": "done"
+            }
+          ],
+          "disrupted": true
+        },
+        "readiness": "check ntp"
+      }
+    ],
+    "recentLeases": [
+      {
+        "id": "lease-reboot",
+        "host": "prysm-besu-1",
+        "state": "released",
+        "needs": [
+          {
+            "id": "reboot",
+            "kind": "reboot",
+            "reboot": {
+              "reasons": [
+                "kernel"
+              ]
+            }
+          }
+        ],
+        "rollouts": {
+          "reboot": "r-reboot"
+        },
+        "weight": 100,
+        "charged": 100,
+        "impact": "node",
+        "force": false,
+        "grantedBy": "scheduler",
+        "grantedAt": "2026-11-14T10:50:00Z",
+        "expiresAt": "2026-11-14T11:50:00Z",
+        "disruptedAt": "2026-11-14T10:51:00Z",
+        "agentDoneAt": "2026-11-14T10:56:00Z",
+        "syncedSince": "2026-11-14T10:57:00Z",
+        "syncedUntil": "2026-11-14T11:04:00Z",
+        "endedAt": "2026-11-14T11:04:00Z",
+        "operation": {
+          "leaseId": "lease-reboot",
+          "phase": "done",
+          "startedAt": "2026-11-14T10:51:00Z",
+          "updatedAt": "2026-11-14T10:56:00Z",
+          "steps": [
+            {
+              "needId": "reboot",
+              "status": "done"
+            }
+          ],
+          "disrupted": true
+        }
+      },
+      {
+        "id": "lease-failed",
+        "host": "teku-nethermind-1",
+        "state": "failed",
+        "needs": [
+          {
+            "id": "image/teku/sha256:3a00",
+            "kind": "image",
+            "image": {
+              "container": "teku",
+              "kind": "cl",
+              "team": "teku",
+              "image": "consensys/teku:25.10.0",
+              "fromDigest": "sha256:39ff",
+              "toDigest": "sha256:3a00"
+            }
+          }
+        ],
+        "rollouts": {},
+        "weight": 100,
+        "charged": 80,
+        "impact": "node",
+        "force": false,
+        "grantedBy": "scheduler",
+        "grantedAt": "2026-11-14T06:00:00Z",
+        "expiresAt": "2026-11-14T07:00:00Z",
+        "disruptedAt": "2026-11-14T06:02:00Z",
+        "endedAt": "2026-11-14T06:09:00Z",
+        "error": "container teku exited 137 after the recreate"
+      }
+    ]
+  }
+}

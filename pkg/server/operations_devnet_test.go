@@ -3,15 +3,20 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/ethpandaops/cartographoor/pkg/discovery"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ethpandaops/panda/modules/devnet"
 	"github.com/ethpandaops/panda/pkg/hosted"
 	"github.com/ethpandaops/panda/pkg/operations"
 	"github.com/ethpandaops/panda/pkg/proxy"
@@ -51,7 +56,7 @@ func devnetTestService(t *testing.T, transport http.RoundTripper, relayed ...typ
 }
 
 func postDevnetOperation(svc *service, operation, args string) *httptest.ResponseRecorder {
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/operations/"+operation, strings.NewReader(`{"args":`+args+`}`))
+	req := httptest.NewRequest(http.MethodPost, "/api/v2/operations/"+operation, strings.NewReader(`{"args":`+args+`}`))
 	rec := httptest.NewRecorder()
 	serveAsOperator(svc, operation, rec, req)
 
@@ -184,27 +189,13 @@ func TestDevnetRequestRelaysUpgradoorActions(t *testing.T) {
 func TestDevnetListNetworksMarksRelayedServices(t *testing.T) {
 	rec := postDevnetOperation(devnetTestService(t, &recordingTransport{}, devnetTestSpamoor), "devnet.list_networks", `{}`)
 	require.Equal(t, http.StatusOK, rec.Code)
-
-	var resp struct {
-		Data struct {
-			Networks []listItem `json:"networks"`
-		} `json:"data"`
-	}
-	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp))
-
-	names := make([]string, 0, len(resp.Data.Networks))
-	for _, n := range resp.Data.Networks {
-		names = append(names, n.Name)
-	}
-
-	assert.Equal(t, []string{"devnet-2", "focil-devnet-2", "odd-devnet"}, names, "networks without a relayable service are omitted")
-
-	services, _ := resp.Data.Networks[1].Extra["services"].(map[string]any)
-	spamoor, _ := services["spamoor"].(map[string]any)
-	assertoor, _ := services["assertoor"].(map[string]any)
-	assert.Equal(t, true, spamoor["relayed"])
-	assert.Equal(t, false, assertoor["relayed"])
-	assert.Equal(t, "https://assertoor.heze-devnet-2.ethpandaops.io", assertoor["url"])
+	assert.JSONEq(t, `{"networks":[
+		{"name":"devnet-2","services":{"upgradoor":{"url":"https://upgradoor.pq-devnet-2.ethpandaops.io","relayed":false}}},
+		{"name":"focil-devnet-2","services":{
+			"spamoor":{"url":"https://spamoor.heze-devnet-2.ethpandaops.io","relayed":true},
+			"assertoor":{"url":"https://assertoor.heze-devnet-2.ethpandaops.io","relayed":false}}},
+		{"name":"odd-devnet","services":{"spamoor":{"url":"https://spammer.odd.example.com","relayed":true}}}
+	]}`, rec.Body.String(), "networks without a devnet service are left out, and only relayed services are marked relayed")
 }
 
 func TestGeneratedDevnetOperationsRelayTheSpecRequest(t *testing.T) {
@@ -216,7 +207,7 @@ func TestGeneratedDevnetOperationsRelayTheSpecRequest(t *testing.T) {
 			method: http.MethodGet, path: "/devnet/upgradoor/pq-devnet-2/api/v1/hosts/node-1",
 		},
 		{
-			operation: "upgradoor.list_rollouts", args: `{"network": "devnet-2", "limit": "5"}`,
+			operation: "upgradoor.list_rollouts", args: `{"network": "devnet-2", "limit": 5}`,
 			method: http.MethodGet, path: "/devnet/upgradoor/pq-devnet-2/api/v1/rollouts", query: "limit=5",
 		},
 		{
@@ -233,7 +224,11 @@ func TestGeneratedDevnetOperationsRelayTheSpecRequest(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.operation, func(t *testing.T) {
-			transport := &recordingTransport{body: `{}`, contentType: "application/json"}
+			answers, err := recordedDevnetAnswers()
+			require.NoError(t, err)
+
+			answer := answers[tt.operation]
+			transport := &recordingTransport{status: answer.status, body: answer.body, contentType: answer.contentType}
 			rec := postDevnetOperation(devnetTestService(t, transport, devnetTestUpgradoor), tt.operation, tt.args)
 			require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 
@@ -255,7 +250,8 @@ func TestGeneratedDevnetOperationsRelayTheSpecRequest(t *testing.T) {
 func TestGeneratedDevnetOperationsRejectBadArgumentsBeforeTheProxy(t *testing.T) {
 	for args, message := range map[string]string{
 		`{"name": "node-1"}`:                                "network is required",
-		`{"network": "devnet-2"}`:                           `argument "name" is required`,
+		`{"network": "devnet-2"}`:                           "name is required",
+		`{"network": "devnet-2", "name": 7}`:                "name must be a string",
 		`{"network": "devnet-2", "name": "../plan"}`:        "single path segment",
 		`{"network": "devnet-2", "name": "node-1", "x": 1}`: `unknown argument "x"`,
 	} {
@@ -324,8 +320,8 @@ func TestDevnetTokenMintsThroughTheOwningProxy(t *testing.T) {
 
 			require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 			assert.Equal(t, "no-store", rec.Header().Get("Cache-Control"))
-			assert.JSONEq(t, `{"kind":"object","data":{"network":"`+network+`","token":"eyJ.minted.jwt",`+
-				`"user":"alice@example.com","expires_at":"2099-01-01T00:00:00Z"}}`, rec.Body.String())
+			assert.JSONEq(t, `{"network":"`+network+`","token":"eyJ.minted.jwt",`+
+				`"user":"alice@example.com","expires_at":"2099-01-01T00:00:00Z"}`, rec.Body.String())
 
 			out := transport.last
 			assert.Equal(t, http.MethodPost, out.Method)
@@ -363,7 +359,7 @@ func TestDevnetTokenFailsFast(t *testing.T) {
 			transport := &recordingTransport{body: devnetTestMinted}
 			svc := devnetTokenTestService(t, transport, tt.relayed...)
 
-			req := httptest.NewRequest(tt.method, "/api/v1/operations/devnet.token", strings.NewReader(`{"args":`+tt.args+`}`))
+			req := httptest.NewRequest(tt.method, "/api/v2/operations/devnet.token", strings.NewReader(`{"args":`+tt.args+`}`))
 			rec := httptest.NewRecorder()
 			serveAsOperator(svc, "devnet.token", rec, req)
 
@@ -447,4 +443,122 @@ func TestDevnetTokenIsNotAnAgentOperation(t *testing.T) {
 	assert.NotContains(t, searchOps(t, c, "devnet token"), "devnet.token")
 
 	assert.Nil(t, transport.last, "no mint reached the proxy")
+}
+
+func TestDevnetListNetworksReadsTheRecordedCartographoorNetworks(t *testing.T) {
+	data, err := os.ReadFile("testdata/contracts/cartographoor_devnet_networks.json")
+	require.NoError(t, err)
+
+	var recorded struct {
+		Networks map[string]discovery.Network `json:"networks"`
+	}
+	require.NoError(t, json.Unmarshal(data, &recorded))
+
+	svc := devnetTestService(t, &recordingTransport{}, devnetTestSpamoor, devnetTestUpgradoor)
+	svc.cartographoorClient = tracoorOperationCartographoor{networks: recorded.Networks}
+
+	rec := postDevnetOperation(svc, "devnet.list_networks", `{}`)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+
+	var result operations.DevnetNetworks
+
+	decoder := json.NewDecoder(rec.Body)
+	decoder.DisallowUnknownFields()
+	require.NoError(t, decoder.Decode(&result))
+
+	service := func(name, network string, relayed bool) operations.DevnetService {
+		return operations.DevnetService{URL: "https://" + name + "." + network + ".ethpandaops.io", Relayed: relayed}
+	}
+
+	assert.Equal(t, operations.DevnetNetworks{Networks: []operations.DevnetNetwork{
+		{Name: "glamsterdam-devnet-8", Services: map[string]operations.DevnetService{
+			"spamoor": service("spamoor", "glamsterdam-devnet-8", true), "assertoor": service("assertoor", "glamsterdam-devnet-8", false),
+		}},
+		{Name: "hegota-devnet-0", Services: map[string]operations.DevnetService{
+			"spamoor":   service("spamoor", "hegota-devnet-0", true),
+			"assertoor": service("assertoor", "hegota-devnet-0", false),
+			"upgradoor": service("upgradoor", "hegota-devnet-0", true),
+		}},
+		{Name: "pilot-devnet-3", Services: map[string]operations.DevnetService{
+			"spamoor":   service("spamoor", "pilot-devnet-3", true),
+			"assertoor": service("assertoor", "pilot-devnet-3", false),
+			"upgradoor": service("upgradoor", "pilot-devnet-3", true),
+		}},
+	}}, result, "mainnet and hoodi run no devnet service, so they are left out")
+}
+
+type devnetAnswer struct {
+	status      int
+	contentType string
+	body        string
+}
+
+var recordedDevnetAnswers = sync.OnceValues(func() (map[string]devnetAnswer, error) {
+	answers := map[string]devnetAnswer{}
+
+	for _, op := range devnet.Operations() {
+		data, err := os.ReadFile(filepath.Join("..", "..", "modules", "devnet", "testdata", "recorded", op.ID+".json"))
+		if err != nil {
+			return nil, err
+		}
+
+		var rec struct {
+			Status      int             `json:"status"`
+			ContentType string          `json:"content_type"`
+			Body        json.RawMessage `json:"body"`
+			Text        *string         `json:"text"`
+		}
+
+		if err := json.Unmarshal(data, &rec); err != nil {
+			return nil, fmt.Errorf("%s: %w", op.ID, err)
+		}
+
+		answer := devnetAnswer{status: rec.Status, contentType: rec.ContentType, body: string(rec.Body)}
+		if rec.Text != nil {
+			answer.body = *rec.Text
+		}
+
+		answers[op.ID] = answer
+	}
+
+	return answers, nil
+})
+
+func recordedDevnetAnswer(method, relayPath string) (devnetAnswer, bool, error) {
+	service, rest, _ := strings.Cut(strings.TrimPrefix(relayPath, "/devnet/"), "/")
+	_, apiPath, _ := strings.Cut(rest, "/")
+	segments := strings.Split("/"+apiPath, "/")
+
+	answers, err := recordedDevnetAnswers()
+	if err != nil {
+		return devnetAnswer{}, false, err
+	}
+
+	best, fewest := "", len(segments)+1
+
+	for _, op := range devnet.Operations() {
+		template := strings.Split(op.Spec.Path, "/")
+		if op.Service.Name != service || op.Spec.Method != method || len(template) != len(segments) {
+			continue
+		}
+
+		params := 0
+
+		for i, part := range template {
+			switch {
+			case strings.HasPrefix(part, "{"):
+				params++
+			case part != segments[i]:
+				params = len(segments) + 1
+			}
+		}
+
+		if params < fewest {
+			best, fewest = op.ID, params
+		}
+	}
+
+	answer, ok := answers[best]
+
+	return answer, ok, nil
 }

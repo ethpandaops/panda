@@ -1,0 +1,28 @@
+{
+  "source": "upgradoor 359bae0 userapi handlers over its in-memory store and scheduler (test harness), 2026-12-17",
+  "args": {
+    "network": "hegota-devnet-0",
+    "hosts": [
+      "prysm-besu-1"
+    ],
+    "reason": "done debugging"
+  },
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/actions/unhold",
+    "body": {
+      "hosts": [
+        "prysm-besu-1"
+      ],
+      "reason": "done debugging"
+    }
+  },
+  "status": 200,
+  "content_type": "application/json; charset=utf-8",
+  "body": {
+    "message": "release requested on 1 host(s), waiting for the hosts",
+    "hosts": [
+      "prysm-besu-1"
+    ]
+  }
+}

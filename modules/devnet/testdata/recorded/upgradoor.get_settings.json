@@ -1,0 +1,78 @@
+{
+  "source": "upgradoor 359bae0 userapi handlers over its in-memory store and scheduler (test harness), 2026-12-17",
+  "args": {
+    "network": "hegota-devnet-0"
+  },
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/settings"
+  },
+  "status": 200,
+  "content_type": "application/json; charset=utf-8",
+  "body": {
+    "settings": {
+      "maxUnavailablePercent": 10,
+      "maxLeasedPercent": 10,
+      "maxIndependentPercent": 10,
+      "minParticipationPercent": 90,
+      "maxFinalityLagEpochs": 3,
+      "readyAttestations": 2,
+      "readyStableFor": "1m0s",
+      "minPeers": 3,
+      "leaseTtl": "30m0s",
+      "hostStaleAfter": "2m0s",
+      "readinessTimeout": "30m0s",
+      "baselineGrace": "15m0s",
+      "maxConcurrentPulls": 10,
+      "policyImage": "auto",
+      "policyPackages": "auto",
+      "policyReboot": "manual",
+      "policyClients": {},
+      "policyKinds": {},
+      "actionPolicies": {},
+      "pauseAfterCanaryImage": false,
+      "pauseAfterCanaryPackages": false,
+      "pauseAfterCanaryReboot": false,
+      "canary": true,
+      "readyPeerShare": 0,
+      "lookupInterval": "5m0s",
+      "paused": false,
+      "grantWindow": {}
+    },
+    "defaults": {
+      "maxUnavailablePercent": 10,
+      "maxLeasedPercent": 10,
+      "maxIndependentPercent": 10,
+      "minParticipationPercent": 90,
+      "maxFinalityLagEpochs": 3,
+      "readyAttestations": 2,
+      "readyStableFor": "1m0s",
+      "minPeers": 3,
+      "leaseTtl": "30m0s",
+      "hostStaleAfter": "2m0s",
+      "readinessTimeout": "30m0s",
+      "baselineGrace": "15m0s",
+      "maxConcurrentPulls": 10,
+      "policyImage": "auto",
+      "policyPackages": "auto",
+      "policyReboot": "manual",
+      "policyClients": {},
+      "policyKinds": {},
+      "actionPolicies": {},
+      "pauseAfterCanaryImage": false,
+      "pauseAfterCanaryPackages": false,
+      "pauseAfterCanaryReboot": false,
+      "canary": true,
+      "readyPeerShare": 0,
+      "lookupInterval": "5m0s",
+      "paused": false,
+      "grantWindow": {}
+    },
+    "kinds": [
+      "el",
+      "cl",
+      "vc",
+      "snapshotter"
+    ]
+  }
+}

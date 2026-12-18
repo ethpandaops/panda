@@ -1,0 +1,14 @@
+{
+  "source": "spamoor e6bc9fb run locally against geth --dev 1.17.11, 2026-12-17",
+  "args": {
+    "network": "local",
+    "id": 100
+  },
+  "request": {
+    "method": "DELETE",
+    "path": "/api/spammer/100/group"
+  },
+  "status": 200,
+  "content_type": "",
+  "text": ""
+}

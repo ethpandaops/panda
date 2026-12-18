@@ -20,6 +20,7 @@ import (
 
 	"github.com/ethpandaops/panda/pkg/hosted"
 	"github.com/ethpandaops/panda/pkg/module"
+	"github.com/ethpandaops/panda/pkg/operations"
 	"github.com/ethpandaops/panda/pkg/proxy"
 	"github.com/ethpandaops/panda/pkg/resource"
 	"github.com/ethpandaops/panda/pkg/searchsvc"
@@ -460,8 +461,10 @@ func TestLocalSearchOffersEveryOperation(t *testing.T) {
 			t.Fatalf("local search %s = %+v (found %v), want it on %s", id, op, ok, tool)
 		}
 
-		for _, a := range op.Args {
-			if len(a.Enum) > 0 {
+		declared, _ := catalogOperationByID(id)
+
+		for i, a := range op.Args {
+			if !slices.Equal(a.Enum, declared.Args[i].Enum) {
 				t.Fatalf("local %s limits %s to %v", id, a.Name, a.Enum)
 			}
 		}
@@ -625,7 +628,7 @@ func TestUploadLinkCarriesOneFileFromDisk(t *testing.T) {
 		t.Fatalf("uploads.create without content failed: %s", text)
 	}
 
-	var link uploadLinkResponse
+	var link operations.Upload
 	if err := json.Unmarshal([]byte(text), &link); err != nil || link.Method != http.MethodPut || !strings.HasPrefix(link.UploadURL, "https://panda.test/upload/") {
 		t.Fatalf("uploads.create = %s, want a PUT upload_url on the server", text)
 	}
@@ -651,7 +654,7 @@ func TestUploadLinkCarriesOneFileFromDisk(t *testing.T) {
 
 	first := put("\x1f\x8b binary log bytes")
 
-	var stored uploadStoredResponse
+	var stored operations.Upload
 	if first.Code != http.StatusOK || json.Unmarshal(first.Body.Bytes(), &stored) != nil || !strings.HasPrefix(stored.PreviewURL, "https://panda.test/u/") {
 		t.Fatalf("first PUT = %d %s, want the stored preview", first.Code, first.Body.String())
 	}
@@ -694,7 +697,7 @@ func TestWorkflowRunStatusPassesLargeRunIDsUnchanged(t *testing.T) {
 	hostedSvc := parityService(t, upstream, true)
 	connection := asTestConnection(testConnection(hostedSvc, hosted.Permissions{Workflows: []string{"deploy"}}, nil))
 
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/operations/workflows.run_status",
+	req := httptest.NewRequest(http.MethodPost, "/api/v2/operations/workflows.run_status",
 		strings.NewReader(`{"args":{"workflow":"deploy","run_id":9007199254740993}}`))
 	req.Header.Set("Content-Type", "application/json")
 

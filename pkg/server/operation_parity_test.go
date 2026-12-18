@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -98,11 +99,88 @@ func (u *parityUpstream) RoundTrip(req *http.Request) (*http.Response, error) {
 		payload = `{"status":"OK","data":{"validatorindex":1,"pubkey":"0x` + strings.Repeat("ab", 48) + `","name":"","status":"active_ongoing","isonline":true,"slashed":false,` +
 			`"balance":32000000000,"effectivebalance":32000000000,"activationeligibilityepoch":0,"activationepoch":0,` +
 			`"exitepoch":18446744073709551615,"withdrawableepoch":18446744073709551615,"withdrawalcredentials":"0x01"}}`
-	case strings.HasSuffix(req.URL.Path, "/api/spammers"):
-		payload = `[{"id":1,"name":"parity","scenario":"eoatx","status":1,"created_at":"2026-01-01T00:00:00Z","is_group":false,"group_id":0}]`
+	case req.URL.Path == "/workflows":
+		payload = `{"workflows":[{"id":"deploy","repository":"example/app","workflow":"deploy.yml","ref":"main","inputs":[{"name":"mode","enum":["fast","full"],"max_length":0}]}]}`
+	case req.URL.Path == "/workflows/dispatch":
+		payload = `{"workflow_url":"https://github.com/example/app/actions/workflows/deploy.yml","run_id":1,"run_url":"https://github.com/example/app/actions/runs/1"}`
+	case req.URL.Path == "/workflows/run-status":
+		payload = `{"run_id":1,"status":"completed","conclusion":"success","html_url":"https://github.com/example/app/actions/runs/1"}`
+	case req.URL.Path == "/prometheus/api/v1/query":
+		payload = `{"status":"success","data":{"resultType":"vector","result":[{"metric":{"__name__":"up"},"value":[1797540240,"1"]}]}}`
+	case strings.HasPrefix(req.URL.Path, "/prometheus/api/v1/label"):
+		payload = `{"status":"success","data":["up"]}`
+	case parityServiceAnswers[req.URL.Host] != nil:
+		payload = parityServiceAnswer(req.URL.Host, req.URL.Path, payload)
+	case parityBeaconAnswers[strings.TrimPrefix(req.URL.Path, "/beacon/testnet/node-1")] != "":
+		payload = parityBeaconAnswers[strings.TrimPrefix(req.URL.Path, "/beacon/testnet/node-1")]
+	case strings.HasPrefix(req.URL.Path, "/execution/"):
+		var call struct {
+			Method string `json:"method"`
+		}
+
+		_ = json.Unmarshal(body, &call)
+		if result, ok := parityExecutionResults[call.Method]; ok {
+			payload = `{"jsonrpc":"2.0","id":1,"result":` + result + `}`
+		}
+	case parityRecordedAnswers[req.URL.Host+req.URL.Path] != "":
+		recording, _ := os.ReadFile(filepath.Join("testdata", "contracts", parityRecordedAnswers[req.URL.Host+req.URL.Path]))
+		payload = string(recording)
 	}
 
-	return &http.Response{StatusCode: http.StatusOK, Header: header, Body: io.NopCloser(strings.NewReader(payload)), Request: req}, nil
+	status := http.StatusOK
+
+	if strings.HasPrefix(req.URL.Path, "/devnet/") {
+		answer, ok, err := recordedDevnetAnswer(req.Method, req.URL.Path)
+		if err != nil {
+			return nil, err
+		}
+
+		if ok {
+			status, payload = answer.status, answer.body
+			header.Set("Content-Type", answer.contentType)
+		}
+	}
+
+	return &http.Response{StatusCode: status, Header: header, Body: io.NopCloser(strings.NewReader(payload)), Request: req}, nil
+}
+
+var parityBeaconAnswers = map[string]string{
+	"/eth/v1/node/version":            `{"data":{"version":"Parity/v1"}}`,
+	"/eth/v1/node/syncing":            `{"data":{"head_slot":"1","sync_distance":"0","is_syncing":false,"is_optimistic":false,"el_offline":false}}`,
+	"/eth/v1/node/peer_count":         `{"data":{"disconnected":"0","connecting":"0","connected":"1","disconnecting":"0"}}`,
+	"/eth/v1/node/peers":              `{"data":[{"peer_id":"p1","enr":null,"last_seen_p2p_address":"/ip4/127.0.0.1/tcp/9000","state":"connected","direction":"inbound"}],"meta":{"count":1}}`,
+	"/eth/v1/config/spec":             `{"data":{"SLOTS_PER_EPOCH":"32"}}`,
+	"/eth/v1/config/fork_schedule":    `{"data":[{"previous_version":"0x00000000","current_version":"0x00000000","epoch":"0"}]}`,
+	"/eth/v1/config/deposit_contract": `{"data":{"chain_id":"1","address":"0x00000000219ab540356cbb839cbe05303d7705fa"}}`,
+	"/eth/v1/beacon/headers/head": `{"execution_optimistic":false,"finalized":false,"data":{"root":"0x01","canonical":true,` +
+		`"header":{"message":{"slot":"1","proposer_index":"2","parent_root":"0x02","state_root":"0x03","body_root":"0x04"},"signature":"0x05"}}}`,
+	"/eth/v1/beacon/states/head/finality_checkpoints": `{"execution_optimistic":false,"finalized":false,"data":{"previous_justified":{"epoch":"1","root":"0x01"},` +
+		`"current_justified":{"epoch":"2","root":"0x02"},"finalized":{"epoch":"1","root":"0x01"}}}`,
+}
+
+var parityExecutionResults = map[string]string{
+	"eth_syncing": `false`,
+	"eth_getBlockByNumber": `{"number":"0x10","hash":"0x01","parentHash":"0x02","nonce":"0x0000000000000000","sha3Uncles":"0x03","logsBloom":"0x00",` +
+		`"transactionsRoot":"0x04","stateRoot":"0x05","receiptsRoot":"0x06","miner":"0x07","difficulty":"0x0","extraData":"0x","size":"0x1",` +
+		`"gasLimit":"0x1c9c380","gasUsed":"0x0","timestamp":"0x1","mixHash":"0x08","transactions":["0x09"],"uncles":[],"withdrawals":[]}`,
+}
+
+var parityRecordedAnswers = map[string]string{
+	"cbt.testnet.ethpandaops.io/api/v1/models":                              "cbt_mainnet_models.json",
+	"cbt.testnet.ethpandaops.io/api/v1/models/external":                     "cbt_mainnet_external_models.json",
+	"cbt.testnet.ethpandaops.io/api/v1/models/external/x":                   "cbt_mainnet_external_model.json",
+	"cbt.testnet.ethpandaops.io/api/v1/models/external/bounds":              "cbt_mainnet_external_bounds.json",
+	"cbt.testnet.ethpandaops.io/api/v1/models/transformations":              "cbt_mainnet_transformations.json",
+	"cbt.testnet.ethpandaops.io/api/v1/models/transformations/x":            "cbt_mainnet_transformation.json",
+	"cbt.testnet.ethpandaops.io/api/v1/models/transformations/x/coverage/1": "cbt_mainnet_debug_coverage.json",
+	"cbt.testnet.ethpandaops.io/api/v1/models/transformations/coverage":     "cbt_mainnet_coverage.json",
+	"cbt.testnet.ethpandaops.io/api/v1/models/transformations/runs":         "cbt_mainnet_scheduled_runs.json",
+	"cbt.testnet.ethpandaops.io/api/v1/interval/types":                      "cbt_mainnet_interval_types.json",
+	"hosted.proxy/benchmarkoor/api/v1/index/":                               "benchmarkoor_index.json",
+	"hosted.proxy/benchmarkoor/api/v1/index/query/runs":                     "benchmarkoor_run.json",
+	"hosted.proxy/benchmarkoor/api/v1/index/suites/abc/stats":               "benchmarkoor_suite_stats.json",
+	"hosted.proxy/benchmarkoor/api/v1/index/live_runs":                      "benchmarkoor_live_runs.json",
+	blockarchive.DefaultURL[len("https://"):] + "/api/v1/networks":          "block_archive_networks.json",
 }
 
 func (u *parityUpstream) take() []string {
@@ -216,7 +294,7 @@ var parityFixedArgs = map[string]any{
 	"sql":             "SELECT 1",
 	"query":           "up",
 	"address":         "not-an-address",
-	"frame_id":        "frame-1",
+	"frame_id":        "0d2855c9-cf83-4b0a-9d83-041f25d39bd5",
 	"block_root":      "0x" + strings.Repeat("ab", 32),
 	"path":            "/eth/v1/node/version",
 	"method":          "eth_blockNumber",
@@ -228,22 +306,12 @@ var parityFixedArgs = map[string]any{
 }
 
 var parityUncataloguedArgs = map[string]map[string]any{
-	"benchmarkoor.list_datasources": {},
-	"block_archive.download_ssz":    {"network": "testnet", "slot": 1, "block_root": "0x" + strings.Repeat("ab", 32)},
-	"block_archive.get_base_url":    {},
-	"clickhouse.list_datasources":   {},
-	"clickhouse.query_raw":          {"datasource": "xatu", "sql": "SELECT 1"},
-	"devnet.list_networks":          {},
-	"devnet.token":                  {"network": "devnet-a"},
-	"devnet.request":                {"network": "devnet-a", "service": "spamoor", "method": "POST", "path": "/api/spammer/1/start", "body": map[string]any{"x": 1}},
-	"dora.get_base_url":             {"network": "testnet"},
-	"ethnode.beacon_post":           {"network": "testnet", "instance": "node-1", "path": "/eth/v1/beacon/pool/attestations", "body": []any{}},
-	"ethnode.list_datasources":      {},
-	"ethnode.web3_client_version":   {"network": "testnet", "instance": "node-1"},
-	"evm.faucet":                    {"network": "testnet", "address": "not-an-address"},
-	"forky.get_base_url":            {"network": "testnet"},
-	"prometheus.list_datasources":   {},
-	"tracoor.get_base_url":          {"network": "testnet"},
+	"block_archive.download_ssz":  {"network": "testnet", "slot": 1, "block_root": "0x" + strings.Repeat("ab", 32)},
+	"devnet.list_networks":        {},
+	"devnet.token":                {"network": "devnet-a"},
+	"devnet.request":              {"network": "devnet-a", "service": "spamoor", "method": "POST", "path": "/api/spammer/1/start", "body": map[string]any{"x": 1}},
+	"ethnode.beacon_post":         {"network": "testnet", "instance": "node-1", "path": "/eth/v1/beacon/pool/attestations", "body": []any{}},
+	"ethnode.web3_client_version": {"network": "testnet", "instance": "node-1"},
 }
 
 func paritySampleArgs(id string) map[string]any {
@@ -536,11 +604,11 @@ func TestOperationsKeepTheirRoutesResultsAndUsage(t *testing.T) {
 		}
 
 		got.Calls[name] = parityRecord{
-			HTTP:       parityHTTPCall(t, localHandler, "/api/v1/operations/"+id, body, localUpstream, nil),
+			HTTP:       parityHTTPCall(t, localHandler, "/api/v2/operations/"+id, body, localUpstream, nil),
 			MCP:        parityToolCall(t, localMCP, id, args, localUpstream, nil),
 			AgentAll:   parityToolCall(t, agentAll, id, args, hostedUpstream, allUsage),
 			AgentNone:  parityToolCall(t, agentNone, id, args, hostedUpstream, noneUsage),
-			HostedHTTP: parityHTTPCall(t, hostedHTTP, "/api/v1/operations/"+id, body, hostedUpstream, hostedHTTPUsage),
+			HostedHTTP: parityHTTPCall(t, hostedHTTP, "/api/v2/operations/"+id, body, hostedUpstream, hostedHTTPUsage),
 		}
 	}
 
@@ -614,17 +682,13 @@ func TestOnlyPOSTRunsATriggerOnTheLocalRoute(t *testing.T) {
 	}
 
 	for _, def := range registry.Definitions() {
-		if _, own := operationsWithOwnRoutes[def.ID]; own {
-			continue
-		}
-
 		body, err := json.Marshal(map[string]any{"args": paritySampleArgs(def.ID)})
 		if err != nil {
 			t.Fatal(err)
 		}
 
 		for _, method := range []string{http.MethodGet, http.MethodHead, http.MethodPut, http.MethodDelete} {
-			req := httptest.NewRequest(method, "http://localhost/api/v1/operations/"+def.ID, bytes.NewReader(body))
+			req := httptest.NewRequest(method, "http://localhost/api/v2/operations/"+def.ID, bytes.NewReader(body))
 			req.Header.Set("Content-Type", "application/json")
 
 			rec := httptest.NewRecorder()
@@ -641,5 +705,46 @@ func TestOnlyPOSTRunsATriggerOnTheLocalRoute(t *testing.T) {
 				t.Errorf("%s %s: status %d, Allow %q, upstream %v", method, def.ID, rec.Code, rec.Header().Get("Allow"), calls)
 			}
 		}
+	}
+}
+
+func TestOlderCLIsAreToldToUpgradePanda(t *testing.T) {
+	upstream := &parityUpstream{}
+	local := localMCPHandler(parityService(t, upstream, false))
+
+	for _, tc := range []struct {
+		method, path string
+	}{
+		{http.MethodPost, "/api/v1/operations/" + operations.NetworkList.ID},
+		{http.MethodGet, "/api/v1/operations/" + operations.NetworkList.ID},
+		{http.MethodGet, "/api/v1/datasources"},
+		{http.MethodGet, "/api/v1/resources"},
+		{http.MethodGet, "/api/v1/resources/read"},
+		{http.MethodGet, "/api/v1/workflows"},
+		{http.MethodPost, "/api/v1/workflows/dispatch"},
+		{http.MethodPost, "/api/v1/workflows/run-status"},
+		{http.MethodPost, "/api/v1/uploads"},
+	} {
+		rec := httptest.NewRecorder()
+		local.ServeHTTP(rec, httptest.NewRequest(tc.method, "http://localhost"+tc.path, strings.NewReader(`{"args":{}}`)))
+
+		var answer struct {
+			Error string `json:"error"`
+		}
+
+		if rec.Code != http.StatusUpgradeRequired || json.Unmarshal(rec.Body.Bytes(), &answer) != nil || !strings.Contains(answer.Error, "run panda upgrade") {
+			t.Errorf("%s %s: status %d, body %s; want 426 telling the client to run panda upgrade", tc.method, tc.path, rec.Code, rec.Body.String())
+		}
+
+		if calls := upstream.take(); len(calls) > 0 {
+			t.Errorf("%s %s reached the upstream: %v", tc.method, tc.path, calls)
+		}
+	}
+
+	rec := httptest.NewRecorder()
+	local.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "http://localhost/api/v2/operations/"+operations.NetworkList.ID, strings.NewReader(`{"args":{}}`)))
+
+	if rec.Code != http.StatusOK {
+		t.Errorf("POST /api/v2/operations/%s: status %d, body %s; want the operation to run", operations.NetworkList.ID, rec.Code, rec.Body.String())
 	}
 }

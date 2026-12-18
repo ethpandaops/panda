@@ -552,8 +552,9 @@ type Caller struct {
 type callerKey struct{}
 
 type callerContext struct {
-	caller  *Caller
-	service *Service
+	caller    *Caller
+	service   *Service
+	userAgent string
 }
 
 // CallerFrom returns the agent connection of an authenticated agent request.
@@ -628,7 +629,7 @@ func RecordUse(ctx context.Context, operation string, failed, denied bool) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), useRecordLimit)
 	defer cancel()
 
-	if err := c.service.store.recordUse(ctx, c.caller.GrantID, operation, failed, denied); err != nil {
+	if err := c.service.store.recordUse(ctx, c.caller.GrantID, operation, c.userAgent, failed, denied); err != nil {
 		c.service.log.WithError(err).Warn("Failed to record connection use")
 	}
 }
@@ -700,7 +701,7 @@ func (s *Service) AgentMiddleware(next http.Handler) http.Handler {
 			return
 		}
 
-		ctx := context.WithValue(r.Context(), callerKey{}, &callerContext{caller: caller, service: s})
+		ctx := context.WithValue(r.Context(), callerKey{}, &callerContext{caller: caller, service: s, userAgent: r.UserAgent()})
 
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})

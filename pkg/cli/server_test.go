@@ -31,7 +31,13 @@ func setClientConfig(t *testing.T, serverURL string) {
 func captureStdout(t *testing.T, fn func()) string {
 	t.Helper()
 
-	original := os.Stdout
+	return capture(t, &os.Stdout, fn)
+}
+
+func capture(t *testing.T, file **os.File, fn func()) string {
+	t.Helper()
+
+	original := *file
 	reader, writer, err := os.Pipe()
 	require.NoError(t, err)
 
@@ -42,8 +48,8 @@ func captureStdout(t *testing.T, fn func()) string {
 		output <- buf.String()
 	}()
 
-	os.Stdout = writer
-	defer func() { os.Stdout = original }()
+	*file = writer
+	defer func() { *file = original }()
 
 	fn()
 

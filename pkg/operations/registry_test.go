@@ -20,9 +20,13 @@ type greeting struct {
 	Text string `json:"text"`
 }
 
+type echoArgs struct {
+	Text string `json:"text"`
+}
+
 var (
 	greet = &operations.Operation[greetArgs, greeting]{Definition: operations.Definition{ID: "test.greet", Summary: "Greet", Effect: operations.Read}}
-	raw   = &operations.Operation[operations.Body, operations.Media]{Definition: operations.Definition{ID: "test.raw", Summary: "Echo", Effect: operations.Trigger}}
+	raw   = &operations.Operation[echoArgs, operations.Media]{Definition: operations.Definition{ID: "test.raw", Summary: "Echo", Effect: operations.Trigger}}
 )
 
 func greetBinding() operations.Binding {
@@ -32,8 +36,8 @@ func greetBinding() operations.Binding {
 }
 
 func rawBinding() operations.Binding {
-	return operations.Bind(raw, func(_ context.Context, body operations.Body) (operations.Media, error) {
-		return operations.Media{Status: http.StatusAccepted, ContentType: "application/octet-stream", Body: strings.NewReader(string(body))}, nil
+	return operations.Bind(raw, func(_ context.Context, a echoArgs) (operations.Media, error) {
+		return operations.Media{Status: http.StatusAccepted, ContentType: "application/octet-stream", Body: strings.NewReader(a.Text)}, nil
 	})
 }
 
@@ -69,15 +73,13 @@ func TestRegistryRunsEachOperationThroughItsBinding(t *testing.T) {
 		t.Fatalf("greet = %s %q, want the typed result as JSON", media.ContentType, got)
 	}
 
-	body := `{"args":{"anything":[1,2]}} trailing`
-
-	media, err = registry.Execute(context.Background(), "test.raw", operations.Body(body))
+	media, err = registry.Execute(context.Background(), "test.raw", operations.Body(`{"args":{"text":"\u0000bytes"}}`))
 	if err != nil {
 		t.Fatalf("raw: %v", err)
 	}
 
-	if got := readAll(t, media); media.Status != http.StatusAccepted || media.ContentType != "application/octet-stream" || got != body {
-		t.Fatalf("raw = %d %s %q, want the Media the executor returned with the body it was given", media.Status, media.ContentType, got)
+	if got := readAll(t, media); media.Status != http.StatusAccepted || media.ContentType != "application/octet-stream" || got != "\x00bytes" {
+		t.Fatalf("raw = %d %s %q, want the Media the executor returned", media.Status, media.ContentType, got)
 	}
 
 	if ids := registry.Definitions(); len(ids) != 2 || ids[0].ID != "test.greet" || ids[1].ID != "test.raw" {
@@ -110,9 +112,14 @@ func TestRegistryRefusesArgumentsTheOperationDoesNotDeclare(t *testing.T) {
 func TestRegistryRefusesToStartUnlessEveryOperationIsBoundExactlyOnce(t *testing.T) {
 	t.Parallel()
 
-	stray := &operations.Operation[operations.Body, operations.Media]{Definition: operations.Definition{ID: "test.stray", Effect: operations.Read}}
-	renamed := &operations.Operation[operations.Body, operations.Media]{Definition: raw.Definition}
+	stray := &operations.Operation[echoArgs, operations.Media]{Definition: operations.Definition{ID: "test.stray", Effect: operations.Read}}
+	renamed := &operations.Operation[echoArgs, operations.Media]{Definition: raw.Definition}
 	renamed.Summary = "Something else"
+
+	untyped := &operations.Operation[operations.Body, operations.Media]{Definition: operations.Definition{ID: "test.untyped", Summary: "Relay", Effect: operations.Trigger}}
+	untypedBinding := operations.Bind(untyped, func(_ context.Context, body operations.Body) (operations.Media, error) {
+		return operations.Media{Body: strings.NewReader(string(body))}, nil
+	})
 
 	noEffect := operations.Definition{ID: "test.no_effect"}
 
@@ -128,6 +135,7 @@ func TestRegistryRefusesToStartUnlessEveryOperationIsBoundExactlyOnce(t *testing
 		{"different definition", declaredTestOperations(), []operations.Binding{greetBinding(), operations.Bind(renamed, nil)}, operations.ErrOrphanBinding},
 		{"declared twice", append(declaredTestOperations(), greet.Definition), []operations.Binding{greetBinding(), rawBinding()}, operations.ErrInvalidDefinition},
 		{"no effect", append(declaredTestOperations(), noEffect), []operations.Binding{greetBinding(), rawBinding()}, operations.ErrInvalidDefinition},
+		{"untyped arguments", append(declaredTestOperations(), untyped.Definition), []operations.Binding{greetBinding(), rawBinding(), untypedBinding}, operations.ErrInvalidDefinition},
 	}
 
 	for _, tc := range cases {

@@ -7,8 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"net/http/httptest"
-	"net/url"
 	"slices"
 	"sort"
 	"strings"
@@ -29,66 +27,6 @@ const (
 	operationSearchLimit  = 25
 	operationKeywordBoost = 0.15
 )
-
-func runDatasourceList(s *service, r *http.Request, _ map[string]any) (*httptest.ResponseRecorder, error) {
-	rec := httptest.NewRecorder()
-	s.handleAPIDatasources(rec, r)
-
-	return rec, nil
-}
-
-func runWorkflowList(s *service, r *http.Request, _ map[string]any) (*httptest.ResponseRecorder, error) {
-	rec := httptest.NewRecorder()
-	s.handleAPIWorkflowList(rec, r)
-
-	return rec, nil
-}
-
-func runWorkflowJSON(handler func(*service, http.ResponseWriter, *http.Request)) func(*service, *http.Request, map[string]any) (*httptest.ResponseRecorder, error) {
-	return func(s *service, r *http.Request, args map[string]any) (*httptest.ResponseRecorder, error) {
-		body, err := json.Marshal(args)
-		if err != nil {
-			return nil, err
-		}
-
-		req, err := http.NewRequestWithContext(r.Context(), http.MethodPost, "/", bytes.NewReader(body))
-		if err != nil {
-			return nil, err
-		}
-
-		rec := httptest.NewRecorder()
-		handler(s, rec, req)
-
-		return rec, nil
-	}
-}
-
-var (
-	runWorkflowStatus   = runWorkflowJSON((*service).handleAPIWorkflowRunStatus)
-	runWorkflowDispatch = runWorkflowJSON((*service).handleAPIWorkflowDispatch)
-)
-
-func runResourceList(s *service, r *http.Request, _ map[string]any) (*httptest.ResponseRecorder, error) {
-	rec := httptest.NewRecorder()
-	s.handleAPIListResources(rec, r)
-
-	return rec, nil
-}
-
-func runResourceRead(s *service, r *http.Request, args map[string]any) (*httptest.ResponseRecorder, error) {
-	uri, _ := args["uri"].(string)
-	uri = strings.TrimSpace(uri)
-	rec := httptest.NewRecorder()
-
-	req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, "/?uri="+url.QueryEscape(uri), nil)
-	if err != nil {
-		return nil, err
-	}
-
-	s.handleAPIReadResource(rec, req)
-
-	return rec, nil
-}
 
 func (a *authority) narrowed(op catalogOperation) catalogOperation {
 	if a.kind != principalConnection {

@@ -475,6 +475,422 @@ var spamoorAPI = serviceapi.Service{
 	},
 }
 
+type SpamoorAuditLogEntry struct {
+	ActionType *string `json:"action_type,omitempty"`
+	Diff       *string `json:"diff,omitempty"`
+	EntityID   *string `json:"entity_id,omitempty"`
+	EntityName *string `json:"entity_name,omitempty"`
+	EntityType *string `json:"entity_type,omitempty"`
+	ID         *int64  `json:"id,omitempty"`
+	Metadata   *string `json:"metadata,omitempty"`
+	Timestamp  *int64  `json:"timestamp,omitempty"`
+	UserEmail  *string `json:"user_email,omitempty"`
+}
+
+type SpamoorAuditLogResponse struct {
+	Logs       []SpamoorAuditLogEntry `json:"logs,omitzero"`
+	Page       *int64                 `json:"page,omitempty"`
+	PageSize   *int64                 `json:"page_size,omitempty"`
+	TotalCount *int64                 `json:"total_count,omitempty"`
+	TotalPages *int64                 `json:"total_pages,omitempty"`
+}
+
+type SpamoorGetAuditLogsArgs struct {
+	Network    string  `json:"network" required:"true" description:"Devnet that runs spamoor; network.list with devnets_only lists devnets"`
+	UserEmail  *string `json:"user_email,omitempty" description:"Filter by user email"`
+	ActionType *string `json:"action_type,omitempty" description:"Filter by action type"`
+	EntityType *string `json:"entity_type,omitempty" description:"Filter by entity type (spammer, client, system)"`
+	EntityID   *string `json:"entity_id,omitempty" description:"Filter by entity ID"`
+	StartTime  *int64  `json:"start_time,omitempty" description:"Start time (unix timestamp)"`
+	EndTime    *int64  `json:"end_time,omitempty" description:"End time (unix timestamp)"`
+	Page       *int64  `json:"page,omitempty" description:"Page number (default: 1)"`
+	PageSize   *int64  `json:"page_size,omitempty" description:"Page size (default: 50, max: 1000)"`
+}
+
+type SpamoorAuditLogStatsResponse struct {
+	LogsByActionType map[string]int64       `json:"logs_by_action_type,omitzero"`
+	LogsByEntityType map[string]int64       `json:"logs_by_entity_type,omitzero"`
+	LogsByUser       map[string]int64       `json:"logs_by_user,omitzero"`
+	RecentActivity   []SpamoorAuditLogEntry `json:"recent_activity,omitzero"`
+	TimeRange        map[string]string      `json:"time_range,omitzero"`
+	TotalLogs        *int64                 `json:"total_logs,omitempty"`
+}
+
+type SpamoorGetAuditLogStatsArgs struct {
+	Network string `json:"network" required:"true" description:"Devnet that runs spamoor; network.list with devnets_only lists devnets"`
+	Days    *int64 `json:"days,omitempty" description:"Number of days to include in stats (default: 30)"`
+}
+
+type SpamoorGetAuditLogArgs struct {
+	Network string `json:"network" required:"true" description:"Devnet that runs spamoor; network.list with devnets_only lists devnets"`
+	ID      int64  `json:"id" required:"true" description:"Audit log ID"`
+}
+
+type SpamoorUpdateClientEnabledArgs struct {
+	Network string `json:"network" required:"true" description:"Devnet that runs spamoor; network.list with devnets_only lists devnets"`
+	Index   int64  `json:"index" required:"true" description:"Client index"`
+	Enabled *bool  `json:"enabled,omitempty"`
+}
+
+type SpamoorUpdateClientGroupArgs struct {
+	Network string   `json:"network" required:"true" description:"Devnet that runs spamoor; network.list with devnets_only lists devnets"`
+	Index   int64    `json:"index" required:"true" description:"Client index"`
+	Group   *string  `json:"group,omitempty" description:"Single group for backward compatibility"`
+	Groups  []string `json:"groups,omitzero" description:"Multiple groups"`
+}
+
+type SpamoorUpdateClientNameArgs struct {
+	Network      string  `json:"network" required:"true" description:"Devnet that runs spamoor; network.list with devnets_only lists devnets"`
+	Index        int64   `json:"index" required:"true" description:"Client index"`
+	NameOverride *string `json:"name_override,omitempty"`
+}
+
+type SpamoorUpdateClientTypeArgs struct {
+	Network    string  `json:"network" required:"true" description:"Devnet that runs spamoor; network.list with devnets_only lists devnets"`
+	Index      int64   `json:"index" required:"true" description:"Client index"`
+	ClientType *string `json:"client_type,omitempty"`
+}
+
+type SpamoorClientEntry struct {
+	BlockHeight  *int64   `json:"block_height,omitempty"`
+	Enabled      *bool    `json:"enabled,omitempty"`
+	Group        *string  `json:"group,omitempty"`
+	Groups       []string `json:"groups,omitzero"`
+	Index        *int64   `json:"index,omitempty"`
+	Name         *string  `json:"name,omitempty"`
+	NameOverride *string  `json:"name_override,omitempty"`
+	Ready        *bool    `json:"ready,omitempty"`
+	RpcHost      *string  `json:"rpc_host,omitempty"`
+	Type         *string  `json:"type,omitempty"`
+	Version      *string  `json:"version,omitempty"`
+}
+
+type SpamoorGetClientsArgs struct {
+	Network string `json:"network" required:"true" description:"Devnet that runs spamoor; network.list with devnets_only lists devnets"`
+}
+
+type SpamoorSpammerBlockData struct {
+	Confirmed *int64 `json:"confirmed,omitempty"`
+	DelayP50  *int64 `json:"delayP50,omitempty"`
+	DelayP95  *int64 `json:"delayP95,omitempty"`
+	Failed    *int64 `json:"failed,omitempty"`
+	Gas       *int64 `json:"gas,omitempty"`
+	Pending   *int64 `json:"pending,omitempty"`
+	Sent      *int64 `json:"sent,omitempty"`
+	Submitted *int64 `json:"submitted,omitempty"`
+}
+
+type SpamoorGraphsDataPoint struct {
+	BaseFee      *int64                             `json:"baseFee,omitempty"`
+	Blocks       *int64                             `json:"blocks,omitempty"`
+	EndBlock     *int64                             `json:"endBlock,omitempty"`
+	GapFills     *int64                             `json:"gapFills,omitempty"`
+	GasLimit     *int64                             `json:"gasLimit,omitempty"`
+	OthersGas    *int64                             `json:"othersGas,omitempty"`
+	Rebroadcasts *int64                             `json:"rebroadcasts,omitempty"`
+	ReorgedTxs   *int64                             `json:"reorgedTxs,omitempty"`
+	Reorgs       *int64                             `json:"reorgs,omitempty"`
+	Spammers     map[string]SpamoorSpammerBlockData `json:"spammers,omitzero"`
+	StartBlock   *int64                             `json:"startBlock,omitempty"`
+	TotalGas     *int64                             `json:"totalGas,omitempty"`
+	Ts           *string                            `json:"ts,omitempty"`
+	TxCount      *int64                             `json:"txCount,omitempty"`
+}
+
+type SpamoorOthersMetricsData struct {
+	GasUsed *int64 `json:"gasUsed,omitempty"`
+}
+
+type SpamoorTimeRange struct {
+	End   *string `json:"end,omitempty"`
+	Start *string `json:"start,omitempty"`
+}
+
+type SpamoorSpammerMetricsData struct {
+	Confirmed *int64  `json:"confirmed,omitempty"`
+	GasUsed   *int64  `json:"gasUsed,omitempty"`
+	GroupID   *int64  `json:"groupId,omitempty"`
+	GroupName *string `json:"groupName,omitempty"`
+	ID        *int64  `json:"id,omitempty"`
+	Name      *string `json:"name,omitempty"`
+	Pending   *int64  `json:"pending,omitempty"`
+	Scenario  *string `json:"scenario,omitempty"`
+	Status    *int64  `json:"status,omitempty"`
+	Submitted *int64  `json:"submitted,omitempty"`
+	Updated   *string `json:"updated,omitempty"`
+}
+
+type SpamoorTotalMetricsData struct {
+	Confirmed *int64 `json:"confirmed,omitempty"`
+	GasUsed   *int64 `json:"gasUsed,omitempty"`
+	Pending   *int64 `json:"pending,omitempty"`
+	Submitted *int64 `json:"submitted,omitempty"`
+}
+
+type SpamoorGraphsDashboardResponse struct {
+	Data     []SpamoorGraphsDataPoint    `json:"data,omitzero"`
+	Others   *SpamoorOthersMetricsData   `json:"others,omitempty"`
+	Range    *SpamoorTimeRange           `json:"range,omitempty"`
+	Spammers []SpamoorSpammerMetricsData `json:"spammers,omitzero"`
+	Totals   *SpamoorTotalMetricsData    `json:"totals,omitempty"`
+}
+
+type SpamoorGetGraphsDashboardArgs struct {
+	Network string  `json:"network" required:"true" description:"Devnet that runs spamoor; network.list with devnets_only lists devnets"`
+	Window  *string `json:"window,omitempty" description:"Time window: short (30 minutes per block, default) or long (6 hours aggregated)"`
+}
+
+type SpamoorSpammerTimeSeriesPoint struct {
+	BlockNumber      *int64  `json:"blockNumber,omitempty"`
+	ConfirmedTxCount *int64  `json:"confirmedTxCount,omitempty"`
+	GasUsed          *int64  `json:"gasUsed,omitempty"`
+	PendingTxCount   *int64  `json:"pendingTxCount,omitempty"`
+	Timestamp        *string `json:"timestamp,omitempty"`
+}
+
+type SpamoorSpammerTimeSeriesResponse struct {
+	DataPoints  []SpamoorSpammerTimeSeriesPoint `json:"dataPoints,omitzero"`
+	SpammerID   *int64                          `json:"spammerId,omitempty"`
+	SpammerName *string                         `json:"spammerName,omitempty"`
+	TimeRange   *SpamoorTimeRange               `json:"timeRange,omitempty"`
+}
+
+type SpamoorGetSpammerTimeseriesArgs struct {
+	Network string `json:"network" required:"true" description:"Devnet that runs spamoor; network.list with devnets_only lists devnets"`
+	ID      int64  `json:"id" required:"true" description:"Spammer ID"`
+}
+
+type SpamoorPendingTransactionEntry struct {
+	BaseFee          *string `json:"base_fee,omitempty"`
+	BaseFeeFormatted *string `json:"base_fee_formatted,omitempty"`
+	Fee              *string `json:"fee,omitempty"`
+	FeeFormatted     *string `json:"fee_formatted,omitempty"`
+	Hash             *string `json:"hash,omitempty"`
+	LastRebroadcast  *string `json:"last_rebroadcast,omitempty"`
+	Nonce            *int64  `json:"nonce,omitempty"`
+	RebroadcastCount *int64  `json:"rebroadcast_count,omitempty"`
+	RlpEncoded       *string `json:"rlp_encoded,omitempty"`
+	ScenarioName     *string `json:"scenario_name,omitempty"`
+	SpammerID        *int64  `json:"spammer_id,omitempty"`
+	SubmittedAt      *string `json:"submitted_at,omitempty"`
+	Value            *string `json:"value,omitempty"`
+	ValueFormatted   *string `json:"value_formatted,omitempty"`
+	WalletAddress    *string `json:"wallet_address,omitempty"`
+	WalletName       *string `json:"wallet_name,omitempty"`
+}
+
+type SpamoorGetPendingTransactionsArgs struct {
+	Network string  `json:"network" required:"true" description:"Devnet that runs spamoor; network.list with devnets_only lists devnets"`
+	Wallet  *string `json:"wallet,omitempty" description:"Wallet address to filter by (optional)"`
+}
+
+type SpamoorPluginEntry struct {
+	CreatedAt          *int64   `json:"created_at,omitempty"`
+	Deprecated         *bool    `json:"deprecated,omitempty"`
+	Enabled            *bool    `json:"enabled,omitempty"`
+	IsLoaded           *bool    `json:"is_loaded,omitempty"`
+	LoadError          *string  `json:"load_error,omitempty"`
+	MetadataBuildTime  *string  `json:"metadata_build_time,omitempty"`
+	MetadataGitVersion *string  `json:"metadata_git_version,omitempty"`
+	MetadataName       *string  `json:"metadata_name,omitempty"`
+	Name               *string  `json:"name,omitempty"`
+	RunningCount       *int64   `json:"running_count,omitempty"`
+	Scenarios          []string `json:"scenarios,omitzero"`
+	SourcePath         *string  `json:"source_path,omitempty"`
+	SourceType         *string  `json:"source_type,omitempty"`
+	UpdatedAt          *int64   `json:"updated_at,omitempty"`
+}
+
+type SpamoorGetPluginsArgs struct {
+	Network string `json:"network" required:"true" description:"Devnet that runs spamoor; network.list with devnets_only lists devnets"`
+}
+
+type SpamoorGetPluginArgs struct {
+	Network string `json:"network" required:"true" description:"Devnet that runs spamoor; network.list with devnets_only lists devnets"`
+	Name    string `json:"name" required:"true" description:"Plugin name"`
+}
+
+type SpamoorDeletePluginArgs struct {
+	Network string `json:"network" required:"true" description:"Devnet that runs spamoor; network.list with devnets_only lists devnets"`
+	Name    string `json:"name" required:"true" description:"Plugin name"`
+}
+
+type SpamoorRegisterPluginResponse struct {
+	Name      *string  `json:"name,omitempty"`
+	Scenarios []string `json:"scenarios,omitzero"`
+}
+
+type SpamoorReloadPluginArgs struct {
+	Network string `json:"network" required:"true" description:"Devnet that runs spamoor; network.list with devnets_only lists devnets"`
+	Name    string `json:"name" required:"true" description:"Plugin name"`
+}
+
+type SpamoorSendTransactionResponse struct {
+	Nonce  *int64  `json:"nonce,omitempty"`
+	TxHash *string `json:"txHash,omitempty"`
+}
+
+type SpamoorSendTransactionArgs struct {
+	Network  string  `json:"network" required:"true" description:"Devnet that runs spamoor; network.list with devnets_only lists devnets"`
+	Data     *string `json:"data,omitempty" description:"Hex encoded calldata (optional, default: \"0x\")"`
+	GasLimit *int64  `json:"gas_limit,omitempty" description:"Gas limit (optional; 0 = auto: 21,000 pre-Amsterdam, MinIntrinsicGas or 21k+112·cpsb on Amsterdam, 100,000 for contract calls)"`
+	MaxFee   *string `json:"max_fee,omitempty" description:"Max fee per gas in gwei (optional)"`
+	MaxTip   *string `json:"max_tip,omitempty" description:"Max priority fee per gas in gwei (optional)"`
+	To       *string `json:"to,omitempty" description:"Target address (required)"`
+	Unit     *string `json:"unit,omitempty" description:"Unit: \"eth\", \"gwei\", or \"wei\" (required)"`
+	Value    *string `json:"value,omitempty" description:"Amount in specified unit (required)"`
+}
+
+type SpamoorScenarioEntry struct {
+	Description *string `json:"description,omitempty"`
+	Name        *string `json:"name,omitempty"`
+	Plugin      *string `json:"plugin,omitempty"`
+}
+
+type SpamoorScenarioCategory struct {
+	Children    []SpamoorScenarioCategory `json:"children,omitzero"`
+	Description *string                   `json:"description,omitempty"`
+	Name        *string                   `json:"name,omitempty"`
+	Scenarios   []SpamoorScenarioEntry    `json:"scenarios,omitzero"`
+}
+
+type SpamoorGetScenariosArgs struct {
+	Network string `json:"network" required:"true" description:"Devnet that runs spamoor; network.list with devnets_only lists devnets"`
+}
+
+type SpamoorGetScenarioConfigArgs struct {
+	Network string `json:"network" required:"true" description:"Devnet that runs spamoor; network.list with devnets_only lists devnets"`
+	Name    string `json:"name" required:"true" description:"Scenario name"`
+}
+
+type SpamoorCreateSpammerArgs struct {
+	Network          string  `json:"network" required:"true" description:"Devnet that runs spamoor; network.list with devnets_only lists devnets"`
+	Config           *string `json:"config,omitempty"`
+	Description      *string `json:"description,omitempty"`
+	Name             *string `json:"name,omitempty"`
+	Scenario         *string `json:"scenario,omitempty"`
+	StartImmediately *bool   `json:"start_immediately,omitempty"`
+}
+
+type SpamoorCreateSpammerGroupArgs struct {
+	Network             string  `json:"network" required:"true" description:"Devnet that runs spamoor; network.list with devnets_only lists devnets"`
+	AutoRestartCooldown *int64  `json:"auto_restart_cooldown,omitempty" description:"cooldown in seconds (0 = default 300)"`
+	AutoRestartFailed   *bool   `json:"auto_restart_failed,omitempty" description:"restart failed members after a cooldown"`
+	Config              *string `json:"config,omitempty" description:"sparse overlay YAML"`
+	Description         *string `json:"description,omitempty"`
+	Name                *string `json:"name,omitempty"`
+	ThroughputMode      *string `json:"throughput_mode,omitempty" description:"\"independent\" or \"shared\""`
+	TotalCount          *int64  `json:"total_count,omitempty" description:"shared mode: total tx count"`
+	TotalMaxPending     *int64  `json:"total_max_pending,omitempty" description:"shared mode: total pending budget (0 = 2x throughput)"`
+	TotalThroughput     *int64  `json:"total_throughput,omitempty" description:"shared mode: total tx/slot"`
+}
+
+type SpamoorUpdateSpammerGroupArgs struct {
+	Network             string  `json:"network" required:"true" description:"Devnet that runs spamoor; network.list with devnets_only lists devnets"`
+	ID                  int64   `json:"id" required:"true" description:"Group ID"`
+	AutoRestartCooldown *int64  `json:"auto_restart_cooldown,omitempty" description:"cooldown in seconds (0 = default 300)"`
+	AutoRestartFailed   *bool   `json:"auto_restart_failed,omitempty" description:"restart failed members after a cooldown"`
+	Config              *string `json:"config,omitempty" description:"sparse overlay YAML"`
+	Description         *string `json:"description,omitempty"`
+	Name                *string `json:"name,omitempty"`
+	ThroughputMode      *string `json:"throughput_mode,omitempty" description:"\"independent\" or \"shared\""`
+	TotalCount          *int64  `json:"total_count,omitempty" description:"shared mode: total tx count"`
+	TotalMaxPending     *int64  `json:"total_max_pending,omitempty" description:"shared mode: total pending budget (0 = 2x throughput)"`
+	TotalThroughput     *int64  `json:"total_throughput,omitempty" description:"shared mode: total tx/slot"`
+}
+
+type SpamoorReorderGroupMembersArgs struct {
+	Network string  `json:"network" required:"true" description:"Devnet that runs spamoor; network.list with devnets_only lists devnets"`
+	ID      int64   `json:"id" required:"true" description:"Group ID"`
+	Order   []int64 `json:"order,omitzero"`
+}
+
+type SpamoorSpammerLibraryEntry struct {
+	Description  *string  `json:"description,omitempty"`
+	File         *string  `json:"file,omitempty"`
+	MinVersion   *string  `json:"min_version,omitempty"`
+	Name         *string  `json:"name,omitempty"`
+	Scenarios    []string `json:"scenarios,omitzero"`
+	SpammerCount *int64   `json:"spammer_count,omitempty"`
+	Tags         []string `json:"tags,omitzero"`
+}
+
+type SpamoorSpammerLibraryIndex struct {
+	BaseURL   *string                      `json:"base_url,omitempty"`
+	CachedAt  *string                      `json:"cached_at,omitempty"`
+	Configs   []SpamoorSpammerLibraryEntry `json:"configs,omitzero"`
+	Generated *string                      `json:"generated,omitempty"`
+}
+
+type SpamoorGetSpammerLibraryIndexArgs struct {
+	Network string `json:"network" required:"true" description:"Devnet that runs spamoor; network.list with devnets_only lists devnets"`
+}
+
+type SpamoorGetSpammerDetailsArgs struct {
+	Network string `json:"network" required:"true" description:"Devnet that runs spamoor; network.list with devnets_only lists devnets"`
+	ID      int64  `json:"id" required:"true" description:"Spammer ID"`
+}
+
+type SpamoorUpdateSpammerArgs struct {
+	Network     string  `json:"network" required:"true" description:"Devnet that runs spamoor; network.list with devnets_only lists devnets"`
+	ID          int64   `json:"id" required:"true" description:"Spammer ID"`
+	Config      *string `json:"config,omitempty"`
+	Description *string `json:"description,omitempty"`
+	Name        *string `json:"name,omitempty"`
+}
+
+type SpamoorDeleteSpammerArgs struct {
+	Network string `json:"network" required:"true" description:"Devnet that runs spamoor; network.list with devnets_only lists devnets"`
+	ID      int64  `json:"id" required:"true" description:"Spammer ID"`
+	Cascade *bool  `json:"cascade,omitempty" description:"For groups: delete members too (default false = detach)"`
+}
+
+type SpamoorGetEffectiveConfigArgs struct {
+	Network string `json:"network" required:"true" description:"Devnet that runs spamoor; network.list with devnets_only lists devnets"`
+	ID      int64  `json:"id" required:"true" description:"Spammer ID"`
+}
+
+type SpamoorSetSpammerGroupArgs struct {
+	Network   string `json:"network" required:"true" description:"Devnet that runs spamoor; network.list with devnets_only lists devnets"`
+	ID        int64  `json:"id" required:"true" description:"Spammer ID"`
+	Enabled   *bool  `json:"enabled,omitempty"`
+	GroupID   *int64 `json:"group_id,omitempty"`
+	SortOrder *int64 `json:"sort_order,omitempty"`
+	Weight    *int64 `json:"weight,omitempty"`
+}
+
+type SpamoorRemoveSpammerGroupArgs struct {
+	Network string `json:"network" required:"true" description:"Devnet that runs spamoor; network.list with devnets_only lists devnets"`
+	ID      int64  `json:"id" required:"true" description:"Spammer ID"`
+}
+
+type SpamoorLogEntry struct {
+	Fields  map[string]string `json:"fields,omitzero"`
+	Level   *string           `json:"level,omitempty"`
+	Message *string           `json:"message,omitempty"`
+	Time    *string           `json:"time,omitempty"`
+}
+
+type SpamoorGetSpammerLogsArgs struct {
+	Network string `json:"network" required:"true" description:"Devnet that runs spamoor; network.list with devnets_only lists devnets"`
+	ID      int64  `json:"id" required:"true" description:"Spammer ID"`
+}
+
+type SpamoorPauseSpammerArgs struct {
+	Network string `json:"network" required:"true" description:"Devnet that runs spamoor; network.list with devnets_only lists devnets"`
+	ID      int64  `json:"id" required:"true" description:"Spammer ID"`
+}
+
+type SpamoorReclaimFundsArgs struct {
+	Network string `json:"network" required:"true" description:"Devnet that runs spamoor; network.list with devnets_only lists devnets"`
+	ID      int64  `json:"id" required:"true" description:"Spammer ID"`
+}
+
+type SpamoorStartSpammerArgs struct {
+	Network string `json:"network" required:"true" description:"Devnet that runs spamoor; network.list with devnets_only lists devnets"`
+	ID      int64  `json:"id" required:"true" description:"Spammer ID"`
+}
+
 type SpamoorGroupConfig struct {
 	AutoRestartCooldown *int64  `json:"auto_restart_cooldown,omitempty"`
 	AutoRestartFailed   *bool   `json:"auto_restart_failed,omitempty"`
@@ -507,9 +923,349 @@ type SpamoorGetSpammerListArgs struct {
 	Network string `json:"network" required:"true" description:"Devnet that runs spamoor; network.list with devnets_only lists devnets"`
 }
 
+type SpamoorExportSpammersArgs struct {
+	Network    string  `json:"network" required:"true" description:"Devnet that runs spamoor; network.list with devnets_only lists devnets"`
+	SpammerIDs []int64 `json:"spammer_ids,omitzero" description:"If empty, exports all spammers"`
+}
+
+type SpamoorImportedSpammerInfo struct {
+	Description *string `json:"description,omitempty"`
+	ID          *int64  `json:"id,omitempty"`
+	Name        *string `json:"name,omitempty"`
+	Scenario    *string `json:"scenario,omitempty"`
+	Start       *bool   `json:"start,omitempty"`
+}
+
+type SpamoorSpammerValidationInfo struct {
+	Description *string  `json:"description,omitempty"`
+	Issues      []string `json:"issues,omitzero"`
+	Name        *string  `json:"name,omitempty"`
+	Scenario    *string  `json:"scenario,omitempty"`
+	Valid       *bool    `json:"valid,omitempty"`
+}
+
+type SpamoorImportValidationResult struct {
+	Duplicates       []string                       `json:"duplicates,omitzero"`
+	InvalidScenarios []string                       `json:"invalid_scenarios,omitzero"`
+	Spammers         []SpamoorSpammerValidationInfo `json:"spammers,omitzero"`
+	TotalSpammers    *int64                         `json:"total_spammers,omitempty"`
+	ValidSpammers    *int64                         `json:"valid_spammers,omitempty"`
+}
+
+type SpamoorImportResult struct {
+	Errors        []string                       `json:"errors,omitzero"`
+	Imported      []SpamoorImportedSpammerInfo   `json:"imported,omitzero"`
+	ImportedCount *int64                         `json:"imported_count,omitempty"`
+	Message       *string                        `json:"message,omitempty"`
+	Validation    *SpamoorImportValidationResult `json:"validation,omitempty"`
+	Warnings      []string                       `json:"warnings,omitzero"`
+}
+
+type SpamoorImportSpammersArgs struct {
+	Network string  `json:"network" required:"true" description:"Devnet that runs spamoor; network.list with devnets_only lists devnets"`
+	Input   *string `json:"input,omitempty" description:"Can be YAML data or a URL"`
+}
+
+type SpamoorVersionResponse struct {
+	Release *string `json:"release,omitempty"`
+	Version *string `json:"version,omitempty"`
+}
+
+type SpamoorGetVersionArgs struct {
+	Network string `json:"network" required:"true" description:"Devnet that runs spamoor; network.list with devnets_only lists devnets"`
+}
+
+var SpamoorGetAuditLogs = &operations.Operation[SpamoorGetAuditLogsArgs, SpamoorAuditLogResponse]{Definition: operations.Definition{
+	ID:      "spamoor.get_audit_logs",
+	Summary: "Get audit logs (spamoor, the devnet transaction spammer)",
+	Effect:  operations.Read,
+	Needs:   operations.NeedsFeature("spamoor"),
+	Agent:   true,
+}}
+
+var SpamoorGetAuditLogStats = &operations.Operation[SpamoorGetAuditLogStatsArgs, SpamoorAuditLogStatsResponse]{Definition: operations.Definition{
+	ID:      "spamoor.get_audit_log_stats",
+	Summary: "Get audit log statistics (spamoor, the devnet transaction spammer)",
+	Effect:  operations.Read,
+	Needs:   operations.NeedsFeature("spamoor"),
+	Agent:   true,
+}}
+
+var SpamoorGetAuditLog = &operations.Operation[SpamoorGetAuditLogArgs, SpamoorAuditLogEntry]{Definition: operations.Definition{
+	ID:      "spamoor.get_audit_log",
+	Summary: "Get a specific audit log entry (spamoor, the devnet transaction spammer)",
+	Effect:  operations.Read,
+	Needs:   operations.NeedsFeature("spamoor"),
+	Agent:   true,
+}}
+
+var SpamoorUpdateClientEnabled = &operations.Operation[SpamoorUpdateClientEnabledArgs, operations.Media]{Definition: operations.Definition{
+	ID:      "spamoor.update_client_enabled",
+	Summary: "Update client enabled state (spamoor, the devnet transaction spammer)",
+	Effect:  operations.Trigger,
+	Needs:   operations.NeedsFeature("spamoor"),
+	Agent:   true,
+}}
+
+var SpamoorUpdateClientGroup = &operations.Operation[SpamoorUpdateClientGroupArgs, operations.Media]{Definition: operations.Definition{
+	ID:      "spamoor.update_client_group",
+	Summary: "Update client group (spamoor, the devnet transaction spammer)",
+	Effect:  operations.Trigger,
+	Needs:   operations.NeedsFeature("spamoor"),
+	Agent:   true,
+}}
+
+var SpamoorUpdateClientName = &operations.Operation[SpamoorUpdateClientNameArgs, operations.Media]{Definition: operations.Definition{
+	ID:      "spamoor.update_client_name",
+	Summary: "Update client name override (spamoor, the devnet transaction spammer)",
+	Effect:  operations.Trigger,
+	Needs:   operations.NeedsFeature("spamoor"),
+	Agent:   true,
+}}
+
+var SpamoorUpdateClientType = &operations.Operation[SpamoorUpdateClientTypeArgs, operations.Media]{Definition: operations.Definition{
+	ID:      "spamoor.update_client_type",
+	Summary: "Update client type (spamoor, the devnet transaction spammer)",
+	Effect:  operations.Trigger,
+	Needs:   operations.NeedsFeature("spamoor"),
+	Agent:   true,
+}}
+
+var SpamoorGetClients = &operations.Operation[SpamoorGetClientsArgs, []SpamoorClientEntry]{Definition: operations.Definition{
+	ID:      "spamoor.get_clients",
+	Summary: "Get all clients (spamoor, the devnet transaction spammer)",
+	Effect:  operations.Read,
+	Needs:   operations.NeedsFeature("spamoor"),
+	Agent:   true,
+}}
+
+var SpamoorGetGraphsDashboard = &operations.Operation[SpamoorGetGraphsDashboardArgs, SpamoorGraphsDashboardResponse]{Definition: operations.Definition{
+	ID:      "spamoor.get_graphs_dashboard",
+	Summary: "Get graphs dashboard data (spamoor, the devnet transaction spammer)",
+	Effect:  operations.Read,
+	Needs:   operations.NeedsFeature("spamoor"),
+	Agent:   true,
+}}
+
+var SpamoorGetSpammerTimeseries = &operations.Operation[SpamoorGetSpammerTimeseriesArgs, SpamoorSpammerTimeSeriesResponse]{Definition: operations.Definition{
+	ID:      "spamoor.get_spammer_timeseries",
+	Summary: "Get time-series data for a specific spammer (spamoor, the devnet transaction spammer)",
+	Effect:  operations.Read,
+	Needs:   operations.NeedsFeature("spamoor"),
+	Agent:   true,
+}}
+
+var SpamoorGetPendingTransactions = &operations.Operation[SpamoorGetPendingTransactionsArgs, []SpamoorPendingTransactionEntry]{Definition: operations.Definition{
+	ID:      "spamoor.get_pending_transactions",
+	Summary: "Get pending transactions (global or wallet-specific) (spamoor, the devnet transaction spammer)",
+	Effect:  operations.Read,
+	Needs:   operations.NeedsFeature("spamoor"),
+	Agent:   true,
+}}
+
+var SpamoorGetPlugins = &operations.Operation[SpamoorGetPluginsArgs, []SpamoorPluginEntry]{Definition: operations.Definition{
+	ID:      "spamoor.get_plugins",
+	Summary: "Get all plugins (spamoor, the devnet transaction spammer)",
+	Effect:  operations.Read,
+	Needs:   operations.NeedsFeature("spamoor"),
+	Agent:   true,
+}}
+
+var SpamoorGetPlugin = &operations.Operation[SpamoorGetPluginArgs, SpamoorPluginEntry]{Definition: operations.Definition{
+	ID:      "spamoor.get_plugin",
+	Summary: "Get a specific plugin (spamoor, the devnet transaction spammer)",
+	Effect:  operations.Read,
+	Needs:   operations.NeedsFeature("spamoor"),
+	Agent:   true,
+}}
+
+var SpamoorDeletePlugin = &operations.Operation[SpamoorDeletePluginArgs, operations.Media]{Definition: operations.Definition{
+	ID:      "spamoor.delete_plugin",
+	Summary: "Delete a plugin (spamoor, the devnet transaction spammer)",
+	Effect:  operations.Trigger,
+	Needs:   operations.NeedsFeature("spamoor"),
+	Agent:   true,
+}}
+
+var SpamoorReloadPlugin = &operations.Operation[SpamoorReloadPluginArgs, SpamoorRegisterPluginResponse]{Definition: operations.Definition{
+	ID:      "spamoor.reload_plugin",
+	Summary: "Reload a plugin from its source (spamoor, the devnet transaction spammer)",
+	Effect:  operations.Trigger,
+	Needs:   operations.NeedsFeature("spamoor"),
+	Agent:   true,
+}}
+
+var SpamoorSendTransaction = &operations.Operation[SpamoorSendTransactionArgs, SpamoorSendTransactionResponse]{Definition: operations.Definition{
+	ID:      "spamoor.send_transaction",
+	Summary: "Send a transaction from the root wallet (spamoor, the devnet transaction spammer)",
+	Effect:  operations.Trigger,
+	Needs:   operations.NeedsFeature("spamoor"),
+	Agent:   true,
+}}
+
+var SpamoorGetScenarios = &operations.Operation[SpamoorGetScenariosArgs, []SpamoorScenarioCategory]{Definition: operations.Definition{
+	ID:      "spamoor.get_scenarios",
+	Summary: "Get all scenarios (spamoor, the devnet transaction spammer)",
+	Effect:  operations.Read,
+	Needs:   operations.NeedsFeature("spamoor"),
+	Agent:   true,
+}}
+
+var SpamoorGetScenarioConfig = &operations.Operation[SpamoorGetScenarioConfigArgs, operations.Media]{Definition: operations.Definition{
+	ID:      "spamoor.get_scenario_config",
+	Summary: "Get scenario configuration (spamoor, the devnet transaction spammer)",
+	Effect:  operations.Read,
+	Needs:   operations.NeedsFeature("spamoor"),
+	Agent:   true,
+}}
+
+var SpamoorCreateSpammer = &operations.Operation[SpamoorCreateSpammerArgs, int64]{Definition: operations.Definition{
+	ID:      "spamoor.create_spammer",
+	Summary: "Create a new spammer (spamoor, the devnet transaction spammer)",
+	Effect:  operations.Trigger,
+	Needs:   operations.NeedsFeature("spamoor"),
+	Agent:   true,
+}}
+
+var SpamoorCreateSpammerGroup = &operations.Operation[SpamoorCreateSpammerGroupArgs, int64]{Definition: operations.Definition{
+	ID:      "spamoor.create_spammer_group",
+	Summary: "Create a spammer group (spamoor, the devnet transaction spammer)",
+	Effect:  operations.Trigger,
+	Needs:   operations.NeedsFeature("spamoor"),
+	Agent:   true,
+}}
+
+var SpamoorUpdateSpammerGroup = &operations.Operation[SpamoorUpdateSpammerGroupArgs, operations.Media]{Definition: operations.Definition{
+	ID:      "spamoor.update_spammer_group",
+	Summary: "Update a spammer group (spamoor, the devnet transaction spammer)",
+	Effect:  operations.Trigger,
+	Needs:   operations.NeedsFeature("spamoor"),
+	Agent:   true,
+}}
+
+var SpamoorReorderGroupMembers = &operations.Operation[SpamoorReorderGroupMembersArgs, operations.Media]{Definition: operations.Definition{
+	ID:      "spamoor.reorder_group_members",
+	Summary: "Reorder a group's members (spamoor, the devnet transaction spammer)",
+	Effect:  operations.Trigger,
+	Needs:   operations.NeedsFeature("spamoor"),
+	Agent:   true,
+}}
+
+var SpamoorGetSpammerLibraryIndex = &operations.Operation[SpamoorGetSpammerLibraryIndexArgs, SpamoorSpammerLibraryIndex]{Definition: operations.Definition{
+	ID:      "spamoor.get_spammer_library_index",
+	Summary: "Get spammer library index (spamoor, the devnet transaction spammer)",
+	Effect:  operations.Read,
+	Needs:   operations.NeedsFeature("spamoor"),
+	Agent:   true,
+}}
+
+var SpamoorGetSpammerDetails = &operations.Operation[SpamoorGetSpammerDetailsArgs, operations.Media]{Definition: operations.Definition{
+	ID:      "spamoor.get_spammer_details",
+	Summary: "Get spammer details (spamoor, the devnet transaction spammer)",
+	Effect:  operations.Read,
+	Needs:   operations.NeedsFeature("spamoor"),
+	Agent:   true,
+}}
+
+var SpamoorUpdateSpammer = &operations.Operation[SpamoorUpdateSpammerArgs, operations.Media]{Definition: operations.Definition{
+	ID:      "spamoor.update_spammer",
+	Summary: "Update a spammer (spamoor, the devnet transaction spammer)",
+	Effect:  operations.Trigger,
+	Needs:   operations.NeedsFeature("spamoor"),
+	Agent:   true,
+}}
+
+var SpamoorDeleteSpammer = &operations.Operation[SpamoorDeleteSpammerArgs, operations.Media]{Definition: operations.Definition{
+	ID:      "spamoor.delete_spammer",
+	Summary: "Delete a spammer (spamoor, the devnet transaction spammer)",
+	Effect:  operations.Trigger,
+	Needs:   operations.NeedsFeature("spamoor"),
+	Agent:   true,
+}}
+
+var SpamoorGetEffectiveConfig = &operations.Operation[SpamoorGetEffectiveConfigArgs, operations.Media]{Definition: operations.Definition{
+	ID:      "spamoor.get_effective_config",
+	Summary: "Get a spammer's effective (resolved) config (spamoor, the devnet transaction spammer)",
+	Effect:  operations.Read,
+	Needs:   operations.NeedsFeature("spamoor"),
+	Agent:   true,
+}}
+
+var SpamoorSetSpammerGroup = &operations.Operation[SpamoorSetSpammerGroupArgs, operations.Media]{Definition: operations.Definition{
+	ID:      "spamoor.set_spammer_group",
+	Summary: "Add or update a spammer's group membership (spamoor, the devnet transaction spammer)",
+	Effect:  operations.Trigger,
+	Needs:   operations.NeedsFeature("spamoor"),
+	Agent:   true,
+}}
+
+var SpamoorRemoveSpammerGroup = &operations.Operation[SpamoorRemoveSpammerGroupArgs, operations.Media]{Definition: operations.Definition{
+	ID:      "spamoor.remove_spammer_group",
+	Summary: "Detach a spammer from its group (spamoor, the devnet transaction spammer)",
+	Effect:  operations.Trigger,
+	Needs:   operations.NeedsFeature("spamoor"),
+	Agent:   true,
+}}
+
+var SpamoorGetSpammerLogs = &operations.Operation[SpamoorGetSpammerLogsArgs, []SpamoorLogEntry]{Definition: operations.Definition{
+	ID:      "spamoor.get_spammer_logs",
+	Summary: "Get spammer logs (spamoor, the devnet transaction spammer)",
+	Effect:  operations.Read,
+	Needs:   operations.NeedsFeature("spamoor"),
+	Agent:   true,
+}}
+
+var SpamoorPauseSpammer = &operations.Operation[SpamoorPauseSpammerArgs, operations.Media]{Definition: operations.Definition{
+	ID:      "spamoor.pause_spammer",
+	Summary: "Pause a spammer (spamoor, the devnet transaction spammer)",
+	Effect:  operations.Trigger,
+	Needs:   operations.NeedsFeature("spamoor"),
+	Agent:   true,
+}}
+
+var SpamoorReclaimFunds = &operations.Operation[SpamoorReclaimFundsArgs, operations.Media]{Definition: operations.Definition{
+	ID:      "spamoor.reclaim_funds",
+	Summary: "Reclaim funds from a spammer (spamoor, the devnet transaction spammer)",
+	Effect:  operations.Trigger,
+	Needs:   operations.NeedsFeature("spamoor"),
+	Agent:   true,
+}}
+
+var SpamoorStartSpammer = &operations.Operation[SpamoorStartSpammerArgs, operations.Media]{Definition: operations.Definition{
+	ID:      "spamoor.start_spammer",
+	Summary: "Start a spammer (spamoor, the devnet transaction spammer)",
+	Effect:  operations.Trigger,
+	Needs:   operations.NeedsFeature("spamoor"),
+	Agent:   true,
+}}
+
 var SpamoorGetSpammerList = &operations.Operation[SpamoorGetSpammerListArgs, []SpamoorSpammerListEntry]{Definition: operations.Definition{
 	ID:      "spamoor.get_spammer_list",
 	Summary: "Get all spammers (spamoor, the devnet transaction spammer)",
+	Effect:  operations.Read,
+	Needs:   operations.NeedsFeature("spamoor"),
+	Agent:   true,
+}}
+
+var SpamoorExportSpammers = &operations.Operation[SpamoorExportSpammersArgs, operations.Media]{Definition: operations.Definition{
+	ID:      "spamoor.export_spammers",
+	Summary: "Export spammers to YAML (spamoor, the devnet transaction spammer)",
+	Effect:  operations.Trigger,
+	Needs:   operations.NeedsFeature("spamoor"),
+	Agent:   true,
+}}
+
+var SpamoorImportSpammers = &operations.Operation[SpamoorImportSpammersArgs, SpamoorImportResult]{Definition: operations.Definition{
+	ID:      "spamoor.import_spammers",
+	Summary: "Import spammers from YAML data or URL (spamoor, the devnet transaction spammer)",
+	Effect:  operations.Trigger,
+	Needs:   operations.NeedsFeature("spamoor"),
+	Agent:   true,
+}}
+
+var SpamoorGetVersion = &operations.Operation[SpamoorGetVersionArgs, SpamoorVersionResponse]{Definition: operations.Definition{
+	ID:      "spamoor.get_version",
+	Summary: "Get spamoor version (spamoor, the devnet transaction spammer)",
 	Effect:  operations.Read,
 	Needs:   operations.NeedsFeature("spamoor"),
 	Agent:   true,

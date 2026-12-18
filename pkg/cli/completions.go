@@ -4,6 +4,8 @@ import (
 	"context"
 
 	"github.com/spf13/cobra"
+
+	"github.com/ethpandaops/panda/pkg/operations"
 )
 
 func completeDatasourceNames(dsType string) func(*cobra.Command, []string, string) ([]string, cobra.ShellCompDirective) {
@@ -26,61 +28,25 @@ func completeDatasourceNames(dsType string) func(*cobra.Command, []string, strin
 	}
 }
 
-func completeOperationNetworkNames(
-	operationID string,
-) func(*cobra.Command, []string, string) ([]string, cobra.ShellCompDirective) {
-	return func(cmd *cobra.Command, args []string, _ string) ([]string, cobra.ShellCompDirective) {
-		if len(args) > 0 {
-			return nil, cobra.ShellCompDirectiveNoFileComp
-		}
+var completeNetworkNames = completeServiceNetworkNames(operations.DoraListNetworks)
 
-		response, err := runServerOperation(cmd, operationID, map[string]any{})
-		if err != nil {
-			return nil, cobra.ShellCompDirectiveNoFileComp
-		}
+var completeForkyNetworkNames = completeServiceNetworkNames(operations.ForkyListNetworks)
 
-		data, _ := response.Data.(map[string]any)
-		items, _ := data["networks"].([]any)
-
-		names := make([]string, 0, len(items))
-		for _, item := range items {
-			network, _ := item.(map[string]any)
-			if name, _ := network["name"].(string); name != "" {
-				names = append(names, name)
-			}
-		}
-
-		return names, cobra.ShellCompDirectiveNoFileComp
-	}
-}
-
-var completeNetworkNames = completeOperationNetworkNames("dora.list_networks")
-
-var completeForkyNetworkNames = completeOperationNetworkNames("forky.list_networks")
-
-var completeCBTNetworkNames = completeOperationNetworkNames("cbt.list_networks")
-
-var completeTracoorNetworkNames = completeOperationNetworkNames("tracoor.list_networks")
+var completeTracoorNetworkNames = completeServiceNetworkNames(operations.TracoorListNetworks)
 
 func completeEthNodeArgs(cmd *cobra.Command, args []string, _ string) ([]string, cobra.ShellCompDirective) {
 	if len(args) != 0 {
 		return nil, cobra.ShellCompDirectiveNoFileComp
 	}
 
-	response, err := runServerOperation(cmd, "ethnode.list_networks", map[string]any{})
+	list, err := call(commandContext(cmd), operations.EthNodeListNetworks, operations.EthNodeListNetworksArgs{})
 	if err != nil {
 		return nil, cobra.ShellCompDirectiveNoFileComp
 	}
 
-	data, _ := response.Data.(map[string]any)
-	items, _ := data["networks"].([]any)
-
-	names := make([]string, 0, len(items))
-	for _, item := range items {
-		network, _ := item.(map[string]any)
-		if name, _ := network["name"].(string); name != "" {
-			names = append(names, name)
-		}
+	names := make([]string, 0, len(list.value.Networks))
+	for _, network := range list.value.Networks {
+		names = append(names, network.Name)
 	}
 
 	return names, cobra.ShellCompDirectiveNoFileComp

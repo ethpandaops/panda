@@ -1,0 +1,37 @@
+{
+  "source": "assertoor 9c7cca5 on hegota-devnet-0, 2026-12-17",
+  "args": {
+    "network": "hegota-devnet-0"
+  },
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/network_status"
+  },
+  "status": 200,
+  "content_type": "application/json",
+  "body": {
+    "status": "OK",
+    "data": {
+      "chain_id": 705632405,
+      "network_name": "testnet",
+      "genesis_time": 1797247200,
+      "slot_duration_ms": 12000,
+      "slots_per_epoch": 32,
+      "current_slot": 24484,
+      "current_epoch": 765,
+      "head_slot": 639,
+      "head_root": "0x863a4bfa130f4c725d35aa896cd2bb53be547965d91fd18cdaeec7c8ec22ef66",
+      "finalized_epoch": 763,
+      "finalized_root": "0x5f3cd26982aa3df01886f7f8e3b60f5a3ccc42d769f1ee131c8be8be6d58d164",
+      "justified_epoch": 0,
+      "justified_root": "",
+      "client_count": 23,
+      "cl_ready_count": 18,
+      "el_ready_count": 0,
+      "el_head_number": 0,
+      "el_head_hash": "",
+      "tests_running": 0,
+      "tests_queued": 0
+    }
+  }
+}

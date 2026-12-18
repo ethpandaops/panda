@@ -26,10 +26,18 @@ func TestLocalServerRefusesWebPagesButNotItsClients(t *testing.T) {
 	_, port, err := net.SplitHostPort(strings.TrimPrefix(srv.URL, "http://"))
 	require.NoError(t, err)
 
+	const (
+		resume = "/api/v2/operations/devnet.request"
+		mint   = "/api/v2/operations/devnet.token"
+	)
+
 	send := func(method, path, host, contentType string, header map[string]string) int {
 		t.Helper()
 
 		body := `{"args":{"network":"devnet-2","service":"upgradoor","method":"POST","path":"/api/v1/actions/resume","body":{"rollout":"r-1"}}}`
+		if path == mint {
+			body = `{"args":{"network":"devnet-2"}}`
+		}
 
 		req, err := http.NewRequest(method, srv.URL+path, strings.NewReader(body))
 		require.NoError(t, err)
@@ -47,11 +55,6 @@ func TestLocalServerRefusesWebPagesButNotItsClients(t *testing.T) {
 
 		return resp.StatusCode
 	}
-
-	const (
-		resume = "/api/v1/operations/devnet.request"
-		mint   = "/api/v1/operations/devnet.token"
-	)
 
 	for name, tc := range map[string]struct {
 		method, path, host string
