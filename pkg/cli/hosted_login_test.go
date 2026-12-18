@@ -32,6 +32,9 @@ type fakeHostedPanda struct {
 	mu         sync.Mutex
 	requests   []hostedRequest
 	deviceForm url.Values
+	redirect   string
+	verifyBase string
+	metadata   map[string]string
 	issued     int
 	live       map[string]bool
 	refreshes  map[string]string
@@ -68,19 +71,33 @@ func (f *fakeHostedPanda) serve(w http.ResponseWriter, r *http.Request) {
 
 	base := f.srv.URL
 
+	verifyBase := base
+	if f.verifyBase != "" {
+		verifyBase = f.verifyBase
+	}
+
 	switch {
+	case f.redirect != "" && !strings.HasPrefix(r.URL.Path, "/.well-known/"):
+		http.Redirect(w, r, f.redirect, http.StatusTemporaryRedirect)
 	case r.URL.Path == "/.well-known/openid-configuration":
-		_ = json.NewEncoder(w).Encode(map[string]string{
+		metadata := map[string]string{
 			"issuer":                        base,
 			"token_endpoint":                base + "/oauth/token",
 			"device_authorization_endpoint": base + "/device_authorization",
 			"revocation_endpoint":           base + "/revoke",
-		})
+		}
+		for key, value := range f.metadata {
+			metadata[key] = value
+		}
+
+		_ = json.NewEncoder(w).Encode(metadata)
+	case r.URL.Path == "/.well-known/oauth-protected-resource":
+		_ = json.NewEncoder(w).Encode(map[string]any{"resource": base + "/mcp", "authorization_servers": []string{base}})
 	case r.URL.Path == "/device_authorization":
 		f.deviceForm = r.PostForm
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"device_code": "device-1", "user_code": "WDJB-MJHT", "interval": 1, "expires_in": 600,
-			"verification_uri": base + "/device", "verification_uri_complete": base + "/device?code=WDJB-MJHT",
+			"verification_uri": verifyBase + "/device", "verification_uri_complete": verifyBase + "/device?code=WDJB-MJHT",
 		})
 	case r.URL.Path == "/oauth/token" && r.PostForm.Get("grant_type") == "urn:ietf:params:oauth:grant-type:device_code":
 		_ = json.NewEncoder(w).Encode(f.issue())
@@ -106,6 +123,7 @@ func (f *fakeHostedPanda) serve(w http.ResponseWriter, r *http.Request) {
 		}
 	case strings.HasPrefix(r.URL.Path, "/api/v2/"):
 		if !f.live[strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")] {
+			w.Header().Set("WWW-Authenticate", `Bearer realm="panda", resource_metadata="`+base+`/.well-known/oauth-protected-resource"`)
 			w.WriteHeader(http.StatusUnauthorized)
 			_, _ = w.Write([]byte(`{"error":"not authenticated"}`))
 
@@ -261,6 +279,32 @@ func TestHostedPandaGetsTheBearerOnlyOnItsAgentAPI(t *testing.T) {
 	}
 
 	assert.Empty(t, f.take(), "panda sent an operator request to hosted panda")
+
+	sink := newFakeHostedPanda(t)
+	sinkPort := sink.srv.URL[strings.LastIndex(sink.srv.URL, ":"):]
+
+	for name, location := range map[string]string{
+		"an operator route on the same host": f.srv.URL + "/api/v1/auth/login",
+		"the same host on another port":      sink.srv.URL + "/api/v1/auth/login",
+		"another host":                       "http://localhost" + sinkPort + "/api/v2/operations/datasources.list",
+	} {
+		f.mu.Lock()
+		f.redirect = location
+		f.mu.Unlock()
+
+		_, err := serverOperationRaw(ctx, "datasources.list", map[string]any{"datasource": "xatu"})
+		require.Error(t, err, name)
+
+		_, status, _, err := serverDo(ctx, http.MethodPut, "/upload/link-token", strings.NewReader("file bytes"), nil, nil)
+		require.NoError(t, err, name)
+		assert.Equal(t, http.StatusTemporaryRedirect, status, name)
+
+		requests := f.take()
+		require.Len(t, requests, 2, name)
+		assert.Equal(t, "/api/v2/operations/datasources.list", requests[0].path, name)
+		assert.Equal(t, "/upload/link-token", requests[1].path, name)
+		assert.Empty(t, sink.take(), "panda followed a redirect to %s", name)
+	}
 }
 
 func TestHostedPandaRefreshesTheConnectionsToken(t *testing.T) {
@@ -379,4 +423,91 @@ func TestHostedUploadsPublishOnlyFromThePreviewPage(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "only from its preview page")
 	assert.Empty(t, f.take())
+}
+
+func TestHostedSignInRefusesSignInPagesAndEndpointsOffTheServer(t *testing.T) {
+	f, target := hostedPanda(t)
+
+	other := newFakeHostedPanda(t)
+
+	opened := ""
+	browser := openBrowser
+	openBrowser = func(url string) error { opened = url; return nil }
+	t.Cleanup(func() { openBrowser = browser })
+
+	f.verifyBase = "https://phish.example"
+
+	stdout, err := runLogin(t, "auth", "login")
+	require.ErrorContains(t, err, "sign-in page on another site")
+	assert.NotContains(t, stdout, "phish.example", "panda showed a sign-in page on another site")
+	assert.Empty(t, opened, "panda opened a sign-in page on another site")
+
+	f.verifyBase = ""
+
+	for _, endpoint := range []string{"token_endpoint", "device_authorization_endpoint"} {
+		f.metadata = map[string]string{endpoint: other.srv.URL + "/oauth/token"}
+
+		_, err = runLogin(t, "auth", "login", "--no-browser")
+		require.ErrorContains(t, err, endpoint, endpoint)
+		assert.Empty(t, other.take(), "panda used a %s on another site", endpoint)
+	}
+
+	f.metadata = map[string]string{"token_endpoint": strings.Replace(f.srv.URL, "http://", "https://", 1) + "/oauth/token"}
+
+	_, err = runLogin(t, "auth", "login", "--no-browser")
+	require.ErrorContains(t, err, "token_endpoint", "a token endpoint on another scheme")
+
+	f.metadata = nil
+	signedIn(t, f, target, time.Now().Add(time.Hour))
+	f.metadata = map[string]string{"revocation_endpoint": other.srv.URL + "/revoke"}
+
+	_, err = runLogin(t, "auth", "logout")
+	require.Error(t, err)
+	assert.Empty(t, f.revoked)
+	assert.Empty(t, other.take(), "the refresh token went to a revocation endpoint on another site")
+}
+
+func TestPandaWithoutHostedModeSaysHowToSignInToHostedPanda(t *testing.T) {
+	isolateKubeState(t)
+
+	f := newFakeHostedPanda(t)
+	setClientConfig(t, f.srv.URL)
+
+	_, err := serverOperationRaw(context.Background(), "datasources.list", nil)
+
+	var needed *hostedModeNeededError
+	require.ErrorAs(t, err, &needed)
+	assert.Contains(t, err.Error(), "set auth.mode: hosted under server")
+	assert.Contains(t, err.Error(), "panda auth login")
+
+	_, err = runLogin(t, "auth", "login", "--no-browser")
+	require.ErrorAs(t, err, &needed, "auth login against hosted panda without hosted mode")
+
+	for _, req := range f.take() {
+		assert.Empty(t, req.authorization, "panda sent a bearer to %s without hosted mode", req.path)
+	}
+}
+
+func TestHostedModeIsRefusedFromTheWorkingDirectory(t *testing.T) {
+	isolateKubeState(t)
+
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "config.yaml"), []byte("server:\n  url: https://panda.example\n  auth:\n    mode: hosted\n"), 0o600))
+	t.Chdir(dir)
+
+	original := cfgFile
+	cfgFile = ""
+
+	t.Cleanup(func() { cfgFile = original })
+
+	_, err := loadServerTarget()
+	require.ErrorContains(t, err, "refuses the server.auth section")
+
+	named := filepath.Join(dir, "named.yaml")
+	require.NoError(t, os.WriteFile(named, []byte("server:\n  url: https://panda.example\n  auth:\n    mode: hosted\n"), 0o600))
+	cfgFile = named
+
+	target, err := loadServerTarget()
+	require.NoError(t, err)
+	assert.True(t, target.hosted)
 }

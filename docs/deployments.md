@@ -440,9 +440,9 @@ panda auth logout    # revokes the connection and deletes the stored sign-in
   `<base_url>/connect.md` with the scopes `panda` and `offline_access`,
   under the name "panda CLI". The person approves it on the consent page, signed in,
   and picks what this panda may do; it shows up on their connections page.
-  panda prints the sign-in page first and opens it in the browser only when
-  it is on the server's own address. It reads no access list, pins nothing
-  and signs in at no other issuer.
+  panda refuses a sign-in page, token endpoint, device endpoint or
+  revocation endpoint that is not on `server.url`'s scheme and host. It reads
+  no access list, pins nothing and signs in at no other issuer.
 - panda keeps the connection's tokens in
   `~/.config/panda/logins/<hash>.json` (mode 0600), the same store as its
   other device sign-ins, and refreshes them when needed. `panda auth logout`
@@ -457,11 +457,17 @@ panda auth logout    # revokes the connection and deletes the stored sign-in
   `panda kube setup` and `panda ssh` read (they use your own `access`
   config instead), `panda build` and `panda upload delete`. So operator-only
   operations stay unavailable, and panda never signs hosted panda in to a
-  proxy.
+  proxy. panda follows no redirect from its server, so a redirect cannot
+  carry the bearer, arguments or upload bytes elsewhere.
 - Every command gets exactly the connection's grant: `panda search` lists
   only the operations it may use, and a call outside it fails with 403.
 - `server.url` must be https unless it is a loopback address, so the token
-  never crosses the network in the clear.
+  never crosses the network in the clear. panda refuses `server.auth` in a
+  `config.yaml` it found in the working directory, as it refuses `access`
+  there; name the config with `--config` or `$PANDA_CONFIG`, or keep it in
+  `~/.config/panda`.
+- A `panda` without `server.auth` pointed at hosted panda says to set
+  `auth.mode: hosted` under `server` and run `panda auth login`.
 - `panda upload` keeps the upload private to the person who approved the
   connection; they publish it from its preview page, signed in. `--public` and
   `--team` need a server you run yourself.

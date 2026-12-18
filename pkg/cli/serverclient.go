@@ -29,7 +29,10 @@ const (
 	serverProbeTimeout  = 5 * time.Second
 )
 
-var serverHTTP = &http.Client{Transport: &version.Transport{Base: serverTransport()}}
+var serverHTTP = &http.Client{
+	Transport:     &version.Transport{Base: serverTransport()},
+	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+}
 
 func serverTransport() *http.Transport {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
@@ -130,6 +133,10 @@ func serverDo(
 		}
 
 		return nil, resp.StatusCode, resp.Header.Clone(), fmt.Errorf("reading response: %w", err)
+	}
+
+	if target.hostedButNotConfigured(ctx, path, resp) {
+		return nil, resp.StatusCode, resp.Header.Clone(), &hostedModeNeededError{url: baseURL, configPath: target.configPath}
 	}
 
 	if target.hosted && resp.StatusCode == http.StatusUnauthorized {
