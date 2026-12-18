@@ -3,9 +3,7 @@ package server
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net/http"
-	"strings"
 	"sync"
 	"time"
 
@@ -123,7 +121,7 @@ func (s *service) Start(ctx context.Context) error {
 
 	s.log.WithField("version", version.Version).Info("Starting MCP server")
 
-	s.buildLocalMCP()
+	s.buildMCP()
 
 	go s.uploads.sweeper(s.done)
 
@@ -178,33 +176,8 @@ func (s *service) Stop() error {
 	return nil
 }
 
-func (s *service) buildLocalMCP() {
-	s.mcpServer = s.newAgentMCPServer(
-		mcpserver.WithResourceCapabilities(true, true),
-		mcpserver.WithLogging(),
-	)
-
-	s.registerResources()
-}
-
-func (s *service) registerResources() {
-	for _, res := range s.resourceRegistry.ListStatic() {
-		s.log.WithField("uri", res.URI).Debug("Registering static resource with MCP server")
-
-		uri := res.URI
-		s.mcpServer.AddResource(res, s.createResourceHandler(uri))
-	}
-
-	for _, tmpl := range s.resourceRegistry.ListTemplates() {
-		templateURI := ""
-		if tmpl.URITemplate != nil {
-			templateURI = tmpl.URITemplate.Raw()
-		}
-
-		s.log.WithField("template", templateURI).Debug("Registering template resource with MCP server")
-
-		s.mcpServer.AddResourceTemplate(tmpl, s.createResourceTemplateHandler())
-	}
+func (s *service) buildMCP() {
+	s.mcpServer = s.newAgentMCPServer()
 }
 
 func (s *service) wrapToolHandler(toolName string, handler mcpserver.ToolHandlerFunc) mcpserver.ToolHandlerFunc {
@@ -226,54 +199,6 @@ func (s *service) wrapToolHandler(toolName string, handler mcpserver.ToolHandler
 
 		return result, nil
 	}
-}
-
-func (s *service) createResourceHandler(uri string) mcpserver.ResourceHandlerFunc {
-	return func(ctx context.Context, req mcp.ReadResourceRequest) ([]mcp.ResourceContents, error) {
-		content, mimeType, err := s.resourceRegistry.Read(ctx, uri)
-		if err != nil {
-			return nil, s.resourceReadError(uri, err)
-		}
-
-		return []mcp.ResourceContents{
-			mcp.TextResourceContents{
-				URI:      uri,
-				MIMEType: mimeType,
-				Text:     content,
-			},
-		}, nil
-	}
-}
-
-func (s *service) createResourceTemplateHandler() mcpserver.ResourceTemplateHandlerFunc {
-	return func(ctx context.Context, req mcp.ReadResourceRequest) ([]mcp.ResourceContents, error) {
-		content, mimeType, err := s.resourceRegistry.Read(ctx, req.Params.URI)
-		if err != nil {
-			return nil, s.resourceReadError(req.Params.URI, err)
-		}
-
-		return []mcp.ResourceContents{
-			mcp.TextResourceContents{
-				URI:      req.Params.URI,
-				MIMEType: mimeType,
-				Text:     content,
-			},
-		}, nil
-	}
-}
-
-func (s *service) resourceReadError(uri string, readErr error) error {
-	candidates := s.resolveResources(uri, 5)
-	if len(candidates) == 0 {
-		return readErr
-	}
-
-	suggestions := make([]string, 0, len(candidates))
-	for _, c := range candidates {
-		suggestions = append(suggestions, c.URI)
-	}
-
-	return fmt.Errorf("%w; did you mean: %s", readErr, strings.Join(suggestions, ", "))
 }
 
 var _ Service = (*service)(nil)

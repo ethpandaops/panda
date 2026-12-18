@@ -71,6 +71,7 @@ func newHostedListener(t *testing.T) *hostedListener {
 	svc := parityService(t, upstream, true)
 	svc.delegationAudiences = map[string]string{"https://hosted.proxy": hostedAudience}
 	svc.listeners.Public = &PublicListener{URL: h.BaseURL(), Identity: h}
+	svc.buildMCP()
 	svc.connectionMCP = svc.buildConnectionMCP()
 	handler := svc.publicHandler(h)
 
