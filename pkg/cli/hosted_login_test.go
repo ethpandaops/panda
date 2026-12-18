@@ -130,6 +130,10 @@ func (f *fakeHostedPanda) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
+		if serveCatalog(w, r, operatorCatalog()) {
+			return
+		}
+
 		if r.URL.Path == "/api/v2/search" {
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"operations": []serverapi.SearchOperation{{ID: "clickhouse.query", Summary: "Run SQL", Tool: "query"}},
@@ -299,10 +303,14 @@ func TestHostedPandaGetsTheBearerOnlyOnItsAgentAPI(t *testing.T) {
 		require.NoError(t, err, name)
 		assert.Equal(t, http.StatusTemporaryRedirect, status, name)
 
+		_, err = loadCatalog(ctx, false)
+		require.Error(t, err, name)
+
 		requests := f.take()
-		require.Len(t, requests, 2, name)
+		require.Len(t, requests, 3, name)
 		assert.Equal(t, "/api/v2/operations/datasources.list", requests[0].path, name)
 		assert.Equal(t, "/upload/link-token", requests[1].path, name)
+		assert.Equal(t, hostedRequest{http.MethodGet, catalogPath, "", "Bearer access-1"}, requests[2], name)
 		assert.Empty(t, sink.take(), "panda followed a redirect to %s", name)
 	}
 }
@@ -422,7 +430,7 @@ func TestHostedUploadsPublishOnlyFromThePreviewPage(t *testing.T) {
 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "only from its preview page")
-	assert.Empty(t, f.take())
+	assert.Equal(t, []hostedRequest{{http.MethodGet, catalogPath, "", "Bearer access-1"}}, f.take(), "panda only read the server's commands")
 }
 
 func TestHostedSignInRefusesSignInPagesAndEndpointsOffTheServer(t *testing.T) {

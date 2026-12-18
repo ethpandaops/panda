@@ -137,6 +137,14 @@ Who an agent acts for depends on the listener its request arrives on. On the tru
 
 Uploads from agents keep the CLI's private preview: `uploads.create` returns a preview link, and nothing is published until the person opens it and clicks "Make public" (hosted, signed in, through the connection that prepared it). Small files go inline in the call. For a file on the agent's disk, `uploads.create` without `content` returns a one-time `upload_url` that takes one HTTP PUT of up to 100 MB within 15 minutes and answers with the preview link; hosted, it is bound to the connection, which must still be active and have `uploads` when the file arrives. Deleting published uploads stays in the `panda` CLI, where it is confirmed interactively.
 
+## CLI Commands From the Server
+
+The server publishes its command catalog at `GET /api/v2/catalog` on both listeners. Each entry is an operation the caller may use, the same ones `search` offers, with its summary, effect, argument schema narrowed to the caller's grant, and the CLI commands that run it: the command path and aliases, positional arguments, flags, and a render hint. The catalog has its own format version and an ETag; `panda` caches it per server under its config directory, revalidates it before running a catalog command, reads the cache for `--help` and completion, and refuses a catalog of another format major, asking for `panda upgrade`. A server without the route is older than the CLI, and `panda` asks for a server upgrade. A new operation on the server becomes a command without a CLI release.
+
+A catalog is data, so a server can change only what a command sends to that same server and how the answer prints. `panda` validates arguments against the fetched schema before sending them, sends each operation only to `/api/v2/operations/<id>` on the server that published the catalog, and never lets a catalog write files, open a browser, run a process, read local files, or replace a compiled command. A render hint is indented JSON, raw `Media`, a table, or a template over a fixed set of formatters; everything it prints, and every help text and error, loses its control characters, so a server cannot move the cursor, set the clipboard or reorder text in the terminal.
+
+Commands a catalog cannot describe stay compiled: local commands such as `auth`, `kube`, `ssh`, `init`, `server`, `upgrade` and `config`, and recipes that read or write files, call several operations or follow one, such as `upload`, `evm faucet`, `workflow run` and `ethnode version`. Each recipe names the operations it calls and asks for a server upgrade when the catalog lacks one.
+
 ## Module Model
 
 Integrations are called modules and live under `modules/` (plus the content-only `datasets/` module at the repo root).

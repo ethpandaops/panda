@@ -157,6 +157,34 @@ func argsOf(t reflect.Type) ([]Arg, map[string]*regexp.Regexp, error) {
 	return args, patterns, nil
 }
 
+func itemsOf(t reflect.Type) map[string]string {
+	if t.Kind() != reflect.Struct {
+		return nil
+	}
+
+	items := map[string]string{}
+
+	for i := range t.NumField() {
+		field := t.Field(i)
+
+		name, _, _ := strings.Cut(field.Tag.Get("json"), ",")
+		if !field.IsExported() || name == "" || name == "-" {
+			continue
+		}
+
+		ft := field.Type
+		if ft.Kind() == reflect.Pointer {
+			ft = ft.Elem()
+		}
+
+		if ft.Kind() == reflect.Slice || ft.Kind() == reflect.Array {
+			items[name] = argType(ft.Elem())
+		}
+	}
+
+	return items
+}
+
 func argType(t reflect.Type) string {
 	if t.Kind() == reflect.Pointer {
 		t = t.Elem()

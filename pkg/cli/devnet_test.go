@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -55,7 +56,11 @@ func TestDevnetTokenFailsWithoutPrintingAToken(t *testing.T) {
 		"old envelope":   {http.StatusOK, `{"kind":"object","data":{"network":"devnet-a","token":"eyJ.minted.jwt"}}`},
 	} {
 		t.Run(name, func(t *testing.T) {
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if serveCatalog(w, r, operatorCatalog()) {
+					return
+				}
+
 				w.Header().Set("Content-Type", "application/json")
 				w.WriteHeader(tc.status)
 				_, _ = w.Write([]byte(tc.body))
@@ -65,7 +70,7 @@ func TestDevnetTokenFailsWithoutPrintingAToken(t *testing.T) {
 
 			var err error
 
-			out := captureStdout(t, func() { err = devnetTokenCmd.RunE(devnetTokenCmd, []string{"../evil"}) })
+			out := captureStdout(t, func() { _, err = runCommand(t, "text", "devnets", "token", "../evil") })
 			require.Error(t, err)
 			assert.Empty(t, out)
 		})
@@ -86,24 +91,33 @@ func TestDevnetTokenFailsWhenItCannotWriteTheToken(t *testing.T) {
 
 	for _, format := range []string{"text", "json"} {
 		outputFormat = format
-		assert.Error(t, devnetTokenCmd.RunE(devnetTokenCmd, []string{"devnet-a"}), format)
+
+		require.NoError(t, prepareCommands(context.Background(), []string{"devnets", "token", "devnet-a"}))
+
+		cmd, rest, err := rootCmd.Find([]string{"devnets", "token", "devnet-a"})
+		require.NoError(t, err)
+		require.NoError(t, cmd.ParseFlags(rest))
+		assert.Error(t, cmd.RunE(cmd, cmd.Flags().Args()), format)
 	}
 }
 
 func TestDevnetRequestPayload(t *testing.T) {
 	var requests atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if serveCatalog(w, r, operatorCatalog()) {
+			return
+		}
+
 		requests.Add(1)
 		assert.Equal(t, "/api/v2/operations/devnet.request", r.URL.Path)
 		body, err := io.ReadAll(r.Body)
 		assert.NoError(t, err)
-		assert.JSONEq(t, `{"args":{"network":"net","service":"spamoor","method":"POST","path":"/api/items","query":{"filter":"a=b"},"body":{"active":false,"count":18446744073709551615}}}`, string(body))
+		assert.JSONEq(t, `{"args":{"network":"net","service":"spamoor","method":"post","path":"/api/items","query":{"filter":"a=b"},"body":{"active":false,"count":18446744073709551615}}}`, string(body))
 		assert.Contains(t, string(body), `"count":18446744073709551615`, "a 64-bit integer in --data survives")
 		w.WriteHeader(http.StatusOK)
 	}))
 	defer srv.Close()
 	setClientConfig(t, srv.URL)
-	t.Cleanup(func() { devnetRequestData = ""; devnetRequestQuery = nil })
 	_, _, err := runPandaCommand(t, "devnets", "request", "net", "spamoor", "post", "/api/items", "--data", `{"active":false,"count":18446744073709551615}`, "--query", "filter=a=b")
 	require.NoError(t, err)
 	require.Equal(t, int32(1), requests.Load())
@@ -132,20 +146,25 @@ func TestDevnetServicesCallsDevnetListNetworks(t *testing.T) {
 }
 
 func TestDevnetRequestPrintsTheServicesAnswer(t *testing.T) {
-	t.Cleanup(func() { devnetRequestData = ""; devnetRequestQuery = nil })
 
-	for _, tc := range []struct{ contentType, body, want string }{
-		{"application/json; charset=utf-8", `{"id":3}`, "{\n  \"id\": 3\n}\n"},
-		{"text/plain", "OK", "OK\n"},
-		{"application/yaml", "spammers:\n- id: 3\n", "spammers:\n- id: 3\n\n"},
+	for _, tc := range []struct{ contentType, body, text, json string }{
+		{"application/json; charset=utf-8", `{"id":3}`, "{\n  \"id\": 3\n}\n", `{"id":3}`},
+		{"text/plain", "OK", "OK", `{"mime_type":"text/plain","content":"OK"}`},
+		{"application/yaml", "spammers:\n- id: 3\n", "spammers:\n- id: 3\n", `{"mime_type":"application/yaml","content":"spammers:\n- id: 3\n"}`},
 	} {
 		calls := operationServer(t, map[string]operationAnswer{operations.DevnetRequest.ID: {contentType: tc.contentType, body: tc.body}})
 
-		out, err := runCommand(t, "json", "devnets", "request", "devnet-a", "spamoor", "put", "/api/spammer/3", "--data", `{"count":3}`)
+		out, err := runCommand(t, "text", "devnets", "request", "devnet-a", "spamoor", "put", "/api/spammer/3", "--data", `{"count":3}`)
 		require.NoError(t, err)
-		assert.Equal(t, tc.want, out, tc.contentType)
+		assert.Equal(t, tc.text, out, tc.contentType)
+
+		*calls = nil
+
+		out, err = runCommand(t, "json", "devnets", "request", "devnet-a", "spamoor", "put", "/api/spammer/3", "--data", `{"count":3}`)
+		require.NoError(t, err)
+		assert.JSONEq(t, tc.json, out, "-o json prints JSON even when the service answers %s", tc.contentType)
 		assert.Equal(t, []recordedOperation{{id: "devnet.request", args: map[string]any{
-			"network": "devnet-a", "service": "spamoor", "method": "PUT", "path": "/api/spammer/3", "body": map[string]any{"count": float64(3)},
+			"network": "devnet-a", "service": "spamoor", "method": "put", "path": "/api/spammer/3", "body": map[string]any{"count": float64(3)},
 		}}}, *calls)
 	}
 }

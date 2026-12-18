@@ -86,7 +86,7 @@ func (t serverTarget) hostedLogin() store.Store {
 }
 
 func hostedRoute(path string) bool {
-	return path == "/health" || path == "/api/v2/search" ||
+	return path == "/health" || path == "/api/v2/search" || path == catalogPath ||
 		strings.HasPrefix(path, "/api/v2/operations/") || strings.HasPrefix(path, "/upload/")
 }
 

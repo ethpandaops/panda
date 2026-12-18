@@ -29,23 +29,29 @@ const (
 )
 
 func (a *authority) narrowed(op catalogOperation) catalogOperation {
+	op.Args = a.narrowedArgs(op.def, op.Args)
+
+	return op
+}
+
+func (a *authority) narrowedArgs(def operations.Definition, args []operations.Arg) []operations.Arg {
 	if a.kind != principalConnection {
-		return op
+		return args
 	}
 
 	p := a.grant
-	op.Args = slices.Clone(op.Args)
+	args = slices.Clone(args)
 
-	for i, arg := range op.Args {
+	for i, arg := range args {
 		switch {
-		case arg.Name == "datasource" && op.def.Needs.Kind == operations.RequiresDatasource && !p.AllData:
-			op.Args[i].Enum = p.DatasourcesOfType(op.def.Needs.Name)
-		case arg.Name == "workflow" && op.def.Needs.Kind == operations.RequiresWorkflow:
-			op.Args[i].Enum = slices.Clone(p.Workflows)
+		case arg.Name == "datasource" && def.Needs.Kind == operations.RequiresDatasource && !p.AllData:
+			args[i].Enum = p.DatasourcesOfType(def.Needs.Name)
+		case arg.Name == "workflow" && def.Needs.Kind == operations.RequiresWorkflow:
+			args[i].Enum = slices.Clone(p.Workflows)
 		}
 	}
 
-	return op
+	return args
 }
 
 func stringArg(args map[string]any, name string) string {

@@ -34,7 +34,7 @@ Examples:
 }
 
 func init() {
-	covers(readCmd, operations.ResourcesRead.Definition)
+	recipe(readCmd, operations.ResourcesRead.Definition)
 	rootCmd.AddCommand(readCmd)
 }
 

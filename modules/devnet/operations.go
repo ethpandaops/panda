@@ -24,6 +24,8 @@ type GeneratedOperation struct {
 	operations.Definition
 
 	Args    []operations.Arg
+	Items   map[string]string
+	Media   bool
 	Service serviceapi.Service
 	Spec    serviceapi.Operation
 
@@ -36,13 +38,12 @@ func (op GeneratedOperation) Bind(relay Relay) operations.Binding {
 }
 
 type typedOperation struct {
-	definition operations.Definition
-	args       []operations.Arg
-	bind       func(serviceapi.Service, serviceapi.Operation, Relay) operations.Binding
+	declaration operations.Declaration
+	bind        func(serviceapi.Service, serviceapi.Operation, Relay) operations.Binding
 }
 
 func typed[A, R any](op *operations.Operation[A, R]) typedOperation {
-	return typedOperation{definition: op.Definition, args: op.Args(), bind: func(svc serviceapi.Service, spec serviceapi.Operation, relay Relay) operations.Binding {
+	return typedOperation{declaration: operations.Declare(op), bind: func(svc serviceapi.Service, spec serviceapi.Operation, relay Relay) operations.Binding {
 		return operations.Bind(op, func(ctx context.Context, args A) (R, error) {
 			return execute[A, R](ctx, relay, svc, spec, op.Effect, args)
 		})
@@ -57,7 +58,8 @@ func generateOperations() []GeneratedOperation {
 	for _, svc := range Services {
 		for _, spec := range svc.Operations {
 			t := typedOperations[spec.ID]
-			ops = append(ops, GeneratedOperation{Definition: t.definition, Args: t.args, Service: svc, Spec: spec, bind: t.bind})
+			d := t.declaration
+			ops = append(ops, GeneratedOperation{Definition: d.Definition, Args: d.Args, Items: d.Items, Media: d.Media, Service: svc, Spec: spec, bind: t.bind})
 		}
 	}
 

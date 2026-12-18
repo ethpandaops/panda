@@ -269,7 +269,7 @@ var openBrowser = func(target string) error {
 }
 
 func init() {
-	covers(uploadCmd, operations.UploadsCreate.Definition)
+	recipe(uploadCmd, operations.UploadsCreate.Definition)
 
 	rootCmd.AddCommand(uploadCmd)
 	uploadCmd.AddCommand(uploadDeleteCmd)

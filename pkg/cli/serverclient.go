@@ -15,8 +15,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/spf13/cobra"
-
 	"github.com/ethpandaops/panda/internal/version"
 	clickhousemodule "github.com/ethpandaops/panda/modules/clickhouse"
 	"github.com/ethpandaops/panda/pkg/attribution"
@@ -283,10 +281,6 @@ func serverOperationRaw(ctx context.Context, operationID string, args map[string
 		Body:        data,
 		ContentType: responseHeaders.Get("Content-Type"),
 	}, nil
-}
-
-func runServerOperationRaw(cmd *cobra.Command, operationID string, args map[string]any) (*rawServerResponse, error) {
-	return serverOperationRaw(commandContext(cmd), operationID, args)
 }
 
 type apiError struct {

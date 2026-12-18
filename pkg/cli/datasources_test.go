@@ -16,7 +16,6 @@ const datasourcesJSON = `{"datasources":[
 
 func TestRunDatasourcesDefaultIsCompact(t *testing.T) {
 	operationServer(t, map[string]operationAnswer{operations.DatasourcesList.ID: {contentType: "application/json", body: datasourcesJSON}})
-	setDatasourcesFlags(t, "", false)
 
 	output, err := runCommand(t, "text", "datasources")
 	require.NoError(t, err)
@@ -30,7 +29,6 @@ func TestRunDatasourcesDefaultIsCompact(t *testing.T) {
 
 func TestRunDatasourcesDetailsIncludesDescription(t *testing.T) {
 	operationServer(t, map[string]operationAnswer{operations.DatasourcesList.ID: {contentType: "application/json", body: datasourcesJSON}})
-	setDatasourcesFlags(t, "", false)
 
 	output, err := runCommand(t, "text", "datasources", "--details")
 	require.NoError(t, err)
@@ -53,7 +51,6 @@ func TestDatasourceListingsCallDatasourcesListWithTheirType(t *testing.T) {
 		{[]string{"benchmarkoor", "datasources"}, map[string]any{"type": "benchmarkoor"}},
 	} {
 		*calls = nil
-		setDatasourcesFlags(t, "", false)
 
 		out, err := runCommand(t, "text", run.args...)
 		require.NoError(t, err, run.args)
@@ -64,17 +61,4 @@ func TestDatasourceListingsCallDatasourcesListWithTheirType(t *testing.T) {
 		require.NoError(t, err, run.args)
 		assert.JSONEq(t, datasourcesJSON, out, "%v --json prints the operation's result", run.args)
 	}
-}
-
-func setDatasourcesFlags(t *testing.T, datasourceType string, details bool) {
-	t.Helper()
-
-	originalType := datasourcesType
-	originalDetails := datasourcesDetails
-	datasourcesType = datasourceType
-	datasourcesDetails = details
-	t.Cleanup(func() {
-		datasourcesType = originalType
-		datasourcesDetails = originalDetails
-	})
 }

@@ -449,8 +449,8 @@ panda auth logout    # revokes the connection and deletes the stored sign-in
   revokes the refresh token, which ends the connection, then deletes the
   file. When hosted panda refuses the token, panda says to run
   `panda auth login` again.
-- panda sends the bearer only to `<base_url>/api/v2/operations/<id>` and
-  `<base_url>/api/v2/search`, and uses the one-time upload links that
+- panda sends the bearer only to `<base_url>/api/v2/operations/<id>`,
+  `<base_url>/api/v2/search` and `<base_url>/api/v2/catalog`, and uses the one-time upload links that
   `uploads.create` returns. Everything else needs a server you run yourself,
   and panda refuses it without sending the request: the `/api/v1/auth/*`
   routes that sign a server in to a proxy, the access list that
@@ -460,7 +460,8 @@ panda auth logout    # revokes the connection and deletes the stored sign-in
   proxy. panda follows no redirect from its server, so a redirect cannot
   carry the bearer, arguments or upload bytes elsewhere.
 - Every command gets exactly the connection's grant: `panda search` lists
-  only the operations it may use, and a call outside it fails with 403.
+  only the operations it may use, the commands panda builds from the
+  connection's catalog run only those, and a call outside it fails with 403.
 - `server.url` must be https unless it is a loopback address, so the token
   never crosses the network in the clear. panda refuses `server.auth` in a
   `config.yaml` it found in the working directory, as it refuses `access`

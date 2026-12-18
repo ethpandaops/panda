@@ -4,6 +4,8 @@ import (
 	"fmt"
 
 	"github.com/spf13/cobra"
+
+	"github.com/ethpandaops/panda/pkg/operations"
 )
 
 var gettingStartedCmd = &cobra.Command{
@@ -20,11 +22,12 @@ Examples:
 }
 
 func init() {
+	recipe(gettingStartedCmd, operations.ResourcesRead.Definition)
 	rootCmd.AddCommand(gettingStartedCmd)
 }
 
 func runGettingStarted(cmd *cobra.Command, _ []string) error {
-	response, err := readResource(cmd.Context(), "panda://getting-started")
+	response, err := readResource(commandContext(cmd), "panda://getting-started")
 	if err != nil {
 		return fmt.Errorf("reading getting-started guide: %w", err)
 	}

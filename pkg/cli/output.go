@@ -1,14 +1,16 @@
 package cli
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
 	"os"
-	"sort"
 	"strings"
 	"text/tabwriter"
 	"unicode"
+
+	"golang.org/x/term"
+
+	"github.com/ethpandaops/panda/pkg/catalog"
 )
 
 var outputFormat string
@@ -28,28 +30,26 @@ func printable(s string) string {
 }
 
 func printJSON(v any) error {
-	data, err := json.MarshalIndent(v, "", "  ")
+	data, err := json.Marshal(v)
 	if err != nil {
 		return fmt.Errorf("marshaling JSON: %w", err)
 	}
 
-	fmt.Println(string(data))
-
-	return nil
+	return printJSONBytes(data)
 }
 
 func printJSONBytes(data []byte) error {
-	var buf bytes.Buffer
-	if err := json.Indent(&buf, data, "", "  "); err != nil {
-		fmt.Println(string(data))
+	return catalog.Render{Kind: catalog.RenderJSON}.Print(catalog.Answer{ContentType: "application/json", Body: data}, stdoutOutput(nil))
+}
 
-		return nil
+func stdoutOutput(options map[string]any) catalog.Output {
+	return catalog.Output{
+		Stdout:   os.Stdout,
+		Stderr:   os.Stderr,
+		JSON:     isJSON(),
+		Terminal: term.IsTerminal(int(os.Stdout.Fd())),
+		Options:  options,
 	}
-
-	buf.WriteByte('\n')
-	_, err := buf.WriteTo(os.Stdout)
-
-	return err
 }
 
 func printTable(headers []string, rows [][]string) {
@@ -64,31 +64,4 @@ func printTable(headers []string, rows [][]string) {
 	}
 
 	_ = w.Flush()
-}
-
-func printKeyValue(pairs [][2]string) {
-	w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
-
-	for _, pair := range pairs {
-		_, _ = fmt.Fprintf(w, "%s:\t%s\n", pair[0], pair[1])
-	}
-
-	_ = w.Flush()
-}
-
-func formatLabelSet(labels map[string]string) string {
-	keys := make([]string, 0, len(labels))
-	for k := range labels {
-		keys = append(keys, k)
-	}
-
-	sort.Strings(keys)
-
-	parts := make([]string, 0, len(keys))
-
-	for _, k := range keys {
-		parts = append(parts, fmt.Sprintf("%s=%q", k, labels[k]))
-	}
-
-	return "{" + strings.Join(parts, ", ") + "}"
 }

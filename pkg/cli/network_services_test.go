@@ -22,20 +22,21 @@ const (
 func runCommandWithFlags(t *testing.T, format string, args ...string) (string, error) {
 	t.Helper()
 
-	cmd, _, err := rootCmd.Find(args)
-	require.NoError(t, err)
+	out, err := runCommand(t, format, args...)
 
-	defer cmd.LocalNonPersistentFlags().VisitAll(func(f *pflag.Flag) {
-		if slice, ok := f.Value.(pflag.SliceValue); ok {
-			_ = slice.Replace(nil)
-		} else {
-			_ = f.Value.Set(f.DefValue)
-		}
+	if cmd, _, findErr := rootCmd.Find(args); findErr == nil {
+		cmd.LocalNonPersistentFlags().VisitAll(func(f *pflag.Flag) {
+			if slice, ok := f.Value.(pflag.SliceValue); ok {
+				_ = slice.Replace(nil)
+			} else {
+				_ = f.Value.Set(f.DefValue)
+			}
 
-		f.Changed = false
-	})
+			f.Changed = false
+		})
+	}
 
-	return runCommand(t, format, args...)
+	return out, err
 }
 
 func serverSampleAnswers(t *testing.T) map[string]operationAnswer {
@@ -94,12 +95,12 @@ func TestNetworkServiceCommandsSendTheirOperationsArguments(t *testing.T) {
 		{[]string{"dora", "link", "validator", "hoodi", "1"}, recordedOperation{"dora.link_validator", map[string]any{"network": "hoodi", "index_or_pubkey": "1"}}},
 		{[]string{"dora", "link", "slot", "hoodi", "5"}, recordedOperation{"dora.link_slot", map[string]any{"network": "hoodi", "slot_or_hash": "5"}}},
 		{[]string{"dora", "link", "epoch", "hoodi", "7"}, recordedOperation{"dora.link_epoch", map[string]any{"network": "hoodi", "epoch": "7"}}},
-		{[]string{"dora", "link", "address", "hoodi", "0xab"}, recordedOperation{"dora.link_address", map[string]any{"network": "hoodi", "address": "0xab"}}},
+		{[]string{"dora", "link", "address", "hoodi", "0x00000000219ab540356cbb839cbe05303d7705fa"}, recordedOperation{"dora.link_address", map[string]any{"network": "hoodi", "address": "0x00000000219ab540356cbb839cbe05303d7705fa"}}},
 		{[]string{"dora", "link", "block", "hoodi", "9"}, recordedOperation{"dora.link_block", map[string]any{"network": "hoodi", "number_or_hash": "9"}}},
 		{[]string{"forky", "networks"}, recordedOperation{"forky.list_networks", map[string]any{}}},
 		{[]string{"forky", "now", "mainnet"}, recordedOperation{"forky.get_now", map[string]any{"network": "mainnet"}}},
 		{[]string{"forky", "spec", "mainnet"}, recordedOperation{"forky.get_spec", map[string]any{"network": "mainnet"}}},
-		{[]string{"forky", "frames", "mainnet"}, recordedOperation{"forky.list_frames", map[string]any{"network": "mainnet", "limit": float64(100)}}},
+		{[]string{"forky", "frames", "mainnet"}, recordedOperation{"forky.list_frames", map[string]any{"network": "mainnet"}}},
 		{
 			[]string{"forky", "frames", "mainnet", "--slot", "0", "--label", "reorg", "--label", "late", "--client", "teku", "--event-source", "xatu_reorg_event", "--after", "2026-12-16T00:00:00Z", "--offset", "5", "--limit", "10"},
 			recordedOperation{"forky.list_frames", map[string]any{
@@ -107,26 +108,26 @@ func TestNetworkServiceCommandsSendTheirOperationsArguments(t *testing.T) {
 				"event_source": "xatu_reorg_event", "after": "2026-12-16T00:00:00Z", "offset": float64(5), "limit": float64(10),
 			}},
 		},
-		{[]string{"forky", "nodes", "mainnet", "--epoch", "3"}, recordedOperation{"forky.list_nodes", map[string]any{"network": "mainnet", "epoch": float64(3), "limit": float64(100)}}},
-		{[]string{"forky", "slots", "mainnet", "--node", "n"}, recordedOperation{"forky.list_slots", map[string]any{"network": "mainnet", "node": "n", "limit": float64(100)}}},
-		{[]string{"forky", "epochs", "mainnet", "--before", "2026-12-16T00:00:00Z"}, recordedOperation{"forky.list_epochs", map[string]any{"network": "mainnet", "before": "2026-12-16T00:00:00Z", "limit": float64(100)}}},
+		{[]string{"forky", "nodes", "mainnet", "--epoch", "3"}, recordedOperation{"forky.list_nodes", map[string]any{"network": "mainnet", "epoch": float64(3)}}},
+		{[]string{"forky", "slots", "mainnet", "--node", "n"}, recordedOperation{"forky.list_slots", map[string]any{"network": "mainnet", "node": "n"}}},
+		{[]string{"forky", "epochs", "mainnet", "--before", "2026-12-16T00:00:00Z"}, recordedOperation{"forky.list_epochs", map[string]any{"network": "mainnet", "before": "2026-12-16T00:00:00Z"}}},
 		{[]string{"forky", "labels", "mainnet", "--limit", "200"}, recordedOperation{"forky.list_labels", map[string]any{"network": "mainnet", "limit": float64(200)}}},
 		{[]string{"forky", "frame", "mainnet", forkyFrameID}, recordedOperation{"forky.get_frame", map[string]any{"network": "mainnet", "frame_id": forkyFrameID}}},
 		{[]string{"forky", "link", "frame", "mainnet", forkyFrameID}, recordedOperation{"forky.link_frame", map[string]any{"network": "mainnet", "frame_id": forkyFrameID}}},
 		{[]string{"forky", "link", "node", "mainnet", "a/b"}, recordedOperation{"forky.link_node", map[string]any{"network": "mainnet", "node": "a/b"}}},
 		{[]string{"tracoor", "networks"}, recordedOperation{"tracoor.list_networks", map[string]any{}}},
 		{[]string{"tracoor", "config", "mainnet"}, recordedOperation{"tracoor.get_config", map[string]any{"network": "mainnet"}}},
-		{[]string{"tracoor", "states", "mainnet"}, recordedOperation{"tracoor.list_artifacts", map[string]any{"network": "mainnet", "artifact": "beacon_state", "limit": float64(100)}}},
+		{[]string{"tracoor", "states", "mainnet"}, recordedOperation{"tracoor.list_artifacts", map[string]any{"network": "mainnet", "artifact": "beacon_state"}}},
 		{
 			[]string{"tracoor", "states", "mainnet", "--slot", "0", "--implementation", "teku", "--root", "0xaa", "--id", tracoorCaptureID, "--order", "slot ASC", "--offset", "3"},
 			recordedOperation{"tracoor.list_artifacts", map[string]any{
 				"network": "mainnet", "artifact": "beacon_state", "slot": float64(0), "beacon_implementation": "teku",
-				"state_root": "0xaa", "id": tracoorCaptureID, "order_by": "slot ASC", "offset": float64(3), "limit": float64(100),
+				"state_root": "0xaa", "id": tracoorCaptureID, "order_by": "slot ASC", "offset": float64(3),
 			}},
 		},
 		{
 			[]string{"tracoor", "bad-blobs", "mainnet", "--root", "0xbb", "--index", "2"},
-			recordedOperation{"tracoor.list_artifacts", map[string]any{"network": "mainnet", "artifact": "beacon_bad_blob", "block_root": "0xbb", "index": float64(2), "limit": float64(100)}},
+			recordedOperation{"tracoor.list_artifacts", map[string]any{"network": "mainnet", "artifact": "beacon_bad_blob", "block_root": "0xbb", "index": float64(2)}},
 		},
 		{
 			[]string{"tracoor", "bad-execution-blocks", "mainnet", "--extra-data", "Titan", "--implementation", "geth", "--count"},
@@ -137,7 +138,7 @@ func TestNetworkServiceCommandsSendTheirOperationsArguments(t *testing.T) {
 			recordedOperation{"tracoor.count_artifacts", map[string]any{"network": "mainnet", "artifact": "execution_block_trace", "block_number": float64(0), "node_version": "geth/v1"}},
 		},
 		{
-			[]string{"tracoor", "count", "mainnet", "beacon_bad_blob", "--root", "0xbb", "--index", "2"},
+			[]string{"tracoor", "count", "mainnet", "beacon_bad_blob", "--block-root", "0xbb", "--index", "2"},
 			recordedOperation{"tracoor.count_artifacts", map[string]any{"network": "mainnet", "artifact": "beacon_bad_blob", "block_root": "0xbb", "index": float64(2)}},
 		},
 		{

@@ -8,32 +8,6 @@ import (
 	"github.com/ethpandaops/panda/pkg/operations"
 )
 
-func completeDatasourceNames(dsType string) func(*cobra.Command, []string, string) ([]string, cobra.ShellCompDirective) {
-	return func(cmd *cobra.Command, args []string, _ string) ([]string, cobra.ShellCompDirective) {
-		if len(args) > 0 {
-			return nil, cobra.ShellCompDirectiveNoFileComp
-		}
-
-		response, err := listDatasources(commandContext(cmd), dsType)
-		if err != nil {
-			return nil, cobra.ShellCompDirectiveNoFileComp
-		}
-
-		names := make([]string, 0, len(response.Datasources))
-		for _, ds := range response.Datasources {
-			names = append(names, ds.Name)
-		}
-
-		return names, cobra.ShellCompDirectiveNoFileComp
-	}
-}
-
-var completeNetworkNames = completeServiceNetworkNames(operations.DoraListNetworks)
-
-var completeForkyNetworkNames = completeServiceNetworkNames(operations.ForkyListNetworks)
-
-var completeTracoorNetworkNames = completeServiceNetworkNames(operations.TracoorListNetworks)
-
 func completeEthNodeArgs(cmd *cobra.Command, args []string, _ string) ([]string, cobra.ShellCompDirective) {
 	if len(args) != 0 {
 		return nil, cobra.ShellCompDirectiveNoFileComp

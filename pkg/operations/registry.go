@@ -70,19 +70,57 @@ type Definition struct {
 // Operation is a Definition with its argument type A and result type R.
 type Operation[A, R any] struct{ Definition }
 
-var declared []Definition
+var declared []Declaration
+
+// Declaration is an operation with its arguments, the item type of each array
+// argument, and whether it answers with Media instead of JSON.
+type Declaration struct {
+	Definition
+
+	Args  []Arg
+	Items map[string]string
+	Media bool
+}
+
+// Declare returns the declaration of op, read from its argument and result
+// types.
+func Declare[A, R any](op *Operation[A, R]) Declaration {
+	args, _, _ := argsOf(reflect.TypeFor[A]())
+
+	return Declaration{
+		Definition: op.Definition,
+		Args:       args,
+		Items:      itemsOf(reflect.TypeFor[A]()),
+		Media:      reflect.TypeFor[R]() == reflect.TypeFor[Media](),
+	}
+}
 
 // New declares an operation. Declared operations are what Declared returns,
 // and a registry refuses to start unless each one is bound exactly once.
 func New[A, R any](d Definition) *Operation[A, R] {
-	declared = append(declared, d)
+	op := &Operation[A, R]{Definition: d}
+	declared = append(declared, Declare(op))
 
-	return &Operation[A, R]{Definition: d}
+	return op
 }
 
 // Declared returns every operation declared with New, sorted by id.
 func Declared() []Definition {
-	return sortedDefinitions(declared)
+	defs := make([]Definition, len(declared))
+	for i, d := range declared {
+		defs[i] = d.Definition
+	}
+
+	return sortedDefinitions(defs)
+}
+
+// Declarations returns every operation declared with New with its schema,
+// sorted by id.
+func Declarations() []Declaration {
+	sorted := slices.Clone(declared)
+	slices.SortFunc(sorted, func(a, b Declaration) int { return strings.Compare(a.ID, b.ID) })
+
+	return sorted
 }
 
 // Body is an operation request exactly as the caller sent it, JSON of the form
@@ -140,11 +178,12 @@ var (
 type Binding struct {
 	Definition
 
-	args      []Arg
-	argsErr   error
-	freeForm  []freeFormField
-	resultFor reflect.Type
-	run       func(ctx context.Context, body Body) (Media, error)
+	declaration Declaration
+	args        []Arg
+	argsErr     error
+	freeForm    []freeFormField
+	resultFor   reflect.Type
+	run         func(ctx context.Context, body Body) (Media, error)
 }
 
 // Bind attaches exec to op. The binding validates the request against the
@@ -153,11 +192,12 @@ func Bind[A, R any](op *Operation[A, R], exec func(context.Context, A) (R, error
 	args, patterns, argsErr := argsOf(reflect.TypeFor[A]())
 
 	return Binding{
-		Definition: op.Definition,
-		args:       args,
-		argsErr:    argsErr,
-		freeForm:   freeFormFields(reflect.TypeFor[A](), "", map[reflect.Type]bool{}),
-		resultFor:  reflect.TypeFor[R](),
+		Definition:  op.Definition,
+		declaration: Declare(op),
+		args:        args,
+		argsErr:     argsErr,
+		freeForm:    freeFormFields(reflect.TypeFor[A](), "", map[reflect.Type]bool{}),
+		resultFor:   reflect.TypeFor[R](),
 		run: func(ctx context.Context, body Body) (Media, error) {
 			decoded, err := decodeArgs[A](args, patterns, body)
 			if err != nil {
@@ -358,6 +398,19 @@ func (r *Registry) Definitions() []Definition {
 	}
 
 	return sortedDefinitions(defs)
+}
+
+// Declarations returns every registered operation with its schema, sorted by
+// id.
+func (r *Registry) Declarations() []Declaration {
+	decls := make([]Declaration, 0, len(r.bindings))
+	for _, b := range r.bindings {
+		decls = append(decls, b.declaration)
+	}
+
+	slices.SortFunc(decls, func(a, b Declaration) int { return strings.Compare(a.ID, b.ID) })
+
+	return decls
 }
 
 // Definition returns the operation registered under id.

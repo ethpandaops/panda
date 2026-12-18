@@ -32,7 +32,7 @@ func TestResourceCommandsCallResourcesRead(t *testing.T) {
 
 	out, err := runCommand(t, "json", "resources", "read", "panda://getting-started")
 	require.NoError(t, err)
-	assert.JSONEq(t, `{"uri":"panda://getting-started","mime_type":"text/markdown","content":"guide content"}`, out)
+	assert.JSONEq(t, `{"mime_type":"text/markdown","content":"guide content"}`, out)
 }
 
 func TestReadOffersTheCandidatesTheServerSuggests(t *testing.T) {
@@ -41,9 +41,38 @@ func TestReadOffersTheCandidatesTheServerSuggests(t *testing.T) {
 			body: `{"error":"unknown resource","candidates":[{"uri":"runbooks://finality_delay","title":"Finality delay","kind":"runbook","score":0.9}]}`},
 	})
 
-	_, err := runCommand(t, "text", "read", "runbooks://finality")
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "panda read runbooks://finality_delay  — Finality delay")
+	for _, args := range [][]string{{"read"}, {"resources", "read"}, {"resources"}} {
+		_, err := runCommand(t, "text", append(args, "runbooks://finality")...)
+		require.Error(t, err, args)
+		assert.Contains(t, err.Error(), "panda read runbooks://finality_delay  — Finality delay", args)
+	}
+}
+
+func TestFailedCommandsPrintTheHintOfTheirFailure(t *testing.T) {
+	operationServer(t, map[string]operationAnswer{
+		operations.ClickHouseQuery.ID:      {status: http.StatusBadRequest, contentType: "application/json", body: `{"error":"Code: 60. DB::Exception: Unknown table expression identifier 'nope'. (UNKNOWN_TABLE)"}`},
+		operations.CBTGetExternalBounds.ID: {status: http.StatusNotFound, contentType: "application/json", body: `{"error":"model not found"}`},
+	})
+
+	for _, tc := range []struct {
+		args []string
+		hint string
+	}{
+		{[]string{"clickhouse", "query", "xatu", "SELECT * FROM nope"}, "hint: ClickHouse could not find that table. List real tables with 'panda schema xatu'."},
+		{[]string{"clickhouse", "xatu", "SELECT * FROM nope"}, "hint: ClickHouse could not find that table."},
+		{[]string{"cbt", "bounds", "mainnet", "mainnet.fct_block"}, "hint: 'bounds' covers external source models; for transformations (fct_*/int_*/dim_*) use 'panda cbt coverage mainnet mainnet.fct_block'"},
+		{[]string{"clickhouse", "query-raw", "xatu", "SELECT * FROM nope"}, "hint: ClickHouse could not find that table."},
+		{[]string{"cbt", "bounds", "mainnet"}, ""},
+	} {
+		_, err := runCommand(t, "text", tc.args...)
+		require.Error(t, err, tc.args)
+
+		if tc.hint == "" {
+			assert.NotContains(t, err.Error(), "covers external", tc.args)
+		} else {
+			assert.Contains(t, err.Error(), tc.hint, tc.args)
+		}
+	}
 }
 
 func TestRunResourcesListsWithoutURI(t *testing.T) {
@@ -63,18 +92,15 @@ func TestRunResourcesListsWithoutURI(t *testing.T) {
 	}
 }
 
-func TestResourcesReadHasGetAliasAndListSubcommand(t *testing.T) {
-	assert.Contains(t, resourcesReadCmd.Aliases, "get")
+func TestResourcesReadHasGetAlias(t *testing.T) {
+	calls := operationServer(t, map[string]operationAnswer{
+		operations.ResourcesRead.ID: {contentType: "text/markdown", body: "guide content"},
+	})
 
-	var foundList bool
-	for _, cmd := range resourcesCmd.Commands() {
-		if cmd.Name() == "list" {
-			foundList = true
-			break
-		}
-	}
-
-	assert.True(t, foundList)
+	out, err := runCommand(t, "text", "resources", "get", "panda://getting-started")
+	require.NoError(t, err)
+	assert.Equal(t, "guide content", out)
+	assert.Equal(t, []recordedOperation{{id: "resources.read", args: map[string]any{"uri": "panda://getting-started"}}}, *calls)
 }
 
 func setOutputFormat(t *testing.T, value string) {
