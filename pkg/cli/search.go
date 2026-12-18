@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -634,50 +635,108 @@ func printSpecResults(response *serverapi.SearchSpecsResponse) {
 	}
 }
 
-func searchOperations(ctx context.Context, queryText string) (*serverapi.SearchOperationsResponse, error) {
-	var response serverapi.SearchOperationsResponse
-	if err := serverGetJSON(ctx, "/api/v1/search/operations", url.Values{"query": []string{queryText}}, &response); err != nil {
+type hostedSearchResult struct {
+	Operations []serverapi.SearchOperation       `json:"operations"`
+	Examples   *serverapi.SearchExamplesResponse `json:"examples"`
+	Runbooks   *serverapi.SearchRunbooksResponse `json:"runbooks"`
+	EIPs       *serverapi.SearchEIPsResponse     `json:"eips"`
+	Specs      *serverapi.SearchSpecsResponse    `json:"specs"`
+	Note       string                            `json:"note"`
+}
+
+func searchServer[T any](
+	ctx context.Context,
+	target serverTarget,
+	v1Path, kind, queryText string,
+	filters url.Values,
+	pick func(hostedSearchResult) *T,
+) (*T, error) {
+	if !target.hosted {
+		filters.Set("query", queryText)
+
+		var response T
+		if err := serverGetJSON(ctx, v1Path, filters, &response); err != nil {
+			return nil, err
+		}
+
+		return &response, nil
+	}
+
+	filters.Set("q", queryText)
+
+	if kind != "" {
+		filters.Set("type", kind)
+	}
+
+	var found hostedSearchResult
+	if err := serverGetJSON(ctx, "/api/v2/search", filters, &found); err != nil {
 		return nil, err
 	}
 
-	return &response, nil
+	if response := pick(found); response != nil {
+		return response, nil
+	}
+
+	if found.Note != "" {
+		return nil, fmt.Errorf("hosted panda did not search %s: %s", kind, found.Note)
+	}
+
+	return nil, fmt.Errorf("hosted panda did not search %s for %q", kind, queryText)
+}
+
+func limitFilter(limit int) url.Values {
+	filters := url.Values{}
+	if limit > 0 {
+		filters.Set("limit", strconv.Itoa(limit))
+	}
+
+	return filters
+}
+
+func searchOperations(ctx context.Context, queryText string) (*serverapi.SearchOperationsResponse, error) {
+	target, err := loadServerTarget()
+	if err != nil {
+		return nil, err
+	}
+
+	return searchServer(ctx, target, "/api/v1/search/operations", "", queryText, url.Values{},
+		func(found hostedSearchResult) *serverapi.SearchOperationsResponse {
+			return &serverapi.SearchOperationsResponse{Query: queryText, Operations: found.Operations}
+		})
 }
 
 func searchExamples(ctx context.Context, queryText, category, dataset string, limit int) (*serverapi.SearchExamplesResponse, error) {
-	query := url.Values{"query": []string{queryText}}
-	if category != "" {
-		query.Set("category", category)
-	}
-	if dataset != "" {
-		query.Set("dataset", dataset)
-	}
-	if limit > 0 {
-		query.Set("limit", fmt.Sprintf("%d", limit))
-	}
-
-	var response serverapi.SearchExamplesResponse
-	if err := serverGetJSON(ctx, "/api/v1/search/examples", query, &response); err != nil {
+	target, err := loadServerTarget()
+	if err != nil {
 		return nil, err
 	}
 
-	return &response, nil
+	filters := limitFilter(limit)
+	if category != "" {
+		filters.Set("category", category)
+	}
+
+	if dataset != "" {
+		filters.Set("dataset", dataset)
+	}
+
+	return searchServer(ctx, target, "/api/v1/search/examples", "examples", queryText, filters,
+		func(found hostedSearchResult) *serverapi.SearchExamplesResponse { return found.Examples })
 }
 
 func searchRunbooks(ctx context.Context, queryText, tag string, limit int) (*serverapi.SearchRunbooksResponse, error) {
-	query := url.Values{"query": []string{queryText}}
-	if tag != "" {
-		query.Set("tag", tag)
-	}
-	if limit > 0 {
-		query.Set("limit", fmt.Sprintf("%d", limit))
-	}
-
-	var response serverapi.SearchRunbooksResponse
-	if err := serverGetJSON(ctx, "/api/v1/search/runbooks", query, &response); err != nil {
+	target, err := loadServerTarget()
+	if err != nil {
 		return nil, err
 	}
 
-	return &response, nil
+	filters := limitFilter(limit)
+	if tag != "" {
+		filters.Set("tag", tag)
+	}
+
+	return searchServer(ctx, target, "/api/v1/search/runbooks", "runbooks", queryText, filters,
+		func(found hostedSearchResult) *serverapi.SearchRunbooksResponse { return found.Runbooks })
 }
 
 func searchEIPs(
@@ -685,30 +744,30 @@ func searchEIPs(
 	queryText, status, category, eipType string,
 	limit int,
 ) (*serverapi.SearchEIPsResponse, error) {
-	query := url.Values{"query": []string{queryText}}
-
-	if status != "" {
-		query.Set("status", status)
-	}
-
-	if category != "" {
-		query.Set("category", category)
-	}
-
-	if eipType != "" {
-		query.Set("type", eipType)
-	}
-
-	if limit > 0 {
-		query.Set("limit", fmt.Sprintf("%d", limit))
-	}
-
-	var response serverapi.SearchEIPsResponse
-	if err := serverGetJSON(ctx, "/api/v1/search/eips", query, &response); err != nil {
+	target, err := loadServerTarget()
+	if err != nil {
 		return nil, err
 	}
 
-	return &response, nil
+	if target.hosted && (category != "" || eipType != "") {
+		return nil, fmt.Errorf("hosted panda filters EIPs by --status only, not by --category or --type")
+	}
+
+	filters := limitFilter(limit)
+	if status != "" {
+		filters.Set("status", status)
+	}
+
+	if category != "" {
+		filters.Set("category", category)
+	}
+
+	if eipType != "" {
+		filters.Set("type", eipType)
+	}
+
+	return searchServer(ctx, target, "/api/v1/search/eips", "eips", queryText, filters,
+		func(found hostedSearchResult) *serverapi.SearchEIPsResponse { return found.EIPs })
 }
 
 func searchSpecs(
@@ -716,20 +775,16 @@ func searchSpecs(
 	queryText, fork string,
 	limit int,
 ) (*serverapi.SearchSpecsResponse, error) {
-	query := url.Values{"query": []string{queryText}}
-
-	if fork != "" {
-		query.Set("fork", fork)
-	}
-
-	if limit > 0 {
-		query.Set("limit", fmt.Sprintf("%d", limit))
-	}
-
-	var response serverapi.SearchSpecsResponse
-	if err := serverGetJSON(ctx, "/api/v1/search/consensus-specs", query, &response); err != nil {
+	target, err := loadServerTarget()
+	if err != nil {
 		return nil, err
 	}
 
-	return &response, nil
+	filters := limitFilter(limit)
+	if fork != "" {
+		filters.Set("fork", fork)
+	}
+
+	return searchServer(ctx, target, "/api/v1/search/consensus-specs", "consensus-specs", queryText, filters,
+		func(found hostedSearchResult) *serverapi.SearchSpecsResponse { return found.Specs })
 }

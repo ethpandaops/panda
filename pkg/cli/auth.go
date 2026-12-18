@@ -23,13 +23,18 @@ const authHintTimeout = 3 * time.Second
 var authCmd = &cobra.Command{
 	GroupID: groupSetup,
 	Use:     "auth",
-	Short:   "Manage proxy authentication",
+	Short:   "Manage proxy authentication, or your sign-in to hosted panda",
 	Long: `Manage the server's proxy authentication.
 
 The server owns the proxy credentials: it performs the login, holds the tokens,
 and refreshes them. These commands drive the running server over its API and
 never read or write the proxy's credential files themselves, so a running
-server is required.`,
+server is required.
+
+When your config sets server.auth.mode to hosted, the server is hosted panda
+and these commands manage your own sign-in to it instead: panda connects as a
+connection you approve in your browser, keeps its token with your other panda
+logins, and never signs the server in to a proxy.`,
 }
 
 var authLoginNoBrowser bool
@@ -50,20 +55,25 @@ panda prints their destinations, pins them, and signs you in at their issuer,
 in the same browser, unless it holds a sign-in there already or a subject
 token command is set, so kubectl and ssh never wait on a browser. It names
 every page before it opens it. It changes neither your kubeconfig nor your ssh
-config: 'panda kube setup' and 'panda ssh setup' do that when you run them.`,
+config: 'panda kube setup' and 'panda ssh setup' do that when you run them.
+
+With server.auth.mode set to hosted, panda signs you in to hosted panda
+instead: open the URL it prints, approve the code, and choose what this panda
+may do. panda keeps the connection's token and refreshes it, and every command
+runs with exactly the permissions you chose.`,
 	Args: noArgs,
 	RunE: runAuthLogin,
 }
 
 var authLogoutCmd = &cobra.Command{
 	Use:   "logout",
-	Short: "Remove the server's stored proxy credentials",
+	Short: "Remove the server's stored proxy credentials, or end your hosted panda sign-in",
 	RunE:  runAuthLogout,
 }
 
 var authStatusCmd = &cobra.Command{
 	Use:   "status",
-	Short: "Show the server's proxy authentication status",
+	Short: "Show the server's proxy authentication status, or your hosted panda sign-in",
 	RunE:  runAuthStatus,
 }
 
@@ -78,6 +88,15 @@ func init() {
 
 func runAuthLogin(cmd *cobra.Command, _ []string) error {
 	ctx := commandContext(cmd)
+
+	target, err := loadServerTarget()
+	if err != nil {
+		return err
+	}
+
+	if target.hosted {
+		return hostedSignIn(ctx, target, !authLoginNoBrowser, cmd.OutOrStdout())
+	}
 
 	if err := authLogin(ctx, !authLoginNoBrowser); err != nil {
 		return err
@@ -236,6 +255,15 @@ func authLogin(ctx context.Context, openInBrowser bool) error {
 }
 
 func runAuthLogout(cmd *cobra.Command, _ []string) error {
+	target, err := loadServerTarget()
+	if err != nil {
+		return err
+	}
+
+	if target.hosted {
+		return hostedSignOut(commandContext(cmd), target, cmd.OutOrStdout())
+	}
+
 	if err := serverPostJSON(commandContext(cmd), "/api/v1/auth/logout", nil, nil); err != nil {
 		return fmt.Errorf("logging out: %w", err)
 	}
@@ -246,6 +274,17 @@ func runAuthLogout(cmd *cobra.Command, _ []string) error {
 }
 
 func runAuthStatus(cmd *cobra.Command, _ []string) error {
+	target, err := loadServerTarget()
+	if err != nil {
+		return err
+	}
+
+	if target.hosted {
+		hostedStatus(target, cmd.OutOrStdout())
+
+		return nil
+	}
+
 	var st serverapi.AuthStatusResponse
 	if err := serverGetJSON(commandContext(cmd), "/api/v1/auth/status", nil, &st); err != nil {
 		return fmt.Errorf("getting auth status: %w", err)

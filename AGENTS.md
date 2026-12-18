@@ -163,7 +163,7 @@ Module behavior is exposed through server operations, CLI commands, examples, re
 
 CLI commands and groups include:
 - `assertoor`, `spamoor`, `upgradoor` (`panda <service> <network> <command>`, generated from `specs/`)
-- `auth` (`auth login` signs the server in to the proxy, then signs in at the issuers of the clusters and SSH hosts in the access list, so `kube token` and `ssh cert` need no browser; it writes no kubeconfig or ssh config)
+- `auth` (`auth login` signs the server in to the proxy, then signs in at the issuers of the clusters and SSH hosts in the access list, so `kube token` and `ssh cert` need no browser; it writes no kubeconfig or ssh config. With `server.auth.mode: hosted`, `auth login`, `logout` and `status` manage panda's own device sign-in to hosted panda as a person-approved connection instead, and panda then calls only `/api/v2/operations` and `/api/v2/search` with that bearer; see `docs/deployments.md`)
 - `benchmarkoor`
 - `block-archive`
 - `build` (GitHub Actions Docker image builder)

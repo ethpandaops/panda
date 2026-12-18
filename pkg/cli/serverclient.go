@@ -20,7 +20,6 @@ import (
 	"github.com/ethpandaops/panda/internal/version"
 	clickhousemodule "github.com/ethpandaops/panda/modules/clickhouse"
 	"github.com/ethpandaops/panda/pkg/attribution"
-	"github.com/ethpandaops/panda/pkg/config"
 	"github.com/ethpandaops/panda/pkg/operations"
 )
 
@@ -73,15 +72,6 @@ type rawServerResponse struct {
 	ContentType string
 }
 
-func serverBaseURL() (string, error) {
-	cfg, err := config.LoadClient(cfgFile)
-	if err != nil {
-		return "", fmt.Errorf("loading config: %w", err)
-	}
-
-	return cfg.ServerURL(), nil
-}
-
 func serverDo(
 	ctx context.Context,
 	method, path string,
@@ -89,12 +79,12 @@ func serverDo(
 	query url.Values,
 	headers map[string]string,
 ) ([]byte, int, http.Header, error) {
-	baseURL, err := serverBaseURL()
+	target, err := loadServerTarget()
 	if err != nil {
 		return nil, 0, nil, err
 	}
 
-	baseURL = strings.TrimRight(baseURL, "/")
+	baseURL := target.url
 
 	reqURL := baseURL + path
 	if len(query) > 0 {
@@ -119,6 +109,10 @@ func serverDo(
 		req.Header.Set(attribution.Header, v)
 	}
 
+	if err := target.authorize(req, path); err != nil {
+		return nil, 0, nil, err
+	}
+
 	resp, err := serverHTTP.Do(req)
 	if err != nil {
 		if unreachable := asServerUnreachable(ctx, baseURL, err); unreachable != nil {
@@ -136,6 +130,10 @@ func serverDo(
 		}
 
 		return nil, resp.StatusCode, resp.Header.Clone(), fmt.Errorf("reading response: %w", err)
+	}
+
+	if target.hosted && resp.StatusCode == http.StatusUnauthorized {
+		return nil, resp.StatusCode, resp.Header.Clone(), &hostedSignInError{url: baseURL, err: decodeAPIError(resp.StatusCode, data)}
 	}
 
 	return data, resp.StatusCode, resp.Header.Clone(), nil
