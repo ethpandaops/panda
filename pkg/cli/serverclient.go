@@ -135,12 +135,14 @@ func serverDo(
 		return nil, resp.StatusCode, resp.Header.Clone(), fmt.Errorf("reading response: %w", err)
 	}
 
-	if target.hostedButNotConfigured(ctx, path, resp) {
-		return nil, resp.StatusCode, resp.Header.Clone(), &hostedModeNeededError{url: baseURL, configPath: target.configPath}
+	bearerChallenge := resp.StatusCode == http.StatusUnauthorized && strings.HasPrefix(resp.Header.Get("WWW-Authenticate"), "Bearer ")
+	if target.hosted && bearerChallenge {
+		return nil, resp.StatusCode, resp.Header.Clone(), &hostedSignInError{url: baseURL, err: decodeAPIError(resp.StatusCode, data)}
 	}
 
-	if target.hosted && resp.StatusCode == http.StatusUnauthorized {
-		return nil, resp.StatusCode, resp.Header.Clone(), &hostedSignInError{url: baseURL, err: decodeAPIError(resp.StatusCode, data)}
+	authNotFound := resp.StatusCode == http.StatusNotFound && strings.HasPrefix(path, "/api/v1/auth/")
+	if !target.hosted && (bearerChallenge || authNotFound && servesProtectedResourceMetadata(ctx, baseURL)) {
+		return nil, resp.StatusCode, resp.Header.Clone(), &hostedModeNeededError{url: baseURL, configPath: target.configPath}
 	}
 
 	return data, resp.StatusCode, resp.Header.Clone(), nil

@@ -20,8 +20,11 @@ import (
 	"github.com/ethpandaops/panda/pkg/grant"
 	"github.com/ethpandaops/panda/pkg/hosted"
 	"github.com/ethpandaops/panda/pkg/hosted/hostedtest"
+	"github.com/ethpandaops/panda/pkg/module"
 	"github.com/ethpandaops/panda/pkg/operations"
 	"github.com/ethpandaops/panda/pkg/proxy"
+	"github.com/ethpandaops/panda/pkg/searchsvc"
+	"github.com/ethpandaops/panda/pkg/types"
 )
 
 const hostedAudience = "panda-proxy"
@@ -491,5 +494,18 @@ func TestConnectionSearchTakesTheSearchToolsFilters(t *testing.T) {
 	rec := search("q=clickhouse.query&type=examples&category=blocks&dataset=xatu&limit=3")
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	assert.Contains(t, rec.Body.String(), `"id":"clickhouse.query"`)
+	assert.Equal(t, []string{"search ok"}, l.calls())
+
+	l.svc.searchService = searchsvc.New(
+		stubExamples{{Example: types.Example{Name: "Count blocks"}, Score: 0.9}},
+		module.NewRegistry(logrus.New()), nil, nil, nil, nil, nil, nil,
+	)
+	rec = search("q=clickhouse.query&type=examples")
+	require.Equal(t, http.StatusOK, rec.Code)
+	var result agentSearchResult
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &result))
+	require.NotNil(t, result.Examples)
+	require.Len(t, result.Examples.Results, 1)
+	assert.Equal(t, "Count blocks", result.Examples.Results[0].ExampleName)
 	assert.Equal(t, []string{"search ok"}, l.calls())
 }

@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -9,6 +10,7 @@ import (
 	"net/url"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/ethpandaops/panda/pkg/auth/client"
@@ -20,10 +22,9 @@ import (
 const (
 	serverAuthHosted = "hosted"
 	hostedClientID   = "panda-agent"
-	hostedAgentName  = "panda CLI"
 )
 
-var hostedScopes = []string{"panda", "offline_access"}
+var hostedTokenMu sync.Mutex
 
 type serverTarget struct {
 	url        string
@@ -62,16 +63,12 @@ func loadServerTarget() (serverTarget, error) {
 	return target, nil
 }
 
-func (t serverTarget) hostedClient() client.Client {
-	return client.New(log, t.hostedClientConfig())
-}
-
 func (t serverTarget) hostedClientConfig() client.Config {
 	return client.Config{
 		IssuerURL:           t.url,
 		ClientID:            hostedClientID,
-		Scopes:              hostedScopes,
-		DeviceParams:        url.Values{"agent_name": {hostedAgentName}},
+		Scopes:              []string{"panda", "offline_access"},
+		DeviceParams:        url.Values{"agent_name": {"panda CLI"}},
 		SameOriginEndpoints: true,
 	}
 }
@@ -81,17 +78,13 @@ func (t serverTarget) hostedLogin() store.Store {
 		Path:       filepath.Join(configpath.DefaultConfigDir(), "logins", store.CredentialNamespaceKey(t.url, hostedClientID, "")+".json"),
 		IssuerURL:  t.url,
 		ClientID:   hostedClientID,
-		AuthClient: t.hostedClient(),
+		AuthClient: client.New(log, t.hostedClientConfig()),
 	})
 }
 
 func hostedRoute(path string) bool {
 	return path == "/health" || path == "/api/v2/search" ||
 		strings.HasPrefix(path, "/api/v2/operations/") || strings.HasPrefix(path, "/upload/")
-}
-
-func hostedBearer(path string) bool {
-	return strings.HasPrefix(path, "/api/v2/")
 }
 
 type hostedRouteError struct {
@@ -112,21 +105,6 @@ type hostedModeNeededError struct {
 func (e *hostedModeNeededError) Error() string {
 	return fmt.Sprintf("%s is hosted panda, which runs only for a connection you approve; "+
 		"set auth.mode: hosted under server in %s, then run 'panda auth login'", e.url, e.configPath)
-}
-
-func (t serverTarget) hostedButNotConfigured(ctx context.Context, path string, resp *http.Response) bool {
-	if t.hosted {
-		return false
-	}
-
-	switch {
-	case resp.StatusCode == http.StatusUnauthorized:
-		return strings.HasPrefix(resp.Header.Get("WWW-Authenticate"), "Bearer ")
-	case resp.StatusCode == http.StatusNotFound && strings.HasPrefix(path, "/api/v1/auth/"):
-		return servesProtectedResourceMetadata(ctx, t.url)
-	default:
-		return false
-	}
 }
 
 func servesProtectedResourceMetadata(ctx context.Context, baseURL string) bool {
@@ -171,11 +149,13 @@ func (t serverTarget) authorize(req *http.Request, path string) error {
 		return &hostedRouteError{url: t.url, path: path}
 	}
 
-	if !hostedBearer(path) {
+	if !strings.HasPrefix(path, "/api/v2/") {
 		return nil
 	}
 
+	hostedTokenMu.Lock()
 	token, err := t.hostedLogin().GetAccessToken()
+	hostedTokenMu.Unlock()
 	if err != nil {
 		return &hostedSignInError{url: t.url, err: err}
 	}
@@ -185,27 +165,29 @@ func (t serverTarget) authorize(req *http.Request, path string) error {
 	return nil
 }
 
+func (t serverTarget) revoke(ctx context.Context, tokens *client.Tokens, out io.Writer) error {
+	if tokens.RefreshToken == "" {
+		_, _ = fmt.Fprintf(out, "No refresh token. To end the connection, remove it at %s/connections\n", printable(t.url))
+	}
+
+	return client.Revoke(ctx, log, t.hostedClientConfig(), cmp.Or(tokens.RefreshToken, tokens.AccessToken))
+}
+
 func hostedSignIn(ctx context.Context, t serverTarget, openInBrowser bool, out io.Writer) error {
-	device := t.hostedClient()
+	device := client.New(log, t.hostedClientConfig())
 
 	auth, err := device.BeginDeviceLogin(ctx)
 	if err != nil {
 		return fmt.Errorf("starting sign-in at %s: %w", t.url, err)
 	}
 
-	verify := auth.VerificationURIComplete
-	if verify == "" {
-		verify = auth.VerificationURI
-	}
-
+	verify := cmp.Or(auth.VerificationURIComplete, auth.VerificationURI)
 	if !t.sameOrigin(verify) {
 		return fmt.Errorf("hosted panda at %s sent a sign-in page on another site; panda signs in only on the server's own address", t.url)
 	}
 
-	_, _ = fmt.Fprintf(out, "Sign in to hosted panda at %s and approve this panda.\n"+
-		"Open %s and confirm the code %s.\n"+
-		"You choose there what panda may do; it gets exactly that and nothing the server's own account can do.\n",
-		printable(t.url), printable(verify), printable(auth.UserCode))
+	_, _ = fmt.Fprintf(out, "Open %s, confirm the code %s and choose permissions for panda CLI.\n",
+		printable(verify), printable(auth.UserCode))
 
 	if openInBrowser {
 		openSignInURL(out, verify)
@@ -227,8 +209,8 @@ func hostedSignIn(ctx context.Context, t serverTarget, openInBrowser bool, out i
 
 	login := t.hostedLogin()
 
-	if previous, err := login.Load(); err == nil && previous != nil && previous.RefreshToken != "" {
-		if err := client.Revoke(ctx, log, t.hostedClientConfig(), previous.RefreshToken); err != nil {
+	if previous, err := login.Load(); err == nil && previous != nil {
+		if err := t.revoke(ctx, previous, out); err != nil {
 			log.WithError(err).Debug("Could not revoke the previous hosted connection")
 		}
 	}
@@ -267,10 +249,7 @@ func hostedSignOut(ctx context.Context, t serverTarget, out io.Writer) error {
 		return nil
 	}
 
-	var revokeErr error
-	if tokens.RefreshToken != "" {
-		revokeErr = client.Revoke(ctx, log, t.hostedClientConfig(), tokens.RefreshToken)
-	}
+	revokeErr := t.revoke(ctx, tokens, out)
 
 	if err := login.Clear(); err != nil {
 		return fmt.Errorf("removing the stored sign-in: %w", err)
@@ -281,7 +260,9 @@ func hostedSignOut(ctx context.Context, t serverTarget, out io.Writer) error {
 			"remove it on your connections page at %s", revokeErr, t.url)
 	}
 
-	_, _ = fmt.Fprintln(out, "Signed out of hosted panda and ended its connection.")
+	if tokens.RefreshToken != "" {
+		_, _ = fmt.Fprintln(out, "Signed out of hosted panda and ended its connection.")
+	}
 
 	return nil
 }

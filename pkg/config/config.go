@@ -76,8 +76,7 @@ type ServerConfig struct {
 	// answered.
 	AllowedHosts []string `yaml:"allowed_hosts,omitempty"`
 
-	// Auth says how panda signs in to the server at URL. Without it the
-	// server trusts this machine. panda-server ignores it.
+	// Auth configures CLI sign-in. panda-server ignores it.
 	Auth *ServerAuthConfig `yaml:"auth,omitempty"`
 
 	// OperatorAddress is a loopback IP and port, such as 127.0.0.1:2481, where a
@@ -95,8 +94,7 @@ type ServerConfig struct {
 	Transport string `yaml:"transport,omitempty"`
 }
 
-// ServerAuthConfig is how panda signs in to its server. Mode "hosted" signs
-// in as a connection the person approves in their browser.
+// ServerAuthConfig supports mode "hosted" for browser-approved connections.
 type ServerAuthConfig struct {
 	Mode string `yaml:"mode"`
 }

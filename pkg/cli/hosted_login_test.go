@@ -26,7 +26,6 @@ type hostedRequest struct {
 }
 
 type fakeHostedPanda struct {
-	t   *testing.T
 	srv *httptest.Server
 
 	mu         sync.Mutex
@@ -44,7 +43,7 @@ type fakeHostedPanda struct {
 func newFakeHostedPanda(t *testing.T) *fakeHostedPanda {
 	t.Helper()
 
-	f := &fakeHostedPanda{t: t, live: map[string]bool{}, refreshes: map[string]string{}}
+	f := &fakeHostedPanda{live: map[string]bool{}, refreshes: map[string]string{}}
 	f.srv = httptest.NewServer(http.HandlerFunc(f.serve))
 	t.Cleanup(f.srv.Close)
 
@@ -120,7 +119,12 @@ func (f *fakeHostedPanda) serve(w http.ResponseWriter, r *http.Request) {
 		if access, ok := f.refreshes[token]; ok {
 			delete(f.refreshes, token)
 			delete(f.live, access)
+		} else {
+			delete(f.live, token)
 		}
+	case r.URL.Path == "/api/v2/operations/upstream.denied":
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = w.Write([]byte(`{"error":"upstream denied"}`))
 	case strings.HasPrefix(r.URL.Path, "/api/v2/"):
 		if !f.live[strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")] {
 			w.Header().Set("WWW-Authenticate", `Bearer realm="panda", resource_metadata="`+base+`/.well-known/oauth-protected-resource"`)
@@ -229,10 +233,10 @@ func TestHostedSignInConnectsAsAnApprovedConnectionAndSignsOutByRevokingIt(t *te
 
 	assert.Equal(t, []hostedRequest{{http.MethodGet, "/api/v2/search", "q=clickhouse", "Bearer access-1"}}, f.take())
 
-	stdout, err = runLogin(t, "auth", "logout")
+	_, err = runLogin(t, "auth", "logout")
 	require.NoError(t, err)
-	assert.Contains(t, stdout, "ended its connection")
 	assert.Equal(t, []string{"refresh-1"}, f.revoked)
+	assert.False(t, f.live["access-1"])
 
 	_, err = os.Stat(target.hostedLogin().Path())
 	assert.ErrorIs(t, err, os.ErrNotExist)
@@ -307,17 +311,53 @@ func TestHostedPandaGetsTheBearerOnlyOnItsAgentAPI(t *testing.T) {
 	}
 }
 
+func TestHostedAccessOnlySignIn(t *testing.T) {
+	for _, action := range []string{"logout", "login"} {
+		t.Run(action, func(t *testing.T) {
+			f, target := hostedPanda(t)
+			f.live["old"] = true
+			require.NoError(t, target.hostedLogin().Save(&client.Tokens{AccessToken: "old", ExpiresAt: time.Now().Add(time.Hour)}))
+
+			args := []string{"auth", action}
+			if action == "login" {
+				args = append(args, "--no-browser")
+			}
+
+			out, err := runLogin(t, args...)
+			require.NoError(t, err)
+			assert.False(t, f.live["old"])
+			assert.Contains(t, out, f.srv.URL+"/connections")
+			stored, err := target.hostedLogin().Load()
+			require.NoError(t, err)
+			if action == "logout" {
+				assert.Nil(t, stored)
+			} else {
+				require.NotNil(t, stored)
+				assert.True(t, f.live[stored.AccessToken])
+			}
+		})
+	}
+}
+
 func TestHostedPandaRefreshesTheConnectionsToken(t *testing.T) {
 	f, target := hostedPanda(t)
 	signedIn(t, f, target, time.Now().Add(-time.Minute))
 
-	_, err := searchOperations(context.Background(), "")
-	require.NoError(t, err)
+	var wg sync.WaitGroup
+	for range 5 {
+		wg.Go(func() {
+			_, err := searchOperations(t.Context(), "")
+			assert.NoError(t, err)
+		})
+	}
+	wg.Wait()
 
 	requests := f.take()
-	require.Len(t, requests, 3)
+	require.Len(t, requests, 7)
 	assert.Equal(t, "/oauth/token", requests[1].path)
-	assert.Equal(t, hostedRequest{http.MethodGet, "/api/v2/search", "q=", "Bearer access-2"}, requests[2])
+	for _, req := range requests[2:] {
+		assert.Equal(t, hostedRequest{http.MethodGet, "/api/v2/search", "q=", "Bearer access-2"}, req)
+	}
 
 	stored, err := target.hostedLogin().Load()
 	require.NoError(t, err)
@@ -328,13 +368,20 @@ func TestHostedPandaRejectingTheTokenAsksForASignIn(t *testing.T) {
 	f, target := hostedPanda(t)
 	signedIn(t, f, target, time.Now().Add(time.Hour))
 
+	_, err := serverOperationRaw(t.Context(), "upstream.denied", nil)
+	var upstream *apiError
+	require.ErrorAs(t, err, &upstream)
+	assert.Equal(t, http.StatusUnauthorized, upstream.Status)
+	assert.Equal(t, "upstream denied", upstream.Message)
+	var signIn *hostedSignInError
+	assert.NotErrorAs(t, err, &signIn)
+
 	f.mu.Lock()
 	f.live = map[string]bool{}
 	f.mu.Unlock()
 
-	_, err := serverOperationRaw(context.Background(), "datasources.list", nil)
+	_, err = serverOperationRaw(context.Background(), "datasources.list", nil)
 
-	var signIn *hostedSignInError
 	require.ErrorAs(t, err, &signIn)
 	assert.Contains(t, err.Error(), "run 'panda auth login'")
 }
@@ -355,11 +402,11 @@ func TestHostedSearchSendsItsFiltersToTheAgentSearch(t *testing.T) {
 
 	_, err = searchRunbooks(ctx, "finality", "", 0)
 	require.Error(t, err, "a search without runbooks in its answer is an error")
-	assert.Contains(t, err.Error(), "did not search runbooks")
+	assert.Equal(t, []hostedRequest{{http.MethodGet, "/api/v2/search", "q=finality&type=runbooks", "Bearer access-1"}}, f.take())
 
 	_, err = searchEIPs(ctx, "blobs", "", "Core", "", 0)
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "--status only")
+	assert.Empty(t, f.take())
 }
 
 func TestHostedModeIsChosenExplicitlyAndNeedsHTTPS(t *testing.T) {

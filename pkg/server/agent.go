@@ -179,11 +179,12 @@ func (s *service) agentSearch(caller *authority, req agentSearchRequest) (agentS
 		}
 	}
 
-	if named := namedOperations(caller, req.Query); len(named) > 0 {
-		return agentSearchResult{Operations: named}, nil
+	result := agentSearchResult{Operations: namedOperations(caller, req.Query)}
+	if len(result.Operations) == 0 {
+		result.Operations = s.searchOperations(caller, req.Query)
+	} else if searchType == "" {
+		return result, nil
 	}
-
-	result := agentSearchResult{Operations: s.searchOperations(caller, req.Query)}
 
 	if req.Query != "" {
 		s.searchKnowledge(&result, req, searchType)

@@ -646,25 +646,32 @@ type hostedSearchResult struct {
 
 func searchServer[T any](
 	ctx context.Context,
-	target serverTarget,
-	v1Path, kind, queryText string,
+	kind, queryText string,
 	filters url.Values,
 	pick func(hostedSearchResult) *T,
 ) (*T, error) {
+	target, err := loadServerTarget()
+	if err != nil {
+		return nil, err
+	}
+
 	if !target.hosted {
 		filters.Set("query", queryText)
 
 		var response T
-		if err := serverGetJSON(ctx, v1Path, filters, &response); err != nil {
+		if err := serverGetJSON(ctx, "/api/v1/search/"+kind, filters, &response); err != nil {
 			return nil, err
 		}
 
 		return &response, nil
 	}
 
-	filters.Set("q", queryText)
+	if kind == "eips" && (filters.Has("category") || filters.Has("type")) {
+		return nil, fmt.Errorf("hosted panda filters EIPs by --status only, not by --category or --type")
+	}
 
-	if kind != "" {
+	filters.Set("q", queryText)
+	if kind != "operations" {
 		filters.Set("type", kind)
 	}
 
@@ -694,23 +701,13 @@ func limitFilter(limit int) url.Values {
 }
 
 func searchOperations(ctx context.Context, queryText string) (*serverapi.SearchOperationsResponse, error) {
-	target, err := loadServerTarget()
-	if err != nil {
-		return nil, err
-	}
-
-	return searchServer(ctx, target, "/api/v1/search/operations", "", queryText, url.Values{},
+	return searchServer(ctx, "operations", queryText, url.Values{},
 		func(found hostedSearchResult) *serverapi.SearchOperationsResponse {
 			return &serverapi.SearchOperationsResponse{Query: queryText, Operations: found.Operations}
 		})
 }
 
 func searchExamples(ctx context.Context, queryText, category, dataset string, limit int) (*serverapi.SearchExamplesResponse, error) {
-	target, err := loadServerTarget()
-	if err != nil {
-		return nil, err
-	}
-
 	filters := limitFilter(limit)
 	if category != "" {
 		filters.Set("category", category)
@@ -720,22 +717,17 @@ func searchExamples(ctx context.Context, queryText, category, dataset string, li
 		filters.Set("dataset", dataset)
 	}
 
-	return searchServer(ctx, target, "/api/v1/search/examples", "examples", queryText, filters,
+	return searchServer(ctx, "examples", queryText, filters,
 		func(found hostedSearchResult) *serverapi.SearchExamplesResponse { return found.Examples })
 }
 
 func searchRunbooks(ctx context.Context, queryText, tag string, limit int) (*serverapi.SearchRunbooksResponse, error) {
-	target, err := loadServerTarget()
-	if err != nil {
-		return nil, err
-	}
-
 	filters := limitFilter(limit)
 	if tag != "" {
 		filters.Set("tag", tag)
 	}
 
-	return searchServer(ctx, target, "/api/v1/search/runbooks", "runbooks", queryText, filters,
+	return searchServer(ctx, "runbooks", queryText, filters,
 		func(found hostedSearchResult) *serverapi.SearchRunbooksResponse { return found.Runbooks })
 }
 
@@ -744,15 +736,6 @@ func searchEIPs(
 	queryText, status, category, eipType string,
 	limit int,
 ) (*serverapi.SearchEIPsResponse, error) {
-	target, err := loadServerTarget()
-	if err != nil {
-		return nil, err
-	}
-
-	if target.hosted && (category != "" || eipType != "") {
-		return nil, fmt.Errorf("hosted panda filters EIPs by --status only, not by --category or --type")
-	}
-
 	filters := limitFilter(limit)
 	if status != "" {
 		filters.Set("status", status)
@@ -766,7 +749,7 @@ func searchEIPs(
 		filters.Set("type", eipType)
 	}
 
-	return searchServer(ctx, target, "/api/v1/search/eips", "eips", queryText, filters,
+	return searchServer(ctx, "eips", queryText, filters,
 		func(found hostedSearchResult) *serverapi.SearchEIPsResponse { return found.EIPs })
 }
 
@@ -775,16 +758,11 @@ func searchSpecs(
 	queryText, fork string,
 	limit int,
 ) (*serverapi.SearchSpecsResponse, error) {
-	target, err := loadServerTarget()
-	if err != nil {
-		return nil, err
-	}
-
 	filters := limitFilter(limit)
 	if fork != "" {
 		filters.Set("fork", fork)
 	}
 
-	return searchServer(ctx, target, "/api/v1/search/consensus-specs", "consensus-specs", queryText, filters,
+	return searchServer(ctx, "consensus-specs", queryText, filters,
 		func(found hostedSearchResult) *serverapi.SearchSpecsResponse { return found.Specs })
 }

@@ -70,6 +70,10 @@ func TestPandaSignsInAsAPersonApprovedConnection(t *testing.T) {
 	assert.Equal(t, []string{"clickhouse/xatu"}, conn.Permissions.Datasources)
 	assert.Empty(t, conn.Permissions.Features)
 
+	require.NoError(t, client.Revoke(ctx, log, cfg, tokens.AccessToken))
+	status, _ = whoami(tokens.AccessToken)
+	assert.Equal(t, http.StatusUnauthorized, status)
+
 	refreshed, err := panda.Refresh(ctx, tokens.RefreshToken)
 	require.NoError(t, err)
 

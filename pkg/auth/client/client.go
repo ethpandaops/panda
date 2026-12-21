@@ -276,8 +276,7 @@ func (c *client) Refresh(ctx context.Context, refreshToken string) (*Tokens, err
 	}, nil
 }
 
-// Revoke asks the issuer in cfg to revoke token, a refresh token it issued
-// to cfg's client, through the revocation endpoint its metadata names.
+// Revoke asks the issuer to revoke an access or refresh token.
 func Revoke(ctx context.Context, log logrus.FieldLogger, cfg Config, token string) error {
 	c := New(log, cfg).(*client)
 
@@ -290,9 +289,8 @@ func Revoke(ctx context.Context, log logrus.FieldLogger, cfg Config, token strin
 	}
 
 	data := url.Values{
-		"token":           {token},
-		"token_type_hint": {"refresh_token"},
-		"client_id":       {c.cfg.ClientID},
+		"token":     {token},
+		"client_id": {c.cfg.ClientID},
 	}
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.oidc.RevocationEndpoint, strings.NewReader(data.Encode()))

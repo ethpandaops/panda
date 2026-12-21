@@ -31,10 +31,8 @@ and refreshes them. These commands drive the running server over its API and
 never read or write the proxy's credential files themselves, so a running
 server is required.
 
-When your config sets server.auth.mode to hosted, the server is hosted panda
-and these commands manage your own sign-in to it instead: panda connects as a
-connection you approve in your browser, keeps its token with your other panda
-logins, and never signs the server in to a proxy.`,
+With server.auth.mode set to hosted, these commands manage your own sign-in
+to hosted panda. The CLI stores the token locally and skips proxy login.`,
 }
 
 var authLoginNoBrowser bool
@@ -57,23 +55,21 @@ token command is set, so kubectl and ssh never wait on a browser. It names
 every page before it opens it. It changes neither your kubeconfig nor your ssh
 config: 'panda kube setup' and 'panda ssh setup' do that when you run them.
 
-With server.auth.mode set to hosted, panda signs you in to hosted panda
-instead: open the URL it prints, approve the code, and choose what this panda
-may do. panda keeps the connection's token and refreshes it, and every command
-runs with exactly the permissions you chose.`,
+With server.auth.mode set to hosted, open the URL, confirm the code and
+choose the CLI's permissions. The CLI refreshes its token automatically.`,
 	Args: noArgs,
 	RunE: runAuthLogin,
 }
 
 var authLogoutCmd = &cobra.Command{
 	Use:   "logout",
-	Short: "Remove the server's stored proxy credentials, or end your hosted panda sign-in",
+	Short: "Remove proxy credentials or sign out of hosted panda",
 	RunE:  runAuthLogout,
 }
 
 var authStatusCmd = &cobra.Command{
 	Use:   "status",
-	Short: "Show the server's proxy authentication status, or your hosted panda sign-in",
+	Short: "Show proxy or hosted panda sign-in status",
 	RunE:  runAuthStatus,
 }
 
