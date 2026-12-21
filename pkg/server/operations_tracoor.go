@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -132,12 +133,7 @@ func (s *service) tracoorListArtifacts(ctx context.Context, args operations.Trac
 		payload["id"] = args.ID
 	}
 
-	limit := args.Limit
-	if limit == 0 {
-		limit = defaultTracoorListLimit
-	}
-
-	pagination := map[string]any{"limit": limit, "offset": args.Offset}
+	pagination := map[string]any{"limit": cmp.Or(args.Limit, defaultTracoorListLimit), "offset": args.Offset}
 	if args.OrderBy != "" {
 		pagination["order_by"] = args.OrderBy
 	}

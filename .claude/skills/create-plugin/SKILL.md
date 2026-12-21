@@ -56,7 +56,7 @@ Add these when needed:
 - Do **not** add a new MCP tool. MCP stays at `search`, `query` and `trigger`; to let agents use a new operation over MCP, add it to the operation catalog in `pkg/server/agent.go`.
 - Module semantics live in Go.
 - A module exposes behavior through server operations, CLI commands, examples, and resources — nothing else.
-- Default remote execution path is `POST /api/v1/operations/{module.operation}`.
+- Run operations with `POST /api/v2/operations/{module.operation}`.
 - Server operation handlers own validation, defaults, routing, and error mapping.
 - Upstream-backed bulk data must stay passthrough when possible.
   Do not materialize large tables into row-object JSON in the server.

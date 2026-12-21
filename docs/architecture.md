@@ -97,7 +97,7 @@ person (browser)    -> hosted server web app
 - MCP exposes the same `search`, `query` and `trigger` tools as a local server;
   `search` offers only operations the connection can use, `trigger` is listed
   only for connections with a workflow, `faucet` or `uploads`, and the same
-  operations are on `/api/v1`
+  operations run at `POST /api/v2/operations/{id}`
 - `pkg/hosted` owns sign-in, grants and tokens; `web/` is the web app
 
 ## Agent MCP Surface

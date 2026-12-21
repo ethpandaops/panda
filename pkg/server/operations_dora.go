@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -92,13 +93,9 @@ func (s *service) doraGetNetworkOverview(ctx context.Context, args operations.Se
 		return overview, err
 	}
 
-	slotsPerEpoch := uint64(defaultSlotsPerEpoch)
-
-	switch {
-	case overview.CurrentState != nil && overview.CurrentState.SlotsPerEpoch > 0:
-		slotsPerEpoch = overview.CurrentState.SlotsPerEpoch
-	case overview.Metadata.SlotsPerEpoch > 0:
-		slotsPerEpoch = overview.Metadata.SlotsPerEpoch
+	slotsPerEpoch := cmp.Or(overview.Metadata.SlotsPerEpoch, defaultSlotsPerEpoch)
+	if overview.CurrentState != nil {
+		slotsPerEpoch = cmp.Or(overview.CurrentState.SlotsPerEpoch, slotsPerEpoch)
 	}
 
 	overview.CurrentEpochStartSlot = overview.CurrentEpoch * slotsPerEpoch
@@ -108,11 +105,7 @@ func (s *service) doraGetNetworkOverview(ctx context.Context, args operations.Se
 }
 
 func (s *service) doraGetValidators(ctx context.Context, args operations.DoraGetValidatorsArgs) (operations.DoraValidators, error) {
-	limit := args.Limit
-	if limit == 0 {
-		limit = defaultDoraValidatorLimit
-	}
-
+	limit := cmp.Or(args.Limit, defaultDoraValidatorLimit)
 	query := url.Values{"limit": {strconv.FormatUint(limit, 10)}}
 	if args.Status != "" {
 		query.Set("status", args.Status)

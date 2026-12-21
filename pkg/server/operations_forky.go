@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -18,15 +19,15 @@ func (s *service) forkyBindings() []operations.Binding {
 			return s.listServiceNetworks(forkyService)
 		}),
 		operations.Bind(operations.ForkyGetNow, func(ctx context.Context, args operations.ServiceNetworkArgs) (operations.ForkyNow, error) {
-			return forkyGet[operations.ForkyNow](ctx, s, args.Network, http.MethodGet, "/api/v1/ethereum/now", nil)
+			return forkyGet[operations.ForkyNow](ctx, s, args.Network, "/api/v1/ethereum/now")
 		}),
 		operations.Bind(operations.ForkyGetSpec, func(ctx context.Context, args operations.ServiceNetworkArgs) (operations.ForkySpec, error) {
-			return forkyGet[operations.ForkySpec](ctx, s, args.Network, http.MethodGet, "/api/v1/ethereum/spec", nil)
+			return forkyGet[operations.ForkySpec](ctx, s, args.Network, "/api/v1/ethereum/spec")
 		}),
 		operations.Bind(operations.ForkyGetFrame, func(ctx context.Context, args operations.ForkyFrameArgs) (operations.ForkyFrame, error) {
 			answer, err := forkyGet[struct {
 				Frame operations.ForkyFrame `json:"frame" required:"true"`
-			}](ctx, s, args.Network, http.MethodGet, "/api/v1/frames/"+url.PathEscape(args.FrameID), nil)
+			}](ctx, s, args.Network, "/api/v1/frames/"+url.PathEscape(args.FrameID))
 
 			return answer.Frame, err
 		}),
@@ -54,8 +55,8 @@ func (s *service) forkyBindings() []operations.Binding {
 	}
 }
 
-func forkyGet[R any](ctx context.Context, s *service, network, method, path string, payload any) (R, error) {
-	answer, err := forkyData(ctx, s, network, method, path, payload)
+func forkyGet[R any](ctx context.Context, s *service, network, path string) (R, error) {
+	answer, err := forkyData(ctx, s, network, http.MethodGet, path, nil)
 	if err != nil {
 		var result R
 
@@ -127,11 +128,6 @@ type forkyPagination struct {
 }
 
 func forkyMetadataQuery(args operations.ForkyFilterArgs) forkyQuery {
-	limit := args.Limit
-	if limit == 0 {
-		limit = defaultForkyListLimit
-	}
-
 	return forkyQuery{
 		Filter: forkyFilter{
 			Node:            args.Node,
@@ -143,7 +139,7 @@ func forkyMetadataQuery(args operations.ForkyFilterArgs) forkyQuery {
 			Before:          args.Before,
 			After:           args.After,
 		},
-		Pagination: forkyPagination{Limit: limit, Offset: args.Offset},
+		Pagination: forkyPagination{Limit: cmp.Or(args.Limit, defaultForkyListLimit), Offset: args.Offset},
 	}
 }
 

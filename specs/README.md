@@ -80,38 +80,27 @@ Keys under `commands`, `tables`, `exclude` and `typed` are operationIds, or
 
 ## Typed operations
 
-Every operation is listed under `typed` and becomes an `operations.Operation[A, R]` in
-`<service>_gen.go`. `A` holds the network and the spec's parameters, with
-their names, types, descriptions and enums, so the CLI sends an integer path parameter as a JSON number. `R` comes from the JSON
-schema of the success response, with a Go type per named schema, such as
-`SpamoorSpammerListEntry`. A property the schema requires is a value with
-`required:"true"`; any other is a pointer, slice or map left out when absent,
-so a missing field is never read as zero.
+List every operation under `typed` in `services.yaml` with its effect and the
+service's own feature grant. The generator rejects missing entries and reads
+that use POST, PUT or DELETE. Set `name` to resolve a Go name collision.
 
-The executor returns 502 for non-JSON, null results, missing or null required
-fields and objects with no known fields. A required object may be empty if
-all its children are optional. For triggers the error says the service
-accepted the request so callers know not to retry.
-`R` holds only the fields the pinned spec describes: a field a service sends
-that its spec lacks, such as one a newer version added, is dropped. Update the
-spec to show it. `modules/devnet/testdata/recorded` holds a recorded answer
-for every operation, and a test fails when one loses a field or no longer
-decodes.
+The generator writes `operations.Operation[A, R]` in `<service>_gen.go`.
+`A` includes the network and preserves parameter names, types, descriptions
+and enums. `R` follows the JSON success schema. Required fields carry
+`required:"true"`; optional pointers, slices and maps distinguish absent
+fields from zero or empty values. Update the spec to expose new fields.
+Tests replay `modules/devnet/testdata/recorded` and fail if a response loses
+a field or no longer decodes.
 
-An operation whose spec declares no JSON success response, such as one that
-answers text or nothing, or declares several content types, such as JSON and
-markdown, becomes an `Operation[A, operations.Media]`: its arguments are typed
-and it passes the service's answer through unchanged. So does one whose
-`typed` entry sets `media` to the reason its service answers something its
-spec cannot describe, such as JSON labelled `text/plain` or fields the spec
-lacks; the generator refuses `media` on an operation that has no JSON result.
+Reads return 502 for invalid JSON, `null`, missing or null required fields
+or no matching fields. A required object may be empty if all its children are
+optional. If a trigger already ran, panda returns whatever decodes
+into `R` with a warning on a schema mismatch. If decoding fails, the 502
+says the trigger ran so callers know not to retry.
 
-Its effect comes from `services.yaml`, not from the HTTP method, but a POST,
-PUT or DELETE cannot be declared a read. Its grant must be the service's own
-feature. When a Go name collides, such as an operation with a schema type or two
-types in one response, the generator fails and asks for a `name`. Every
-operation must be listed under `typed`: the generator fails on one that is not,
-so a call a spec update adds gets an effect and grant before it runs.
+For non-JSON responses or multiple content types, `operations.Media` passes
+the response through unchanged. For JSON the spec cannot describe, set
+`media` to the reason. The generator rejects this override for non-JSON results.
 
 ## Updating a spec
 

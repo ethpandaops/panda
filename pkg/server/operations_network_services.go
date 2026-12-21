@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -27,21 +28,11 @@ type networkService struct {
 }
 
 var (
-	doraService    = networkService{name: "Dora", url: serviceURL(func(u *discovery.ServiceURLs) string { return u.Dora })}
-	forkyService   = networkService{name: "Forky", url: serviceURL(func(u *discovery.ServiceURLs) string { return u.Forky })}
-	tracoorService = networkService{name: "Tracoor", url: serviceURL(func(u *discovery.ServiceURLs) string { return u.Tracoor })}
+	doraService    = networkService{name: "Dora", url: func(_ string, u *discovery.ServiceURLs) string { return u.Dora }}
+	forkyService   = networkService{name: "Forky", url: func(_ string, u *discovery.ServiceURLs) string { return u.Forky }}
+	tracoorService = networkService{name: "Tracoor", url: func(_ string, u *discovery.ServiceURLs) string { return u.Tracoor }}
 	cbtService     = networkService{name: "CBT", url: func(network string, _ *discovery.ServiceURLs) string { return cbtmodule.NetworkBaseURL(network) }}
 )
-
-func serviceURL(field func(*discovery.ServiceURLs) string) func(string, *discovery.ServiceURLs) string {
-	return func(_ string, urls *discovery.ServiceURLs) string {
-		if urls == nil {
-			return ""
-		}
-
-		return field(urls)
-	}
-}
 
 func (s *service) serviceNetworks(svc networkService) (map[string]string, error) {
 	if s.cartographoorClient == nil {
@@ -49,9 +40,10 @@ func (s *service) serviceNetworks(svc networkService) (map[string]string, error)
 	}
 
 	networks := make(map[string]string)
+	empty := &discovery.ServiceURLs{}
 
 	for name, network := range s.cartographoorClient.GetActiveNetworks() {
-		if url := svc.url(name, network.ServiceURLs); url != "" {
+		if url := svc.url(name, cmp.Or(network.ServiceURLs, empty)); url != "" {
 			networks[name] = url
 		}
 	}
