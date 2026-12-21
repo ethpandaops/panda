@@ -113,6 +113,9 @@ func uploadOne(cmd *cobra.Command, arg string, single bool) error {
 	}
 
 	previewURL := target.url + stored.PreviewPath
+	if !target.sameOrigin(previewURL) {
+		return fmt.Errorf("the server at %s answered with a preview page on another site; panda opens previews only on the server's own address", target.url)
+	}
 
 	if isJSON() {
 		return printJSON(map[string]string{

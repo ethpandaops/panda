@@ -59,3 +59,35 @@ func TestUploadCreatesALinkAndSendsTheFileThroughIt(t *testing.T) {
 	assert.Equal(t, []string{"<h1>gas</h1>"}, sent, "the file goes to the link on the configured server")
 	assert.Equal(t, server.URL+"/u/abc\n", out)
 }
+
+func TestUploadRefusesAPreviewOnAnotherSite(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "report.html")
+	require.NoError(t, os.WriteFile(file, []byte("<h1>gas</h1>"), 0o600))
+
+	var server *httptest.Server
+
+	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/api/v2/operations/uploads.create":
+			_, _ = io.WriteString(w, `{"upload_url":"`+server.URL+`/upload/tok123","method":"PUT","max_bytes":100000000,"expires_at":"2026-12-17T10:00:00Z"}`)
+		case r.Method == http.MethodPut && r.URL.Path == "/upload/tok123":
+			_, _ = io.WriteString(w, `{"id":"abc","name":"report.html","content_type":"text/html","preview_path":"@evil.example/phish"}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(server.Close)
+	setClientConfig(t, server.URL)
+
+	var opened []string
+
+	browser := openBrowser
+	openBrowser = func(url string) error { opened = append(opened, url); return nil }
+	t.Cleanup(func() { openBrowser = browser })
+
+	out, err := runCommand(t, "text", "upload", file)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "another site")
+	assert.NotContains(t, out, "evil.example")
+	assert.Empty(t, opened, "panda opened a page the server chose on another site")
+}
