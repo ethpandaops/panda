@@ -54,8 +54,8 @@ func TestBenchmarkoorListRunsBuildsQuery(t *testing.T) {
 		"client":  "geth",
 		"status":  "completed",
 		"order":   "timestamp.desc",
-		"limit":   25,
-		"offset":  5,
+		"limit":   json.Number("25.0"),
+		"offset":  json.Number("5e0"),
 		"filters": map[string]any{"tests_failed": "gt.0"},
 	})
 
@@ -73,6 +73,10 @@ func TestBenchmarkoorListRunsBuildsQuery(t *testing.T) {
 	assert.Equal(t, "25", query.Get("limit"))
 	assert.Equal(t, "5", query.Get("offset"))
 	assert.Equal(t, "gt.0", query.Get("tests_failed"))
+
+	rec = callBenchmarkoorOp(t, svc, "benchmarkoor.list_runs", map[string]any{"limit": json.Number("25.9")})
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	assert.False(t, transport.last.URL.Query().Has("limit"), "a fractional limit must not reach benchmarkoor")
 }
 
 func TestBenchmarkoorDatasourceDefaultsWhenSingle(t *testing.T) {

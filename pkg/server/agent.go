@@ -592,7 +592,12 @@ func (s *service) newAgentMCPServer(callerFrom agentCallerFunc, opts ...mcpserve
 				return mcp.NewToolResultError("not authenticated"), nil
 			}
 
-			args, _ := req.GetArguments()["args"].(map[string]any)
+			args, err := operationToolArgs(req)
+			if err != nil {
+				caller.recordUse(ctx, recordedOperation(req.GetString("operation", "")), true, false)
+
+				return mcp.NewToolResultError(err.Error()), nil
+			}
 
 			_, body, err := s.callOperation(ctx, caller, req.GetString("operation", ""), args, trigger)
 			if err != nil {
@@ -609,4 +614,21 @@ func (s *service) newAgentMCPServer(callerFrom agentCallerFunc, opts ...mcpserve
 	addSkillResources(srv, agentSkills)
 
 	return srv
+}
+
+func operationToolArgs(req mcp.CallToolRequest) (map[string]any, error) {
+	var call struct {
+		Args json.RawMessage `json:"args"`
+	}
+
+	if err := req.BindArguments(&call); err != nil || len(call.Args) == 0 {
+		return nil, err
+	}
+
+	var args map[string]any
+	if err := decodeJSONNumbers(bytes.NewReader(call.Args), &args); err != nil {
+		return nil, errors.New("args must be an object")
+	}
+
+	return args, nil
 }
