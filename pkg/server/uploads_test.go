@@ -132,16 +132,21 @@ func TestHandleUploadRejectsEmpty(t *testing.T) {
 	}
 }
 
-func TestServeRawMirrorsWorkerCSP(t *testing.T) {
+func TestServeRawHeaders(t *testing.T) {
+	const htmlCSP = "sandbox allow-scripts allow-downloads; connect-src 'none'; form-action 'none'"
+
 	cases := []struct {
-		name, contentType, wantCSP string
+		name, contentType, wantCSP, wantDisposition string
 	}{
-		// HTML previews like published: scripted opaque origin, but the local
-		// origin's APIs must stay unreachable (connect-src/form-action 'none').
-		{"page.html", "text/html; charset=utf-8", "sandbox allow-scripts allow-downloads; connect-src 'none'; form-action 'none'"},
-		{"pic.svg", "image/svg+xml", "sandbox"},
-		{"chart.png", "image/png", ""},
-		{"notes.txt", "text/plain", ""},
+		{"page.html", "text/html; charset=utf-8", htmlCSP, ""},
+		{"pic.svg", "image/svg+xml", "sandbox", "attachment; filename=pic.svg"},
+		{"report.rdf", "application/rdf+xml", "sandbox", "attachment; filename=report.rdf"},
+		{"data.xml", "text/xml; charset=utf-8", "sandbox", ""},
+		{"data.xml", "application/xml", "sandbox", "attachment; filename=data.xml"},
+		{"blob.xyz", uploadContentType("blob.xyz"), "sandbox", "attachment; filename=blob.xyz"},
+		{"chart.png", "image/png", "sandbox", ""},
+		{"notes.txt", "text/plain", "sandbox", ""},
+		{"doc.pdf", "application/pdf", "", ""},
 	}
 
 	svc := testUploadService()
@@ -155,15 +160,23 @@ func TestServeRawMirrorsWorkerCSP(t *testing.T) {
 		r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/u/"+id+"/raw", nil))
 
 		if rec.Code != http.StatusOK {
-			t.Fatalf("%s: status = %d, want 200", tc.name, rec.Code)
+			t.Fatalf("%s (%s): status = %d, want 200", tc.name, tc.contentType, rec.Code)
+		}
+
+		if got := rec.Header().Get("Content-Type"); got != tc.contentType {
+			t.Errorf("%s (%s): Content-Type = %q", tc.name, tc.contentType, got)
 		}
 
 		if got := rec.Header().Get("Content-Security-Policy"); got != tc.wantCSP {
-			t.Errorf("%s: CSP = %q, want %q", tc.name, got, tc.wantCSP)
+			t.Errorf("%s (%s): CSP = %q, want %q", tc.name, tc.contentType, got, tc.wantCSP)
+		}
+
+		if got := rec.Header().Get("Content-Disposition"); got != tc.wantDisposition {
+			t.Errorf("%s (%s): Content-Disposition = %q, want %q", tc.name, tc.contentType, got, tc.wantDisposition)
 		}
 
 		if got := rec.Header().Get("X-Content-Type-Options"); got != "nosniff" {
-			t.Errorf("%s: nosniff header = %q", tc.name, got)
+			t.Errorf("%s (%s): nosniff header = %q", tc.name, tc.contentType, got)
 		}
 	}
 }

@@ -495,13 +495,11 @@ func (s *service) serverURL(path string) string {
 	}
 }
 
-// previewCSP mirrors the panda-uploads Worker's serving policy so the preview
-// renders exactly as the published object will: HTML gets a scripted opaque
-// origin, SVG/XML render script-less, inert types get no sandbox. Unlike the
-// Worker, raw previews are served from the server's own origin, so HTML
-// additionally gets connect-src/form-action 'none' — a hostile document must
-// not be able to call localhost APIs (e.g. self-publish) before the user
-// clicks "Make public".
+// previewCSP returns the policy for a private upload's raw bytes. They are
+// served from the server's own origin, so every type renders in a sandbox, and
+// HTML keeps scripts in an opaque origin that cannot reach the server's APIs.
+// PDF is exempt: some browsers show a sandboxed PDF blank in a frame, and PDF
+// viewers never run a document's script in the serving origin.
 func previewCSP(contentType string) string {
 	ct := strings.ToLower(strings.TrimSpace(contentType))
 	if i := strings.IndexByte(ct, ';'); i >= 0 {
@@ -511,16 +509,23 @@ func previewCSP(contentType string) string {
 	switch ct {
 	case "text/html":
 		return "sandbox allow-scripts allow-downloads; connect-src 'none'; form-action 'none'"
-	case "image/svg+xml", "application/xhtml+xml", "application/xml", "text/xml":
-		return "sandbox"
-	default:
+	case "application/pdf":
 		return ""
+	default:
+		return "sandbox"
 	}
 }
 
-// handleUploadServeRaw serves a private upload's bytes for the preview page
-// under the same policy the published Worker URL will apply, so the preview is
-// a faithful render of the eventual public page.
+func previewsAsImage(contentType string) bool {
+	return strings.HasPrefix(contentType, "image/") && contentType != "image/svg+xml"
+}
+
+func previewsInFrame(contentType string) bool {
+	return strings.HasPrefix(contentType, "application/pdf") || strings.HasPrefix(contentType, "text/")
+}
+
+// handleUploadServeRaw serves a private upload's bytes for the preview page.
+// Types the page does not show inline are served as attachments.
 func (s *service) handleUploadServeRaw(w http.ResponseWriter, r *http.Request) {
 	it, ok := s.ownedUpload(r.Context(), chi.URLParam(r, "id"))
 	if !ok {
@@ -536,6 +541,9 @@ func (s *service) handleUploadServeRaw(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", it.contentType)
 	if csp != "" {
 		w.Header().Set("Content-Security-Policy", csp)
+	}
+	if !previewsAsImage(it.contentType) && !previewsInFrame(it.contentType) {
+		w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": it.name}))
 	}
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	_, _ = w.Write(it.data)
@@ -634,8 +642,8 @@ func (s *service) handleUploadPreviewPage(w http.ResponseWriter, r *http.Request
 		ID:      id,
 		Name:    it.name,
 		RawURL:  "/u/" + id + "/raw",
-		IsImage: strings.HasPrefix(ct, "image/") && ct != "image/svg+xml",
-		IsFrame: strings.HasPrefix(ct, "application/pdf") || strings.HasPrefix(ct, "text/"),
+		IsImage: previewsAsImage(ct),
+		IsFrame: previewsInFrame(ct),
 		Where:   "this machine",
 	}
 
