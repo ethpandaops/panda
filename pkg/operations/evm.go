@@ -6,7 +6,7 @@ type EVMFaucetStartArgs struct {
 	Network   string `json:"network" required:"true" pattern:"^[a-z0-9]([a-z0-9-]*[a-z0-9])?$" description:"Network name, e.g. mainnet, hoodi, or a devnet"`
 	Address   string `json:"address" required:"true" pattern:"^0x[0-9a-fA-F]{40}$" description:"0x-prefixed address to fund"`
 	AmountWei string `json:"amount_wei,omitempty" pattern:"^[0-9]*[1-9][0-9]*$" description:"Exact payout as decimal wei; defaults to the faucet minimum"`
-	RequestID string `json:"request_id,omitempty" description:"Your id for this claim; retrying with it returns the same job instead of starting another"`
+	RequestID string `json:"request_id,omitempty" pattern:"(?s).+" description:"Recovery key for this claim (1–128 bytes). Reuse it to recover the same job."`
 }
 
 type EVMFaucetStatusArgs struct {

@@ -242,9 +242,10 @@ func TestFaucetStartAndStatusDecodeTheRecordedReceipt(t *testing.T) {
 	})
 	t.Cleanup(svc.faucetJobsInst.stop)
 
-	_, data, err := executeAsOperator(t, svc, operations.EVMFaucetStart.ID, map[string]any{
+	claim := map[string]any{
 		"network": "fusaka-devnet-3", "address": "0x2fe0a1e67f077401afe701abda74bc2df0b2cdd2", "amount_wei": "1000000000000000000",
-	})
+	}
+	_, data, err := executeAsOperator(t, svc, operations.EVMFaucetStart.ID, claim)
 	require.NoError(t, err)
 
 	var started operations.FaucetJob
@@ -252,6 +253,10 @@ func TestFaucetStartAndStatusDecodeTheRecordedReceipt(t *testing.T) {
 	assert.NotEmpty(t, started.ID)
 	assert.False(t, started.Terminal)
 	close(submitted)
+
+	claim["request_id"] = ""
+	_, _, err = executeAsOperator(t, svc, operations.EVMFaucetStart.ID, claim)
+	assert.Equal(t, http.StatusBadRequest, resultStatus(operations.Media{}, err))
 
 	var status map[string]any
 

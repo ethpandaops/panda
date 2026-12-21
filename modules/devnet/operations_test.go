@@ -101,6 +101,8 @@ func TestSpamoorGetSpammerListRefusesAnswersItsTypeCannotHold(t *testing.T) {
 		"object not list": {ContentType: "application/json", Body: bytes.NewReader([]byte(`{"error":"x"}`))},
 		"null":            {ContentType: "application/json", Body: bytes.NewReader([]byte(`null`))},
 		"null entry":      {ContentType: "application/json", Body: bytes.NewReader([]byte(`[{"id":1},null]`))},
+		"empty entry":     {ContentType: "application/json", Body: bytes.NewReader([]byte(`[{}]`))},
+		"empty nested":    {ContentType: "application/json", Body: bytes.NewReader([]byte(`[{"id":1,"group_config":{}}]`))},
 		"other objects":   {ContentType: "application/json", Body: bytes.NewReader([]byte(`[{"error":"x","code":3}]`))},
 		"other nested":    {ContentType: "application/json", Body: bytes.NewReader([]byte(`[{"id":1,"group_config":{"message":"x"}}]`))},
 	} {

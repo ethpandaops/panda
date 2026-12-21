@@ -54,28 +54,30 @@ func fits(data json.RawMessage, t reflect.Type, where string) error {
 			return nil
 		}
 
-		known := 0
+		known := false
 
 		for i := range t.NumField() {
 			field := t.Field(i)
 			name, _, _ := strings.Cut(field.Tag.Get("json"), ",")
 
 			value, present := fields[name]
-			if present {
-				known++
+			if !present {
+				if field.Tag.Get("required") == "true" {
+					return fmt.Errorf("%s has no %s", where, name)
+				}
+
+				continue
 			}
 
-			switch {
-			case field.Tag.Get("required") == "true" && !present:
-				return fmt.Errorf("%s has no %s", where, name)
-			case present && !bytes.Equal(bytes.TrimSpace(value), []byte("null")):
+			known = true
+			if !bytes.Equal(bytes.TrimSpace(value), []byte("null")) {
 				if err := fits(value, field.Type, where+"."+name); err != nil {
 					return err
 				}
 			}
 		}
 
-		if known == 0 && len(fields) > 0 {
+		if !known && (t.NumField() > 0 || len(fields) > 0) {
 			return fmt.Errorf("%s has none of the fields the spec describes", where)
 		}
 	}

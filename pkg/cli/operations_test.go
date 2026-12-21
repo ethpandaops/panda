@@ -565,6 +565,7 @@ func TestSearchOperationsShowsTheCommandAndTheMCPCall(t *testing.T) {
 
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"query":"validator","operations":[
+			{"id":"evm.faucet_status","summary":"Read a claim","tool":"query"},
 			{"id":"dora.get_validator","summary":"Get one validator","tool":"query"},
 			{"id":"dora.get_validators","summary":"List validators","tool":"query"},
 			{"id":"network.get","summary":"Get a network","tool":"query","args":[{"name":"network","type":"string","required":true,"description":"Network name"}]}
@@ -577,6 +578,7 @@ func TestSearchOperationsShowsTheCommandAndTheMCPCall(t *testing.T) {
 	require.NoError(t, err)
 
 	for _, want := range []string{
+		"  CLI: panda evm faucet-status <job-id>\n  MCP: query {\"operation\": \"evm.faucet_status\"",
 		"  CLI: panda dora validator <network> <index-or-pubkey>\n  MCP: query {\"operation\": \"dora.get_validator\"",
 		"  CLI: panda query dora.get_validators '<args as JSON>'\n",
 		"    network (string, required): Network name\n  CLI: panda query network.get '{\"network\":\"<network>\"}'\n",

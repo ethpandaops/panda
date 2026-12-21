@@ -49,7 +49,6 @@ Jobs do not survive a local server restart. --no-wait returns immediately.`,
 			return waitFaucetJob(commandContext(cmd), id, waitTimeout)
 		},
 	}
-	covers(claim, operations.EVMFaucetStart.Definition, operations.EVMFaucetStatus.Definition)
 	claim.Flags().StringVar(&amount, "amount-wei", "", "Exact payout as decimal wei (default: faucet minimum)")
 	claim.Flags().StringVar(&requestID, "request-id", "", "Stable recovery key; a new key intentionally starts an additional claim")
 	claim.Flags().BoolVar(&noWait, "no-wait", false, "Return the job immediately; poll with faucet-status")
@@ -72,6 +71,7 @@ Jobs do not survive a local server restart. --no-wait returns immediately.`,
 		},
 	}
 	covers(status, operations.EVMFaucetStatus.Definition)
+	covers(claim, operations.EVMFaucetStart.Definition, operations.EVMFaucetStatus.Definition)
 	status.Flags().BoolVar(&wait, "wait", false, "Wait for a successful on-chain receipt")
 	status.Flags().DurationVar(&statusWaitTimeout, "wait-timeout", 13*time.Minute, "CLI wait budget")
 	evm.AddCommand(status)
