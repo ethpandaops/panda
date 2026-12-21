@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"time"
 
 	"github.com/ethpandaops/panda/pkg/catalog"
@@ -25,6 +26,8 @@ const (
 var (
 	catalogTimeout  = 10 * time.Second
 	catalogFreshFor = 5 * time.Minute
+
+	quotedETag = regexp.MustCompile(`^(W/)?"[^"]*"$`)
 )
 
 type catalogMissingError struct{ url string }
@@ -197,7 +200,12 @@ func fetchCatalog(ctx context.Context, serverURL string, previous *cachedCatalog
 		return c, err
 	}
 
-	if err := writeCachedCatalog(serverURL, header.Get("ETag"), data); err != nil {
+	etag := header.Get("ETag")
+	if !quotedETag.MatchString(etag) {
+		etag = ""
+	}
+
+	if err := writeCachedCatalog(serverURL, etag, data); err != nil {
 		log.WithError(err).Debug("Could not cache the server's command catalog")
 	}
 

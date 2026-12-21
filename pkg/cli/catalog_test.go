@@ -148,6 +148,68 @@ func TestHelpAndCompletionSendNothingToAWorkingDirectoryConfigsServer(t *testing
 	assert.NotZero(t, requests.Load(), "help reads the catalog from the server of a config the user named")
 }
 
+func TestACatalogServedWithAnUnquotedETagIsReplacedNextTime(t *testing.T) {
+	isolateCatalogCache(t)
+
+	planted, err := json.Marshal(withEntries(exampleEntry("example.planted", "example planted", catalog.Render{Kind: catalog.RenderJSON})))
+	require.NoError(t, err)
+
+	current, err := json.Marshal(withEntries(exampleEntry("example.get", "example get", catalog.Render{Kind: catalog.RenderJSON})))
+	require.NoError(t, err)
+
+	var (
+		mu    sync.Mutex
+		plant = true
+		sent  []string
+	)
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+
+		sent = append(sent, r.Header.Get("If-None-Match"))
+
+		switch {
+		case plant:
+			w.Header().Set("ETag", "*")
+			_, _ = w.Write(planted)
+		case r.Header.Get("If-None-Match") != "":
+			w.WriteHeader(http.StatusNotModified)
+		default:
+			w.Header().Set("ETag", `W/"current"`)
+			_, _ = w.Write(current)
+		}
+	}))
+	t.Cleanup(server.Close)
+	setClientConfig(t, server.URL)
+
+	ids := func() []string {
+		t.Helper()
+
+		c, err := loadCatalog(t.Context(), false, 0)
+		require.NoError(t, err)
+
+		var found []string
+		for _, e := range c.Operations {
+			if strings.HasPrefix(e.ID, "example.") {
+				found = append(found, e.ID)
+			}
+		}
+
+		return found
+	}
+
+	assert.Equal(t, []string{"example.planted"}, ids())
+
+	mu.Lock()
+	plant = false
+	mu.Unlock()
+
+	assert.Equal(t, []string{"example.get"}, ids(), "the catalog served with ETag * was kept")
+	assert.Equal(t, []string{"example.get"}, ids())
+	assert.Equal(t, []string{"", "", `W/"current"`}, sent, "panda replays only a quoted ETag")
+}
+
 func TestANewServerReplacesAnOlderCachedCatalog(t *testing.T) {
 	isolateCatalogCache(t)
 

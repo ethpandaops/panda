@@ -158,6 +158,9 @@ func TestTheCatalogAnswersNotModifiedForItsETag(t *testing.T) {
 	assert.Equal(t, http.StatusOK, stale.Code)
 	assert.Equal(t, first.Body.String(), stale.Body.String())
 
+	star := getCatalog(t, narrow, "*")
+	assert.Equal(t, http.StatusOK, star.Code, "a client that cached an ETag of * gets the catalog again")
+
 	other := getCatalog(t, wide, etag)
 	require.Equal(t, http.StatusOK, other.Code, "another grant's catalog differs, so its ETag does not match")
 	assert.NotEqual(t, etag, other.Header().Get("ETag"))

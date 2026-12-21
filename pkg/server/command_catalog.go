@@ -72,7 +72,7 @@ func (s *service) handleCommandCatalog(w http.ResponseWriter, r *http.Request) {
 
 func matchesETag(ifNoneMatch, etag string) bool {
 	for _, candidate := range strings.Split(ifNoneMatch, ",") {
-		if c := strings.TrimPrefix(strings.TrimSpace(candidate), "W/"); c == etag || c == "*" {
+		if c := strings.TrimPrefix(strings.TrimSpace(candidate), "W/"); c == etag {
 			return true
 		}
 	}
