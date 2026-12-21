@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -16,8 +15,7 @@ import (
 )
 
 const (
-	annotationRequires = "panda/requires"
-	annotationCalls    = "panda/calls"
+	annotationRequires = "panda/requires/"
 	annotationWants    = "panda/wants-catalog"
 
 	wantsFresh  = "fresh"
@@ -35,19 +33,17 @@ func annotate(cmd *cobra.Command, key, value string) {
 }
 
 func recipe(cmd *cobra.Command, requires ...operations.Definition) *cobra.Command {
-	ids := make([]string, 0, len(requires))
+	alsoCalls(cmd, requires...)
 
 	for _, def := range requires {
-		ids = append(ids, def.ID)
-		recipeCommands[def.ID] = append(recipeCommands[def.ID], cmd)
+		annotate(cmd, annotationRequires+def.ID, "true")
 	}
 
-	annotate(cmd, annotationRequires, strings.Join(ids, ","))
 	annotate(cmd, annotationWants, wantsFresh)
 
 	run := cmd.RunE
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
-		if err := requireOperations(cmd); err != nil {
+		if err := requireOperations(cmd, requires...); err != nil {
 			return err
 		}
 
@@ -58,14 +54,9 @@ func recipe(cmd *cobra.Command, requires ...operations.Definition) *cobra.Comman
 }
 
 func alsoCalls(cmd *cobra.Command, defs ...operations.Definition) {
-	ids := make([]string, 0, len(defs))
-
 	for _, def := range defs {
-		ids = append(ids, def.ID)
 		recipeCommands[def.ID] = append(recipeCommands[def.ID], cmd)
 	}
-
-	annotate(cmd, annotationCalls, strings.Join(ids, ","))
 }
 
 type operationMissingError struct {
@@ -81,7 +72,7 @@ func catalogEntries(ctx context.Context) (map[string]catalog.Entry, error) {
 	switch {
 	case grafted.err != nil:
 		return nil, grafted.err
-	case grafted.catalog != nil:
+	case grafted.entries != nil:
 		return grafted.entries, nil
 	}
 
@@ -95,25 +86,17 @@ func catalogEntries(ctx context.Context) (map[string]catalog.Entry, error) {
 	return grafted.entries, nil
 }
 
-func requireOperations(cmd *cobra.Command) error {
-	return requireOperationIDs(cmd, strings.Split(cmd.Annotations[annotationRequires], ","))
-}
-
-func requireOperation(cmd *cobra.Command, def operations.Definition) error {
-	return requireOperationIDs(cmd, []string{def.ID})
-}
-
-func requireOperationIDs(cmd *cobra.Command, ids []string) error {
+func requireOperations(cmd *cobra.Command, defs ...operations.Definition) error {
 	entries, err := catalogEntries(commandContext(cmd))
 	if err != nil {
 		return err
 	}
 
-	for _, id := range ids {
-		if _, ok := entries[id]; id != "" && !ok {
+	for _, def := range defs {
+		if _, ok := entries[def.ID]; !ok {
 			target, _ := loadServerTarget()
 
-			return &operationMissingError{url: target.url, id: id, command: commandWords(cmd)}
+			return &operationMissingError{url: target.url, id: def.ID, command: commandWords(cmd)}
 		}
 	}
 
@@ -128,17 +111,15 @@ const (
 	needFresh
 )
 
-func positionalWords(cmd *cobra.Command, args []string) []string {
+func hasPositional(cmd *cobra.Command, args []string) bool {
 	flags := cmd.Flags()
-
-	var words []string
 
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
 
 		switch {
 		case arg == "--":
-			return append(words, args[i+1:]...)
+			return i+1 < len(args)
 		case strings.HasPrefix(arg, "--"):
 			name, _, hasValue := strings.Cut(strings.TrimPrefix(arg, "--"), "=")
 			if f := flags.Lookup(name); !hasValue && f != nil && f.NoOptDefVal == "" {
@@ -149,20 +130,23 @@ func positionalWords(cmd *cobra.Command, args []string) []string {
 				i++
 			}
 		default:
-			words = append(words, arg)
+			return true
 		}
 	}
 
-	return words
+	return false
+}
+
+func isCompletion(args []string) bool {
+	return len(args) > 0 && (args[0] == cobra.ShellCompRequestCmd || args[0] == cobra.ShellCompNoDescRequestCmd)
 }
 
 func catalogNeedFor(args []string) (catalogNeed, *cobra.Command) {
 	words := args
-	completing, help := false, false
+	completing, help := isCompletion(args), false
 
-	if len(words) > 0 && (words[0] == cobra.ShellCompRequestCmd || words[0] == cobra.ShellCompNoDescRequestCmd) {
-		completing = true
-		words = words[1 : len(words)-min(len(words)-1, 1)]
+	if completing {
+		words = words[1:max(1, len(words)-1)]
 	}
 
 	if len(words) > 0 && words[0] == "help" {
@@ -192,15 +176,13 @@ func catalogNeedFor(args []string) (catalogNeed, *cobra.Command) {
 	switch {
 	case err != nil:
 		cmd = nil
-	case cmd.Annotations[annotationWants] == wantsCached:
-		return needCached, cmd
-	case cmd.Annotations[annotationWants] == wantsFresh && lazy:
+	case cmd.Annotations[annotationWants] == wantsCached, cmd.Annotations[annotationWants] == wantsFresh && lazy:
 		return needCached, cmd
 	case cmd.Annotations[annotationWants] == wantsFresh:
 		return needFresh, cmd
 	case cmd != rootCmd && !isHolder(cmd):
 		return needNone, cmd
-	case len(positionalWords(cmd, rest)) == 0:
+	case !hasPositional(cmd, rest):
 		return needCached, cmd
 	default:
 		cmd = nil
@@ -226,11 +208,12 @@ func prepareCommands(ctx context.Context, args []string) error {
 	if err == nil && need == needCached && target == nil {
 		graftCatalog(rootCmd, c)
 
-		if _, target = catalogNeedFor(args); target == nil {
-			ungraftCatalog()
-
-			c, err = loadCatalog(ctx, true, 0)
+		if _, target = catalogNeedFor(args); target != nil {
+			return nil
 		}
+
+		ungraftCatalog()
+		c, err = loadCatalog(ctx, true, 0)
 	}
 
 	if err != nil {
@@ -239,7 +222,7 @@ func prepareCommands(ctx context.Context, args []string) error {
 		switch {
 		case need == needFresh && target == nil:
 			return err
-		case slices.Contains([]string{cobra.ShellCompRequestCmd, cobra.ShellCompNoDescRequestCmd}, firstWord(args)):
+		case isCompletion(args):
 		case target == nil || target.Annotations[annotationWants] == "":
 			fmt.Fprintf(os.Stderr, "panda could not read the server's commands, so only its built-in commands are listed: %s\n\n", catalog.Sanitize(err.Error()))
 		}
@@ -259,12 +242,4 @@ func applyConfigFlag(args []string) {
 	flags.StringVar(&cfgFile, "config", cfgFile, "")
 
 	_ = flags.Parse(args)
-}
-
-func firstWord(args []string) string {
-	if len(args) == 0 {
-		return ""
-	}
-
-	return args[0]
 }

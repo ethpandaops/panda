@@ -1,11 +1,4 @@
-// Package catalog is the command catalog a panda server publishes at
-// GET /api/v2/catalog, from which the CLI builds its operation commands.
-//
-// A catalog is data. It names operations, their argument schemas, the
-// commands that run them and how their answers print. Nothing in it can make
-// the CLI do more than send an operation to the server that published the
-// catalog and print the answer: render hints are templates over a fixed set of
-// formatters, and everything they print has its control characters removed.
+// Package catalog defines the command schemas and render hints served at GET /api/v2/catalog.
 package catalog
 
 import (
@@ -66,9 +59,8 @@ type Group struct {
 	Complete *Complete `json:"complete,omitempty"`
 }
 
-// Entry is one operation: what agents see in search, plus the commands that
-// run it. An entry without commands carries the reason in Skip, and runs only
-// through panda query or panda trigger.
+// Entry pairs an operation with its CLI commands. Skip explains why an
+// operation runs only through a recipe, panda query or panda trigger.
 type Entry struct {
 	ID       string    `json:"id"`
 	Summary  string    `json:"summary"`
@@ -405,9 +397,7 @@ func CheckGroup(g Group, entries map[string]Entry) error {
 	return errors.Join(errs...)
 }
 
-// Check reports every problem in a catalog, including entries that have
-// neither a command nor a reason to have none. A server publishes only
-// catalogs that pass it.
+// Check validates a complete catalog, including command coverage and shared paths.
 func Check(c Catalog) error {
 	var errs []error
 
@@ -457,25 +447,20 @@ func Check(c Catalog) error {
 }
 
 func checkShared(c Catalog) []error {
-	type variant struct {
-		id   string
-		when string
-	}
-
-	byPath := map[string][]variant{}
+	byPath := map[string][]string{}
 
 	for _, e := range c.Operations {
 		for _, cmd := range e.Commands {
 			key := strings.Join(cmd.Path, " ")
-			byPath[key] = append(byPath[key], variant{e.ID, cmd.When})
+			byPath[key] = append(byPath[key], cmd.When)
 		}
 	}
 
 	var errs []error
 
-	for path, variants := range byPath {
-		if len(variants) == 1 {
-			if variants[0].when != "" {
+	for path, selectors := range byPath {
+		if len(selectors) == 1 {
+			if selectors[0] != "" {
 				errs = append(errs, fmt.Errorf("panda %s: only one command has the path, so it needs no when", path))
 			}
 
@@ -484,19 +469,19 @@ func checkShared(c Catalog) []error {
 
 		defaults, whens := 0, map[string]bool{}
 
-		for _, v := range variants {
+		for _, when := range selectors {
 			switch {
-			case v.when == "":
+			case when == "":
 				defaults++
-			case whens[v.when]:
-				errs = append(errs, fmt.Errorf("panda %s: two commands are selected by %s", path, v.when))
+			case whens[when]:
+				errs = append(errs, fmt.Errorf("panda %s: two commands are selected by %s", path, when))
 			}
 
-			whens[v.when] = true
+			whens[when] = true
 		}
 
 		if defaults != 1 {
-			errs = append(errs, fmt.Errorf("panda %s: %d commands share the path, and %d of them is the default instead of one", path, len(variants), defaults))
+			errs = append(errs, fmt.Errorf("panda %s: %d commands share the path, and %d of them is the default instead of one", path, len(selectors), defaults))
 		}
 	}
 

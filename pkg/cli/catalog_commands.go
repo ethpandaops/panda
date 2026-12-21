@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"os"
 	"regexp"
@@ -29,15 +30,10 @@ const (
 
 var reservedCommandNames = []string{"help", "completion", cobra.ShellCompRequestCmd, cobra.ShellCompNoDescRequestCmd}
 
-type graftedChild struct {
-	parent, child *cobra.Command
-}
-
 type catalogState struct {
-	catalog *catalog.Catalog
 	entries map[string]catalog.Entry
 	err     error
-	added   []graftedChild
+	added   []*cobra.Command
 	byOp    map[string][]*cobra.Command
 	dropped int
 }
@@ -45,19 +41,15 @@ type catalogState struct {
 var grafted catalogState
 
 func ungraftCatalog() {
-	for i := len(grafted.added) - 1; i >= 0; i-- {
-		grafted.added[i].parent.RemoveCommand(grafted.added[i].child)
+	for _, cmd := range slices.Backward(grafted.added) {
+		cmd.Parent().RemoveCommand(cmd)
 	}
 
 	grafted = catalogState{}
 }
 
 func holder(cmd *cobra.Command) *cobra.Command {
-	if cmd.Annotations == nil {
-		cmd.Annotations = map[string]string{}
-	}
-
-	cmd.Annotations[annotationHolder] = "true"
+	annotate(cmd, annotationHolder, "true")
 
 	return cmd
 }
@@ -80,7 +72,7 @@ func pathKey(path []string) string {
 
 func (s *catalogState) add(parent, child *cobra.Command) {
 	parent.AddCommand(child)
-	s.added = append(s.added, graftedChild{parent, child})
+	s.added = append(s.added, child)
 }
 
 func nameTaken(parent *cobra.Command, name string) bool {
@@ -134,7 +126,6 @@ type variant struct {
 func graftCatalog(root *cobra.Command, c catalog.Catalog) {
 	ungraftCatalog()
 
-	grafted.catalog = &c
 	grafted.entries = map[string]catalog.Entry{}
 	grafted.byOp = map[string][]*cobra.Command{}
 
@@ -174,17 +165,13 @@ func graftCatalog(root *cobra.Command, c catalog.Catalog) {
 				continue
 			}
 
-			leaves[pathKey(cmd.Path)] = append(leaves[pathKey(cmd.Path)], variant{e, cmd})
+			key := pathKey(cmd.Path)
+			leaves[key] = append(leaves[key], variant{e, cmd})
 		}
 	}
 
-	keys := make([]string, 0, len(leaves))
-	for key := range leaves {
-		keys = append(keys, key)
-	}
-
-	slices.SortFunc(keys, func(a, b string) int {
-		if d := len(strings.Fields(a)) - len(strings.Fields(b)); d != 0 {
+	keys := slices.SortedFunc(maps.Keys(leaves), func(a, b string) int {
+		if d := len(leaves[a][0].cmd.Path) - len(leaves[b][0].cmd.Path); d != 0 {
 			return d
 		}
 
@@ -217,7 +204,8 @@ func graftCatalog(root *cobra.Command, c catalog.Catalog) {
 
 	for _, e := range c.Operations {
 		for _, command := range e.Commands {
-			if cmd := attached[pathKey(command.Path)]; cmd != nil && slices.ContainsFunc(leaves[pathKey(command.Path)], func(v variant) bool { return v.entry.ID == e.ID }) {
+			key := pathKey(command.Path)
+			if cmd := attached[key]; cmd != nil && slices.ContainsFunc(leaves[key], func(v variant) bool { return v.entry.ID == e.ID }) {
 				grafted.byOp[e.ID] = append(grafted.byOp[e.ID], cmd)
 			}
 		}
@@ -239,7 +227,7 @@ func consistentVariants(variants []variant) bool {
 		whens[v.cmd.When] = true
 	}
 
-	return defaults == 1 && (len(variants) > 1 || variants[0].cmd.When == "")
+	return defaults == 1
 }
 
 func ensureGroup(root, parent *cobra.Command, path []string, groups map[string]catalog.Group) *cobra.Command {
@@ -247,14 +235,12 @@ func ensureGroup(root, parent *cobra.Command, path []string, groups map[string]c
 	g := groups[pathKey(path)]
 
 	if arg, ok := catalog.Placeholder(word); ok {
-		for _, c := range parent.Commands() {
-			if c.Annotations[annotationPlaceholder] != "" {
-				if c.Annotations[annotationPlaceholder] == arg {
-					return c
-				}
-
-				return nil
+		if c := placeholderChild(parent); c != nil {
+			if c.Annotations[annotationPlaceholder] == arg {
+				return c
 			}
+
+			return nil
 		}
 
 		if !isCatalogMade(parent) || parent.Runnable() {
@@ -289,14 +275,11 @@ func ensureGroup(root, parent *cobra.Command, path []string, groups map[string]c
 	}
 
 	if existing := childNamed(parent, word); existing != nil {
-		switch {
-		case isCatalogMade(existing):
+		if isCatalogMade(existing) || isHolder(existing) {
 			return existing
-		case isHolder(existing):
-			return existing
-		default:
-			return nil
 		}
+
+		return nil
 	}
 
 	if !mayAttach(root, parent) || nameTaken(parent, word) {
@@ -354,12 +337,7 @@ func attachLeaf(root, parent *cobra.Command, path []string, g catalog.Group, var
 	cmd.Aliases = append(cmd.Aliases, freeAliases(parent, def.cmd.Aliases)...)
 	cmd.Short = catalog.Sanitize(def.cmd.Short)
 
-	switch {
-	case def.cmd.Long != "":
-		cmd.Long = catalog.Sanitize(def.cmd.Long)
-	case g.Long != "":
-		cmd.Long = catalog.Sanitize(g.Long)
-	}
+	cmd.Long = catalog.Sanitize(cmp.Or(def.cmd.Long, g.Long))
 
 	if section := cmp.Or(def.cmd.Section, g.Section); parent == root {
 		cmd.GroupID = sectionGroups[section]
@@ -1011,7 +989,7 @@ func printNote(note string) {
 }
 
 func bindPlaceholders(args []string) {
-	if len(args) > 1 && (args[0] == cobra.ShellCompRequestCmd || args[0] == cobra.ShellCompNoDescRequestCmd) {
+	if len(args) > 1 && isCompletion(args) {
 		args = args[1 : len(args)-1]
 	}
 

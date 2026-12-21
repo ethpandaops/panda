@@ -70,14 +70,11 @@ func TestEveryOperationHasACommandOrASkip(t *testing.T) {
 			t.Errorf("%s has no catalog command, recipe or Skip", entry.ID)
 		case len(entry.Commands) > 0 && !slices.ContainsFunc(grafted.byOp[entry.ID], runsFromRoot):
 			t.Errorf("%s has catalog commands, but the CLI built none of them", entry.ID)
-		case entry.Skip != "" && recipe:
-		case entry.Skip != "" && covered:
+		case entry.Skip != "" && covered && !recipe:
 			t.Errorf("%s has a command and is skipped; remove the Skip", entry.ID)
 		}
-	}
 
-	for _, entry := range c.Operations {
-		if _, recipe := recipeCommands[entry.ID]; recipe && len(entry.Commands) == 0 && entry.Skip == "" {
+		if recipe && len(entry.Commands) == 0 && entry.Skip == "" {
 			t.Errorf("%s runs only from a recipe, so its catalog entry needs a Skip naming it", entry.ID)
 		}
 	}
@@ -299,7 +296,7 @@ func TestEveryCommandRunsTheOperationsItCovers(t *testing.T) {
 
 	for _, id := range slices.Sorted(maps.Keys(byOp)) {
 		for _, cmd := range byOp[id] {
-			optional := !slices.Contains(strings.Split(cmd.Annotations[annotationRequires], ","), id) && !isCatalogMade(cmd)
+			optional := cmd.Annotations[annotationRequires+id] == "" && !isCatalogMade(cmd)
 			if !runsFromRoot(cmd) || (optional && len(grafted.byOp[id]) > 0) {
 				continue
 			}

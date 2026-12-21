@@ -62,7 +62,7 @@ func runWorkflowRun(cmd *cobra.Command, args []string) error {
 	}
 
 	if workflowWait {
-		if err := requireOperation(cmd, operations.WorkflowsRunStatus.Definition); err != nil {
+		if err := requireOperations(cmd, operations.WorkflowsRunStatus.Definition); err != nil {
 			return err
 		}
 	}

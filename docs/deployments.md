@@ -450,9 +450,8 @@ Remove the connection on your connections page to end it.
   including proxy login, `panda build` and `panda upload delete`.
   The CLI never follows server redirects. `panda kube setup` and `panda ssh`
   use your local `access` config.
-- Every command gets exactly the connection's grant: `panda search` lists
-  only the operations it may use, the commands panda builds from the
-  connection's catalog run only those, and a call outside it fails with 403.
+- `panda search` and the command catalog list only operations the connection
+  may use. The server rejects calls outside that grant with 403.
 - `server.url` must be https unless it is a loopback address, so the token
   stays encrypted on the network. The CLI rejects `server.auth` in a config
   it finds in the working directory. For a custom path, use `--config` or
