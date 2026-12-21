@@ -1,15 +1,20 @@
 package server
 
 import (
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 
+	"github.com/sirupsen/logrus"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ethpandaops/panda/pkg/config"
+	"github.com/ethpandaops/panda/pkg/operations"
 	"github.com/ethpandaops/panda/pkg/resource"
 )
 
@@ -120,6 +125,38 @@ func TestLocalServerRefusesWebPagesButNotItsClients(t *testing.T) {
 	send(http.MethodPost, mint, "localhost:"+port, "application/json", nil)
 	assert.Equal(t, calls+1, transport.calls, "panda devnets token reaches the proxy")
 	assert.Equal(t, "/devnet/token/pq-devnet-2", transport.last.URL.Path)
+}
+
+func TestServerDoesNotFollowNetworkServiceRedirects(t *testing.T) {
+	t.Parallel()
+
+	var reached atomic.Int32
+
+	internal := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		reached.Add(1)
+		_, _ = w.Write([]byte(`{"data":{}}`))
+	}))
+	t.Cleanup(internal.Close)
+
+	log := logrus.New()
+	log.SetOutput(io.Discard)
+
+	built, ok := NewService(log, config.ServerConfig{}, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil).(*service)
+	require.True(t, ok)
+
+	for _, status := range []int{http.StatusFound, http.StatusTemporaryRedirect} {
+		upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			http.Redirect(w, r, internal.URL+"/api/v1/infrastructure", status)
+		}))
+		t.Cleanup(upstream.Close)
+
+		svc := newDoraOperationService(built.httpClient, upstream.URL)
+
+		_, _, err := executeAsOperator(t, svc, operations.DoraGetSlot.ID, map[string]any{"network": "testnet", "slot_or_hash": "1"})
+		require.Error(t, err, "redirect %d", status)
+	}
+
+	assert.Zero(t, reached.Load(), "a redirect from a network service reached another server")
 }
 
 func TestLocalServerAnswersAServiceNameOnlyWhenAllowed(t *testing.T) {

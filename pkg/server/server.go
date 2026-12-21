@@ -102,8 +102,11 @@ func NewService(
 		proxyAuthMetadata:   proxyAuthMetadata,
 		credentials:         credentials,
 		cleanup:             cleanup,
-		httpClient:          &http.Client{Transport: &version.Transport{}, Timeout: 0},
-		done:                make(chan struct{}),
+		httpClient: &http.Client{
+			Transport:     &version.Transport{},
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		},
+		done: make(chan struct{}),
 	}
 }
 
