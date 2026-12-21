@@ -74,27 +74,25 @@ func executeAsOperator(t *testing.T, svc *service, id string, args map[string]an
 func TestDoraGetValidatorDecodesRecordedDoraAnswers(t *testing.T) {
 	t.Parallel()
 
+	valid := recorded(t, "dora_validator_hoodi_1.json")
+	epoch := []byte(`"activationepoch":0,`)
 	answers := map[string]struct {
-		status    int
-		recording string
+		status int
+		body   []byte
 	}{
-		"/api/v1/validator/1":                             {http.StatusOK, "dora_validator_hoodi_1.json"},
-		"/api/v1/validator/99999999":                      {http.StatusOK, "dora_validator_hoodi_unknown_index.json"},
-		"/api/v1/validator/0x" + strings.Repeat("ab", 48): {http.StatusBadRequest, "dora_validator_hoodi_unknown_pubkey.json"},
+		"/api/v1/validator/1":                             {http.StatusOK, valid},
+		"/api/v1/validator/2":                             {http.StatusOK, bytes.Replace(valid, epoch, nil, 1)},
+		"/api/v1/validator/3":                             {http.StatusOK, bytes.Replace(valid, epoch, []byte(`"activationepoch":null,`), 1)},
+		"/api/v1/validator/99999999":                      {http.StatusOK, recorded(t, "dora_validator_hoodi_unknown_index.json")},
+		"/api/v1/validator/0x" + strings.Repeat("ab", 48): {http.StatusBadRequest, recorded(t, "dora_validator_hoodi_unknown_pubkey.json")},
 	}
 
 	dora := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 
-		if r.URL.Path == "/api/v1/validator/2" {
-			_, _ = w.Write(bytes.Replace(recorded(t, "dora_validator_hoodi_1.json"), []byte(`"activationepoch":0,`), nil, 1))
-
-			return
-		}
-
 		answer := answers[r.URL.Path]
 		w.WriteHeader(answer.status)
-		_, _ = w.Write(recorded(t, answer.recording))
+		_, _ = w.Write(answer.body)
 	}))
 	t.Cleanup(dora.Close)
 
@@ -130,8 +128,10 @@ func TestDoraGetValidatorDecodesRecordedDoraAnswers(t *testing.T) {
 		assert.Equal(t, http.StatusNotFound, resultStatus(operations.Media{}, err), unknown)
 	}
 
-	_, _, err = executeAsOperator(t, svc, operations.DoraGetValidator.ID, map[string]any{"network": "testnet", "index_or_pubkey": "2"})
-	assert.Equal(t, http.StatusBadGateway, resultStatus(operations.Media{}, err), "a validator without a field Dora always sends is not read as zero")
+	for _, index := range []string{"2", "3"} {
+		_, _, err = executeAsOperator(t, svc, operations.DoraGetValidator.ID, map[string]any{"network": "testnet", "index_or_pubkey": index})
+		assert.Equal(t, http.StatusBadGateway, resultStatus(operations.Media{}, err), index)
+	}
 }
 
 func TestClickHouseQueryReturnsTheFormatClickHouseRecorded(t *testing.T) {
