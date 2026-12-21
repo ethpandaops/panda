@@ -17,18 +17,13 @@ import (
 	"github.com/ethpandaops/panda/pkg/observability"
 )
 
-// Listeners are the HTTP listeners a server runs. Each one accepts its own
-// credentials; a server runs either or both.
+// Listeners configures one or both HTTP listeners.
 type Listeners struct {
-	// Trusted answers the person operating the server without credentials.
 	Trusted *TrustedListener
-	// Public answers the connections, signed-in people and upload links its
-	// Identity authenticates.
-	Public *PublicListener
+	Public  *PublicListener
 }
 
-// TrustedListener answers its operator without credentials, so only the
-// operator may be able to reach it.
+// TrustedListener grants operator access without credentials. Restrict access to the operator.
 type TrustedListener struct {
 	Host string
 	Port int
@@ -64,10 +59,6 @@ type Identity interface {
 	Routes(r chi.Router)
 }
 
-func (l *TrustedListener) address() string {
-	return net.JoinHostPort(l.Host, strconv.Itoa(l.Port))
-}
-
 func (l *TrustedListener) linkBase() string {
 	if l.BaseURL != "" {
 		return strings.TrimRight(l.BaseURL, "/")
@@ -81,10 +72,6 @@ func (l *TrustedListener) linkBase() string {
 	return "http://" + net.JoinHostPort(host, strconv.Itoa(l.Port))
 }
 
-func (l *PublicListener) address() string {
-	return net.JoinHostPort(l.Host, strconv.Itoa(l.Port))
-}
-
 type boundListener struct {
 	name    string
 	address string
@@ -95,11 +82,13 @@ func (s *service) boundListeners() ([]boundListener, error) {
 	var bound []boundListener
 
 	if t := s.listeners.Trusted; t != nil {
-		bound = append(bound, boundListener{"trusted", t.address(), s.trustedHandler(refuseWebPages(t))})
+		addr := net.JoinHostPort(t.Host, strconv.Itoa(t.Port))
+		bound = append(bound, boundListener{"trusted", addr, s.trustedHandler(refuseWebPages(t))})
 	}
 
 	if p := s.listeners.Public; p != nil {
-		bound = append(bound, boundListener{"public", p.address(), s.publicHandler(p.Identity)})
+		addr := net.JoinHostPort(p.Host, strconv.Itoa(p.Port))
+		bound = append(bound, boundListener{"public", addr, s.publicHandler(p.Identity)})
 	}
 
 	if len(bound) == 0 {
@@ -142,18 +131,15 @@ func (s *service) runHTTP(ctx context.Context) error {
 
 	select {
 	case <-ctx.Done():
-		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-
-		return s.shutdownHTTP(shutdownCtx)
 	case <-s.done:
 		return nil
-	case err := <-errCh:
-		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-
-		return errors.Join(err, s.shutdownHTTP(shutdownCtx))
+	case err = <-errCh:
 	}
+
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	return errors.Join(err, s.shutdownHTTP(shutdownCtx))
 }
 
 func (s *service) shutdownHTTP(ctx context.Context) error {
@@ -204,11 +190,7 @@ func (s *service) uploadAuthority(ctx context.Context, owner, grantID string) (*
 	return s.connectionAuthority(conn), nil
 }
 
-// refuseWebPages refuses what a web page can make the operator's browser
-// send to the trusted listener, which acts as them: cross-origin requests
-// that change something, and requests for a Host other than localhost, an IP
-// address, base_url's host or an allowed host, since a page that points its
-// own DNS name at 127.0.0.1 sends that name.
+// DNS rebinding can send a browser to loopback with a foreign Host header.
 func refuseWebPages(l *TrustedListener) func(http.Handler) http.Handler {
 	names := map[string]bool{"localhost": true}
 

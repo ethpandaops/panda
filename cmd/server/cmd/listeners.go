@@ -18,17 +18,22 @@ import (
 )
 
 func composeListeners(ctx context.Context, log logrus.FieldLogger, cfg *config.Config) (server.Listeners, func(), error) {
-	if err := checkListenerConfig(cfg); err != nil {
-		return server.Listeners{}, nil, err
-	}
-
 	if cfg.Hosted.IsZero() {
+		if cfg.Server.OperatorAddress != "" {
+			return server.Listeners{}, nil, errors.New("server.operator_address needs a hosted section: without one, the server's own listener already answers its operator")
+		}
+
 		return server.Listeners{Trusted: &server.TrustedListener{
 			Host:         cfg.Server.Host,
 			Port:         cfg.Server.Port,
 			BaseURL:      cfg.Server.BaseURL,
 			AllowedHosts: cfg.Server.AllowedHosts,
 		}}, func() {}, nil
+	}
+
+	trusted, err := validateHostedConfig(cfg)
+	if err != nil {
+		return server.Listeners{}, nil, err
 	}
 
 	var hostedCfg hosted.Config
@@ -51,30 +56,17 @@ func composeListeners(ctx context.Context, log logrus.FieldLogger, cfg *config.C
 		return server.Listeners{}, nil, fmt.Errorf("starting hosted mode: %w", err)
 	}
 
-	listeners := server.Listeners{Public: &server.PublicListener{
+	public := &server.PublicListener{
 		Host:     cfg.Server.Host,
 		Port:     cfg.Server.Port,
 		URL:      identity.BaseURL(),
 		Identity: identity,
-	}}
-
-	if cfg.Server.OperatorAddress != "" {
-		host, port, _ := loopbackAddress(cfg.Server.OperatorAddress)
-		listeners.Trusted = &server.TrustedListener{Host: host, Port: port}
 	}
 
-	return listeners, identity.Close, nil
+	return server.Listeners{Trusted: trusted, Public: public}, identity.Close, nil
 }
 
-func checkListenerConfig(cfg *config.Config) error {
-	if cfg.Hosted.IsZero() {
-		if cfg.Server.OperatorAddress != "" {
-			return errors.New("server.operator_address needs a hosted section: without one, the server's own listener already answers its operator")
-		}
-
-		return nil
-	}
-
+func validateHostedConfig(cfg *config.Config) (*server.TrustedListener, error) {
 	var errs []error
 
 	if cfg.LocalProxy.IsEnabled() {
@@ -85,29 +77,32 @@ func checkListenerConfig(cfg *config.Config) error {
 		errs = append(errs, errors.New("hosted needs proxies[0].delegation_audience: people's access is read from the first proxy"))
 	}
 
-	if cfg.Server.OperatorAddress != "" {
-		if _, _, err := loopbackAddress(cfg.Server.OperatorAddress); err != nil {
-			errs = append(errs, fmt.Errorf("server.operator_address: %w", err))
-		}
+	trusted, err := operatorListener(cfg.Server.OperatorAddress)
+	if err != nil {
+		errs = append(errs, fmt.Errorf("server.operator_address: %w", err))
 	}
 
-	return errors.Join(errs...)
+	return trusted, errors.Join(errs...)
 }
 
-func loopbackAddress(address string) (string, int, error) {
+func operatorListener(address string) (*server.TrustedListener, error) {
+	if address == "" {
+		return nil, nil
+	}
+
 	host, rawPort, err := net.SplitHostPort(address)
 	if err != nil {
-		return "", 0, fmt.Errorf("%q is not host:port", address)
+		return nil, fmt.Errorf("%q is not host:port", address)
 	}
 
 	port, err := strconv.Atoi(rawPort)
 	if err != nil || port <= 0 || port > 65535 {
-		return "", 0, fmt.Errorf("%q has no valid port", address)
+		return nil, fmt.Errorf("%q has no valid port", address)
 	}
 
 	if ip := net.ParseIP(host); ip == nil || !ip.IsLoopback() {
-		return "", 0, fmt.Errorf("%q is not a loopback IP address, such as 127.0.0.1 or [::1]; the operator listener answers without credentials", address)
+		return nil, fmt.Errorf("%q is not a loopback IP address, such as 127.0.0.1 or [::1]; the operator listener answers without credentials", address)
 	}
 
-	return host, port, nil
+	return &server.TrustedListener{Host: host, Port: port}, nil
 }

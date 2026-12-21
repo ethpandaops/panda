@@ -103,27 +103,22 @@ person (browser)    -> hosted server web app
 
 ## Listeners and Authority
 
-`cmd/server/cmd` is the composition root. It decides which listeners run and
-what each accepts, and injects them into `pkg/server`:
+`cmd/server/cmd` chooses the listeners at startup:
 
-- the trusted listener answers the operator without credentials. A server
-  without `hosted:` runs one on `server.host`, which defaults to `127.0.0.1`
-  natively; binding anywhere else takes `server.host` or the images'
-  `PANDA_SERVER_DEFAULT_HOST`. It refuses cross-site requests and unknown
-  `Host` names. A hosted server may add one on a loopback
-  `server.operator_address`.
-- the public listener, run with `hosted:`, accepts a connection's bearer
-  token, a signed-in person's session or a one-time upload link, each through
-  the `server.Identity` the composition root injects. `pkg/hosted` implements
-  it and mounts its own OAuth, sign-in and web app routes.
+- Without `hosted:`, the trusted listener grants operator access without
+  credentials. It binds to `127.0.0.1` unless `server.host` or
+  `PANDA_SERVER_DEFAULT_HOST` overrides it. It rejects cross-site writes
+  and unknown host names.
+- With `hosted:`, the public listener accepts bearer tokens, browser sessions
+  and one-time upload links. `pkg/hosted` implements `server.Identity` for
+  tokens and sessions and serves OAuth, sign-in and the web app. A loopback
+  `server.operator_address` adds a separate trusted listener.
 
-One route table in `pkg/server/routes.go` lists every route with the
-credential it takes, and each listener mounts only the routes whose
-credential it accepts, so an operator route never answers on the public
-listener. Authenticators put a `grant.Connection` or a signed-in person on
-the request context (`pkg/grant`); the server turns it into the request's
-authority, and everything below, from operations and their grant checks to
-uploads, the faucet and proxy calls, reads that authority. `internal/boundary` fails the build if non-test code in `pkg/server`, `pkg/app` or `pkg/config` imports `pkg/hosted`, names hosted in an identifier or a string, reads the `hosted:` section through a field not named `Hosted`, refers to `OperatorAddress`, or reads which listeners run outside `pkg/server/listeners.go`; `scripts/lint-structure.sh` fails if those packages depend on `pkg/hosted` at all, or if a package other than `pkg/server`, `pkg/hosted` and `cmd/...` imports `pkg/grant`. Both checks read syntax and imports, so they catch these forms of a mode check, not every branch that could stand in for one.
+Each listener mounts only the routes in `pkg/server/routes.go` whose
+credentials it accepts. Operator routes never reach the public listener.
+The server derives request authority from the authenticated connection or
+person in `pkg/grant`. Operations, uploads and proxy calls use that authority
+without checking the server configuration.
 
 ## Agent MCP Surface
 

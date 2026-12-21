@@ -340,15 +340,14 @@ hosted:
 
 - `base_url` must be https; plain http is only accepted when the host is
   exactly `localhost`, `127.0.0.1` or `[::1]`.
-- With `hosted:`, the listener on `server.host` and `server.port` is public:
-  it accepts only connections' bearer tokens, signed-in people's sessions
-  and one-time upload links, never the operator. `server.operator_address`
-  adds a second listener for the operator, such as `panda` run on the host,
-  with the same operations a local server has. It must be a loopback IP
-  address, such as `127.0.0.1:2481` or `[::1]:2481` (not the name
-  `localhost`), since it answers without credentials, and the server refuses
-  to start otherwise. An upload link the operator makes works only on the
-  operator's listener. Without `hosted:`, `server.operator_address` is a config error.
+- `panda-server` validates `hosted:` at startup. `panda config` does not
+  check hosted keys or listener requirements.
+- With `hosted:`, `server.host` and `server.port` serve public requests.
+  To run operator commands on the same machine, set `server.operator_address`
+  to a loopback IP and port such as `127.0.0.1:2481` or `[::1]:2481`.
+  This listener grants operator access without credentials. Only it accepts
+  operator upload links. The server rejects host names such as `localhost`,
+  non-loopback addresses and `operator_address` without `hosted:`.
 - Hosted panda revalidates each person's upstream identity every
   `upstream_refresh_interval`, so the identity provider must return an
   `id_token` on refresh or expose a userinfo endpoint. When it can't
@@ -406,10 +405,8 @@ hosted:
   `delegation_audience`: each gets the person's token with an assertion for
   its own audience, so give every proxy a distinct `delegation.audience`.
   The first proxy must set it; people's access is read from it. A datasource
-  that more than one proxy lists is unavailable until only one does. A
-  hosted config must turn the embedded local proxy off with
-  `local_proxy.enabled: false`; leaving it unset or `true` alongside
-  `hosted:` refuses to start.
+  that more than one proxy lists is unavailable until only one does.
+  Hosted servers require an explicit `local_proxy.enabled: false`.
 - Agent request bodies are limited to 1 MiB. Proxy responses over 4 MiB fail
   with "result too large".
 - The web app is embedded from `web/dist`; build it with `make build-web`

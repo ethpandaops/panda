@@ -1,8 +1,7 @@
 package cmd
 
 import (
-	"context"
-	"io"
+	"net"
 	"os"
 	"path/filepath"
 	"testing"
@@ -31,6 +30,17 @@ hosted:
   base_url: "https://panda.example.com"
 `
 
+const delegatedProxy = `
+proxy:
+  url: "https://proxy.example.com"
+  delegation_audience: "panda-proxy"
+`
+
+const hostedConfig = delegatedProxy + `
+local_proxy:
+  enabled: false
+` + hostedSection
+
 func TestAServerWithoutAHostedSectionRunsOneTrustedListener(t *testing.T) {
 	t.Parallel()
 
@@ -39,10 +49,10 @@ server:
   host: 127.0.0.1
   port: 2480
   base_url: "http://panda.local:2480"
-  allowed_hosts: [host.docker.internal]
+  allowed_hosts: [operator.example.com]
 `)
 
-	listeners, closeListeners, err := composeListeners(context.Background(), logrus.New(), cfg)
+	listeners, closeListeners, err := composeListeners(t.Context(), logrus.New(), cfg)
 	require.NoError(t, err)
 	closeListeners()
 
@@ -51,7 +61,7 @@ server:
 	assert.Equal(t, "127.0.0.1", listeners.Trusted.Host)
 	assert.Equal(t, 2480, listeners.Trusted.Port)
 	assert.Equal(t, "http://panda.local:2480", listeners.Trusted.BaseURL)
-	assert.Equal(t, []string{"host.docker.internal"}, listeners.Trusted.AllowedHosts)
+	assert.Equal(t, []string{"operator.example.com"}, listeners.Trusted.AllowedHosts)
 }
 
 func TestHostedSettingsAreExplicit(t *testing.T) {
@@ -62,22 +72,12 @@ func TestHostedSettingsAreExplicit(t *testing.T) {
 		wantErr string
 	}{
 		"local proxy left at its default": {
-			config: `
-proxy:
-  url: "https://proxy.example.com"
-  delegation_audience: "panda-proxy"
-` + hostedSection,
-			wantErr: "hosted needs local_proxy.enabled: false",
+			config:  delegatedProxy + hostedSection,
+			wantErr: "local_proxy.enabled",
 		},
 		"local proxy enabled": {
-			config: `
-proxy:
-  url: "https://proxy.example.com"
-  delegation_audience: "panda-proxy"
-local_proxy:
-  enabled: true
-` + hostedSection,
-			wantErr: "hosted needs local_proxy.enabled: false",
+			config:  delegatedProxy + hostedSection + `local_proxy: {enabled: true}`,
+			wantErr: "local_proxy.enabled",
 		},
 		"first proxy without a delegation audience": {
 			config: `
@@ -90,56 +90,30 @@ proxies:
 local_proxy:
   enabled: false
 ` + hostedSection,
-			wantErr: "hosted needs proxies[0].delegation_audience",
+			wantErr: "proxies[0].delegation_audience",
 		},
 		"operator listener on every interface": {
-			config: `
-server:
-  operator_address: "0.0.0.0:2481"
-proxy:
-  url: "https://proxy.example.com"
-  delegation_audience: "panda-proxy"
-local_proxy:
-  enabled: false
-` + hostedSection,
-			wantErr: "is not a loopback IP address",
+			config:  hostedConfig + `server: {operator_address: "0.0.0.0:2481"}`,
+			wantErr: "server.operator_address",
 		},
 		"operator listener on a LAN address": {
-			config: `
-server:
-  operator_address: "192.168.1.10:2481"
-proxy:
-  url: "https://proxy.example.com"
-  delegation_audience: "panda-proxy"
-local_proxy:
-  enabled: false
-` + hostedSection,
-			wantErr: "is not a loopback IP address",
+			config:  hostedConfig + `server: {operator_address: "192.168.1.10:2481"}`,
+			wantErr: "server.operator_address",
 		},
 		"operator listener named localhost": {
-			config: `
-server:
-  operator_address: "localhost:2481"
-proxy:
-  url: "https://proxy.example.com"
-  delegation_audience: "panda-proxy"
-local_proxy:
-  enabled: false
-` + hostedSection,
-			wantErr: "is not a loopback IP address",
+			config:  hostedConfig + `server: {operator_address: "localhost:2481"}`,
+			wantErr: "server.operator_address",
 		},
 		"operator listener without a hosted section": {
-			config: `
-server:
-  operator_address: "127.0.0.1:2481"
-`,
-			wantErr: "server.operator_address needs a hosted section",
+			config:  `server: {operator_address: "127.0.0.1:2481"}`,
+			wantErr: "server.operator_address",
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			require.ErrorContains(t, checkListenerConfig(loadConfig(t, tc.config)), tc.wantErr)
+			_, _, err := composeListeners(t.Context(), logrus.New(), loadConfig(t, tc.config))
+			require.ErrorContains(t, err, tc.wantErr)
 		})
 	}
 }
@@ -147,38 +121,21 @@ server:
 func TestAHostedServerMayAddALoopbackOperatorListener(t *testing.T) {
 	t.Parallel()
 
-	for _, address := range []string{"127.0.0.1:2481", "[::1]:2481", "127.0.0.2:2481"} {
-		cfg := loadConfig(t, `
-server:
-  operator_address: "`+address+`"
-proxy:
-  url: "https://proxy.example.com"
-  delegation_audience: "panda-proxy"
-local_proxy:
-  enabled: false
-`+hostedSection)
-
-		assert.NoError(t, checkListenerConfig(cfg), address)
+	for _, host := range []string{"127.0.0.1", "::1", "127.0.0.2"} {
+		address := net.JoinHostPort(host, "2481")
+		cfg := loadConfig(t, hostedConfig+`server: {operator_address: "`+address+`"}`)
+		trusted, err := validateHostedConfig(cfg)
+		require.NoError(t, err, address)
+		require.NotNil(t, trusted)
+		assert.Equal(t, host, trusted.Host)
+		assert.Equal(t, 2481, trusted.Port)
 	}
 }
 
 func TestComposeRefusesAHostedSectionWithUnknownKeys(t *testing.T) {
 	t.Parallel()
 
-	log := logrus.New()
-	log.SetOutput(io.Discard)
-
-	cfg := loadConfig(t, `
-proxy:
-  url: "https://proxy.example.com"
-  delegation_audience: "panda-proxy"
-local_proxy:
-  enabled: false
-hosted:
-  base_url: "https://panda.example.com"
-  databse_url: "postgres://typo"
-`)
-
-	_, _, err := composeListeners(context.Background(), log, cfg)
+	cfg := loadConfig(t, hostedConfig+`  databse_url: "postgres://typo"`)
+	_, _, err := composeListeners(t.Context(), logrus.New(), cfg)
 	require.ErrorContains(t, err, "databse_url")
 }

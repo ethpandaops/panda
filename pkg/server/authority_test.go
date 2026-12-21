@@ -78,7 +78,11 @@ func expectedRoutes(routes []route) []string {
 }
 
 func servedBy(routes []route, auth listenerAuth) []route {
-	return slices.DeleteFunc(slices.Clone(routes), func(rt route) bool { return !auth.accepts(rt) })
+	return slices.DeleteFunc(slices.Clone(routes), func(rt route) bool {
+		_, ok := auth[rt.credential]
+
+		return !ok
+	})
 }
 
 func (s *service) trustedRoutes() []route {

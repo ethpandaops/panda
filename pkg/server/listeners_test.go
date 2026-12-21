@@ -67,30 +67,42 @@ func send(h http.Handler, method, target, body string, header map[string]string)
 	return rec
 }
 
+func uploadListeners(t *testing.T, svc *service) (trusted, public http.Handler) {
+	t.Helper()
+
+	conn := &grant.Connection{Principal: "alice", GrantID: "grt_alice", Permissions: grant.Permissions{Features: []string{proxy.FeatureUploads}}, ProxyHeaders: testProxyHeaders}
+
+	return bothListeners(t, svc, testIdentity{
+		agent:  refuseWithoutHeader("X-Test-Agent", withTestConnection(conn)),
+		person: refuseWithoutHeader("X-Test-Person", withTestPerson("alice")),
+		connection: func(_ context.Context, principal, grantID string) (*grant.Connection, error) {
+			if principal == conn.Principal && grantID == conn.GrantID {
+				return conn, nil
+			}
+
+			return nil, errNoAuthority
+		},
+	})
+}
+
+func createUploadLink(t *testing.T, h http.Handler, header map[string]string) string {
+	t.Helper()
+
+	rec := send(h, http.MethodPost, "/api/v2/operations/uploads.create", `{"args":{"name":"report.txt"}}`, header)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+
+	var created operations.Upload
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &created))
+
+	return created.UploadURL
+}
+
 func TestOneServerRunsATrustedAndAPublicListenerSideBySide(t *testing.T) {
 	t.Parallel()
 
-	svc := parityService(t, &parityUpstream{}, true)
-	conn := &grant.Connection{Principal: "alice", GrantID: "grt_alice", Permissions: grant.Permissions{Features: []string{proxy.FeatureUploads}}, ProxyHeaders: testProxyHeaders}
-	trusted, public := bothListeners(t, svc, testIdentity{
-		agent:  refuseWithoutHeader("X-Test-Agent", withTestConnection(conn)),
-		person: refuseWithoutHeader("X-Test-Person", withTestPerson("alice")),
-	})
-
-	link := func(h http.Handler, header map[string]string) string {
-		t.Helper()
-
-		rec := send(h, http.MethodPost, "/api/v2/operations/uploads.create", `{"args":{"name":"report.txt"}}`, header)
-		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-
-		var created operations.Upload
-		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &created))
-
-		return created.UploadURL
-	}
-
-	assert.True(t, strings.HasPrefix(link(trusted, nil), "http://127.0.0.1:2481/upload/"), "the operator's upload link points at the trusted listener")
-	assert.True(t, strings.HasPrefix(link(public, map[string]string{"X-Test-Agent": "yes"}), "https://panda.public.test/upload/"),
+	trusted, public := uploadListeners(t, parityService(t, &parityUpstream{}, true))
+	assert.True(t, strings.HasPrefix(createUploadLink(t, trusted, nil), "http://127.0.0.1:2481/upload/"), "the operator's upload link points at the trusted listener")
+	assert.True(t, strings.HasPrefix(createUploadLink(t, public, map[string]string{"X-Test-Agent": "yes"}), "https://panda.public.test/upload/"),
 		"a connection's upload link points at the public listener")
 
 	assert.Equal(t, refusedByTest, send(public, http.MethodPost, "/api/v2/operations/network.list", `{}`, nil).Code,
@@ -120,29 +132,12 @@ func TestUploadLinksRedeemOnlyAsTheAuthorityThatMadeThem(t *testing.T) {
 	t.Parallel()
 
 	svc := parityService(t, &parityUpstream{}, true)
-	conn := &grant.Connection{Principal: "alice", GrantID: "grt_alice", Permissions: grant.Permissions{Features: []string{proxy.FeatureUploads}}, ProxyHeaders: testProxyHeaders}
-	trusted, public := bothListeners(t, svc, testIdentity{
-		agent:  refuseWithoutHeader("X-Test-Agent", withTestConnection(conn)),
-		person: refuseWithoutHeader("X-Test-Person", withTestPerson("alice")),
-		connection: func(_ context.Context, principal, grantID string) (*grant.Connection, error) {
-			if principal == conn.Principal && grantID == conn.GrantID {
-				return conn, nil
-			}
-
-			return nil, errNoAuthority
-		},
-	})
+	trusted, public := uploadListeners(t, svc)
 
 	link := func(h http.Handler, header map[string]string) string {
 		t.Helper()
 
-		rec := send(h, http.MethodPost, "/api/v2/operations/uploads.create", `{"args":{"name":"report.txt"}}`, header)
-		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-
-		var created operations.Upload
-		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &created))
-
-		u, err := url.Parse(created.UploadURL)
+		u, err := url.Parse(createUploadLink(t, h, header))
 		require.NoError(t, err)
 
 		return u.Path

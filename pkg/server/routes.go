@@ -117,12 +117,6 @@ type listenerAuth map[credential]func(http.Handler) http.Handler
 
 func passThrough(next http.Handler) http.Handler { return next }
 
-func (auth listenerAuth) accepts(rt route) bool {
-	_, ok := auth[rt.credential]
-
-	return ok
-}
-
 func mountRoutes(r chi.Router, routes []route, auth listenerAuth) {
 	for _, rt := range routes {
 		authenticate, ok := auth[rt.credential]

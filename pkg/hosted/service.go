@@ -543,7 +543,12 @@ func (s *Service) connection(g grantRecord, userAgent string) *grant.Connection 
 		GrantID:     g.ID,
 		Permissions: g.Permissions,
 		ProxyHeaders: func(ctx context.Context, audience string) (http.Header, error) {
-			return s.grantProxyHeaders(ctx, audience, g.Principal, g.ID)
+			current, err := s.activeGrant(ctx, g.Principal, g.ID)
+			if err != nil {
+				return nil, err
+			}
+
+			return s.proxyHeaders(ctx, audience, current.Principal, current.ClientID, current.ID, current.Permissions)
 		},
 		Record: func(ctx context.Context, operation string, failed, denied bool) {
 			s.recordUse(ctx, g.ID, operation, userAgent, failed, denied)
@@ -551,30 +556,24 @@ func (s *Service) connection(g grantRecord, userAgent string) *grant.Connection 
 	}
 }
 
-func (s *Service) grantProxyHeaders(ctx context.Context, audience, principal, grantID string) (http.Header, error) {
+func (s *Service) activeGrant(ctx context.Context, principal, grantID string) (grantRecord, error) {
 	g, err := s.store.getGrant(ctx, grantID)
 	if err != nil && !errors.Is(err, errNotFound) {
-		return nil, err
+		return grantRecord{}, err
 	}
 
 	if err != nil || g.Principal != principal || !g.active(time.Now(), s.cfg.IdleExpiry) {
-		return nil, errGrantInactive
+		return grantRecord{}, errGrantInactive
 	}
 
-	return s.proxyHeaders(ctx, audience, g.Principal, g.ClientID, g.ID, g.Permissions)
+	return g, nil
 }
 
-// Connection returns the person's connection grantID while it is active, for
-// requests the person makes themselves on a connection's behalf, such as
-// publishing an upload the agent prepared.
+// Connection returns an active connection owned by principal.
 func (s *Service) Connection(ctx context.Context, principal, grantID string) (*grant.Connection, error) {
-	g, err := s.store.getGrant(ctx, grantID)
-	if err != nil && !errors.Is(err, errNotFound) {
+	g, err := s.activeGrant(ctx, principal, grantID)
+	if err != nil {
 		return nil, err
-	}
-
-	if err != nil || g.Principal != principal || !g.active(time.Now(), s.cfg.IdleExpiry) {
-		return nil, errGrantInactive
 	}
 
 	return s.connection(g, ""), nil
