@@ -3,6 +3,8 @@ package proxy
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -200,11 +202,15 @@ func (s *EmbeddingService) Embed(ctx context.Context, items []EmbedItem, task st
 
 	s.log.WithFields(logrus.Fields{"items": len(items), "task": task}).Info("Embed request received")
 
-	// Build cache keys: {model}:[{dims}:][{task}:]{hash}.
+	// Build cache keys: {model}:[{dims}:][{task}:]{hash}. The cache is shared
+	// by every caller, so the key is the hash of the text as computed here, not
+	// the hash the caller sent; panda's client sends the same sha256 hex, which
+	// the check endpoints look up.
 	cacheKeys := make([]string, len(items))
 
 	for i, item := range items {
-		cacheKeys[i] = s.cacheKeyPrefix() + keySegment + item.Hash
+		sum := sha256.Sum256([]byte(item.Text))
+		cacheKeys[i] = s.cacheKeyPrefix() + keySegment + hex.EncodeToString(sum[:])
 	}
 
 	// Check cache for existing vectors.

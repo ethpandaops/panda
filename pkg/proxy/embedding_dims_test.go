@@ -65,7 +65,7 @@ func TestEmbeddingServiceV2_SendsDimensions(t *testing.T) {
 	assert.Equal(t, "google/gemini-embedding-2", svc.Model())
 	assert.Equal(t, 1536, svc.Dimensions())
 
-	resp, err := svc.Embed(context.Background(), []EmbedItem{{Hash: "aaa", Text: "hello"}}, "")
+	resp, err := svc.Embed(context.Background(), []EmbedItem{{Hash: helloHash, Text: "hello"}}, "")
 	require.NoError(t, err)
 	require.Len(t, resp.Results, 1)
 	assert.Equal(t, "google/gemini-embedding-2", resp.Model)
@@ -100,20 +100,20 @@ func TestEmbeddingServiceV2_CheckCachedDimensions(t *testing.T) {
 	)
 
 	// Nothing cached yet.
-	results, err := svc.CheckCached(context.Background(), []string{"aaa"}, "")
+	results, err := svc.CheckCached(context.Background(), []string{helloHash}, "")
 	require.NoError(t, err)
 	assert.Empty(t, results)
 
 	// Embed populates the cache, then the same hash is a hit.
-	_, err = svc.Embed(context.Background(), []EmbedItem{{Hash: "aaa", Text: "hello"}}, "")
+	_, err = svc.Embed(context.Background(), []EmbedItem{{Hash: helloHash, Text: "hello"}}, "")
 	require.NoError(t, err)
 
-	results, err = svc.CheckCached(context.Background(), []string{"aaa"}, "")
+	results, err = svc.CheckCached(context.Background(), []string{helloHash}, "")
 	require.NoError(t, err)
 	require.Len(t, results, 1)
-	assert.Equal(t, "aaa", results[0].Hash)
+	assert.Equal(t, helloHash, results[0].Hash)
 
-	cached, err := memCache.GetMulti(context.Background(), []string{"google/gemini-embedding-2:1536:aaa"})
+	cached, err := memCache.GetMulti(context.Background(), []string{"google/gemini-embedding-2:1536:" + helloHash})
 	require.NoError(t, err)
 	assert.Len(t, cached, 1)
 }
@@ -136,14 +136,14 @@ func TestEmbeddingServiceV1_OmitsDimensions(t *testing.T) {
 
 	assert.Equal(t, 0, svc.Dimensions())
 
-	_, err := svc.Embed(context.Background(), []EmbedItem{{Hash: "aaa", Text: "hello"}}, "")
+	_, err := svc.Embed(context.Background(), []EmbedItem{{Hash: helloHash, Text: "hello"}}, "")
 	require.NoError(t, err)
 
 	mu.Lock()
 	assert.Equal(t, 0, lastDims, "v1 request must omit dimensions")
 	mu.Unlock()
 
-	cached, err := memCache.GetMulti(context.Background(), []string{"openai/text-embedding-3-small:aaa"})
+	cached, err := memCache.GetMulti(context.Background(), []string{"openai/text-embedding-3-small:" + helloHash})
 	require.NoError(t, err)
 	assert.Len(t, cached, 1)
 }
