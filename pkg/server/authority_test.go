@@ -278,9 +278,12 @@ func operationStatus(err error) int {
 func TestOperationsRefuseCallersWithoutAuthority(t *testing.T) {
 	t.Parallel()
 
-	for name, authorityFor := range map[string]func(*service) context.Context{
-		"no authority": func(*service) context.Context { return context.Background() },
-		"a person":     func(*service) context.Context { return withAuthority(context.Background(), personAuthority("alice")) },
+	for _, tc := range []struct {
+		ctx  context.Context
+		want int
+	}{
+		{context.Background(), http.StatusUnauthorized},
+		{withAuthority(context.Background(), personAuthority("alice")), http.StatusForbidden},
 	} {
 		upstream := &parityUpstream{}
 		svc := parityService(t, upstream, true)
@@ -293,13 +296,13 @@ func TestOperationsRefuseCallersWithoutAuthority(t *testing.T) {
 		for _, def := range registry.Definitions() {
 			body, _ := json.Marshal(operations.Request{Args: paritySampleArgs(def.ID)})
 
-			if _, err := svc.execute(authorityFor(svc), def.ID, body); operationStatus(err) != http.StatusUnauthorized && operationStatus(err) != http.StatusForbidden {
-				t.Errorf("%s ran %s: %v", name, def.ID, err)
+			if _, err := svc.execute(tc.ctx, def.ID, body); operationStatus(err) != tc.want {
+				t.Errorf("%s: want %d, got %v", def.ID, tc.want, err)
 			}
 		}
 
 		if calls := upstream.take(); len(calls) > 0 {
-			t.Errorf("%s reached upstream: %v", name, calls)
+			t.Errorf("expected %d without reaching upstream: %v", tc.want, calls)
 		}
 	}
 }

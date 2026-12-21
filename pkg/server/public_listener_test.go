@@ -208,28 +208,24 @@ func TestThePublicListenerAcceptsEachRouteOnlyWithItsCredential(t *testing.T) {
 		target := routeTarget(rt.pattern)
 		none, withBearer, withSession := probe(target, ""), probe(target, "bearer"), probe(target, "session")
 
-		var accepts string
+		var accepts credential
 
 		switch {
 		case strings.Contains(rt.pattern, "{token}"):
 			if withBearer == http.StatusNotFound && withSession == http.StatusNotFound && probe(link(), "") == http.StatusOK {
-				accepts = credUploadLink.String()
+				accepts = credUploadLink
 			}
 		case !refused(none):
-			accepts = credAnyone.String()
+			accepts = credAnyone
 		case !refused(withBearer) && refused(withSession):
-			accepts = credConnection.String()
+			accepts = credConnection
 		case !refused(withSession) && refused(withBearer):
-			accepts = credSession.String()
+			accepts = credSession
 		}
 
-		if accepts == "" {
-			accepts = fmt.Sprintf("unclear (none %d, bearer %d, session %d)", none, withBearer, withSession)
-		}
+		assert.Equal(t, rt.credential, accepts, "%s %s (none %d, bearer %d, session %d)", rt.method, rt.pattern, none, withBearer, withSession)
 
-		assert.Equal(t, rt.credential.String(), accepts, "%s %s", rt.method, rt.pattern)
-
-		got = append(got, rt.method+" "+rt.pattern+" "+accepts)
+		got = append(got, fmt.Sprintf("%s %s %s", rt.method, rt.pattern, accepts))
 	}
 
 	slices.Sort(got)
@@ -276,9 +272,20 @@ func TestConnectionsActWithTheirOwnGrantThroughThePublicListener(t *testing.T) {
 	assert.Equal(t, http.StatusForbidden, trigger.Code, trigger.Body.String())
 	assert.Empty(t, l.upstream.take(), "a refused trigger reached the proxy")
 
-	operatorOnly := l.operation(token, "devnet.request", map[string]any{"network": "devnet-a", "service": "spamoor", "method": "GET", "path": "/"})
-	assert.Equal(t, http.StatusNotFound, operatorOnly.Code, operatorOnly.Body.String())
-	assert.Empty(t, l.upstream.take(), "an operator-only call reached the proxy")
+	faucet := l.operation(token, "evm.faucet_start", nil)
+	assert.Equal(t, http.StatusForbidden, faucet.Code, faucet.Body.String())
+	assert.Empty(t, l.upstream.take(), "a refused faucet claim reached the proxy")
+
+	for id, args := range map[string]map[string]any{
+		"devnet.request":      {"network": "devnet-a", "service": "spamoor", "method": "GET", "path": "/"},
+		"devnet.token":        {"network": "devnet-a"},
+		"ethnode.beacon_post": paritySampleArgs("ethnode.beacon_post"),
+		"evm.faucet":          paritySampleArgs("evm.faucet"),
+	} {
+		hidden := l.operation(token, id, args)
+		assert.Equal(t, http.StatusNotFound, hidden.Code, "%s: %s", id, hidden.Body.String())
+		assert.Empty(t, l.upstream.take(), "%s reached the proxy", id)
+	}
 
 	malformed := httptest.NewRequest(http.MethodPost, "/api/v1/operations/clickhouse.query", strings.NewReader("{"))
 	malformed.Header.Set("Authorization", "Bearer "+token)
@@ -292,6 +299,10 @@ func TestConnectionsActWithTheirOwnGrantThroughThePublicListener(t *testing.T) {
 		"clickhouse.query ok",
 		"prometheus.query denied",
 		"workflows.dispatch denied",
+		"evm.faucet_start denied",
+		"unknown error",
+		"unknown error",
+		"unknown error",
 		"unknown error",
 		"clickhouse.query error",
 		"search ok",

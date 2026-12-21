@@ -10,32 +10,15 @@ import (
 	"github.com/ethpandaops/panda/pkg/hosted"
 )
 
-type credential int
+type credential string
 
 const (
-	credAnyone credential = iota + 1
-	credOperator
-	credConnection
-	credSession
-	credUploadLink
+	credAnyone     credential = "anyone"
+	credOperator   credential = "operator"
+	credConnection credential = "connection"
+	credSession    credential = "session"
+	credUploadLink credential = "upload link"
 )
-
-func (c credential) String() string {
-	switch c {
-	case credAnyone:
-		return "anyone"
-	case credOperator:
-		return "operator"
-	case credConnection:
-		return "connection"
-	case credSession:
-		return "session"
-	case credUploadLink:
-		return "upload link"
-	default:
-		return fmt.Sprintf("credential(%d)", int(c))
-	}
-}
 
 const anyMethod = "*"
 
@@ -196,20 +179,11 @@ func (s *service) publicHandler(auth publicAuth) (http.Handler, error) {
 
 func (s *service) publicCredentials(auth publicAuth) listenerAuth {
 	limit := limitRequestBody(hostedRequestBodyLimit)
-	chain := func(middlewares ...func(http.Handler) http.Handler) func(http.Handler) http.Handler {
-		return func(next http.Handler) http.Handler {
-			for i := len(middlewares) - 1; i >= 0; i-- {
-				next = middlewares[i](next)
-			}
-
-			return next
-		}
-	}
 
 	return listenerAuth{
 		credAnyone:     passThrough,
-		credConnection: chain(limit, auth.agent, s.asConnection),
-		credSession:    chain(limit, auth.person, asPerson),
+		credConnection: chi.Chain(limit, auth.agent, s.asConnection).Handler,
+		credSession:    chi.Chain(limit, auth.person, asPerson).Handler,
 		credUploadLink: passThrough,
 	}
 }

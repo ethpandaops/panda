@@ -669,8 +669,8 @@ func (s *service) proxyServiceForDatasource(ctx context.Context, datasourceType,
 		return nil, http.StatusUnauthorized, errNoAuthority
 	}
 
-	if !auth.mayQuery(datasourceType, datasourceName) {
-		return nil, http.StatusForbidden, errors.New(auth.queryRefusal(datasourceType, datasourceName))
+	if reason := auth.queryRefusal(datasourceType, datasourceName); reason != "" {
+		return nil, http.StatusForbidden, errors.New(reason)
 	}
 
 	view, err := s.view(ctx)

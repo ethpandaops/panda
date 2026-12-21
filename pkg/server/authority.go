@@ -135,32 +135,22 @@ var (
 	errProxyRefusesAgents = errors.New("this proxy does not accept agents")
 )
 
-func (a *authority) mayQuery(typ, name string) bool {
+func (a *authority) queryRefusal(typ, name string) string {
 	switch {
 	case a.kind == principalOperator:
-		return true
+		return ""
 	case a.kind != principalConnection:
-		return false
-	case typ == "devnet" && name == handlers.DevnetTokenRoute:
-		return false
-	case typ == "devnet":
-		return a.grant.Feature(name)
-	default:
-		return a.grant.Datasource(typ + "/" + name)
-	}
-}
-
-func (a *authority) queryRefusal(typ, name string) string {
-	if a.kind != principalConnection {
 		return "this request may not query datasources"
-	}
-
-	if typ == "devnet" && name == handlers.DevnetTokenRoute {
+	case typ == "devnet" && name == handlers.DevnetTokenRoute:
 		return "devnet tokens are minted only for the person operating panda, never for an agent connection"
-	}
+	case typ == "devnet":
+		if a.grant.Feature(name) {
+			return ""
+		}
 
-	if typ == "devnet" {
 		return fmt.Sprintf("this connection may not use %s; %s", name, askYourPerson)
+	case a.grant.Datasource(typ + "/" + name):
+		return ""
 	}
 
 	return fmt.Sprintf("this connection may not query %s datasource %q; it may query %s. To use another, %s",
@@ -234,21 +224,25 @@ func (a *authority) refusal(def operations.Definition, args map[string]any) (int
 		}
 	}
 
-	typ, name := needs.Name, stringArg(args, "datasource")
-	if def.ID == operations.ResourcesRead.ID {
+	var typ, name string
+
+	switch {
+	case def.ID == operations.ResourcesRead.ID:
 		typ = "clickhouse"
 		name, _ = clickhouse.SchemaDatasource(strings.TrimSpace(stringArg(args, "uri")))
-	} else if needs.Kind != operations.RequiresDatasource {
-		name = ""
+	case needs.Kind == operations.RequiresDatasource:
+		typ, name = needs.Name, stringArg(args, "datasource")
+	case needs.Kind == operations.RequiresWorkflow:
+		if workflow := requestedWorkflow(args); workflow != "" && !p.Workflow(workflow) {
+			return http.StatusForbidden, fmt.Sprintf("this connection may not use workflow %q; it may use %s. To use another, %s",
+				workflow, orNone(p.Workflows), askYourPerson)
+		}
 	}
 
-	if name != "" && !a.mayQuery(typ, name) {
-		return http.StatusForbidden, a.queryRefusal(typ, name)
-	}
-
-	if workflow := requestedWorkflow(args); needs.Kind == operations.RequiresWorkflow && workflow != "" && !p.Workflow(workflow) {
-		return http.StatusForbidden, fmt.Sprintf("this connection may not use workflow %q; it may use %s. To use another, %s",
-			workflow, orNone(p.Workflows), askYourPerson)
+	if name != "" {
+		if reason := a.queryRefusal(typ, name); reason != "" {
+			return http.StatusForbidden, reason
+		}
 	}
 
 	return 0, ""
