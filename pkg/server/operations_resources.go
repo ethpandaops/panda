@@ -29,7 +29,7 @@ func (s *service) resourcesList(ctx context.Context, _ struct{}) (operations.Res
 	list := operations.Resources{Resources: make([]operations.Resource, 0, len(static))}
 
 	for _, res := range static {
-		if !caller.mayReadResources(res.URI) {
+		if !caller.mayListResource(res.URI) {
 			continue
 		}
 
@@ -50,7 +50,7 @@ func (s *service) resourcesList(ctx context.Context, _ struct{}) (operations.Res
 			uriTemplate = tmpl.URITemplate.Raw()
 		}
 
-		if !caller.mayReadResources(uriTemplate) {
+		if !caller.mayListResource(uriTemplate) {
 			continue
 		}
 

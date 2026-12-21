@@ -122,12 +122,8 @@ func resourceReadError(err error) error {
 	}
 
 	var body serverapi.ReadResourceError
-	if json.Unmarshal(failed.Body, &body) != nil || body.Error == "" {
+	if json.Unmarshal(failed.Body, &body) != nil || body.Error == "" || len(body.Candidates) == 0 {
 		return err
-	}
-
-	if len(body.Candidates) == 0 {
-		return errors.New(body.Error)
 	}
 
 	uris := make([]string, 0, len(body.Candidates))

@@ -187,7 +187,7 @@ func TestTheTrustedListenerGuardsEveryRoute(t *testing.T) {
 	t.Parallel()
 
 	svc := parityService(t, &parityUpstream{}, false)
-	svc.buildMCP()
+	svc.mcpServer = svc.newAgentMCPServer()
 
 	refuseAll := func(http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(refusedByTest) })
@@ -304,16 +304,17 @@ func TestEveryListenerServesMCPResourcesWithinItsCallersGrant(t *testing.T) {
 		tmpl, err := c.ListResourceTemplates(ctx, mcp.ListResourceTemplatesRequest{})
 		require.NoError(t, err)
 
-		for _, t := range tmpl.ResourceTemplates {
-			templates = append(templates, t.URITemplate.Raw())
+		for _, template := range tmpl.ResourceTemplates {
+			templates = append(templates, template.URITemplate.Raw())
 		}
 
 		return resources, templates
 	}
 
+	wantResources := []string{"datasources://list", "datasources://clickhouse", "datasources://prometheus"}
 	for name, c := range map[string]*client.Client{"operator": local, "connection with all data": allData} {
 		resources, templates := listed(c)
-		assert.ElementsMatch(t, []string{"datasources://list", "datasources://clickhouse", "datasources://prometheus"}, resources, name)
+		assert.ElementsMatch(t, wantResources, resources, name)
 		assert.Equal(t, []string{"clickhouse://tables/{cluster}"}, templates, name)
 
 		_, err := c.ReadResource(ctx, read("datasources://clickhouse"))
@@ -324,7 +325,7 @@ func TestEveryListenerServesMCPResourcesWithinItsCallersGrant(t *testing.T) {
 	}
 
 	resources, templates := listed(noData)
-	assert.ElementsMatch(t, []string{"datasources://list", "datasources://clickhouse", "datasources://prometheus"}, resources)
+	assert.ElementsMatch(t, wantResources, resources)
 	assert.Empty(t, templates, "a connection without ClickHouse listed its schema templates")
 
 	upstream.take()
@@ -347,7 +348,6 @@ func TestMCPResourcesFailClosedAndStayWithinTheirLimit(t *testing.T) {
 	t.Parallel()
 
 	svc := parityService(t, &parityUpstream{}, true)
-	resource.RegisterDatasourcesResources(svc.log, svc.resourceRegistry, svc.callerDatasources)
 	svc.resourceRegistry.RegisterStatic(types.StaticResource{
 		Resource: mcp.NewResource("docs://large", "Large"),
 		Handler: func(context.Context, string) (string, error) {
@@ -363,17 +363,18 @@ func TestMCPResourcesFailClosedAndStayWithinTheirLimit(t *testing.T) {
 	failing := parityService(t, &parityUpstream{}, true)
 	failing.resourceRegistry = nil
 	hooks := failing.resourceHooks()
+	skill := mcp.NewResource("skill://panda/SKILL.md", "panda")
 
 	for name, ctx := range map[string]context.Context{
 		"a caller without authority":      context.Background(),
 		"a caller whose list call failed": operatorContext(),
 	} {
 		resources := &mcp.ListResourcesResult{Resources: []mcp.Resource{
-			mcp.NewResource("skill://panda/SKILL.md", "panda"),
+			skill,
 			mcp.NewResource("datasources://clickhouse", "ClickHouse"),
 		}}
 		hooks.OnAfterListResources[0](ctx, nil, &mcp.ListResourcesRequest{}, resources)
-		assert.Equal(t, []string{"skill://panda/SKILL.md"}, resourceURIs(resources.Resources), name)
+		assert.Equal(t, []mcp.Resource{skill}, resources.Resources, name)
 
 		templates := &mcp.ListResourceTemplatesResult{ResourceTemplates: []mcp.ResourceTemplate{
 			mcp.NewResourceTemplate("clickhouse://tables/{cluster}", "Tables"),
@@ -381,15 +382,6 @@ func TestMCPResourcesFailClosedAndStayWithinTheirLimit(t *testing.T) {
 		hooks.OnAfterListResourceTemplates[0](ctx, nil, &mcp.ListResourceTemplatesRequest{}, templates)
 		assert.Empty(t, templates.ResourceTemplates, name)
 	}
-}
-
-func resourceURIs(resources []mcp.Resource) []string {
-	uris := make([]string, 0, len(resources))
-	for _, r := range resources {
-		uris = append(uris, r.URI)
-	}
-
-	return uris
 }
 
 func operationStatus(err error) int {

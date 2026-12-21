@@ -40,7 +40,7 @@ func bothListeners(t *testing.T, svc *service, identity testIdentity) (trusted, 
 		Trusted: &TrustedListener{Host: "127.0.0.1", Port: 2481},
 		Public:  &PublicListener{Host: "0.0.0.0", Port: 2480, URL: "https://panda.public.test", Identity: identity},
 	}
-	svc.buildMCP()
+	svc.mcpServer = svc.newAgentMCPServer()
 	svc.buildMCPTransports(svc.listeners.Trusted)
 
 	bound, err := svc.boundListeners()

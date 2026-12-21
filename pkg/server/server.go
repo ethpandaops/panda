@@ -121,7 +121,7 @@ func (s *service) Start(ctx context.Context) error {
 
 	s.log.WithField("version", version.Version).Info("Starting MCP server")
 
-	s.buildMCP()
+	s.mcpServer = s.newAgentMCPServer()
 
 	go s.uploads.sweeper(s.done)
 
@@ -174,10 +174,6 @@ func (s *service) Stop() error {
 	s.log.Info("MCP server stopped")
 
 	return nil
-}
-
-func (s *service) buildMCP() {
-	s.mcpServer = s.newAgentMCPServer()
 }
 
 func (s *service) wrapToolHandler(toolName string, handler mcpserver.ToolHandlerFunc) mcpserver.ToolHandlerFunc {

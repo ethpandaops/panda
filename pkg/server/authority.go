@@ -170,17 +170,13 @@ func (a *authority) queryRefusal(typ, name string) string {
 		typ, name, orNone(a.grant.DatasourcesOfType(typ)), askYourPerson)
 }
 
-func (a *authority) mayReadResources(uri string) bool {
-	switch {
-	case !strings.HasPrefix(uri, "clickhouse://"):
+func (a *authority) mayListResource(uri string) bool {
+	if !strings.HasPrefix(uri, "clickhouse://") {
 		return true
-	case a == nil:
-		return false
-	case a.kind == principalOperator:
-		return true
-	default:
-		return a.kind == principalConnection && a.grant.DatasourceOfType("clickhouse")
 	}
+
+	return a != nil && (a.kind == principalOperator ||
+		a.kind == principalConnection && a.grant.DatasourceOfType("clickhouse"))
 }
 
 func requestedWorkflow(args map[string]any) string {

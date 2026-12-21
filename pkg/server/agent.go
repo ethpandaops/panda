@@ -363,8 +363,8 @@ const searchDescription = `Find operations for a task, plus example queries, run
 Set query to one or more operation ids, separated by spaces, to get their full arguments; run them with the tool each names (query or trigger). Leave query empty to list every operation you can use. Long documents come back as refs; read one with the resources.read operation.
 Set type to search one kind of knowledge and to use its filters: category and dataset for examples, tag for runbooks, status for eips, fork for consensus-specs.`
 
-func (s *service) newAgentMCPServer(opts ...mcpserver.ServerOption) *mcpserver.MCPServer {
-	srv := mcpserver.NewMCPServer("panda", version.Version, append([]mcpserver.ServerOption{
+func (s *service) newAgentMCPServer() *mcpserver.MCPServer {
+	srv := mcpserver.NewMCPServer("panda", version.Version,
 		mcpserver.WithToolCapabilities(false),
 		mcpserver.WithResourceCapabilities(false, false),
 		mcpserver.WithHooks(s.resourceHooks()),
@@ -377,7 +377,7 @@ func (s *service) newAgentMCPServer(opts ...mcpserver.ServerOption) *mcpserver.M
 
 			return slices.DeleteFunc(tools, func(t mcp.Tool) bool { return t.Name == "trigger" })
 		}),
-	}, opts...)...)
+	)
 
 	srv.AddTool(mcp.NewTool("search",
 		mcp.WithTitleAnnotation("Search panda"),
