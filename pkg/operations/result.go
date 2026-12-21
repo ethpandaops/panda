@@ -8,15 +8,13 @@ import (
 	"strings"
 )
 
-// DecodeResult decodes JSON an upstream answered into R. Unlike json.Unmarshal
-// it refuses, at any depth, null, an object without a field R tags
-// required:"true", and an object that shares no field with R, so an answer of
-// another shape is an error instead of a value of zeros. Fields R does not
-// name are dropped.
+// DecodeResult decodes upstream JSON into R. It rejects null results, null
+// list entries, missing or null required fields and objects with no known
+// fields. A required object may be empty if all its children are optional.
 func DecodeResult[R any](data []byte) (R, error) {
 	var result R
 
-	if err := fits(data, reflect.TypeFor[R](), "the answer"); err != nil {
+	if err := fits(data, reflect.TypeFor[R](), "the answer", false); err != nil {
 		return result, err
 	}
 
@@ -27,7 +25,7 @@ func DecodeResult[R any](data []byte) (R, error) {
 	return result, nil
 }
 
-func fits(data json.RawMessage, t reflect.Type, where string) error {
+func fits(data json.RawMessage, t reflect.Type, where string, requiredField bool) error {
 	for t.Kind() == reflect.Pointer {
 		t = t.Elem()
 	}
@@ -44,7 +42,7 @@ func fits(data json.RawMessage, t reflect.Type, where string) error {
 		}
 
 		for i, item := range items {
-			if err := fits(item, t.Elem(), fmt.Sprintf("%s[%d]", where, i)); err != nil {
+			if err := fits(item, t.Elem(), fmt.Sprintf("%s[%d]", where, i), false); err != nil {
 				return err
 			}
 		}
@@ -71,12 +69,13 @@ func fits(data json.RawMessage, t reflect.Type, where string) error {
 				continue
 			}
 
-			if err := fits(value, field.Type, where+"."+name); err != nil {
+			if err := fits(value, field.Type, where+"."+name, required); err != nil {
 				return err
 			}
 		}
 
-		if !known && (t.NumField() > 0 || len(fields) > 0) {
+		allowEmpty := requiredField || t.NumField() == 0
+		if !known && (!allowEmpty || len(fields) > 0) {
 			return fmt.Errorf("%s has none of the fields the spec describes", where)
 		}
 	}

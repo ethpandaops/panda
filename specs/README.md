@@ -88,9 +88,10 @@ schema of the success response, with a Go type per named schema, such as
 `required:"true"`; any other is a pointer, slice or map left out when absent,
 so a missing field is never read as zero.
 
-The executor returns 502 for non-JSON, `null`, missing required fields or
-objects with no fields in common with `R`, including `{}`. For triggers the
-error says the service accepted the request so callers know not to retry.
+The executor returns 502 for non-JSON, null results, missing or null required
+fields and objects with no known fields. A required object may be empty if
+all its children are optional. For triggers the error says the service
+accepted the request so callers know not to retry.
 `R` holds only the fields the pinned spec describes: a field a service sends
 that its spec lacks, such as one a newer version added, is dropped, where the
 untyped relay showed it. Update the spec to show it.
