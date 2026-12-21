@@ -143,11 +143,11 @@ MCP tools are exactly these three in every mode, with the same names, schemas, a
 - `query` — run a read operation from the catalog
 - `trigger` — run an operation with side effects, such as starting a workflow
 
-Add operations, not MCP tools:
+Add operations instead of MCP tools:
 
-- Declare each operation in `pkg/operations/operations.go`. Set `Effect` to `Read` or `Trigger` and `Needs` to the required resource. Mark agent operations `Agent` and operator-only operations `Operator`.
-- Bind each operation exactly once in `pkg/server/operations_*.go`. Missing, duplicate or orphan bindings prevent startup.
-- Add agent operations and their arguments to `pkg/server/catalog.go` so agents can find them with `search` and run them with `query` or `trigger`.
+- Export the definition in `pkg/operations/operations.go`. Set `Read` or `Trigger` (side effects), the required hosted resource, `Agent` for agent access and `Operator` for operator-only access.
+- Bind each definition exactly once in `pkg/server/operations_*.go`. Missing, duplicate or orphan bindings prevent startup.
+- List agent operations in `pkg/server/catalog.go` so agents can find them with `search` and run them with `query` or `trigger`.
 
 A typed operation, `Operation[A, R]`, takes its arguments from the tags of `A` (`json`, `required`, `description`, `enum`, `pattern`, `passthrough`), which search, validation and `typedEntry` all read. Its executor is `func(ctx, A) (R, error)` and never writes an HTTP response: the transports encode `R` (HTTP returns JSON or passes `Media` through; MCP returns the same JSON, text `Media` as text, refuses binary, and pages whole items, lines or the largest member of a result over 60 KB, never cutting a value, and answers a trigger that ran but cannot show its result with a success that says so; the CLI's `--json` prints the result as JSON). Only `Media` carries raw bytes, and the registry refuses a typed operation with a free-form argument at any depth (one whose name ends, in any case, in `sql`, `query`, `path`, `url`, `uri`, `endpoint`, `method`, `accept` or `format`, such as `api_path`, or that is tagged `passthrough`) unless it returns `Media` or narrows the argument with an enum. An executor decodes upstream JSON with `operations.DecodeResult`, which refuses `null`, a missing field tagged `required:"true"` and an answer of another shape; fields an upstream always sends are required values, others are pointers. Each typed operation has a contract test that decodes a recorded upstream answer (`testdata/contracts`). Its CLI command references it by value: `adapt` for one operation, `call` and `covers` for a recipe over several, or `Skip` with a reason; `TestEveryOperationHasACommandOrASkip` fails for an operation with no runnable command or reasoned `Skip`, `TestEveryCommandRunsTheOperationsItCovers` runs each command with a sample from `coverageSamples` and fails unless it calls the operations it covers, and `pendingCLICoverage` lists the operations not moved yet, with a ceiling that must equal its length. Arguments must match an argument's name exactly; any other key is refused with 400. `/api/v1/operations/{id}` runs a `Trigger` only on POST. Devnet service operations (`spamoor.*`, `assertoor.*`, `upgradoor.*`) are generated from the API specs in `specs/` (see `specs/README.md`), not written by hand. Deleting published uploads stays in the `panda` CLI, where it is confirmed interactively.
 
@@ -179,11 +179,11 @@ CLI commands and groups include:
 - `kubectl` (runs the kubectl on `PATH` when it is 1.31 or newer, else downloads a pinned, SHA-256-checked kubectl into the cache; see `docs/kube.md`)
 - `networks`
 - `prometheus`
-- `query`, `trigger` (`panda query <operation> '<args as JSON>'` runs any read operation and `panda trigger` any trigger, as the MCP tools do)
+- `query`, `trigger` (`panda query <operation> '<args as JSON>'` for reads, `panda trigger` for actions)
 - `read`
 - `resources`
 - `schema`
-- `search` (`search operations` searches operations as the MCP `search` tool does; `search <query>` includes them)
+- `search` (`search operations` limits results to operations; `search <query>` includes them)
 - `server`
 - `ssh` (SSH certificates: `ssh HOST.DOMAIN` gets a short-lived certificate for that host from the step-ca SSH CA in the access list and connects through its pinned jump host with panda's own SSH client (`golang.org/x/crypto/ssh`), so it needs no OpenSSH; `ssh cert` only gets the certificate; `ssh setup` writes an ssh config so plain ssh does the same; see `docs/ssh.md`)
 - `tracoor`

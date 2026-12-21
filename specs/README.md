@@ -70,8 +70,8 @@ services:
     typed:                           # generate Go argument and result types
       getSpammerList:
         effect: read                 # read or trigger; a POST, PUT or DELETE is a trigger
-        grant: spamoor               # the feature a connection's grant must hold; must be the service
-        name: SpamoorListSpammers    # optional Go name, when the default collides with another
+        grant: spamoor               # must match the service name
+        name: SpamoorListSpammers    # optional Go name to avoid a collision
 ```
 
 Keys under `commands`, `tables`, `exclude` and `typed` are operationIds, or
@@ -88,10 +88,9 @@ schema of the success response, with a Go type per named schema, such as
 `required:"true"`; any other is a pointer, slice or map left out when absent,
 so a missing field is never read as zero.
 
-The executor relays the request and decodes the answer into `R`. An answer that
-is not JSON, is `null`, lacks a required field or shares no field with `R`
-fails with 502 instead of passing through. For a trigger, that error says the
-service accepted the request, so nobody repeats an action that already ran.
+The executor returns 502 for non-JSON, `null`, missing required fields or
+objects with no fields in common with `R`, including `{}`. For triggers the
+error says the service accepted the request so callers know not to retry.
 `R` holds only the fields the pinned spec describes: a field a service sends
 that its spec lacks, such as one a newer version added, is dropped, where the
 untyped relay showed it. Update the spec to show it.

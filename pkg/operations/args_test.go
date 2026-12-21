@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"slices"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -45,11 +45,7 @@ func TestArgsComeFromTheArgumentStruct(t *testing.T) {
 		{Name: "slot", Type: "integer"},
 	}
 
-	got := lookup.Args()
-	if !slices.EqualFunc(got, want, func(a, b operations.Arg) bool {
-		return a.Name == b.Name && a.Type == b.Type && a.Required == b.Required && a.Description == b.Description &&
-			a.Pattern == b.Pattern && slices.Equal(a.Enum, b.Enum)
-	}) {
+	if got := lookup.Args(); !reflect.DeepEqual(got, want) {
 		t.Fatalf("Args = %+v, want %+v", got, want)
 	}
 
@@ -218,53 +214,25 @@ func bindingReturning[A, R any](id string) (operations.Definition, operations.Bi
 func TestTypedOperationsCannotPassFreeFormArgumentsThrough(t *testing.T) {
 	t.Parallel()
 
-	refused := map[string]func() (operations.Definition, operations.Binding){
-		"sql": func() (operations.Definition, operations.Binding) {
-			return bindingReturning[sqlArgs, greeting]("test.sql")
-		},
-		"passthrough": func() (operations.Definition, operations.Binding) {
-			return bindingReturning[renamedSQLArgs, greeting]("test.statement")
-		},
-		"path": func() (operations.Definition, operations.Binding) {
-			return bindingReturning[pathArgs, map[string]any]("test.path")
-		},
-		"method": func() (operations.Definition, operations.Binding) {
-			return bindingReturning[rpcArgs, []string]("test.rpc")
-		},
-		"accept": func() (operations.Definition, operations.Binding) {
-			return bindingReturning[acceptArgs, greeting]("test.accept")
-		},
-		"SQL": func() (operations.Definition, operations.Binding) {
-			return bindingReturning[upperSQLArgs, greeting]("test.upper")
-		},
-		"endpoint": func() (operations.Definition, operations.Binding) {
-			return bindingReturning[endpointArgs, greeting]("test.endpoint")
-		},
-		"url": func() (operations.Definition, operations.Binding) {
-			return bindingReturning[urlArgs, greeting]("test.url")
-		},
-		"query": func() (operations.Definition, operations.Binding) {
-			return bindingReturning[queryArgs, greeting]("test.query")
-		},
-		"api_path": func() (operations.Definition, operations.Binding) {
-			return bindingReturning[apiPathArgs, greeting]("test.api_path")
-		},
-		"callbackUrl": func() (operations.Definition, operations.Binding) {
-			return bindingReturning[camelURLArgs, greeting]("test.callback")
-		},
-		"format": func() (operations.Definition, operations.Binding) {
-			return bindingReturning[formatArgs, greeting]("test.format")
-		},
-		"sql in a nested struct": func() (operations.Definition, operations.Binding) {
-			return bindingReturning[nestedSQLArgs, greeting]("test.nested")
-		},
-		"path in a slice of structs": func() (operations.Definition, operations.Binding) {
-			return bindingReturning[sliceOfPathsArgs, greeting]("test.steps")
-		},
+	refused := map[string]func(string) (operations.Definition, operations.Binding){
+		"test.sql":       bindingReturning[sqlArgs, greeting],
+		"test.statement": bindingReturning[renamedSQLArgs, greeting],
+		"test.path":      bindingReturning[pathArgs, map[string]any],
+		"test.rpc":       bindingReturning[rpcArgs, []string],
+		"test.accept":    bindingReturning[acceptArgs, greeting],
+		"test.upper":     bindingReturning[upperSQLArgs, greeting],
+		"test.endpoint":  bindingReturning[endpointArgs, greeting],
+		"test.url":       bindingReturning[urlArgs, greeting],
+		"test.query":     bindingReturning[queryArgs, greeting],
+		"test.api_path":  bindingReturning[apiPathArgs, greeting],
+		"test.callback":  bindingReturning[camelURLArgs, greeting],
+		"test.format":    bindingReturning[formatArgs, greeting],
+		"test.nested":    bindingReturning[nestedSQLArgs, greeting],
+		"test.steps":     bindingReturning[sliceOfPathsArgs, greeting],
 	}
 
 	for name, build := range refused {
-		def, binding := build()
+		def, binding := build(name)
 
 		registry, err := operations.NewRegistry([]operations.Definition{def}, []operations.Binding{binding})
 		if !errors.Is(err, operations.ErrInvalidDefinition) || registry != nil {
@@ -303,18 +271,12 @@ type intEnumArgs struct {
 func TestRegistryRefusesArgumentTagsItCannotEnforce(t *testing.T) {
 	t.Parallel()
 
-	for name, build := range map[string]func() (operations.Definition, operations.Binding){
-		"bad pattern": func() (operations.Definition, operations.Binding) {
-			return bindingReturning[badPatternArgs, greeting]("test.pattern")
-		},
-		"enum on a number": func() (operations.Definition, operations.Binding) {
-			return bindingReturning[intEnumArgs, greeting]("test.enum")
-		},
-		"arguments not map": func() (operations.Definition, operations.Binding) {
-			return bindingReturning[[]string, greeting]("test.slice")
-		},
+	for name, build := range map[string]func(string) (operations.Definition, operations.Binding){
+		"test.pattern": bindingReturning[badPatternArgs, greeting],
+		"test.enum":    bindingReturning[intEnumArgs, greeting],
+		"test.slice":   bindingReturning[[]string, greeting],
 	} {
-		def, binding := build()
+		def, binding := build(name)
 
 		if _, err := operations.NewRegistry([]operations.Definition{def}, []operations.Binding{binding}); !errors.Is(err, operations.ErrInvalidDefinition) {
 			t.Errorf("%s: NewRegistry = %v, want ErrInvalidDefinition", name, err)

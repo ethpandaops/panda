@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -34,7 +35,7 @@ func agentResult(id string, trigger bool, media operations.Media, err error) (*m
 	}
 
 	if !textual(media.ContentType, data) {
-		reason := fmt.Sprintf("returned %d bytes of %s, which MCP cannot carry because it is not text", len(data), orUnknown(media.ContentType))
+		reason := fmt.Sprintf("returned %d bytes of %s, which MCP cannot carry because it is not text", len(data), cmp.Or(media.ContentType, "an unknown type"))
 		if trigger {
 			return mcp.NewToolResultText(fmt.Sprintf("%s ran and %s.", id, reason)), status
 		}
@@ -193,28 +194,22 @@ func pageString(raw []byte, limit int, path string) (page, bool) {
 		return page{}, false
 	}
 
-	lines := strings.SplitAfter(strings.TrimSuffix(text, "\n"), "\n")
-	if strings.HasSuffix(text, "\n") {
-		lines[len(lines)-1] += "\n"
-	}
-
-	var shown strings.Builder
-
-	size, count := len(`""`), 0
-	for _, line := range lines {
+	size, end, count := len(`""`), 0, 0
+	for line := range strings.Lines(text) {
 		encoded, _ := json.Marshal(line)
 		if size+len(encoded)-2 > limit {
 			break
 		}
 
-		shown.WriteString(line)
+		end += len(line)
 		size += len(encoded) - 2
 		count++
 	}
 
-	encoded, _ := json.Marshal(shown.String())
+	encoded, _ := json.Marshal(text[:end])
+	total := strings.Count(strings.TrimSuffix(text, "\n"), "\n") + 1
 
-	return page{text: string(encoded), shown: count, total: len(lines), unit: "lines", path: path}, count > 0
+	return page{text: string(encoded), shown: count, total: total, unit: "lines", path: path}, count > 0
 }
 
 func pageObject(raw []byte, limit int, path string, depth int) (page, bool) {
@@ -289,43 +284,27 @@ func pageObject(raw []byte, limit int, path string, depth int) (page, bool) {
 // quotes are balanced.
 func firstRecords(data []byte, limit int, csv bool) page {
 	text := strings.TrimSuffix(string(data), "\n")
-	lines := strings.SplitAfter(text, "\n")
-
-	unit, records := "lines", lines
+	p := page{unit: "lines"}
 	if csv {
-		unit, records = "records", nil
-		start, end, open := 0, 0, false
+		p.unit = "records"
+	}
 
-		for _, line := range lines {
-			end += len(line)
-			open = open != (strings.Count(line, `"`)%2 == 1)
+	end, quoted := 0, false
+	for line := range strings.SplitAfterSeq(text, "\n") {
+		end += len(line)
+		if csv && strings.Count(line, `"`)%2 == 1 {
+			quoted = !quoted
+		}
+		if quoted && end < len(text) {
+			continue
+		}
 
-			if !open || end == len(text) {
-				records = append(records, text[start:end])
-				start = end
-			}
+		p.total++
+		if end <= limit {
+			p.shown++
+			p.text = text[:end]
 		}
 	}
 
-	var shown strings.Builder
-
-	count := 0
-	for _, record := range records {
-		if shown.Len()+len(record) > limit {
-			break
-		}
-
-		shown.WriteString(record)
-		count++
-	}
-
-	return page{text: shown.String(), shown: count, total: len(records), unit: unit}
-}
-
-func orUnknown(contentType string) string {
-	if contentType == "" {
-		return "an unknown type"
-	}
-
-	return contentType
+	return p
 }
