@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -75,14 +74,8 @@ func (u *parityUpstream) RoundTrip(req *http.Request) (*http.Response, error) {
 		body, _ = io.ReadAll(req.Body)
 	}
 
-	auth := req.Header.Get("Authorization")
-	if auth != "" {
-		auth, _, _ = strings.Cut(auth, " ")
-		auth += " " + strings.TrimPrefix(req.Header.Get("Authorization"), auth+" ")
-	}
-
 	line := fmt.Sprintf("%s %s%s?%s auth=%q delegation=%q datasource=%q body=%s",
-		req.Method, req.URL.Host, req.URL.Path, req.URL.RawQuery, auth,
+		req.Method, req.URL.Host, req.URL.Path, req.URL.RawQuery, req.Header.Get("Authorization"),
 		req.Header.Get(proxy.DelegationHeader), req.Header.Get("X-Datasource"), parityDigest(body))
 
 	u.mu.Lock()
@@ -115,7 +108,7 @@ func parityDigest(body []byte) string {
 
 	sum := sha256.Sum256(body)
 
-	return fmt.Sprintf("sha256:%s(%d bytes)", hex.EncodeToString(sum[:8]), len(body))
+	return fmt.Sprintf("sha256:%x(%d bytes)", sum[:8], len(body))
 }
 
 var parityVolatile = []*regexp.Regexp{
@@ -369,25 +362,17 @@ func parityToolCall(t *testing.T, c *client.Client, id string, args map[string]a
 		tool = "trigger"
 	}
 
-	var text strings.Builder
-
-	isErr := true
-
 	res, err := c.CallTool(context.Background(), mcp.CallToolRequest{Params: mcp.CallToolParams{Name: tool, Arguments: map[string]any{"operation": id, "args": args}}})
-	if err != nil {
-		text.WriteString(err.Error())
-	} else {
-		isErr = res.IsError
+	call := parityCall{Error: err != nil || res.IsError, Upstream: upstream.take()}
+	if !call.Error {
+		var text strings.Builder
 
 		for _, content := range res.Content {
 			if tc, ok := content.(mcp.TextContent); ok {
 				text.WriteString(tc.Text)
 			}
 		}
-	}
 
-	call := parityCall{Error: isErr, Upstream: upstream.take()}
-	if !isErr {
 		call.Body = parityStable(text.String())
 	}
 
@@ -459,10 +444,10 @@ func parityGrantAllows(t *testing.T, svc *service, perms hosted.Permissions, ids
 	var allowed []string
 
 	for _, id := range ids {
-		parityToolCall(t, agent, id, paritySampleArgs(id), upstream, nil)
+		call := parityToolCall(t, agent, id, paritySampleArgs(id), upstream, usage)
 
-		for _, use := range usage.take() {
-			if strings.HasSuffix(use, "denied=false") {
+		for _, use := range call.Usage {
+			if strings.HasPrefix(use, id+" ") && strings.HasSuffix(use, "denied=false") {
 				allowed = append(allowed, id)
 			}
 		}
@@ -540,12 +525,12 @@ func TestOperationsKeepTheirRoutesResultsAndUsage(t *testing.T) {
 		}
 	}
 
-	encoded, err := json.MarshalIndent(got, "", " ")
-	if err != nil {
-		t.Fatal(err)
-	}
-
 	if *updateParity {
+		encoded, err := json.MarshalIndent(got, "", " ")
+		if err != nil {
+			t.Fatal(err)
+		}
+
 		if err := os.WriteFile(parityGolden, append(encoded, '\n'), 0o600); err != nil {
 			t.Fatal(err)
 		}
