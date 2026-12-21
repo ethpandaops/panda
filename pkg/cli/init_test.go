@@ -17,30 +17,40 @@ func TestInitInstallation(t *testing.T) {
 	defer proxy.Close()
 	args := []string{"init", "--dir", dir, "--skip-docker", "--skip-start", "--skip-auth", "--proxy-url", proxy.URL}
 	for _, name := range []string{"dir", "skip-docker", "skip-start", "skip-auth", "proxy-url", "force"} {
-		f := initCmd.Flags().Lookup(name)
-		old, changed := f.Value.String(), f.Changed
-		t.Cleanup(func() { require.NoError(t, f.Value.Set(old)); f.Changed = changed })
+		flag := initCmd.Flags().Lookup(name)
+		value, changed := flag.Value.String(), flag.Changed
+		t.Cleanup(func() {
+			require.NoError(t, flag.Value.Set(value))
+			flag.Changed = changed
+		})
 	}
+
 	config := filepath.Join(dir, "config.yaml")
 	compose := filepath.Join(dir, "docker-compose.yaml")
+	paths := []string{config, compose}
 	read := func(path string) []byte {
+		t.Helper()
 		b, err := os.ReadFile(path)
 		require.NoError(t, err)
 		return b
 	}
-	for _, path := range []string{config, compose} {
+
+	for _, path := range paths {
 		require.NoError(t, os.WriteFile(path, []byte("local"), 0600))
 	}
 	_, _, err := runPandaCommand(t, args...)
 	require.NoError(t, err)
-	for _, path := range []string{config, compose} {
+	for _, path := range paths {
 		require.Equal(t, "local", string(read(path)))
 	}
+
 	_, _, err = runPandaCommand(t, append(args, "--force")...)
 	require.NoError(t, err)
+
 	var cfg struct{ Proxy struct{ URL string } }
 	require.NoError(t, yaml.Unmarshal(read(config), &cfg))
 	require.Equal(t, proxy.URL, cfg.Proxy.URL)
+
 	var stack struct {
 		Services map[string]struct{ Ports, Volumes []string }
 	}

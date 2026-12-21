@@ -1,5 +1,3 @@
-"""An empty turn must fail rather than score as an answer."""
-
 from typing import Any
 
 from agent.opencode_agent import OpenCodeAgent

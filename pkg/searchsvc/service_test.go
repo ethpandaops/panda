@@ -15,23 +15,12 @@ import (
 	"github.com/ethpandaops/panda/pkg/types"
 )
 
-type stubExampleSearcher struct {
-	results []resource.SearchResult
+type stubSearcher[T any] struct {
+	results []T
 	err     error
 }
 
-func (s *stubExampleSearcher) Search(_ string, limit int) ([]resource.SearchResult, error) {
-
-	return s.results[:min(limit, len(s.results))], s.err
-}
-
-type stubRunbookSearcher struct {
-	results []resource.RunbookSearchResult
-	err     error
-}
-
-func (s *stubRunbookSearcher) Search(_ string, limit int) ([]resource.RunbookSearchResult, error) {
-
+func (s *stubSearcher[T]) Search(_ string, limit int) ([]T, error) {
 	return s.results[:min(limit, len(s.results))], s.err
 }
 
@@ -40,16 +29,6 @@ type stubRunbookTags struct {
 }
 
 func (s *stubRunbookTags) Tags() []string { return append([]string(nil), s.tags...) }
-
-type stubEIPSearcher struct {
-	results []resource.EIPSearchResult
-	err     error
-}
-
-func (s *stubEIPSearcher) Search(_ string, limit int) ([]resource.EIPSearchResult, error) {
-
-	return s.results[:min(limit, len(s.results))], s.err
-}
 
 type stubEIPMetadata struct {
 	statuses   []string
@@ -64,12 +43,10 @@ func (s *stubEIPMetadata) Types() []string      { return s.types }
 type stubSpecsSearcher struct {
 	specs     []resource.ConsensusSpecSearchResult
 	constants []resource.ConstantSearchResult
-	err       error
 }
 
 func (s *stubSpecsSearcher) SearchSpecs(_ string, limit int) ([]resource.ConsensusSpecSearchResult, error) {
-
-	return s.specs[:min(limit, len(s.specs))], s.err
+	return s.specs[:min(limit, len(s.specs))], nil
 }
 
 func (s *stubSpecsSearcher) SearchConstants(_ string, limit int) []resource.ConstantSearchResult {
@@ -165,12 +142,11 @@ func TestSearchExamplesScoreAndCategoryFilter(t *testing.T) {
 		"blocks":       {Name: "Blocks"},
 		"attestations": {Name: "Attestations"},
 	}
+	searcher := &stubSearcher[resource.SearchResult]{results: results}
+	svc := New(searcher, newExampleRegistry(t, categories), nil, nil, nil, nil, nil, nil)
 
 	t.Run("no filter drops below-threshold results", func(t *testing.T) {
 		t.Parallel()
-
-		searcher := &stubExampleSearcher{results: results}
-		svc := New(searcher, newExampleRegistry(t, categories), nil, nil, nil, nil, nil, nil)
 
 		resp, err := svc.SearchExamples("q", "", "", 5)
 		require.NoError(t, err)
@@ -185,11 +161,8 @@ func TestSearchExamplesScoreAndCategoryFilter(t *testing.T) {
 		assert.NotContains(t, string(encoded), "target_cluster")
 	})
 
-	t.Run("category filter restricts results beyond the first hit", func(t *testing.T) {
+	t.Run("category filter finds the second hit", func(t *testing.T) {
 		t.Parallel()
-
-		searcher := &stubExampleSearcher{results: results}
-		svc := New(searcher, newExampleRegistry(t, categories), nil, nil, nil, nil, nil, nil)
 
 		resp, err := svc.SearchExamples("q", "attestations", "", 1)
 		require.NoError(t, err)
@@ -199,7 +172,7 @@ func TestSearchExamplesScoreAndCategoryFilter(t *testing.T) {
 		assert.Equal(t, "attestations", resp.CategoryFilter)
 	})
 
-	t.Run("dataset filter restricts results beyond the first hit", func(t *testing.T) {
+	t.Run("dataset filter finds the second hit", func(t *testing.T) {
 		t.Parallel()
 
 		stamped := []resource.SearchResult{
@@ -213,7 +186,7 @@ func TestSearchExamplesScoreAndCategoryFilter(t *testing.T) {
 			}},
 		}
 
-		searcher := &stubExampleSearcher{results: stamped}
+		searcher := &stubSearcher[resource.SearchResult]{results: stamped}
 		svc := New(searcher, newExampleRegistry(t, stampedCategories), nil, nil, nil, nil, nil, nil)
 
 		resp, err := svc.SearchExamples("q", "", "xatu-cbt", 1)
@@ -239,7 +212,7 @@ func TestSearchExamplesScoreAndCategoryFilter(t *testing.T) {
 			}},
 		}
 
-		searcher := &stubExampleSearcher{results: stamped}
+		searcher := &stubSearcher[resource.SearchResult]{results: stamped}
 		svc := New(searcher, newExampleRegistry(t, stampedCategories), nil, nil, nil, nil, nil, nil)
 
 		resp, err := svc.SearchExamples("q", "", "", 3)
@@ -255,7 +228,7 @@ func TestSearchExamplesScoreAndCategoryFilter(t *testing.T) {
 			"blocks": {Name: "Blocks", Examples: []types.Example{{Name: "raw", Dataset: "xatu-raw"}}},
 		}
 
-		searcher := &stubExampleSearcher{}
+		searcher := &stubSearcher[resource.SearchResult]{}
 		svc := New(searcher, newExampleRegistry(t, stampedCategories), nil, nil, nil, nil, nil, nil)
 
 		_, err := svc.SearchExamples("q", "", "nope", 3)
@@ -266,18 +239,12 @@ func TestSearchExamplesScoreAndCategoryFilter(t *testing.T) {
 	t.Run("unknown category errors", func(t *testing.T) {
 		t.Parallel()
 
-		searcher := &stubExampleSearcher{results: results}
-		svc := New(searcher, newExampleRegistry(t, categories), nil, nil, nil, nil, nil, nil)
-
 		_, err := svc.SearchExamples("q", "missing", "", 3)
 		require.Error(t, err)
 	})
 
 	t.Run("limit caps result count", func(t *testing.T) {
 		t.Parallel()
-
-		searcher := &stubExampleSearcher{results: results}
-		svc := New(searcher, newExampleRegistry(t, categories), nil, nil, nil, nil, nil, nil)
 
 		resp, err := svc.SearchExamples("q", "", "", 1)
 		require.NoError(t, err)
@@ -287,7 +254,7 @@ func TestSearchExamplesScoreAndCategoryFilter(t *testing.T) {
 	t.Run("search error propagates", func(t *testing.T) {
 		t.Parallel()
 
-		searcher := &stubExampleSearcher{err: fmt.Errorf("boom")}
+		searcher := &stubSearcher[resource.SearchResult]{err: fmt.Errorf("boom")}
 		svc := New(searcher, newExampleRegistry(t, categories), nil, nil, nil, nil, nil, nil)
 
 		_, err := svc.SearchExamples("q", "", "", 3)
@@ -305,6 +272,8 @@ func TestSearchRunbooks(t *testing.T) {
 	}
 
 	tags := &stubRunbookTags{tags: []string{"execution", "consensus", "finality"}}
+	searcher := &stubSearcher[resource.RunbookSearchResult]{results: results}
+	svc := New(nil, nil, searcher, tags, nil, nil, nil, nil)
 
 	t.Run("nil index errors", func(t *testing.T) {
 		t.Parallel()
@@ -317,9 +286,6 @@ func TestSearchRunbooks(t *testing.T) {
 	t.Run("no filter sorts tags and drops low scores", func(t *testing.T) {
 		t.Parallel()
 
-		searcher := &stubRunbookSearcher{results: results}
-		svc := New(nil, nil, searcher, tags, nil, nil, nil, nil)
-
 		resp, err := svc.SearchRunbooks("q", "", 5)
 		require.NoError(t, err)
 
@@ -328,11 +294,8 @@ func TestSearchRunbooks(t *testing.T) {
 		assert.Equal(t, "runbooks://finality_delay", resp.Results[0].Ref)
 	})
 
-	t.Run("tag filter restricts beyond the first hit", func(t *testing.T) {
+	t.Run("tag filter finds the second hit", func(t *testing.T) {
 		t.Parallel()
-
-		searcher := &stubRunbookSearcher{results: results}
-		svc := New(nil, nil, searcher, tags, nil, nil, nil, nil)
 
 		resp, err := svc.SearchRunbooks("q", "execution", 1)
 		require.NoError(t, err)
@@ -343,9 +306,6 @@ func TestSearchRunbooks(t *testing.T) {
 
 	t.Run("unknown tag errors", func(t *testing.T) {
 		t.Parallel()
-
-		searcher := &stubRunbookSearcher{results: results}
-		svc := New(nil, nil, searcher, tags, nil, nil, nil, nil)
 
 		_, err := svc.SearchRunbooks("q", "nonexistent", 3)
 		require.Error(t, err)
@@ -366,6 +326,8 @@ func TestSearchEIPs(t *testing.T) {
 		categories: []string{"Core", "Networking"},
 		types:      []string{"Standards Track", "Meta"},
 	}
+	searcher := &stubSearcher[resource.EIPSearchResult]{results: results}
+	svc := New(nil, nil, nil, nil, searcher, meta, nil, nil)
 
 	t.Run("nil index errors", func(t *testing.T) {
 		t.Parallel()
@@ -378,20 +340,14 @@ func TestSearchEIPs(t *testing.T) {
 	t.Run("no filter drops low scores", func(t *testing.T) {
 		t.Parallel()
 
-		searcher := &stubEIPSearcher{results: results}
-		svc := New(nil, nil, nil, nil, searcher, meta, nil, nil)
-
 		resp, err := svc.SearchEIPs("q", "", "", "", 5)
 		require.NoError(t, err)
 
 		assert.Len(t, resp.Results, 2)
 	})
 
-	t.Run("combined filters narrow results beyond the first hit", func(t *testing.T) {
+	t.Run("combined filters find the second hit", func(t *testing.T) {
 		t.Parallel()
-
-		searcher := &stubEIPSearcher{results: results}
-		svc := New(nil, nil, nil, nil, searcher, meta, nil, nil)
 
 		resp, err := svc.SearchEIPs("q", "Draft", "Networking", "Standards Track", 1)
 		require.NoError(t, err)
@@ -402,9 +358,6 @@ func TestSearchEIPs(t *testing.T) {
 
 	t.Run("unknown filter values error", func(t *testing.T) {
 		t.Parallel()
-
-		searcher := &stubEIPSearcher{results: results}
-		svc := New(nil, nil, nil, nil, searcher, meta, nil, nil)
 
 		_, statusErr := svc.SearchEIPs("q", "Nope", "", "", 3)
 		require.Error(t, statusErr)
@@ -429,11 +382,13 @@ func TestSearchSpecs(t *testing.T) {
 		{Spec: types.ConsensusSpec{Fork: "deneb", Topic: "validator"}, Score: 0.1},
 	}
 	constants := []resource.ConstantSearchResult{
-		{Constant: types.SpecConstant{Name: "MAX_BLOBS", Fork: "deneb"}, Score: 0.7},
 		{Constant: types.SpecConstant{Name: "SLOTS_PER_EPOCH", Fork: "phase0"}, Score: 0.6},
+		{Constant: types.SpecConstant{Name: "MAX_BLOBS", Fork: "deneb"}, Score: 0.7},
 	}
 
 	meta := &stubSpecsMetadata{forks: []string{"phase0", "deneb"}}
+	searcher := &stubSpecsSearcher{specs: specs, constants: constants}
+	svc := New(nil, nil, nil, nil, nil, nil, searcher, meta)
 
 	t.Run("nil index errors", func(t *testing.T) {
 		t.Parallel()
@@ -446,9 +401,6 @@ func TestSearchSpecs(t *testing.T) {
 	t.Run("no filter drops low spec scores and merges constants", func(t *testing.T) {
 		t.Parallel()
 
-		searcher := &stubSpecsSearcher{specs: specs, constants: constants}
-		svc := New(nil, nil, nil, nil, nil, nil, searcher, meta)
-
 		resp, err := svc.SearchSpecs("q", "", 5)
 		require.NoError(t, err)
 
@@ -457,11 +409,8 @@ func TestSearchSpecs(t *testing.T) {
 		assert.Equal(t, 4, resp.TotalMatches)
 	})
 
-	t.Run("fork filter restricts specs and constants beyond the first hit", func(t *testing.T) {
+	t.Run("fork filter finds the second spec and first constant", func(t *testing.T) {
 		t.Parallel()
-
-		searcher := &stubSpecsSearcher{specs: specs, constants: []resource.ConstantSearchResult{constants[1], constants[0]}}
-		svc := New(nil, nil, nil, nil, nil, nil, searcher, meta)
 
 		resp, err := svc.SearchSpecs("q", "phase0", 1)
 		require.NoError(t, err)
@@ -475,9 +424,6 @@ func TestSearchSpecs(t *testing.T) {
 	t.Run("unknown fork errors", func(t *testing.T) {
 		t.Parallel()
 
-		searcher := &stubSpecsSearcher{specs: specs, constants: constants}
-		svc := New(nil, nil, nil, nil, nil, nil, searcher, meta)
-
 		_, err := svc.SearchSpecs("q", "nope", 3)
 		require.Error(t, err)
 	})
@@ -489,10 +435,10 @@ func TestSearchAll(t *testing.T) {
 	t.Run("aggregates only available indices", func(t *testing.T) {
 		t.Parallel()
 
-		exampleSearcher := &stubExampleSearcher{results: []resource.SearchResult{
+		exampleSearcher := &stubSearcher[resource.SearchResult]{results: []resource.SearchResult{
 			{CategoryKey: "blocks", Example: types.Example{Name: "ex"}, Score: 0.9},
 		}}
-		runbookSearcher := &stubRunbookSearcher{results: []resource.RunbookSearchResult{
+		runbookSearcher := &stubSearcher[resource.RunbookSearchResult]{results: []resource.RunbookSearchResult{
 			{
 				Runbook: types.Runbook{
 					Name:        "Debug",
