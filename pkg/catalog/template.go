@@ -132,11 +132,13 @@ func (b *budget) print(args []any) (string, error) {
 	return b.string(fmt.Sprint(args...))
 }
 
-var formatVerb = regexp.MustCompile(`%[-+# 0]*(\*|[0-9]+)?(\.(\*|[0-9]+))?`)
+const formatSize = `(?:\[[0-9]+\])?(\*|[0-9]+)?`
+
+var formatVerb = regexp.MustCompile(`%[-+# 0]*` + formatSize + `(?:\.` + formatSize + `)?`)
 
 func (b *budget) printf(format string, args ...any) (string, error) {
 	for _, verb := range formatVerb.FindAllStringSubmatch(format, -1) {
-		for _, size := range []string{verb[1], verb[3]} {
+		for _, size := range verb[1:] {
 			if n, err := strconv.Atoi(size); size == "*" || (err == nil && n > formatWidth) {
 				return "", fmt.Errorf("printf width and precision are limited to %d", formatWidth)
 			}

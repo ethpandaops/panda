@@ -36,14 +36,20 @@ func TestTemplatesCannotBuildMoreThanTheRenderBudget(t *testing.T) {
 }
 
 func TestPrintfRefusesWidthsThatAllocate(t *testing.T) {
-	for _, src := range []string{`{{printf "%5000d" 1}}`, `{{printf "%.5000f" 1.0}}`, `{{printf "%*d" 100000000 1}}`} {
+	for _, src := range []string{
+		`{{printf "%5000d" 1}}`,
+		`{{printf "%.5000f" 1.0}}`,
+		`{{printf "%*d" 100000000 1}}`,
+		`{{printf "%[1]*d" 5000 1}}`,
+		`{{printf "%8.[2]*[1]f" 1.5 5000}}`,
+	} {
 		_, _, err := printed(t, catalog.Render{Kind: catalog.RenderTemplate, Template: src}, jsonAnswer(`{}`), false, false)
 		assert.Error(t, err, src)
 	}
 
-	out, _, err := printed(t, catalog.Render{Kind: catalog.RenderTemplate, Template: `{{printf "%5d|%.2f" 7 1.5}}`}, jsonAnswer(`{}`), false, false)
+	out, _, err := printed(t, catalog.Render{Kind: catalog.RenderTemplate, Template: `{{printf "%5d|%.2f|%[1]d" 7 1.5}}`}, jsonAnswer(`{}`), false, false)
 	require.NoError(t, err)
-	assert.Equal(t, "    7|1.50", out)
+	assert.Equal(t, "    7|1.50|7", out)
 }
 
 func TestARenderedTableIsBoundedInSize(t *testing.T) {
