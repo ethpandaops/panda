@@ -143,7 +143,13 @@ MCP tools are exactly these three in every mode, with the same names, schemas, a
 - `query` — run a read operation from the catalog
 - `trigger` — run an operation with side effects, such as starting a workflow
 
-Do not add MCP tools. A new operation is an exported `Definition` in `pkg/operations/operations.go` with its effect (`Read`, or `Trigger` when it has side effects), the resource a hosted connection needs (a datasource type, Ethereum nodes, a workflow, or a feature such as `faucet` or `uploads`), `Agent` when agents may use it and `Operator` when only the person running the server may; the server binds it exactly once in its module's bindings (`pkg/server/operations_*.go`), and the registry refuses to start on a missing, duplicate or orphan binding. An agent capability is also a `catalogEntry` in `pkg/server/catalog.go` with its arguments; agents find it with `search` and run it with `query` or `trigger`. `/api/v1/operations/{id}` runs a `Trigger` only on POST. Devnet service operations (`spamoor.*`, `assertoor.*`, `upgradoor.*`) are generated from the API specs in `specs/` (see `specs/README.md`), not written by hand. Deleting published uploads stays in the `panda` CLI, where it is confirmed interactively.
+Add operations, not MCP tools:
+
+- Declare each operation in `pkg/operations/operations.go`. Set `Effect` to `Read` or `Trigger` and `Needs` to the required resource. Mark agent operations `Agent` and operator-only operations `Operator`.
+- Bind each operation exactly once in `pkg/server/operations_*.go`. Missing, duplicate or orphan bindings prevent startup.
+- Add agent operations and their arguments to `pkg/server/catalog.go` so agents can find them with `search` and run them with `query` or `trigger`.
+
+`/api/v1/operations/{id}` runs a `Trigger` only on POST. Devnet service operations (`spamoor.*`, `assertoor.*`, `upgradoor.*`) are generated from the API specs in `specs/` (see `specs/README.md`), not written by hand. Deleting published uploads stays in the `panda` CLI, where it is confirmed interactively.
 
 Who an agent acts for depends on the mode:
 - local (no `hosted:` config): the person running the server. Read and trigger are allowed, `trigger` is always listed, nothing is recorded, and operations run with the server's own proxy credentials. The local server also serves MCP resources.

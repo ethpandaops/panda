@@ -52,13 +52,21 @@ func readAll(t *testing.T, media operations.Media) string {
 	return string(data)
 }
 
-func TestRegistryRunsEachOperationThroughItsBinding(t *testing.T) {
-	t.Parallel()
+func testRegistry(t *testing.T) *operations.Registry {
+	t.Helper()
 
 	registry, err := operations.NewRegistry(declaredTestOperations(), []operations.Binding{greetBinding(), rawBinding()})
 	if err != nil {
 		t.Fatalf("NewRegistry: %v", err)
 	}
+
+	return registry
+}
+
+func TestRegistryRunsEachOperationThroughItsBinding(t *testing.T) {
+	t.Parallel()
+
+	registry := testRegistry(t)
 
 	media, err := registry.Execute(context.Background(), "test.greet", operations.Body(`{"args":{"name":"ana","times":2}}`))
 	if err != nil {
@@ -88,10 +96,7 @@ func TestRegistryRunsEachOperationThroughItsBinding(t *testing.T) {
 func TestRegistryRefusesArgumentsTheOperationDoesNotDeclare(t *testing.T) {
 	t.Parallel()
 
-	registry, err := operations.NewRegistry(declaredTestOperations(), []operations.Binding{greetBinding(), rawBinding()})
-	if err != nil {
-		t.Fatal(err)
-	}
+	registry := testRegistry(t)
 
 	for _, body := range []string{`{"args":{"name":"ana","sql":"DROP"}}`, `{"args":{"times":"2"}}`, `not json`} {
 		_, err := registry.Execute(context.Background(), "test.greet", operations.Body(body))

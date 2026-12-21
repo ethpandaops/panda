@@ -1,6 +1,7 @@
 package hostedtest
 
 import (
+	"bytes"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -22,8 +23,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// DatabaseEnv names the variable that holds the PostgreSQL URL hosted tests
-// use. Tests that need it skip when it is unset.
+// DatabaseEnv names the PostgreSQL URL variable for hosted tests.
 const DatabaseEnv = "PANDA_HOSTED_TEST_DATABASE_URL"
 
 // CSRFHeader is the header a signed-in browser sends on every request that
@@ -32,18 +32,17 @@ const CSRFHeader = "X-Panda-CSRF"
 
 const agentClientID = "panda-agent"
 
-// DatabaseURL returns a URL for a fresh schema that is dropped when the test
-// ends. When DatabaseEnv is unset it skips the test, or fails it when CI is
-// set, so CI cannot pass by skipping every hosted test.
+// DatabaseURL creates a schema for the test and drops it at cleanup.
+// A missing DatabaseEnv fails the test in CI and skips it elsewhere.
 func DatabaseURL(t testing.TB) string {
 	t.Helper()
 
 	base := os.Getenv(DatabaseEnv)
-	if base == "" && os.Getenv("CI") != "" {
-		t.Fatalf("%s is not set, and CI must run the hosted tests", DatabaseEnv)
-	}
-
 	if base == "" {
+		if os.Getenv("CI") != "" {
+			t.Fatalf("%s is not set, and CI must run the hosted tests", DatabaseEnv)
+		}
+
 		t.Skipf("%s is not set", DatabaseEnv)
 	}
 
@@ -143,7 +142,7 @@ func Web(t testing.TB, h http.Handler, method, target string, session *http.Cook
 		data, err := json.Marshal(body)
 		require.NoError(t, err)
 
-		reader = strings.NewReader(string(data))
+		reader = bytes.NewReader(data)
 	}
 
 	r := httptest.NewRequest(method, target, reader)

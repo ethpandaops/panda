@@ -70,8 +70,7 @@ type Operation[A, R any] struct{ Definition }
 
 var declared []Definition
 
-// New declares an operation. Declared operations are what Declared returns,
-// and a registry refuses to start unless each one is bound exactly once.
+// New declares an operation that the server must bind exactly once.
 func New[A, R any](d Definition) *Operation[A, R] {
 	declared = append(declared, d)
 
