@@ -33,13 +33,16 @@ func LoadClient(path string) (*ClientConfig, error) {
 		return nil, fmt.Errorf("reading config file %s: %w", resolvedPath, err)
 	}
 
-	substituted, err := substituteEnvVars(string(data))
-	if err != nil {
-		return nil, fmt.Errorf("substituting env vars: %w", err)
+	content := string(data)
+	if !configpath.FromWorkingDirectory(path) {
+		content, err = substituteEnvVars(content)
+		if err != nil {
+			return nil, fmt.Errorf("substituting env vars: %w", err)
+		}
 	}
 
 	var full Config
-	decoder := yaml.NewDecoder(bytes.NewReader([]byte(substituted)))
+	decoder := yaml.NewDecoder(bytes.NewReader([]byte(content)))
 	decoder.KnownFields(true)
 
 	if err := decoder.Decode(&full); err != nil && !errors.Is(err, io.EOF) {

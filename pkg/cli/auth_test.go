@@ -141,6 +141,11 @@ func runPandaCommand(t *testing.T, args ...string) (stdout, stderr string, err e
 		rootCmd.SetOut(nil)
 		rootCmd.SetErr(nil)
 		rootCmd.SetArgs(nil)
+
+		if help := rootCmd.Flags().Lookup("help"); help != nil {
+			_ = help.Value.Set("false")
+			help.Changed = false
+		}
 	})
 
 	err = rootCmd.Execute()

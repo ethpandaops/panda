@@ -11,6 +11,7 @@ import (
 	"github.com/spf13/pflag"
 
 	"github.com/ethpandaops/panda/pkg/catalog"
+	"github.com/ethpandaops/panda/pkg/configpath"
 	"github.com/ethpandaops/panda/pkg/operations"
 )
 
@@ -107,6 +108,7 @@ type catalogNeed int
 
 const (
 	needNone catalogNeed = iota
+	needBrowse
 	needCached
 	needFresh
 )
@@ -176,20 +178,22 @@ func catalogNeedFor(args []string) (catalogNeed, *cobra.Command) {
 	switch {
 	case err != nil:
 		cmd = nil
-	case cmd.Annotations[annotationWants] == wantsCached, cmd.Annotations[annotationWants] == wantsFresh && lazy:
+	case cmd.Annotations[annotationWants] != "" && lazy:
+		return needBrowse, cmd
+	case cmd.Annotations[annotationWants] == wantsCached:
 		return needCached, cmd
 	case cmd.Annotations[annotationWants] == wantsFresh:
 		return needFresh, cmd
 	case cmd != rootCmd && !isHolder(cmd):
 		return needNone, cmd
 	case !hasPositional(cmd, rest):
-		return needCached, cmd
+		return needBrowse, cmd
 	default:
 		cmd = nil
 	}
 
 	if lazy {
-		return needCached, cmd
+		return needBrowse, cmd
 	}
 
 	return needFresh, cmd
@@ -200,12 +204,20 @@ func prepareCommands(ctx context.Context, args []string) error {
 	applyConfigFlag(args)
 
 	need, target := catalogNeedFor(args)
-	if need == needNone {
+
+	switch {
+	case need == needNone:
+		return nil
+	case need == needBrowse && configpath.FromWorkingDirectory(cfgFile):
+		if !isCompletion(args) {
+			fmt.Fprintln(os.Stderr, "panda lists only its built-in commands, because it read its config from this directory; pass --config to list the server's commands too")
+		}
+
 		return nil
 	}
 
-	c, err := loadCatalog(ctx, need == needCached, catalogFreshFor)
-	if err == nil && need == needCached && target == nil {
+	c, err := loadCatalog(ctx, need != needFresh, catalogFreshFor)
+	if err == nil && need != needFresh && target == nil {
 		graftCatalog(rootCmd, c)
 
 		if _, target = catalogNeedFor(args); target != nil {

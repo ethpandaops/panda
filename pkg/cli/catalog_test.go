@@ -114,6 +114,40 @@ func isolateCatalogCache(t *testing.T) {
 	t.Cleanup(func() { graftCatalog(rootCmd, operatorCatalog()) })
 }
 
+func TestHelpAndCompletionSendNothingToAWorkingDirectoryConfigsServer(t *testing.T) {
+	isolateCatalogCache(t)
+
+	var requests atomic.Int32
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		http.NotFound(w, r)
+	}))
+	t.Cleanup(server.Close)
+
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.yaml")
+	require.NoError(t, os.WriteFile(path, []byte("server:\n  url: "+server.URL+"\n"), 0o600))
+	t.Chdir(dir)
+
+	original := cfgFile
+	cfgFile = ""
+
+	t.Cleanup(func() { cfgFile = original })
+
+	passive := [][]string{{"--help"}, {}, {"__complete", "da"}, {"help", "datasources"}, {"datasources", "--help"}}
+	for _, args := range passive {
+		_, _, _ = runPandaCommand(t, args...)
+	}
+
+	assert.Zero(t, requests.Load(), "help or completion sent a request to the server of a config in the working directory")
+
+	cfgFile = path
+	_, _, _ = runPandaCommand(t, "--help")
+
+	assert.NotZero(t, requests.Load(), "help reads the catalog from the server of a config the user named")
+}
+
 func TestANewServerReplacesAnOlderCachedCatalog(t *testing.T) {
 	isolateCatalogCache(t)
 
