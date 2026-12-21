@@ -185,8 +185,22 @@ func TestLoadBindsServerToLoopbackUnlessHostIsSet(t *testing.T) {
 
 			assert.Equal(t, tt.want, cfg.Server.Host)
 			assert.Equal(t, 2480, cfg.Server.Port)
+			assert.Equal(t, tt.want+":2490", cfg.Observability.MetricsAddr)
 		})
 	}
+}
+
+func TestLoadMetricsAddress(t *testing.T) {
+	t.Parallel()
+
+	const config = "server:\n  host: '::1'\nobservability:\n  metrics_port: 9000\n"
+	cfg, err := Load(writeConfig(t, config))
+	require.NoError(t, err)
+	assert.Equal(t, "[::1]:9000", cfg.Observability.MetricsAddr)
+
+	cfg, err = Load(writeConfig(t, config+"  metrics_addr: '127.0.0.1:9001'\n"))
+	require.NoError(t, err)
+	assert.Equal(t, "127.0.0.1:9001", cfg.Observability.MetricsAddr)
 }
 
 func TestLoadLocalProxyDefaults(t *testing.T) {

@@ -5,12 +5,15 @@ import (
 	"github.com/ethpandaops/panda/pkg/hosted"
 
 	"bytes"
+	"cmp"
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -311,22 +314,12 @@ func substituteEnvVars(content string) (string, error) {
 	return strings.Join(lines, "\n"), nil
 }
 
-// DefaultServerHostEnv names the environment variable that sets the server's
-// listen address when the config sets no server.host. The Docker images set it
-// to 0.0.0.0; without it the server listens on 127.0.0.1.
+// DefaultServerHostEnv supplies the listen host when server.host is unset.
 const DefaultServerHostEnv = "PANDA_SERVER_DEFAULT_HOST"
-
-func defaultServerHost() string {
-	if host := strings.TrimSpace(os.Getenv(DefaultServerHostEnv)); host != "" {
-		return host
-	}
-
-	return "127.0.0.1"
-}
 
 func applyDefaults(cfg *Config) {
 	if cfg.Server.Host == "" {
-		cfg.Server.Host = defaultServerHost()
+		cfg.Server.Host = cmp.Or(strings.TrimSpace(os.Getenv(DefaultServerHostEnv)), "127.0.0.1")
 	}
 
 	if cfg.Server.Port == 0 {
@@ -335,6 +328,10 @@ func applyDefaults(cfg *Config) {
 
 	if cfg.Observability.MetricsPort == 0 {
 		cfg.Observability.MetricsPort = 2490
+	}
+
+	if cfg.Observability.MetricsAddr == "" {
+		cfg.Observability.MetricsAddr = net.JoinHostPort(cfg.Server.Host, strconv.Itoa(cfg.Observability.MetricsPort))
 	}
 
 	normalizeProxyConfigs(&cfg.Proxy, &cfg.Proxies, defaultProxyURL)
