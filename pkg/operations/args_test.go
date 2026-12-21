@@ -298,48 +298,32 @@ type fieldsOfAnyShape struct {
 func TestTypedOperationsReturnATypedResultOrMedia(t *testing.T) {
 	t.Parallel()
 
-	for name, build := range map[string]func() (operations.Definition, operations.Binding){
-		"json.RawMessage": func() (operations.Definition, operations.Binding) {
-			return bindingReturning[greetArgs, json.RawMessage]("test.raw")
-		},
-		"map[string]any": func() (operations.Definition, operations.Binding) {
-			return bindingReturning[greetArgs, map[string]any]("test.map")
-		},
-		"any": func() (operations.Definition, operations.Binding) {
-			return bindingReturning[greetArgs, any]("test.any")
-		},
-		"[]byte": func() (operations.Definition, operations.Binding) {
-			return bindingReturning[greetArgs, []byte]("test.bytes")
-		},
-		"[]any": func() (operations.Definition, operations.Binding) {
-			return bindingReturning[greetArgs, []any]("test.list")
-		},
-		"map[string]json.RawMessage": func() (operations.Definition, operations.Binding) {
-			return bindingReturning[greetArgs, map[string]json.RawMessage]("test.raws")
-		},
+	for name, build := range map[string]func(string) (operations.Definition, operations.Binding){
+		"json.RawMessage":            bindingReturning[greetArgs, json.RawMessage],
+		"map[string]any":             bindingReturning[greetArgs, map[string]any],
+		"any":                        bindingReturning[greetArgs, any],
+		"[]byte":                     bindingReturning[greetArgs, []byte],
+		"[]any":                      bindingReturning[greetArgs, []any],
+		"map[string]json.RawMessage": bindingReturning[greetArgs, map[string]json.RawMessage],
+		"*any":                       bindingReturning[greetArgs, *any],
+		"*json.RawMessage":           bindingReturning[greetArgs, *json.RawMessage],
+		"[]*map[string]any":          bindingReturning[greetArgs, []*map[string]any],
 	} {
-		def, binding := build()
+		def, binding := build("test.result")
 
 		if _, err := operations.NewRegistry([]operations.Definition{def}, []operations.Binding{binding}); !errors.Is(err, operations.ErrInvalidDefinition) {
 			t.Errorf("%s: NewRegistry = %v, want ErrInvalidDefinition", name, err)
 		}
 	}
 
-	for name, build := range map[string]func() (operations.Definition, operations.Binding){
-		"struct with a field of any shape": func() (operations.Definition, operations.Binding) {
-			return bindingReturning[greetArgs, fieldsOfAnyShape]("test.struct")
-		},
-		"[]string": func() (operations.Definition, operations.Binding) {
-			return bindingReturning[greetArgs, []string]("test.strings")
-		},
-		"int64": func() (operations.Definition, operations.Binding) {
-			return bindingReturning[greetArgs, int64]("test.id")
-		},
-		"operations.Media": func() (operations.Definition, operations.Binding) {
-			return bindingReturning[greetArgs, operations.Media]("test.media")
-		},
+	for name, build := range map[string]func(string) (operations.Definition, operations.Binding){
+		"struct with a field of any shape": bindingReturning[greetArgs, fieldsOfAnyShape],
+		"[]string":                         bindingReturning[greetArgs, []string],
+		"int64":                            bindingReturning[greetArgs, int64],
+		"*int64":                           bindingReturning[greetArgs, *int64],
+		"operations.Media":                 bindingReturning[greetArgs, operations.Media],
 	} {
-		def, binding := build()
+		def, binding := build("test.result")
 
 		if _, err := operations.NewRegistry([]operations.Definition{def}, []operations.Binding{binding}); err != nil {
 			t.Errorf("%s: NewRegistry = %v, want it accepted", name, err)

@@ -3,6 +3,7 @@ package server
 import (
 	"fmt"
 	"net/http"
+	"strings"
 
 	"github.com/go-chi/chi/v5"
 	mcpserver "github.com/mark3labs/mcp-go/server"
@@ -108,8 +109,13 @@ func (s *service) publicRoutes() []route {
 
 func (s *service) logRequest(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/health" && r.URL.Path != "/ready" {
-			s.log.WithFields(logrus.Fields{"method": r.Method, "path": r.URL.Path, "user_agent": r.UserAgent()}).Info("Request")
+		path := r.URL.Path
+		if strings.HasPrefix(path, "/upload/") {
+			path = "/upload/{token}"
+		}
+
+		if path != "/health" && path != "/ready" {
+			s.log.WithFields(logrus.Fields{"method": r.Method, "path": path, "user_agent": r.UserAgent()}).Info("Request")
 		}
 
 		next.ServeHTTP(w, r)

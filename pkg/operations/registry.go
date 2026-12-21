@@ -342,7 +342,7 @@ func untypedResult(t reflect.Type) bool {
 		return true
 	case t.Kind() == reflect.Slice:
 		return t.Elem().Kind() == reflect.Uint8 || untypedResult(t.Elem())
-	case t.Kind() == reflect.Map:
+	case t.Kind() == reflect.Map, t.Kind() == reflect.Pointer:
 		return untypedResult(t.Elem())
 	}
 

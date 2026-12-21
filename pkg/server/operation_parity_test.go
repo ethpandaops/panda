@@ -693,6 +693,24 @@ func TestOnlyPOSTRunsATriggerOnTheLocalRoute(t *testing.T) {
 	}
 }
 
+func TestRequestLogOmitsUploadTokens(t *testing.T) {
+	t.Parallel()
+
+	var logs bytes.Buffer
+	logger := logrus.New()
+	logger.SetOutput(&logs)
+	svc := service{log: logger}
+	handler := svc.logRequest(http.NotFoundHandler())
+	handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPut, "/upload/one-time-token", nil))
+	handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/api/v2/operations/uploads.create", nil))
+
+	for path, want := range map[string]bool{"one-time-token": false, "/upload/": true, "/api/v2/operations/uploads.create": true} {
+		if strings.Contains(logs.String(), path) != want {
+			t.Errorf("want %q in request log: %t, got %s", path, want, logs.String())
+		}
+	}
+}
+
 func TestOlderCLIsAreToldToUpgradePanda(t *testing.T) {
 	upstream := &parityUpstream{}
 	local := localMCPHandler(parityService(t, upstream, false))
