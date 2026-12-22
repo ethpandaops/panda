@@ -56,6 +56,10 @@ This is the recommended external-user shape when you do not want to run servers 
 - `panda` config:
   - `server.url` or `server.base_url`
 - `server` config:
+  - `server.host` defaults to `127.0.0.1`. Docker images set
+    `PANDA_SERVER_DEFAULT_HOST=0.0.0.0`. An explicit `server.host` wins.
+  - Metrics use the same host and `observability.metrics_port` (default `2490`)
+    unless you set `observability.metrics_addr` to a separate `host:port`.
   - `proxies:` entries (`name`, `url`)
   - optional `proxies[].auth` (`mode`, `issuer_url`, `client_id`; for
     `mode: client_credentials` also `username` + `password` — service

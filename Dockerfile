@@ -65,6 +65,8 @@ RUN mkdir -p /config /data/cache && \
 COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 RUN chmod +x /usr/local/bin/docker-entrypoint.sh
 
+ENV PANDA_SERVER_DEFAULT_HOST=0.0.0.0
+
 EXPOSE 2480 2490
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=120s --retries=3 \

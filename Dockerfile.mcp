@@ -36,6 +36,8 @@ RUN mkdir -p /data/cache && chown panda:panda /data/cache
 COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 RUN chmod +x /usr/local/bin/docker-entrypoint.sh
 
+ENV PANDA_SERVER_DEFAULT_HOST=0.0.0.0
+
 EXPOSE 2480
 
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \

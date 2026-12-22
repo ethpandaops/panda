@@ -388,7 +388,7 @@ func TestHostedClickHouseQueryForwardsParametersOnlyAsQueryParameters(t *testing
 		"param_readonly":       {"0"},
 		"param_default_format": {"JSON"},
 		"param_flag":           {"1"},
-		"param_empty":          {""},
+		"param_empty":          {`\N`},
 		"param_items":          {`['a\'b\\c',0,NULL,[2,3]]`},
 	}
 	if got := transport.last.URL.Query(); got.Encode() != want.Encode() {

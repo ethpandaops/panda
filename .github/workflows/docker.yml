@@ -79,7 +79,6 @@ jobs:
         run: |
           cat > /tmp/smoke-config.yaml <<'CONFIG'
           server:
-            host: "0.0.0.0"
             port: 2480
           proxy:
             url: "http://localhost:19999"
@@ -88,8 +87,8 @@ jobs:
           CID=$(docker run -d \
             -p 127.0.0.1:2480:2480 \
             -v /tmp/smoke-config.yaml:/app/config.yaml:ro \
-            panda-server-smoke \
-            panda-server serve --config /app/config.yaml)
+            -e CONFIG_PATH=/app/config.yaml \
+            panda-server-smoke)
 
           ok=false
           for _ in $(seq 1 60); do
@@ -108,7 +107,7 @@ jobs:
           docker rm -f "$CID" >/dev/null 2>&1 || true
 
           if [ "$ok" = "true" ]; then
-            echo "Smoke test passed: server image started and served /health"
+            echo "Smoke test passed: the image's default command served /health on a published port with no server.host set"
           else
             echo "Smoke test failed: server image did not serve /health"
             exit 1

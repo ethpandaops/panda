@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -275,7 +276,7 @@ func (s *service) resourceReadError(uri string, readErr error) error {
 }
 
 func (s *service) runHTTP(ctx context.Context) error {
-	addr := fmt.Sprintf("%s:%d", s.cfg.Host, s.cfg.Port)
+	addr := net.JoinHostPort(s.cfg.Host, strconv.Itoa(s.cfg.Port))
 
 	s.log.WithField("address", addr).Info("Running MCP server with HTTP transport (SSE + streamable-http)")
 
