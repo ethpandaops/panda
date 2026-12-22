@@ -157,6 +157,10 @@ func (b *Builder) Build(ctx context.Context, listeners Listeners) (Service, erro
 	}
 
 	built.listeners = listeners
+	if listeners.Public != nil {
+		built.clusters = listeners.Public.Clusters
+	}
+
 	built.delegationAudiences = make(map[string]string, len(b.cfg.Proxies))
 
 	for _, p := range b.cfg.Proxies {

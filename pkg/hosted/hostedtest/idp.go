@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -46,6 +47,22 @@ type IdP struct {
 	refresh      map[string]string
 	access       map[string]string
 	refreshCalls int
+	clusterLogin map[string]bool
+	exchanges    []Exchange
+}
+
+// ClusterClient is the client whose sign-ins the provider exchanges for tokens
+// that name the person's agent, with the client secret ClusterSecret.
+const (
+	ClusterClient = "clusters"
+	ClusterSecret = "cluster-secret"
+)
+
+// Exchange is a token exchange the provider answered with Token.
+type Exchange struct {
+	Subject  string
+	Audience string
+	Token    string
 }
 
 // NewIdP starts a provider that issues ID tokens for clientID.
@@ -57,7 +74,7 @@ func NewIdP(t testing.TB, clientID string) *IdP {
 
 	idp := &IdP{
 		t: t, key: key, clientID: clientID, users: map[string]*user{}, codes: map[string][2]string{},
-		refresh: map[string]string{}, access: map[string]string{},
+		refresh: map[string]string{}, access: map[string]string{}, clusterLogin: map[string]bool{},
 	}
 
 	mux := http.NewServeMux()
@@ -68,6 +85,7 @@ func NewIdP(t testing.TB, clientID string) *IdP {
 			"token_endpoint":                        idp.server.URL + "/token",
 			"jwks_uri":                              idp.server.URL + "/jwks",
 			"userinfo_endpoint":                     idp.server.URL + "/userinfo",
+			"revocation_endpoint":                   idp.server.URL + "/revoke",
 			"id_token_signing_alg_values_supported": []string{"ES256"},
 		})
 	})
@@ -78,6 +96,7 @@ func NewIdP(t testing.TB, clientID string) *IdP {
 	})
 	mux.HandleFunc("/token", idp.handleToken)
 	mux.HandleFunc("/userinfo", idp.handleUserinfo)
+	mux.HandleFunc("/revoke", idp.handleRevoke)
 
 	idp.server = httptest.NewServer(mux)
 	t.Cleanup(idp.server.Close)
@@ -147,6 +166,62 @@ func (f *IdP) NewCode(sub, nonce string) string {
 	return code
 }
 
+// Exchanges lists the token exchanges the provider has answered.
+func (f *IdP) Exchanges() []Exchange {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	return slices.Clone(f.exchanges)
+}
+
+// ClusterSignIns counts the cluster sign-ins that are not revoked.
+func (f *IdP) ClusterSignIns() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	return len(f.clusterLogin)
+}
+
+func (f *IdP) handleRevoke(w http.ResponseWriter, r *http.Request) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	if r.PostFormValue("client_id") != ClusterClient || r.PostFormValue("client_secret") != ClusterSecret {
+		w.WriteHeader(http.StatusUnauthorized)
+		return
+	}
+
+	delete(f.clusterLogin, r.PostFormValue("token"))
+}
+
+func (f *IdP) handleExchange(w http.ResponseWriter, r *http.Request) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	w.Header().Set("Content-Type", "application/json")
+
+	subject := r.PostForm.Get("subject_token")
+	sub := f.access[subject]
+	u, known := f.users[sub]
+
+	if r.PostForm.Get("client_id") != ClusterClient || r.PostForm.Get("client_secret") != ClusterSecret ||
+		!f.clusterLogin[subject] || !known || u.revoked {
+		w.WriteHeader(http.StatusBadRequest)
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": "invalid_grant"})
+
+		return
+	}
+
+	audience := r.PostForm.Get("audience")
+	token := f.sign(jwt.MapClaims{
+		"iss": f.server.URL, "aud": audience, "preferred_username": "agent:" + sub + "/" + subject[len(subject)-8:],
+		"exp": time.Now().Add(time.Hour).Unix(), "jti": randomToken(8),
+	})
+	f.exchanges = append(f.exchanges, Exchange{Subject: sub, Audience: audience, Token: token})
+
+	_ = json.NewEncoder(w).Encode(map[string]any{"access_token": token, "token_type": "Bearer", "expires_in": 3600})
+}
+
 func (f *IdP) handleUserinfo(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -176,6 +251,16 @@ func (f *IdP) sign(claims jwt.MapClaims) string {
 
 func (f *IdP) handleToken(w http.ResponseWriter, r *http.Request) {
 	_ = r.ParseForm()
+
+	if r.PostForm.Get("grant_type") == "urn:ietf:params:oauth:grant-type:token-exchange" {
+		f.handleExchange(w, r)
+		return
+	}
+
+	clientID := f.clientID
+	if user, _, ok := r.BasicAuth(); ok && user == ClusterClient {
+		clientID = ClusterClient
+	}
 
 	f.mu.Lock()
 	isRefresh := r.PostForm.Get("grant_type") == "refresh_token"
@@ -238,7 +323,7 @@ func (f *IdP) handleToken(w http.ResponseWriter, r *http.Request) {
 
 	now := time.Now()
 	idClaims := jwt.MapClaims{
-		"iss": f.server.URL, "aud": f.clientID, "sub": sub, "iat": now.Unix(), "exp": now.Add(time.Hour).Unix(),
+		"iss": f.server.URL, "aud": clientID, "sub": sub, "iat": now.Unix(), "exp": now.Add(time.Hour).Unix(),
 		"preferred_username": sub, "name": strings.ToUpper(sub), "groups": u.groups,
 		"principal_type": "user", "principal_id": sub,
 	}
@@ -247,12 +332,15 @@ func (f *IdP) handleToken(w http.ResponseWriter, r *http.Request) {
 		idClaims["nonce"] = nonce
 	}
 
-	access := f.sign(jwt.MapClaims{"iss": f.server.URL, "sub": sub, "iat": now.Unix(), "exp": now.Add(time.Hour).Unix()})
+	access := f.sign(jwt.MapClaims{"iss": f.server.URL, "sub": sub, "jti": randomToken(8), "iat": now.Unix(), "exp": now.Add(time.Hour).Unix()})
 	if f.OpaqueAccess {
 		access = "opaque-" + randomToken(16)
 	}
 
 	f.access[access] = sub
+	if clientID == ClusterClient {
+		f.clusterLogin[access] = true
+	}
 
 	resp := map[string]any{
 		"access_token":  access,

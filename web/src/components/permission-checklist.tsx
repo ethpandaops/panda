@@ -1,10 +1,10 @@
-import { DropletsIcon, GaugeIcon, UploadIcon, type LucideIcon } from "lucide-react";
+import { DropletsIcon, GaugeIcon, ServerIcon, UploadIcon, type LucideIcon } from "lucide-react";
 import { useId, type ReactNode } from "react";
 import { siClickhouse, siEthereum, siGithub, siPrometheus, type SimpleIcon } from "simple-icons";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Switch } from "@/components/ui/switch";
 import type { Access, Permissions } from "@/lib/api";
-import { hasData, NODES, withoutAllData } from "@/lib/permissions";
+import { CLUSTERS, hasData, NODES, withoutAllData } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
 
 type Datasource = Access["datasources"][number];
@@ -41,7 +41,8 @@ export function PermissionChecklist({
   const hasActions =
     access.workflows.length > 0 ||
     access.features.includes("faucet") ||
-    access.features.includes("uploads");
+    access.features.includes("uploads") ||
+    access.features.includes(CLUSTERS);
 
   return (
     <div className="space-y-6">
@@ -125,6 +126,16 @@ export function PermissionChecklist({
           <SourceGroup title="Uploads" logo={{ icon: UploadIcon }}>
             <Row label="Upload files" plain {...feature("uploads")}>
               <Detail>Share files such as reports through a preview link</Detail>
+            </Row>
+          </SourceGroup>
+        ) : null}
+        {access.features.includes(CLUSTERS) ? (
+          <SourceGroup title="Clusters and servers" logo={{ icon: ServerIcon }}>
+            <Row label="Run kubectl and SSH commands" plain {...feature(CLUSTERS)}>
+              <Detail>
+                Uses your agent access, including shells in app pods. You approve it when the agent
+                first needs it, and again every 8 hours.
+              </Detail>
             </Row>
           </SourceGroup>
         ) : null}

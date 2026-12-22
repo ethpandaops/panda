@@ -389,6 +389,8 @@ hosted:
   listed when the connection has a workflow, `faucet` or `uploads`. Calls
   outside the grant fail with 403 before they reach the proxy, which still
   enforces the grant.
+- With a [`clusters` section](#kubectl-and-ssh-for-agents), people in chosen
+  groups can also let a connection run kubectl and SSH commands.
 - Faucet claims (`evm.faucet_start`, `evm.faucet_status`) and upload previews
   (`uploads.create`) run in the hosted server's memory, so a person's agent
   calls, upload links (`<base_url>/upload/<token>`) and preview links must
@@ -427,3 +429,62 @@ hosted:
 - there is no client-side `proxy.mode`
 - `panda` does not embed the proxy
 - if the server is not running, `panda` cannot query anything
+
+### kubectl and SSH for agents
+
+`hosted.clusters` lets agents run kubectl and SSH commands with nothing installed
+on their side, through the operations `kubectl.read`, `kubectl.run` (`exec` and
+`delete`) and `ssh.run`. Panda decides nothing about what a command may do: it
+runs as the person's agent, and each cluster and the SSH CA apply their own rules.
+
+```yaml
+hosted:
+  clusters:
+    groups: ["example-org:operators"]       # who may use it; required
+    issuer_url: "https://idp.example.com"   # where people approve it
+    client_id: "panda-clusters"
+    client_secret: "${CLUSTERS_CLIENT_SECRET}"
+    scopes: [openid]                        # requested on every token exchange
+    kubernetes:
+      - {name: prod-eu, server: "https://prod-eu.kube.example.com", audience: kubernetes-prod-eu}
+    ssh:
+      ca_url: "https://ca.example.com"
+      audience: ssh-ca
+      jump: "jump@ssh.example.com:2222"
+      jump_host_key: "ssh-ed25519 AAAA..."
+      domains: [prod-eu]                    # reaches HOST.prod-eu
+      user: root
+```
+
+The fields under `kubernetes` and `ssh` mean what they do in [kube.md](kube.md)
+and [ssh.md](ssh.md). The server reads them only from its own config, never from
+a proxy.
+
+- A person allows it per connection, like any other permission, and it is off by
+  default. The first command then returns a link, `<base_url>/auth/clusters`,
+  where they approve it at `issuer_url`. That sign-in works for that one
+  connection for at most 8 hours, or less when its token expires sooner.
+- Panda keeps the sign-in in memory only, so a restart ends it. It asks for no
+  refresh token. Unticking the permission or revoking the connection drops the
+  sign-in and revokes it at the issuer.
+- For everyone outside `groups`, for connections without the permission, and on
+  servers without the section, `search` doesn't list the operations and calling
+  one answers that it is unknown. Panda checks the groups on every call, from an
+  identity at most `upstream_refresh_interval` old.
+- Every command gets its own token, exchanged (RFC 8693) for the cluster's
+  `audience`, or an SSH certificate for one host that lasts 5 minutes. Neither is
+  returned, logged or written to disk.
+- `kubectl.read` and `kubectl.run` accept a fixed list of kubectl commands and
+  flags. Flags that read a file, pick another server or identity, or follow
+  output are refused.
+- A command runs for 30 seconds unless the agent asks for up to 90, and returns at
+  most 48 KiB of output. A person runs at most 4 commands at once and the server 16.
+- The server logs each command before and after it runs, with the person, the
+  connection, the identity it ran as, the target, the command and its exit code.
+
+The client at `issuer_url` needs the redirect URI
+`<base_url>/auth/clusters/callback`, the authorization code and token exchange
+grants, and the same subject for a person as `hosted.upstream`. Give its tokens a
+short life, admit only the people in `groups`, and make it ask for consent every
+time, so that nobody can collect a sign-in from a browser that is already signed
+in. The tokens it exchanges for should name the agent apart from the person.

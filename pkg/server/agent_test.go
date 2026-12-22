@@ -491,13 +491,16 @@ func TestHostedConnectionOnlyDispatchesGrantedWorkflows(t *testing.T) {
 	}
 }
 
-func TestLocalSearchOffersEveryOperation(t *testing.T) {
+func TestLocalSearchOffersEveryOperationButClusterCommands(t *testing.T) {
 	t.Parallel()
 
 	c, _ := connectMCP(t, localMCPHandler(localAgentService(t, &recordingTransport{})))
+	all := searchOps(t, c, "")
 
-	if all := searchOps(t, c, ""); len(all) != len(operationCatalog) {
-		t.Fatalf("empty search listed %d operations, want all %d", len(all), len(operationCatalog))
+	for _, def := range operationCatalog {
+		if _, offered := all[def.ID]; offered == (def.Needs == operations.NeedsClusters) {
+			t.Errorf("empty search offered %s: %v", def.ID, offered)
+		}
 	}
 
 	for id, tool := range map[string]string{"evm.faucet_start": "trigger", "uploads.create": "trigger", "workflows.dispatch": "trigger", "ethnode.list_networks": "query"} {

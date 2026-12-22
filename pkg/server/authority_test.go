@@ -337,10 +337,15 @@ func TestConnectionsRunOnlyAgentOperationsTheirGrantCovers(t *testing.T) {
 		_, err := svc.execute(empty, def.ID, args)
 		status := operationStatus(err)
 
+		refused := http.StatusForbidden
+		if def.Needs == operations.NeedsClusters {
+			refused = http.StatusNotFound
+		}
+
 		switch {
 		case !def.Agent && status != http.StatusNotFound && status != http.StatusForbidden:
 			t.Errorf("an empty grant ran %s, which agents are not offered: %v", def.ID, err)
-		case def.Agent && def.Needs != operations.NeedsNothing && status != http.StatusForbidden:
+		case def.Agent && def.Needs != operations.NeedsNothing && status != refused:
 			t.Errorf("an empty grant ran %s, which needs %+v: %v", def.ID, def.Needs, err)
 		}
 	}

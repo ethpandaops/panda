@@ -91,6 +91,7 @@ type Service struct {
 	storage  *opStorage
 	provider *op.Provider
 	upstream *upstream
+	clusters *clusterSignIns
 	sealer   *sealer
 	key      *signingKey
 	proxyURL string
@@ -196,6 +197,7 @@ func New(ctx context.Context, cfg Config, opts Options) (*Service, error) {
 		storage:  storage,
 		provider: provider,
 		upstream: up,
+		clusters: newClusterSignIns(opts.Log, cfg),
 		sealer:   seal,
 		key:      key,
 		proxyURL: strings.TrimRight(opts.ProxyURL, "/"),
@@ -237,6 +239,8 @@ func (s *Service) collectGarbage(ctx context.Context) {
 		if err := s.store.gc(ctx, s.cfg.IdleExpiry, gcRetention); err != nil && ctx.Err() == nil {
 			s.log.WithError(err).Warn("Hosted garbage collection failed")
 		}
+
+		s.dropEndedClusterSignIns(ctx)
 	}
 }
 
@@ -273,6 +277,11 @@ func (s *Service) Routes(r chi.Router) {
 	r.With(frameDenied).Get("/auth/login", s.handleLogin)
 	r.With(frameDenied).Get("/auth/callback", s.handleLoginCallback)
 	r.With(frameDenied).Post("/auth/logout", s.handleLogout)
+
+	if s.cfg.Clusters != nil {
+		r.With(frameDenied, s.PersonMiddleware).Get(clusterSignInPath, s.handleClusterSignIn)
+		r.With(frameDenied, s.PersonMiddleware).Get(clusterCallbackPath, s.handleClusterCallback)
+	}
 
 	r.Route("/api/hosted/v1", s.webAPI)
 
@@ -540,8 +549,12 @@ func (b *bufferedWriter) Write(p []byte) (int, error) {
 func (s *Service) connection(g grantRecord, userAgent string) *grant.Connection {
 	return &grant.Connection{
 		Principal:   g.Principal,
+		Username:    g.Username,
 		GrantID:     g.ID,
-		Permissions: g.Permissions,
+		Permissions: s.permitted(g),
+		ClusterToken: func(ctx context.Context, audience string) (string, error) {
+			return s.clusterToken(ctx, g.Principal, g.ID, audience)
+		},
 		ProxyHeaders: func(ctx context.Context, audience string) (http.Header, error) {
 			current, err := s.activeGrant(ctx, g.Principal, g.ID)
 			if err != nil {
@@ -694,9 +707,12 @@ func (s *Service) authenticateAgent(r *http.Request) (grantRecord, error) {
 		return grantRecord{}, err
 	}
 
-	if _, err := s.store.getUser(r.Context(), g.Principal); err != nil {
+	u, err := s.store.getUser(r.Context(), g.Principal)
+	if err != nil {
 		return grantRecord{}, errors.New("unknown person")
 	}
+
+	g.Username, g.Groups = u.Username, u.Groups
 
 	return g, nil
 }

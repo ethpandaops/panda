@@ -438,6 +438,8 @@ type grantRecord struct {
 	CurrentEpoch  bool
 	Client        clientRecord
 	Calls7d       int64
+	Username      string
+	Groups        []string
 }
 
 func (g grantRecord) active(now time.Time, idleExpiry time.Duration) bool {
@@ -460,7 +462,8 @@ const grantSelect = `
 	SELECT g.id, g.principal, g.client_id, g.agent_name, g.product, g.permissions, g.created_at, g.last_used_at,
 		g.revoked_at, g.revoked_reason, g.epoch = u.epoch,
 		c.id, c.kind, c.name, c.host, c.redirect_uris, c.auth_method, c.secret_hash, c.fetched_at,
-		COALESCE((SELECT SUM(us.calls) FROM hosted_usage us WHERE us.grant_id = g.id AND us.day > current_date - 7), 0)
+		COALESCE((SELECT SUM(us.calls) FROM hosted_usage us WHERE us.grant_id = g.id AND us.day > current_date - 7), 0),
+		u.username, u.groups
 	FROM hosted_grants g
 	JOIN hosted_clients c ON c.id = g.client_id
 	JOIN hosted_users u ON u.principal = g.principal`
@@ -473,7 +476,7 @@ func scanGrant(row pgx.Row) (grantRecord, error) {
 	err := row.Scan(&g.ID, &g.Principal, &g.ClientID, &g.AgentName, &g.Product, &g.Permissions, &g.CreatedAt, &g.LastUsedAt,
 		&g.RevokedAt, &g.RevokedReason, &g.CurrentEpoch,
 		&c.ID, &c.Kind, &c.Name, &c.Host, &c.RedirectURIs, &c.AuthMethod, &c.SecretHash, &c.FetchedAt,
-		&g.Calls7d)
+		&g.Calls7d, &g.Username, &g.Groups)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return g, errNotFound
 	}

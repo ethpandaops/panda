@@ -36,6 +36,7 @@ func (s *service) operationBindings() []operations.Binding {
 		s.blockArchiveBindings(),
 		s.networkBindings(),
 		s.evmBindings(),
+		s.clusterBindings(),
 	)
 }
 

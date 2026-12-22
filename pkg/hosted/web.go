@@ -267,6 +267,10 @@ func (s *Service) personAccess(w http.ResponseWriter, r *http.Request) (proxy.Ac
 		return access, false
 	}
 
+	if s.cfg.Clusters.Admits(currentUser(r).Groups) {
+		access.Features = append(access.Features, grant.FeatureClusters)
+	}
+
 	return access, true
 }
 
@@ -309,6 +313,8 @@ func (s *Service) handleUpdateConnection(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
+	s.dropEndedClusterSignIns(r.Context())
+
 	grant, err := s.store.getGrant(r.Context(), id)
 	if err != nil {
 		s.serverError(w, err)
@@ -324,6 +330,7 @@ func (s *Service) handleRevokeConnection(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
+	s.dropEndedClusterSignIns(r.Context())
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -332,6 +339,8 @@ func (s *Service) handleRevokeAll(w http.ResponseWriter, r *http.Request) {
 		s.serverError(w, err)
 		return
 	}
+
+	s.dropEndedClusterSignIns(r.Context())
 
 	w.WriteHeader(http.StatusNoContent)
 }

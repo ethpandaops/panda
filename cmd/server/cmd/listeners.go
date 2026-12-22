@@ -11,6 +11,7 @@ import (
 
 	"github.com/sirupsen/logrus"
 
+	"github.com/ethpandaops/panda/pkg/clusters"
 	"github.com/ethpandaops/panda/pkg/config"
 	"github.com/ethpandaops/panda/pkg/hosted"
 	"github.com/ethpandaops/panda/pkg/server"
@@ -56,11 +57,19 @@ func composeListeners(ctx context.Context, log logrus.FieldLogger, cfg *config.C
 		return server.Listeners{}, nil, fmt.Errorf("starting hosted mode: %w", err)
 	}
 
+	var runner *clusters.Runner
+	if hostedCfg.Clusters != nil {
+		runner = clusters.New(log, *hostedCfg.Clusters, cfg.Storage.CacheDir)
+
+		go runner.Prepare(ctx)
+	}
+
 	public := &server.PublicListener{
 		Host:     cfg.Server.Host,
 		Port:     cfg.Server.Port,
 		URL:      identity.BaseURL(),
 		Identity: identity,
+		Clusters: runner,
 	}
 
 	return server.Listeners{Trusted: trusted, Public: public}, identity.Close, nil

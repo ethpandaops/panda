@@ -36,6 +36,10 @@ func (a *authority) narrowed(def operations.Definition) []operations.Arg {
 
 	for i, arg := range args {
 		switch {
+		case arg.Name == "cluster" && a.clusters != nil && def.ID == operations.SSHRun.ID:
+			args[i].Enum = a.clusters.runner.SSHDomains()
+		case arg.Name == "cluster" && a.clusters != nil:
+			args[i].Enum = a.clusters.runner.Kubernetes()
 		case arg.Name == "datasource" && def.Needs.Kind == operations.RequiresDatasource && !a.grant.AllData:
 			args[i].Enum = a.grant.DatasourcesOfType(def.Needs.Name)
 		case arg.Name == "workflow" && def.Needs.Kind == operations.RequiresWorkflow:
@@ -81,7 +85,8 @@ func recordedOperation(id string) string {
 }
 
 func (s *service) callOperation(ctx context.Context, id string, args json.RawMessage, trigger bool) (operations.Media, error) {
-	def, found := catalogOperation(id)
+	caller, _ := authorityFrom(ctx)
+	def, found := caller.knows(id)
 
 	switch {
 	case !found:
@@ -332,7 +337,7 @@ func (s *service) searchKnowledge(result *agentSearchResult, req agentSearchRequ
 	}
 }
 
-const agentInstructions = `panda gives you Ethereum data with the access of the person you work for.
+const agentInstructions = `panda gives you Ethereum data, and the tools your person allowed, with the access of the person you work for.
 Call search first: it returns operation ids with summaries, plus example queries, runbooks, EIPs and consensus specs.
 Search an operation id to get its arguments and what it returns before you run it. Search with an empty query lists every operation you can use.
 Run read operations with query and, when allowed, operations with side effects with trigger.
@@ -421,7 +426,7 @@ func (s *service) newAgentMCPServer() *mcpserver.MCPServer {
 
 			id := req.GetString("operation", "")
 
-			args, err := operationToolArgs(req, id)
+			args, err := operationToolArgs(caller, req, id)
 			if err != nil {
 				caller.recordUse(ctx, recordedOperation(id), true, false)
 
@@ -445,13 +450,13 @@ func (s *service) newAgentMCPServer() *mcpserver.MCPServer {
 	return srv
 }
 
-func operationToolArgs(req mcp.CallToolRequest, id string) (json.RawMessage, error) {
+func operationToolArgs(caller *authority, req mcp.CallToolRequest, id string) (json.RawMessage, error) {
 	var call json.RawMessage
 	if err := req.BindArguments(&call); err != nil {
 		return nil, err
 	}
 
-	def, _ := catalogOperation(id)
+	def, _ := caller.knows(id)
 
 	return callArgs(def, call)
 }

@@ -13,6 +13,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/ethpandaops/panda/pkg/clusters"
 )
 
 // Config configures hosted mode.
@@ -44,6 +46,9 @@ type Config struct {
 	// ClientIP says where rate limits read a client's address from when the
 	// server runs behind a reverse proxy.
 	ClientIP ClientIPConfig `yaml:"client_ip,omitempty"`
+	// Clusters lets people allow a connection to run kubectl and SSH commands
+	// as their agent. Without it, nobody sees that it exists.
+	Clusters *clusters.Config `yaml:"clusters,omitempty"`
 }
 
 // ClientIPConfig trusts a header that a reverse proxy sets to the client's
@@ -123,6 +128,12 @@ func (c *Config) Validate() error {
 
 	if (c.ClientIP.Header == "") != (len(c.ClientIP.TrustedProxies) == 0) {
 		errs = append(errs, errors.New("hosted.client_ip needs both header and trusted_proxies"))
+	}
+
+	if c.Clusters != nil {
+		if err := c.Clusters.Validate(); err != nil {
+			errs = append(errs, fmt.Errorf("hosted.clusters: %w", err))
+		}
 	}
 
 	for _, p := range c.ClientIP.TrustedProxies {
