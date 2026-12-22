@@ -25,7 +25,6 @@ const (
 	testInstallationID = 67890
 )
 
-// fakeGitHub records the requests a GitHub API fake receives.
 type fakeGitHub struct {
 	mu           sync.Mutex
 	tokenCalls   int
@@ -79,8 +78,6 @@ func (f *fakeGitHub) handler(t *testing.T) http.Handler {
 	})
 }
 
-// locked runs fn while holding the fake's lock, so tests can read and change
-// its state without racing the server goroutine.
 func (f *fakeGitHub) locked(fn func()) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -186,14 +183,12 @@ func TestGitHubAppTokenSourceCachesAndRefreshesBeforeExpiry(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "ghs_installation_1", first)
 
-	// Still more than the refresh margin away from expiry: cached.
 	now = start.Add(54 * time.Minute)
 	cached, err := ts.Token(context.Background())
 	require.NoError(t, err)
 	assert.Equal(t, first, cached)
 	fake.locked(func() { assert.Equal(t, 1, fake.tokenCalls) })
 
-	// Within the refresh margin: a new token is minted.
 	fake.locked(func() { fake.tokenExpires = start.Add(2 * time.Hour) })
 	now = start.Add(56 * time.Minute)
 	refreshed, err := ts.Token(context.Background())
@@ -238,13 +233,11 @@ func TestGitHubAppTokenSourceServesCachedTokenWhenRefreshFails(t *testing.T) {
 	failing = true
 	mu.Unlock()
 
-	// Inside the refresh margin but before expiry: the cached token is served.
 	now = start.Add(58 * time.Minute)
 	token, err := ts.Token(context.Background())
 	require.NoError(t, err)
 	assert.Equal(t, "ghs_cached", token)
 
-	// Past expiry: the failure is returned.
 	now = start.Add(61 * time.Minute)
 	_, err = ts.Token(context.Background())
 	require.Error(t, err)
@@ -319,7 +312,6 @@ func TestGitHubHandlerUsesAppInstallationToken(t *testing.T) {
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	assert.Contains(t, rec.Body.String(), `"run_id":42`)
 
-	// Dispatch and run lookup share one cached installation token.
 	fake.locked(func() {
 		assert.Equal(t, 1, fake.tokenCalls)
 		assert.Equal(t, []string{"Bearer ghs_installation_1", "Bearer ghs_installation_1"}, fake.apiAuth)

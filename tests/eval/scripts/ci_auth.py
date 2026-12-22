@@ -32,8 +32,6 @@ from pathlib import Path
 TOKEN_EXCHANGE_GRANT = "urn:ietf:params:oauth:grant-type:token-exchange"
 SUBJECT_TOKEN_TYPE = "urn:ietf:params:oauth:token-type:id_token"
 
-# Authentik's public host is Cloudflare-fronted and blocks the default urllib UA
-# (error 1010); use a browser-like UA so the client_credentials mint succeeds.
 USER_AGENT = (
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/124.0 Safari/537.36"
@@ -140,10 +138,6 @@ def main() -> int:
     client_id = os.environ.get("PANDA_PROXY_CLIENT_ID", "panda-proxy")
     resource = os.environ.get("PANDA_PROXY_OIDC_RESOURCE", "")
 
-    # Two mint methods, selected by which secret is present:
-    #  - PANDA_CI_SVC_TOKEN set  -> Authentik service account (client_credentials).
-    #    This is the CI default: the panda-ci-svc identity, scoped to external data.
-    #  - otherwise               -> GitHub Actions OIDC exchanged at Dex.
     sa_token = os.environ.get("PANDA_CI_SVC_TOKEN")
     if sa_token:
         username = os.environ.get("PANDA_CI_SVC_USERNAME", "panda-ci-svc")

@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	"github.com/sirupsen/logrus"
+	"github.com/stretchr/testify/require"
 )
 
 func testUploadsHandler(t *testing.T) *UploadsHandler {
@@ -43,13 +45,6 @@ func TestNewUploadsHandlerRequiresCoreFields(t *testing.T) {
 
 	if _, err := NewUploadsHandler(log, UploadsConfig{Endpoint: "x", PublicBaseURL: "y"}); err == nil {
 		t.Fatal("expected error when bucket is missing")
-	}
-}
-
-func TestNewUploadsHandlerDefaultsMaxObjectBytes(t *testing.T) {
-	h := testUploadsHandler(t)
-	if h.cfg.MaxObjectBytes != DefaultMaxObjectBytes {
-		t.Fatalf("MaxObjectBytes = %d, want %d", h.cfg.MaxObjectBytes, DefaultMaxObjectBytes)
 	}
 }
 
@@ -142,14 +137,12 @@ func TestForceDownload(t *testing.T) {
 	off := &UploadsHandler{cfg: UploadsConfig{RenderHTML: false}}
 	on := &UploadsHandler{cfg: UploadsConfig{RenderHTML: true}}
 
-	// Inline-safe types never download, regardless of RenderHTML.
 	for _, ct := range []string{"image/png", "application/pdf", "text/plain"} {
 		if off.forceDownload(ct) || on.forceDownload(ct) {
 			t.Errorf("forceDownload(%q) = true, want false", ct)
 		}
 	}
 
-	// HTML downloads by default and renders inline only when RenderHTML is on.
 	for _, ct := range []string{"text/html", "text/html; charset=utf-8"} {
 		if !off.forceDownload(ct) {
 			t.Errorf("forceDownload(%q) with RenderHTML off = false, want true", ct)
@@ -159,7 +152,6 @@ func TestForceDownload(t *testing.T) {
 		}
 	}
 
-	// SVG and other scriptable markup stay download-only even with RenderHTML on.
 	for _, ct := range []string{"image/svg+xml", "text/javascript", "application/xhtml+xml"} {
 		if !on.forceDownload(ct) {
 			t.Errorf("forceDownload(%q) with RenderHTML on = false, want true", ct)
@@ -175,7 +167,6 @@ func TestDestinationForVisibility(t *testing.T) {
 		t.Fatalf("default: (%q, %q, %v)", prefix, base, err)
 	}
 
-	// Team unconfigured → explicit refusal, not a silent public publish.
 	if _, _, err := h.destinationFor("team"); err == nil {
 		t.Fatal("team visibility must fail when team config is absent")
 	}
@@ -209,10 +200,6 @@ func TestDeletableKeyCoversBothPrefixes(t *testing.T) {
 	}
 }
 
-// fakeS3 is a minimal path-style S3 backend: enough of HEAD/PUT/DELETE for the
-// uploads handler, keeping only each object's x-amz-meta-* headers and size.
-// beforePut, when set, runs once ahead of the next PUT to stage a concurrent
-// writer.
 type fakeS3 struct {
 	mu        sync.Mutex
 	objects   map[string]http.Header
@@ -383,7 +370,6 @@ func TestUploadsHandlerRepublishDoesNotAdoptOwnerlessObject(t *testing.T) {
 func TestUploadsHandlerConcurrentFirstPublishKeepsFirstOwner(t *testing.T) {
 	h, backend := fakeS3UploadsHandler(t)
 
-	// alice's identical publish lands between mallory's stat and put.
 	backend.beforePut = func(objects map[string]http.Header, path string) {
 		objects[path] = http.Header{"X-Amz-Meta-Uploader": {"alice"}, "Content-Length": {"13"}}
 	}
@@ -423,4 +409,22 @@ func TestUploadsHandlerNeverOverwritesAPublishedKey(t *testing.T) {
 	if rec.Code == http.StatusOK || backend.puts != 1 {
 		t.Fatalf("publish over an object of another size: status = %d, PUTs = %d, want an error and no PUT", rec.Code, backend.puts)
 	}
+}
+
+func TestDefaultUploadLimit(t *testing.T) {
+	h, backend := fakeS3UploadsHandler(t)
+	uploadAs(t, h, "alice", "small")
+	chunk := make([]byte, 1<<20)
+	var readers []io.Reader
+	for range 101 {
+		readers = append(readers, bytes.NewReader(chunk))
+	}
+	zero := io.MultiReader(readers...)
+	req := httptest.NewRequest(http.MethodPost, "/uploads?name=large.txt", io.LimitReader(zero, (100<<20)+1))
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req.WithContext(WithUploader(req.Context(), "alice")))
+	require.Equal(t, http.StatusRequestEntityTooLarge, rec.Code)
+	backend.mu.Lock()
+	defer backend.mu.Unlock()
+	require.Equal(t, 1, backend.puts)
 }

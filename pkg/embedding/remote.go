@@ -18,11 +18,8 @@ import (
 
 const (
 	remoteEmbedTimeout = 2 * time.Minute
-	// maxBatchSize limits how many items are sent in a single embedding request.
-	// The proxy accepts up to 500 items and sub-batches to the upstream API internally.
-	maxBatchSize = 500
+	maxBatchSize       = 500
 
-	// Proxy embedding routes.
 	embedPathV1      = "/embed"
 	embedCheckPathV1 = "/embed/check"
 	embedPathV2      = "/v2/embedding"
@@ -30,55 +27,42 @@ const (
 	embedPathV3      = "/v3/embedding"
 	embedCheckPathV3 = "/v3/embedding/check"
 
-	// Embedding task types (wire values shared with pkg/proxy). v3 sends these
-	// on the wire; v1/v2 are symmetric and omit task.
 	taskQuery    = "query"
 	taskDocument = "document"
 )
 
-// embedCheckRequest is the request payload for the proxy embed-check endpoint.
 type embedCheckRequest struct {
 	Hashes []string `json:"hashes"`
 	Task   string   `json:"task,omitempty"`
 }
 
-// embedCheckResponse is the response from the embed-check endpoint. Model and
-// Dimensions advertise the embedding space the proxy is currently serving.
 type embedCheckResponse struct {
 	Model      string        `json:"model"`
 	Dimensions int           `json:"dimensions"`
 	Cached     []embedResult `json:"cached"`
 }
 
-// embedRequest is the request payload for the proxy embed endpoint.
 type embedRequest struct {
 	Items []embedItem `json:"items"`
 	Task  string      `json:"task,omitempty"`
 }
 
-// embedItem is a single item to embed.
 type embedItem struct {
 	Hash string `json:"hash"`
 	Text string `json:"text"`
 }
 
-// embedResponse is the response payload from the proxy embed endpoint. Model
-// and Dimensions advertise the embedding space the vectors belong to.
 type embedResponse struct {
 	Results    []embedResult `json:"results"`
 	Model      string        `json:"model"`
 	Dimensions int           `json:"dimensions"`
 }
 
-// embedResult is a single embedding result.
 type embedResult struct {
 	Hash   string    `json:"hash"`
 	Vector []float32 `json:"vector"`
 }
 
-// RemoteEmbedder implements Embedder by calling the negotiated proxy embedding
-// routes. v3 is task-typed; v2 and v1 are symmetric.
-// An optional local cache avoids round-trips to the proxy on warm restarts.
 type RemoteEmbedder struct {
 	log          logrus.FieldLogger
 	proxyURL     string
@@ -87,14 +71,11 @@ type RemoteEmbedder struct {
 	invalidateFn func()
 	localCache   cache.Cache
 	model        string
-	// dimensions and protocol are part of the local embedding-space identity,
-	// so a proxy upgrade or dimensionality change never serves stale vectors.
-	dimensions int
-	protocol   Protocol
-	progressFn func(completed, total int)
+	dimensions   int
+	protocol     Protocol
+	progressFn   func(completed, total int)
 }
 
-// Compile-time interface check.
 var _ Embedder = (*RemoteEmbedder)(nil)
 
 // NewRemote creates a RemoteEmbedder for the negotiated embedding space.
@@ -126,22 +107,14 @@ func NewRemote(
 	}
 }
 
-// Model returns the embedding model this embedder is keyed to. Index builds use
-// it to tag the embedding space they were built in, so a later change to the
-// proxy's served model can be detected and trigger a re-index.
 func (e *RemoteEmbedder) Model() string {
 	return e.model
 }
 
-// OnProgress registers a callback invoked during EmbedBatch with the number of
-// documents embedded so far and the total in the batch. It enables
-// document-level progress reporting for index builds.
 func (e *RemoteEmbedder) OnProgress(fn func(completed, total int)) {
 	e.progressFn = fn
 }
 
-// Embed returns the L2-normalized QUERY embedding vector for a single
-// search-query string.
 func (e *RemoteEmbedder) Embed(text string) ([]float32, error) {
 	vectors, err := e.embedAll([]string{text}, e.queryTask())
 	if err != nil {
@@ -155,13 +128,10 @@ func (e *RemoteEmbedder) Embed(text string) ([]float32, error) {
 	return vectors[0], nil
 }
 
-// EmbedBatch returns L2-normalized DOCUMENT embedding vectors for multiple texts.
 func (e *RemoteEmbedder) EmbedBatch(texts []string) ([][]float32, error) {
 	return e.embedAll(texts, e.documentTask())
 }
 
-// EmbedQueryBatch returns L2-normalized QUERY embedding vectors for multiple
-// query-shaped texts. v1/v2 are symmetric, so this is equivalent to EmbedBatch.
 func (e *RemoteEmbedder) EmbedQueryBatch(texts []string) ([][]float32, error) {
 	return e.embedAll(texts, e.queryTask())
 }
@@ -182,10 +152,6 @@ func (e *RemoteEmbedder) documentTask() string {
 	return ""
 }
 
-// embedAll embeds texts under one task type. When a local cache is configured,
-// vectors are checked there first. Remaining misses are split into sub-batches
-// of maxBatchSize and sent to the proxy (which has its own Redis cache +
-// upstream API).
 func (e *RemoteEmbedder) embedAll(texts []string, task string) ([][]float32, error) {
 	if len(texts) == 0 {
 		return nil, nil
@@ -200,8 +166,6 @@ func (e *RemoteEmbedder) embedAll(texts []string, task string) ([][]float32, err
 		hashToIndices[h] = append(hashToIndices[h], i)
 	}
 
-	// For single items, try the local cache then embed directly (skip proxy
-	// cache check — the proxy's Embed handler checks Redis internally anyway).
 	if len(texts) == 1 {
 		if e.localCache != nil {
 			key := e.localCacheKey(task, hashes[0])
@@ -220,7 +184,6 @@ func (e *RemoteEmbedder) embedAll(texts []string, task string) ([][]float32, err
 			return nil, err
 		}
 
-		// Cache the result for future queries.
 		if e.localCache != nil && len(vecs) == 1 && vecs[0] != nil {
 			toCache := make(map[string][]byte, 1)
 			e.queueLocalCache(toCache, task, hashes[0], vecs[0])
@@ -235,7 +198,6 @@ func (e *RemoteEmbedder) embedAll(texts []string, task string) ([][]float32, err
 
 	vectors := make([][]float32, len(texts))
 
-	// Phase 1: check the local filesystem cache.
 	var localHits int
 
 	if e.localCache != nil {
@@ -273,7 +235,6 @@ func (e *RemoteEmbedder) embedAll(texts []string, task string) ([][]float32, err
 
 	e.reportProgress(localHits, len(texts))
 
-	// Collect indices that still need embedding.
 	var remoteIndices []int
 
 	for i, v := range vectors {
@@ -286,7 +247,6 @@ func (e *RemoteEmbedder) embedAll(texts []string, task string) ([][]float32, err
 		return vectors, nil
 	}
 
-	// Phase 2: fetch remaining vectors from the proxy in sub-batches.
 	totalBatches := (len(remoteIndices) + maxBatchSize - 1) / maxBatchSize
 	toCache := make(map[string][]byte, len(remoteIndices))
 
@@ -303,7 +263,6 @@ func (e *RemoteEmbedder) embedAll(texts []string, task string) ([][]float32, err
 			}).Info("Embedding batch via proxy")
 		}
 
-		// Build hash list for this batch and check proxy cache.
 		batchHashes := make([]string, len(batchIndices))
 		for j, idx := range batchIndices {
 			batchHashes[j] = hashes[idx]
@@ -316,7 +275,6 @@ func (e *RemoteEmbedder) embedAll(texts []string, task string) ([][]float32, err
 			cached = nil
 		}
 
-		// Fill in proxy-cached vectors.
 		cachedHashSet := make(map[string][]float32, len(cached))
 		for _, result := range cached {
 			cachedHashSet[result.Hash] = result.Vector
@@ -355,11 +313,9 @@ func (e *RemoteEmbedder) embedAll(texts []string, task string) ([][]float32, err
 			}
 		}
 
-		// batchEnd is the cumulative count of remote items processed so far.
 		e.reportProgress(localHits+batchEnd, len(texts))
 	}
 
-	// Phase 3: persist newly fetched vectors to local cache.
 	if e.localCache != nil && len(toCache) > 0 {
 		if err := e.localCache.SetMulti(context.Background(), toCache); err != nil {
 			e.log.WithError(err).Warn("Failed to write local embedding cache")
@@ -377,7 +333,6 @@ func (e *RemoteEmbedder) embedAll(texts []string, task string) ([][]float32, err
 	return vectors, nil
 }
 
-// Close releases resources held by the embedder.
 func (e *RemoteEmbedder) Close() error {
 	if e.localCache != nil {
 		return e.localCache.Close()
@@ -414,9 +369,6 @@ func (e *RemoteEmbedder) checkPath() string {
 	}
 }
 
-// localCacheKey builds the local cache key from the protocol embedding-space
-// identity: v3 {model}:{dims}:{task}:{hash}, v2 {model}:{dims}:{hash}, v1
-// {model}:{hash}.
 func (e *RemoteEmbedder) localCacheKey(task, textHash string) string {
 	switch e.protocol {
 	case ProtocolV3:
@@ -441,7 +393,6 @@ func (e *RemoteEmbedder) queueLocalCache(toCache map[string][]byte, task, textHa
 	toCache[e.localCacheKey(task, textHash)] = data
 }
 
-// embedDirect sends all items to the embed route without checking the cache first.
 func (e *RemoteEmbedder) embedDirect(
 	texts []string,
 	hashes []string,
@@ -474,8 +425,6 @@ func (e *RemoteEmbedder) embedDirect(
 	return vectors, nil
 }
 
-// doWithAuthRetry POSTs jsonBody to the proxy path with the current auth token,
-// retrying once after invalidating the token on a 401/403.
 func (e *RemoteEmbedder) doWithAuthRetry(path string, jsonBody []byte) (*http.Response, error) {
 	send := func() (*http.Response, error) {
 		req, err := http.NewRequestWithContext(
@@ -511,11 +460,6 @@ func (e *RemoteEmbedder) doWithAuthRetry(path string, jsonBody []byte) (*http.Re
 	return resp, nil
 }
 
-// verifyEmbeddingSpace fails fast when the proxy's advertised embedding space
-// differs from the one this embedder is keyed to. Vectors from another space
-// must never be cached under this space's keys or swapped into its index — a
-// proxy config change mid-build would otherwise poison both silently (a
-// same-dimensionality model swap is undetectable downstream).
 func (e *RemoteEmbedder) verifyEmbeddingSpace(model string, dimensions int) error {
 	if e.protocol == ProtocolV1 {
 		return nil
@@ -528,8 +472,6 @@ func (e *RemoteEmbedder) verifyEmbeddingSpace(model string, dimensions int) erro
 		)
 	}
 
-	// Historical v2 proxies predate the dimensions echo; zero means "not
-	// advertised" and is accepted for the model/dimensions negotiated by ProbeV2.
 	if e.protocol == ProtocolV2 && dimensions == 0 {
 		return nil
 	}

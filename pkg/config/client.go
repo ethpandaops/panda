@@ -14,7 +14,6 @@ import (
 	"github.com/ethpandaops/panda/pkg/configpath"
 )
 
-// ClientConfig is the subset of configuration needed by the CLI when operating as a server client.
 type ClientConfig struct {
 	Server  ServerConfig  `yaml:"server"`
 	Proxy   ProxyConfig   `yaml:"proxy"`
@@ -23,7 +22,6 @@ type ClientConfig struct {
 	path string `yaml:"-"`
 }
 
-// LoadClient loads client configuration from the standard config locations.
 func LoadClient(path string) (*ClientConfig, error) {
 	resolvedPath, err := configpath.ResolveAppConfigPath(path)
 	if err != nil {
@@ -40,8 +38,6 @@ func LoadClient(path string) (*ClientConfig, error) {
 		return nil, fmt.Errorf("substituting env vars: %w", err)
 	}
 
-	// Decode strictly into the full Config so typos in any section are caught,
-	// then project the Server and Proxy subsets the client needs.
 	var full Config
 	decoder := yaml.NewDecoder(bytes.NewReader([]byte(substituted)))
 	decoder.KnownFields(true)
@@ -73,7 +69,6 @@ func LoadClient(path string) (*ClientConfig, error) {
 	return &cfg, nil
 }
 
-// ServerURL returns the resolved server base URL for client use.
 func (c *ClientConfig) ServerURL() string {
 	if c == nil {
 		return ""
@@ -100,7 +95,6 @@ func (c *ClientConfig) ServerURL() string {
 	return fmt.Sprintf("http://%s", net.JoinHostPort(host, fmt.Sprintf("%d", port)))
 }
 
-// Path returns the resolved path this client config was loaded from.
 func (c *ClientConfig) Path() string {
 	return c.path
 }

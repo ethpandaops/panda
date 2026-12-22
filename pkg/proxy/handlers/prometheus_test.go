@@ -14,11 +14,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// TestPrometheusHandlerProxiesViaRewrite verifies the Rewrite-based reverse proxy
-// (which replaced the deprecated Director) forwards requests to the upstream
-// correctly: the target Host is set, X-Forwarded-* headers are populated, the
-// inbound Authorization is stripped and replaced with configured basic auth, and
-// the /prometheus path prefix is stripped while the query is preserved.
 func TestPrometheusHandlerProxiesViaRewrite(t *testing.T) {
 	var got struct {
 		host, path, rawQuery, auth, xff, xfProto, xfHost string
@@ -50,7 +45,7 @@ func TestPrometheusHandlerProxiesViaRewrite(t *testing.T) {
 
 	req := httptest.NewRequest(http.MethodGet, "/prometheus/api/v1/query?q=up", nil)
 	req.Header.Set(DatasourceHeader, "primary")
-	req.Header.Set("Authorization", "Bearer sandbox-token") // should be stripped/replaced
+	req.Header.Set("Authorization", "Bearer sandbox-token")
 	req.RemoteAddr = "203.0.113.7:12345"
 
 	rec := httptest.NewRecorder()
@@ -64,18 +59,14 @@ func TestPrometheusHandlerProxiesViaRewrite(t *testing.T) {
 	require.Equal(t, http.StatusOK, res.StatusCode, "proxy should return the backend status")
 	assert.Equal(t, "backend-ok", string(body))
 
-	// /prometheus prefix stripped, rest of the path and the query preserved.
 	assert.Equal(t, "/api/v1/query", got.path)
 	assert.Equal(t, "q=up", got.rawQuery)
 
-	// Host rewritten to the upstream target (pr.Out.Host = pr.Out.URL.Host).
 	assert.Equal(t, backendURL.Host, got.host)
 
-	// Inbound bearer token stripped; configured basic auth applied.
 	assert.NotEqual(t, "Bearer sandbox-token", got.auth)
 	assert.True(t, strings.HasPrefix(got.auth, "Basic "), "expected basic auth, got %q", got.auth)
 
-	// SetXForwarded populated the forwarding headers.
 	assert.Equal(t, "203.0.113.7", got.xff)
 	assert.NotEmpty(t, got.xfProto)
 	assert.NotEmpty(t, got.xfHost)

@@ -9,7 +9,6 @@ import (
 	"golang.org/x/time/rate"
 )
 
-// RateLimiter provides per-user rate limiting for the proxy.
 type RateLimiter struct {
 	log      logrus.FieldLogger
 	cfg      RateLimiterConfig
@@ -19,16 +18,12 @@ type RateLimiter struct {
 	stopped  bool
 }
 
-// RateLimiterConfig configures the rate limiter.
 type RateLimiterConfig struct {
-	// RequestsPerMinute is the maximum requests per minute per user.
 	RequestsPerMinute int
 
-	// BurstSize is the maximum burst size.
 	BurstSize int
 }
 
-// NewRateLimiter creates a new rate limiter.
 func NewRateLimiter(log logrus.FieldLogger, cfg RateLimiterConfig) *RateLimiter {
 	rl := &RateLimiter{
 		log:      log.WithField("component", "rate-limiter"),
@@ -37,13 +32,11 @@ func NewRateLimiter(log logrus.FieldLogger, cfg RateLimiterConfig) *RateLimiter 
 		stopCh:   make(chan struct{}),
 	}
 
-	// Start cleanup goroutine.
 	go rl.cleanupLoop()
 
 	return rl
 }
 
-// getLimiter returns the rate limiter for the given user ID.
 func (rl *RateLimiter) getLimiter(userID string) *rate.Limiter {
 	rl.mu.RLock()
 	limiter, ok := rl.limiters[userID]
@@ -53,16 +46,13 @@ func (rl *RateLimiter) getLimiter(userID string) *rate.Limiter {
 		return limiter
 	}
 
-	// Create new limiter.
 	rl.mu.Lock()
 	defer rl.mu.Unlock()
 
-	// Double-check after acquiring write lock.
 	if limiter, ok := rl.limiters[userID]; ok {
 		return limiter
 	}
 
-	// Calculate rate: requests per minute -> requests per second.
 	ratePerSecond := rate.Limit(float64(rl.cfg.RequestsPerMinute) / 60.0)
 	limiter = rate.NewLimiter(ratePerSecond, rl.cfg.BurstSize)
 	rl.limiters[userID] = limiter
@@ -70,18 +60,15 @@ func (rl *RateLimiter) getLimiter(userID string) *rate.Limiter {
 	return limiter
 }
 
-// Allow checks if a request is allowed for the given user ID.
 func (rl *RateLimiter) Allow(userID string) bool {
 	return rl.getLimiter(userID).Allow()
 }
 
-// Middleware returns an HTTP middleware that enforces rate limiting.
 func (rl *RateLimiter) Middleware() func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			userID := GetUserID(r.Context())
 			if userID == "" {
-				// No user ID, allow request (auth middleware should have rejected).
 				next.ServeHTTP(w, r)
 
 				return
@@ -103,7 +90,6 @@ func (rl *RateLimiter) Middleware() func(http.Handler) http.Handler {
 	}
 }
 
-// Stop stops the rate limiter cleanup goroutine.
 func (rl *RateLimiter) Stop() {
 	rl.mu.Lock()
 	if rl.stopped {
@@ -118,7 +104,6 @@ func (rl *RateLimiter) Stop() {
 	close(rl.stopCh)
 }
 
-// cleanupLoop periodically removes inactive rate limiters.
 func (rl *RateLimiter) cleanupLoop() {
 	ticker := time.NewTicker(5 * time.Minute)
 	defer ticker.Stop()
@@ -133,15 +118,11 @@ func (rl *RateLimiter) cleanupLoop() {
 	}
 }
 
-// cleanup removes rate limiters that have been inactive.
-// A limiter is considered inactive if it has recovered to full burst capacity.
 func (rl *RateLimiter) cleanup() {
 	rl.mu.Lock()
 	defer rl.mu.Unlock()
 
 	for userID, limiter := range rl.limiters {
-		// If the limiter has recovered to full burst, remove it.
-		// This is a heuristic - if tokens == burst, user hasn't used it recently.
 		if limiter.Tokens() >= float64(rl.cfg.BurstSize) {
 			delete(rl.limiters, userID)
 		}

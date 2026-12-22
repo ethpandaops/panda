@@ -2,6 +2,7 @@ package server
 
 import (
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -10,12 +11,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// cbtSpecRoutes lists every CBT API route the cbt.* operations in
-// operations_cbt.go invoke — spec-style templates without the /api/v1
-// prefix — with the query parameters panda forwards on each. The runtime
-// path stays loosely typed on purpose (drift tolerance across mixed CBT
-// versions); these tests catch panda drifting from the spec when the cbt
-// dependency is bumped.
 var cbtSpecRoutes = []struct {
 	operation string
 	path      string
@@ -46,6 +41,23 @@ func TestCBTRoutesMatchSpec(t *testing.T) {
 		t.Run(route.operation+" "+route.path, func(t *testing.T) {
 			t.Parallel()
 
+			transport := &recordingTransport{body: `{}`, contentType: "application/json"}
+			svc := newCBTOperationService(transport)
+			args := map[string]any{"network": "testnet", "position": 42}
+			if strings.Contains(route.path, "{id}") {
+				args["id"] = "example"
+			}
+			for _, key := range route.params {
+				args[key] = "value-" + key
+			}
+			rec := httptest.NewRecorder()
+			require.True(t, svc.handleCBTOperation(route.operation, rec, newCBTOpRequest(t, args)))
+			require.Equal(t, http.StatusOK, rec.Code)
+			require.NotNil(t, transport.last)
+			assert.Equal(t, http.MethodGet, transport.last.Method)
+			assert.Equal(t, "/api/v1"+strings.NewReplacer("{id}", "example", "{position}", "42").Replace(route.path), transport.last.URL.Path)
+			assert.Len(t, transport.last.URL.Query(), len(route.params))
+
 			item := spec.Paths.Find(route.path)
 			require.NotNil(t, item, "path %s missing from the CBT OpenAPI spec", route.path)
 
@@ -60,6 +72,7 @@ func TestCBTRoutesMatchSpec(t *testing.T) {
 			}
 
 			for _, param := range route.params {
+				assert.Equal(t, args[param], transport.last.URL.Query().Get(param))
 				assert.True(t, declared[param],
 					"query param %q is not declared on GET %s in the CBT OpenAPI spec", param, route.path)
 			}
@@ -67,8 +80,6 @@ func TestCBTRoutesMatchSpec(t *testing.T) {
 	}
 }
 
-// TestCBTSpecServesAPIV1 anchors the /api/v1 prefix panda hardcodes in front
-// of every spec path.
 func TestCBTSpecServesAPIV1(t *testing.T) {
 	t.Parallel()
 

@@ -1,4 +1,3 @@
-// Package runbooks provides embedded runbook documents for procedural guidance.
 package runbooks
 
 import (
@@ -15,9 +14,6 @@ import (
 //go:embed *.md
 var runbookFiles embed.FS
 
-// nonRunbookDocs are markdown files in this directory that are repository
-// documentation (authoring guides, agent instructions), not runbooks. They are
-// embedded by the wildcard but must not be parsed as runbooks.
 var nonRunbookDocs = map[string]bool{
 	"AGENTS.md": true,
 	"CLAUDE.md": true,
@@ -59,7 +55,6 @@ func Load() ([]types.Runbook, error) {
 	return runbooks, nil
 }
 
-// parseRunbook extracts YAML frontmatter and markdown body from file content.
 func parseRunbook(data []byte, filename string) (types.Runbook, error) {
 	frontmatter, body, err := splitFrontmatter(data)
 	if err != nil {
@@ -89,8 +84,6 @@ func parseRunbook(data []byte, filename string) (types.Runbook, error) {
 	return rb, nil
 }
 
-// splitFrontmatter separates YAML frontmatter from markdown body.
-// Frontmatter must be delimited by "---" at the start and end.
 func splitFrontmatter(data []byte) (frontmatter, body []byte, err error) {
 	const delimiter = "---"
 
@@ -99,10 +92,8 @@ func splitFrontmatter(data []byte) (frontmatter, body []byte, err error) {
 		return nil, nil, fmt.Errorf("file must start with YAML frontmatter delimiter '---'")
 	}
 
-	// Skip first delimiter
 	data = data[len(delimiter):]
 
-	// Find end delimiter
 	before, after, found := bytes.Cut(data, []byte("\n"+delimiter))
 	if !found {
 		return nil, nil, fmt.Errorf("missing closing frontmatter delimiter '---'")

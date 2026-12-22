@@ -20,21 +20,21 @@ func TestShouldRefresh(t *testing.T) {
 	}{
 		{
 			name:      "fresh token below the fraction is not refreshed",
-			expiresAt: now.Add(40 * time.Minute), // 1h token, 33% elapsed
+			expiresAt: now.Add(40 * time.Minute),
 			expiresIn: 3600,
 			fraction:  0.5,
 			want:      false,
 		},
 		{
 			name:      "token past 50% of its lifetime is refreshed",
-			expiresAt: now.Add(20 * time.Minute), // 1h token, 66% elapsed
+			expiresAt: now.Add(20 * time.Minute),
 			expiresIn: 3600,
 			fraction:  0.5,
 			want:      true,
 		},
 		{
 			name:      "token exactly at the fraction is not yet refreshed",
-			expiresAt: now.Add(30 * time.Minute), // 1h token, exactly 50%
+			expiresAt: now.Add(30 * time.Minute),
 			expiresIn: 3600,
 			fraction:  0.5,
 			want:      false,
@@ -48,9 +48,9 @@ func TestShouldRefresh(t *testing.T) {
 		},
 		{
 			name:      "a higher fraction refreshes later",
-			expiresAt: now.Add(20 * time.Minute), // 66% elapsed
+			expiresAt: now.Add(20 * time.Minute),
 			expiresIn: 3600,
-			fraction:  0.75, // refresh only past 75%
+			fraction:  0.75,
 			want:      false,
 		},
 		{

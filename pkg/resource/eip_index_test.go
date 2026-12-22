@@ -14,7 +14,6 @@ import (
 	"github.com/ethpandaops/panda/pkg/types"
 )
 
-// stubEmbedder returns deterministic vectors based on text hash.
 type stubEmbedder struct {
 	dim int
 }
@@ -30,7 +29,6 @@ func (s *stubEmbedder) Embed(text string) ([]float32, error) {
 		vec[i] = float32(bits) / float32(math.MaxUint32)
 	}
 
-	// L2-normalize.
 	var norm float64
 	for _, v := range vec {
 		norm += float64(v) * float64(v)
@@ -63,30 +61,6 @@ func (s *stubEmbedder) EmbedQueryBatch(texts []string) ([][]float32, error) {
 }
 
 func (s *stubEmbedder) Close() error { return nil }
-
-func TestExtractEIPNumber(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		query    string
-		expected int
-	}{
-		{"eip-4844", 4844},
-		{"EIP-4844", 4844},
-		{"eip 4844", 4844},
-		{"EIP4844", 4844},
-		{"4844", 4844},
-		{"blob transactions", 0},
-		{"", 0},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.query, func(t *testing.T) {
-			t.Parallel()
-			assert.Equal(t, tt.expected, extractEIPNumber(tt.query))
-		})
-	}
-}
 
 func TestEIPSearchExactNumberMatch(t *testing.T) {
 	t.Parallel()
@@ -135,7 +109,6 @@ func TestEIPSearchIndex(t *testing.T) {
 	assert.Len(t, idx.chunks, 3)
 	assert.Len(t, idx.eips, 3)
 
-	// Search should return results ordered by similarity.
 	results, err := idx.Search("test proposal", 3)
 	require.NoError(t, err)
 	assert.Len(t, results, 3)

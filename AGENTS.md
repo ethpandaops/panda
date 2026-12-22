@@ -31,6 +31,18 @@ Three deployment modes are supported:
 2. local server + hosted proxy: `panda -> local server -> hosted proxy`
 3. hosted panda for agents: `agent -> hosted server -> proxy` (see `docs/architecture.md`)
 
+## Testing
+
+- Test public behavior against independently chosen expectations. Check external effects at the destination, including missing or duplicate requests. Pair rejections with valid controls.
+- Keep security boundaries, upstream contracts and structural checks such as binding each operation once and parsing every documented `panda` command.
+- Drop tests that only pin a workaround, helper call, mock setup or fixture. Assert error types or status codes instead of wording.
+- Show each new test failing for the intended reason before the fix or on a deliberately broken copy, then passing. Never weaken assertions to pass. If you can't reproduce the failure, explain why and what you verified instead.
+
+## Comments
+
+- Keep only legal headers, pragmas, public API contracts and non-obvious external constraints, including issue or RFC links that explain them. Suppress lint only for faulty or pedantic rules.
+- Use names, types and structure to explain our code. Check the diff for narration, history, TODOs, “do not remove” notes and commented-out code. Delete them.
+
 ## Commands
 
 ```bash

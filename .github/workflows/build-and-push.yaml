@@ -161,8 +161,6 @@ jobs:
           DIGEST=$(jq -r '."containerimage.digest"' "$RUNNER_TEMP/proxy-metadata.json")
           echo "tags=$(printf "%s@${DIGEST} " "${TAG_ARRAY[@]}")" >> "$GITHUB_OUTPUT"
 
-      # All three images were built in this job, so it attests every platform
-      # manifest behind them too (the default).
       - name: Attest and mirror to Docker Hub
         uses: ethpandaops/actions/mirror-image@738aeadbcdc54f1c9af659d35f8ef29dd5c0fae6
         with:

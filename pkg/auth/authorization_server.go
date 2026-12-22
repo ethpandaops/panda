@@ -1,13 +1,3 @@
-// Package auth provides simplified GitHub-based OAuth for local product edges.
-//
-// This implements a minimal OAuth 2.1 authorization server that:
-// - Delegates identity verification to GitHub
-// - Issues signed bearer tokens with proper resource (audience) binding per RFC 8707
-// - Validates bearer tokens on protected endpoints
-//
-// Two client flows are supported:
-// 1. PKCE authorization code flow (local browser callback)
-// 2. Device authorization grant (RFC 8628, for SSH/headless environments)
 package auth
 
 import (
@@ -26,25 +16,18 @@ import (
 )
 
 const (
-	// Authorization code TTL.
 	authCodeTTL = 5 * time.Minute
 
-	// Default access token TTL.
 	defaultAccessTokenTTL = 1 * time.Hour
 
-	// Default refresh token TTL.
 	defaultRefreshTokenTTL = 30 * 24 * time.Hour
 
-	// deviceCodeTTL is how long a user has to complete the device flow.
 	deviceCodeTTL = 15 * time.Minute
 
-	// devicePollInterval is the minimum polling interval in seconds per RFC 8628.
 	devicePollInterval = 5
 
-	// userCodeAlphabet is uppercase consonants only (no vowels to avoid offensive words).
 	userCodeAlphabet = "BCDFGHJKLMNPQRSTVWXZ"
 
-	// userCodeHalfLen is the number of characters per half of the XXXX-XXXX user code.
 	userCodeHalfLen = 4
 )
 
@@ -54,7 +37,6 @@ type githubClient interface {
 	GetUser(ctx context.Context, accessToken string) (*github.GitHubUser, error)
 }
 
-// AuthorizationServer is the GitHub-backed OAuth authorization server.
 type AuthorizationServer interface {
 	Start(ctx context.Context) error
 	Stop() error
@@ -63,7 +45,6 @@ type AuthorizationServer interface {
 	MountRoutes(r chi.Router)
 }
 
-// authorizationServer implements AuthorizationServer.
 type authorizationServer struct {
 	log             logrus.FieldLogger
 	cfg             Config
@@ -74,28 +55,22 @@ type authorizationServer struct {
 	accessTokenTTL  time.Duration
 	refreshTokenTTL time.Duration
 
-	// Pending authorization requests (state -> pendingAuth).
 	pending   map[string]*pendingAuth
 	pendingMu sync.RWMutex
 
-	// Authorization codes (code -> issuedCode).
 	codes   map[string]*issuedCode
 	codesMu sync.RWMutex
 
-	// Device authorizations (RFC 8628).
-	devices   map[string]*deviceAuth // device_code -> deviceAuth
-	userCodes map[string]string      // normalized user_code -> device_code
+	devices   map[string]*deviceAuth
+	userCodes map[string]string
 	devicesMu sync.RWMutex
 
-	// Refresh sessions (opaque refresh token -> refreshSession).
 	refreshSessions   map[string]*refreshSession
 	refreshSessionsMu sync.RWMutex
 
-	// Lifecycle.
 	stopCh chan struct{}
 }
 
-// pendingAuth stores state during the OAuth flow.
 type pendingAuth struct {
 	ClientID      string
 	RedirectURI   string
@@ -103,10 +78,9 @@ type pendingAuth struct {
 	Resource      string
 	State         string
 	CreatedAt     time.Time
-	DeviceCode    string // non-empty for device flow callbacks
+	DeviceCode    string
 }
 
-// issuedCode is an issued authorization code.
 type issuedCode struct {
 	Code          string
 	ClientID      string
@@ -121,7 +95,6 @@ type issuedCode struct {
 	Used          bool
 }
 
-// deviceAuth stores a pending device authorization request (RFC 8628).
 type deviceAuth struct {
 	DeviceCode   string
 	UserCode     string
@@ -148,7 +121,6 @@ type refreshSession struct {
 	ExpiresAt         time.Time
 }
 
-// tokenClaims are the JWT claims for access tokens.
 type tokenClaims struct {
 	jwt.RegisteredClaims
 	GitHubLogin string   `json:"github_login"`
@@ -156,9 +128,6 @@ type tokenClaims struct {
 	Orgs        []string `json:"orgs,omitempty"`
 }
 
-// NewAuthorizationServer creates a new GitHub-backed OAuth authorization server.
-// A fixed issuer URL is required so token metadata and validation do not trust
-// inbound Host or X-Forwarded-* headers.
 func NewAuthorizationServer(log logrus.FieldLogger, cfg Config) (AuthorizationServer, error) {
 	log = log.WithField("component", "auth")
 
@@ -217,7 +186,6 @@ func (s *authorizationServer) Start(ctx context.Context) error {
 		return nil
 	}
 
-	// Start cleanup goroutine.
 	go s.cleanupLoop()
 
 	s.log.Info("Auth service started")
@@ -238,28 +206,23 @@ func (s *authorizationServer) Enabled() bool {
 	return s.cfg.Enabled
 }
 
-// MountRoutes mounts auth routes.
 func (s *authorizationServer) MountRoutes(r chi.Router) {
 	if !s.cfg.Enabled {
 		return
 	}
 
-	// Discovery endpoints.
 	r.Get("/.well-known/oauth-protected-resource", s.handleResourceMetadata)
 	r.Get("/.well-known/oauth-authorization-server", s.handleServerMetadata)
 
-	// OAuth endpoints.
 	r.Get("/auth/authorize", s.handleAuthorize)
 	r.Get("/auth/callback", s.handleCallback)
 	r.Post("/auth/token", s.handleToken)
 
-	// Device authorization endpoints (RFC 8628).
 	r.Post("/auth/device/code", s.handleDeviceCode)
 	r.Get("/auth/device", s.handleDevicePage)
 	r.Post("/auth/device/verify", s.handleDeviceVerify)
 }
 
-// cleanupLoop periodically removes expired pending auths and codes.
 func (s *authorizationServer) cleanupLoop() {
 	ticker := time.NewTicker(time.Minute)
 	defer ticker.Stop()

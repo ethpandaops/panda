@@ -15,7 +15,6 @@ import (
 
 const clickHouseReadOnly = "2"
 
-// ClickHouseConfig holds ClickHouse proxy configuration for a single datasource.
 type ClickHouseConfig struct {
 	Name        string
 	RouteName   string
@@ -30,9 +29,6 @@ type ClickHouseConfig struct {
 	Timeout     int
 }
 
-// ClickHouseHandler handles requests to ClickHouse datasources. Datasources may
-// be added or removed at runtime (e.g. by autodiscovery), so all access to the
-// datasource map and name list is guarded by mu.
 type ClickHouseHandler struct {
 	log logrus.FieldLogger
 
@@ -46,7 +42,6 @@ type clickhouseCluster struct {
 	proxy *httputil.ReverseProxy
 }
 
-// NewClickHouseHandler creates a new ClickHouse handler.
 func NewClickHouseHandler(log logrus.FieldLogger, configs []ClickHouseConfig) *ClickHouseHandler {
 	h := &ClickHouseHandler{
 		log:      log.WithField("handler", "clickhouse"),
@@ -78,15 +73,12 @@ func (h *ClickHouseHandler) createCluster(cfg ClickHouseConfig) *clickhouseClust
 		pr.SetURL(targetURL)
 		pr.SetXForwarded()
 
-		// Remove the caller's Authorization header (Bearer token) before adding our own.
 		pr.Out.Header.Del("Authorization")
 
-		// Add basic auth for ClickHouse.
 		if cfg.Username != "" {
 			pr.Out.SetBasicAuth(cfg.Username, cfg.Password)
 		}
 
-		// Add default database as query param if not already set.
 		q := pr.Out.URL.Query()
 		if q.Get("database") == "" && cfg.Database != "" {
 			q.Set("database", cfg.Database)
@@ -99,12 +91,8 @@ func (h *ClickHouseHandler) createCluster(cfg ClickHouseConfig) *clickhouseClust
 
 		pr.Out.URL.RawQuery = q.Encode()
 
-		// Set the outbound Host to the target host. SetURL only sets URL.Host,
-		// but Go's http.Client uses req.Host for the Host header when sending requests.
-		// Without this, Cloudflare rejects requests with mismatched Host headers.
 		pr.Out.Host = pr.Out.URL.Host
 
-		// Also delete any existing Host header to avoid conflicts.
 		pr.Out.Header.Del("Host")
 	}
 
@@ -119,7 +107,6 @@ func (h *ClickHouseHandler) createCluster(cfg ClickHouseConfig) *clickhouseClust
 	}
 }
 
-// ServeHTTP handles ClickHouse requests. The datasource is specified via X-Datasource header.
 func (h *ClickHouseHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	datasourceName := r.Header.Get(DatasourceHeader)
 	if datasourceName == "" {
@@ -138,7 +125,6 @@ func (h *ClickHouseHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Strip /clickhouse prefix from path, keep the rest for the upstream.
 	path := strings.TrimPrefix(r.URL.Path, "/clickhouse")
 	if path == "" {
 		path = "/"
@@ -162,7 +148,6 @@ func (h *ClickHouseHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	cluster.proxy.ServeHTTP(w, r)
 }
 
-// Clusters returns the list of configured ClickHouse datasource names.
 func (h *ClickHouseHandler) Clusters() []string {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
@@ -170,7 +155,6 @@ func (h *ClickHouseHandler) Clusters() []string {
 	return append([]string(nil), h.names...)
 }
 
-// ClusterConfig returns the current configuration for a datasource name.
 func (h *ClickHouseHandler) ClusterConfig(name string) (ClickHouseConfig, bool) {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
@@ -188,7 +172,6 @@ func (h *ClickHouseHandler) ClusterConfig(name string) (ClickHouseConfig, bool) 
 	return ClickHouseConfig{}, false
 }
 
-// AddCluster adds or replaces a ClickHouse datasource at runtime.
 func (h *ClickHouseHandler) AddCluster(cfg ClickHouseConfig) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -197,7 +180,6 @@ func (h *ClickHouseHandler) AddCluster(cfg ClickHouseConfig) {
 	h.clusters[handlerRouteName(cfg.Name, cfg.RouteName)] = h.createCluster(cfg)
 }
 
-// RemoveCluster removes a ClickHouse datasource at runtime.
 func (h *ClickHouseHandler) RemoveCluster(name string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -211,7 +193,6 @@ func (h *ClickHouseHandler) RemoveCluster(name string) {
 	h.names = removeName(h.names, name)
 }
 
-// HasCluster reports whether a datasource is currently configured.
 func (h *ClickHouseHandler) HasCluster(name string) bool {
 	h.mu.RLock()
 	defer h.mu.RUnlock()

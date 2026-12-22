@@ -1,7 +1,3 @@
-# Langfuse v3 self-hosted for ethpandaops-panda eval trace viewing
-# Start with: docker compose -f docker-compose.langfuse.yaml up -d
-# Access UI at: http://localhost:31700
-
 services:
   langfuse-worker:
     image: docker.io/langfuse/langfuse-worker:3
@@ -24,13 +20,11 @@ services:
       ENCRYPTION_KEY: ${LANGFUSE_ENCRYPTION_KEY:-0000000000000000000000000000000000000000000000000000000000000000}
       TELEMETRY_ENABLED: "false"
       LANGFUSE_ENABLE_EXPERIMENTAL_FEATURES: "true"
-      # ClickHouse
       CLICKHOUSE_MIGRATION_URL: clickhouse://clickhouse:9000
       CLICKHOUSE_URL: http://clickhouse:8123
       CLICKHOUSE_USER: clickhouse
       CLICKHOUSE_PASSWORD: clickhouse
       CLICKHOUSE_CLUSTER_ENABLED: "false"
-      # S3/MinIO for blob storage
       LANGFUSE_S3_EVENT_UPLOAD_BUCKET: langfuse
       LANGFUSE_S3_EVENT_UPLOAD_REGION: auto
       LANGFUSE_S3_EVENT_UPLOAD_ACCESS_KEY_ID: minio
@@ -45,7 +39,6 @@ services:
       LANGFUSE_S3_MEDIA_UPLOAD_ENDPOINT: http://localhost:31909
       LANGFUSE_S3_MEDIA_UPLOAD_FORCE_PATH_STYLE: "true"
       LANGFUSE_S3_MEDIA_UPLOAD_PREFIX: media/
-      # Redis
       REDIS_HOST: redis
       REDIS_PORT: "6379"
       REDIS_AUTH: langfuse-redis
@@ -60,7 +53,6 @@ services:
     environment:
       <<: *langfuse-env
       NEXTAUTH_SECRET: ${LANGFUSE_NEXTAUTH_SECRET:-mcp-eval-secret-change-me}
-      # Auto-provision org, project, and API keys (no manual setup needed)
       LANGFUSE_INIT_ORG_ID: ethpandaops-org
       LANGFUSE_INIT_ORG_NAME: ethpandaops-panda
       LANGFUSE_INIT_PROJECT_ID: mcp-eval

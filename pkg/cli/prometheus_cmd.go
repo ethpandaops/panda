@@ -214,7 +214,6 @@ func printFilteredAPIStringValues(data []byte, contains string, limit int) error
 	return nil
 }
 
-// printPromResult formats a Prometheus API response for human output.
 func printPromResult(data []byte) error {
 	var resp struct {
 		Status string `json:"status"`

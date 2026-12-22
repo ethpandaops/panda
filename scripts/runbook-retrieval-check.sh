@@ -1,32 +1,7 @@
 #!/usr/bin/env bash
-# Golden-query retrieval check for the runbook registry.
-#
-# Runs symptom-phrased queries against a RUNNING panda server (panda search
-# runbooks) and asserts the intended runbook comes back. Run it after editing
-# runbook descriptions/triggers or the search scoring — retrieval regressions
-# are invisible until an agent quietly follows the wrong runbook.
-#
-# Two assertion tiers:
-#   "query|expected"       strict — expected must be top-1. For queries where
-#                          the wrong family is a genuinely wrong procedure.
-#   "query|expected|top2"  expected must be in the top 2. For confusables
-#                          between SIBLING runbooks of one pipeline family,
-#                          where the neighbors cross-link and either answer
-#                          resolves within one hop — a 0.00x coin-flip there
-#                          is noise, not regression. Do NOT fix a top2 flip
-#                          by mirroring the query text into a trigger; that
-#                          makes this check measure string echo, not
-#                          retrieval quality.
-#
-# Usage: scripts/runbook-retrieval-check.sh
-# Requires: panda CLI configured against the server, jq.
 set -u
 
-# Ordered: explicit consumer phrases first, then intent phrases, then
-# confusable pairs (queries chosen because a neighboring runbook is a
-# plausible wrong answer — these guard the margins, not just the hits).
 MATRIX=(
-  # consumer phrases (mirrors of triggers)
   "run a devnet locally with kurtosis|kurtosis_devnet"
   "can this component cause the failure|devnet_issue_reachability_trace"
   "engine_getBlobs returning empty|blob_propagation_vs_getblobs"
@@ -35,7 +10,6 @@ MATRIX=(
   "turn a devnet issue into an experiment campaign|devnet_issue_experiment_triage"
   "write an experiment goal from an investigation report|devnet_issue_experiment_triage|top2"
   "which client repo owns this fix|devnet_issue_experiment_triage|top2"
-  # intent phrases (mirror runbook names/owns-lines)
   "public devnet context intake|public_devnet_context"
   "hosted devnet context|public_devnet_context"
   "build a kurtosis config from a public devnet|kurtosis_devnet_config"
@@ -63,7 +37,6 @@ MATRIX=(
   "dora api filter param ignored same page|devnet_observability_apis"
   "same bytecode different gas across clients|debug_evm_execution_divergence"
   "invalid beacon block which client rejected it|tracoor_invalid_artifact_forensics"
-  # confusable pairs (the near-miss neighbor must not win)
   "prysm is forked can you investigate|debug_ethereum_network|top2"
   "grandine is forked can you investigate|debug_ethereum_network|top2"
   "why is finality stalled on this devnet|debug_ethereum_network|top2"
@@ -89,9 +62,6 @@ MATRIX=(
   "fct_block_head min max execution_payload_block_number returns 0 0|clickhouse_querying|top2"
 )
 
-# Out-of-scope probes: nothing in the registry covers these. Informational
-# only (absolute score thresholds are corpus-dependent) — they print the top
-# hit + score so a human can spot the registry claiming expertise it lacks.
 OUT_OF_SCOPE=(
   "kubernetes pod stuck in crashloopbackoff"
   "solidity reentrancy vulnerability"

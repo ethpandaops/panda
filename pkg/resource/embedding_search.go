@@ -7,12 +7,8 @@ import (
 )
 
 const (
-	// maxEmbedChars bounds the size of a single text chunk before embedding.
 	maxEmbedChars = 600
 
-	// textMatchBoost is added to an existing similarity score when a query
-	// matches an item's text. textMatchBase is the score assigned when a text
-	// match has no prior similarity score.
 	textMatchBoost = 0.15
 	textMatchBase  = 0.30
 )
@@ -23,11 +19,6 @@ var (
 	bareURLRe   = regexp.MustCompile(`https?://\S+`)
 )
 
-// dotProduct computes the dot product of two vectors.
-// For L2-normalized vectors this equals cosine similarity.
-// Mismatched lengths (e.g. an embedding model or dimensionality change between
-// index build and query embed) score 0 instead of panicking or computing a
-// meaningless prefix product.
 func dotProduct(a, b []float32) float64 {
 	if len(a) != len(b) {
 		return 0
@@ -41,8 +32,6 @@ func dotProduct(a, b []float32) float64 {
 	return sum
 }
 
-// stripForEmbedding removes code blocks, URLs, tables, and dense hex
-// from text before embedding.
 func stripForEmbedding(text string) string {
 	text = codeBlockRe.ReplaceAllString(text, "")
 	text = linkRe.ReplaceAllString(text, "$1")
@@ -71,7 +60,6 @@ func truncate(s string, maxLen int) string {
 		return s
 	}
 
-	// Walk back to avoid splitting a multi-byte UTF-8 character.
 	for maxLen > 0 && !utf8.RuneStart(s[maxLen]) {
 		maxLen--
 	}

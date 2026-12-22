@@ -2,14 +2,11 @@ package auth
 
 import "strings"
 
-// SuccessPageConfig defines rules for customizing the OAuth success page.
-// Rules are evaluated in order; the first match wins.
 type SuccessPageConfig struct {
 	Rules   []SuccessPageRule   `yaml:"rules,omitempty" json:"rules,omitempty"`
 	Default *SuccessPageDisplay `yaml:"default,omitempty" json:"default,omitempty"`
 }
 
-// SuccessPageRule pairs a match condition with display content.
 type SuccessPageRule struct {
 	Match              SuccessPageMatch `yaml:"match" json:"match"`
 	SuccessPageDisplay `yaml:",inline"`
@@ -22,24 +19,17 @@ type SuccessPageMatch struct {
 	Users []string `yaml:"users,omitempty" json:"users,omitempty"`
 }
 
-// SuccessPageDisplay holds the customizable content shown on the success page.
 type SuccessPageDisplay struct {
 	Tagline string            `yaml:"tagline,omitempty" json:"tagline,omitempty"`
 	Media   *SuccessPageMedia `yaml:"media,omitempty" json:"media,omitempty"`
 }
 
-// SuccessPageMedia defines the media block shown on the success page.
 type SuccessPageMedia struct {
-	// Type is "gif" or "ascii".
-	Type string `yaml:"type" json:"type"`
-	// URL is the image source when Type is "gif".
-	URL string `yaml:"url,omitempty" json:"url,omitempty"`
-	// ASCIIArtBase64 is base64-encoded ASCII art when Type is "ascii".
+	Type           string `yaml:"type" json:"type"`
+	URL            string `yaml:"url,omitempty" json:"url,omitempty"`
 	ASCIIArtBase64 string `yaml:"ascii_art_base64,omitempty" json:"ascii_art_base64,omitempty"`
 }
 
-// Resolve evaluates rules against the given user and returns the display
-// configuration for the first matching rule, or the default.
 func (c *SuccessPageConfig) Resolve(login string, orgs []string) SuccessPageDisplay {
 	if c == nil {
 		return SuccessPageDisplay{}
@@ -60,7 +50,6 @@ func (c *SuccessPageConfig) Resolve(login string, orgs []string) SuccessPageDisp
 	return SuccessPageDisplay{}
 }
 
-// matches returns true if the user satisfies all specified conditions.
 func (r *SuccessPageRule) matches(lowerLogin string, orgs []string) bool {
 	if len(r.Match.Orgs) > 0 && !matchesAnyOrg(orgs, r.Match.Orgs) {
 		return false
@@ -73,7 +62,6 @@ func (r *SuccessPageRule) matches(lowerLogin string, orgs []string) bool {
 	return true
 }
 
-// matchesAnyOrg returns true if the user belongs to at least one of the target orgs.
 func matchesAnyOrg(userOrgs, targetOrgs []string) bool {
 	for _, target := range targetOrgs {
 		lower := strings.ToLower(target)
@@ -88,7 +76,6 @@ func matchesAnyOrg(userOrgs, targetOrgs []string) bool {
 	return false
 }
 
-// containsLower returns true if needle is in the haystack (case-insensitive).
 func containsLower(haystack []string, needle string) bool {
 	for _, s := range haystack {
 		if strings.ToLower(s) == needle {

@@ -11,5 +11,5 @@ import sys
 for _stream in (sys.stdout, sys.stderr):
     try:
         _stream.reconfigure(line_buffering=True)
-    except (AttributeError, ValueError):  # not a TextIOWrapper (e.g. already wrapped) — skip
+    except (AttributeError, ValueError):
         pass

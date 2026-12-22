@@ -65,11 +65,11 @@ class RunScore:
     subject: str
     question_id: str
     correct: bool
-    correctness: float  # judge's raw 0..1
+    correctness: float
     tokens: int
     n_tools: int
-    score: float  # 0 if wrong/crashed, else efficiency(tokens)
-    reason: str = ""  # the grader's stated reason (diagnosis only, not scored)
+    score: float
+    reason: str = ""
 
 
 def score_run(
@@ -250,7 +250,7 @@ def is_confident(
         log(f"confidence gate: dropped {ties} tied cell(s); {len(nontied)} informative")
     n = len(nontied)
     if n == 0:
-        return False  # every cell tied: no evidence either way
+        return False
     deltas = [d for d, _ in nontied]
     observed = statistics.mean(deltas)
     if observed <= 0:
@@ -265,16 +265,15 @@ def is_confident(
                 f"(|delta| <= SE) excluded from unanimity"
             )
         if not beyond_noise:
-            return False  # nothing distinguishable from noise
+            return False
         return all(d > 0 for d in beyond_noise)
-    if n <= 18:  # exact enumeration of all 2^n sign patterns
+    if n <= 18:
         hits, total = 0, 2**n
         for mask in range(total):
             flipped = sum(d if (mask >> i) & 1 else -d for i, d in enumerate(deltas))
             if flipped / n >= observed - 1e-12:
                 hits += 1
         return hits / total <= alpha
-    # Too many cells to enumerate: seeded Monte Carlo over sign patterns (deterministic).
     rng = random.Random(1234)
     resamples = 20000
     hits = sum(

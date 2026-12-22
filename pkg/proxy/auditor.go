@@ -12,11 +12,8 @@ import (
 	"github.com/ethpandaops/panda/pkg/proxy/handlers"
 )
 
-// defaultMaxAuditBodyBytes caps how much of a captured request/response body is
-// stored per audit entry when AuditConfig.MaxBodyBytes is unset.
 const defaultMaxAuditBodyBytes = 64 * 1024
 
-// Auditor logs audit entries for proxy requests.
 type Auditor struct {
 	log             logrus.FieldLogger
 	logRequestBody  bool
@@ -24,14 +21,12 @@ type Auditor struct {
 	maxBodyBytes    int
 }
 
-// NewAuditor creates a new auditor.
 func NewAuditor(log logrus.FieldLogger, cfg AuditConfig) *Auditor {
 	maxBodyBytes := cfg.MaxBodyBytes
 	if maxBodyBytes <= 0 {
 		maxBodyBytes = defaultMaxAuditBodyBytes
 	}
 
-	// Request body logging defaults to on when unset.
 	logRequestBody := cfg.LogRequestBody == nil || *cfg.LogRequestBody
 
 	return &Auditor{
@@ -42,25 +37,17 @@ func NewAuditor(log logrus.FieldLogger, cfg AuditConfig) *Auditor {
 	}
 }
 
-// Middleware returns an HTTP middleware that logs audit entries.
 func (a *Auditor) Middleware() func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			start := time.Now()
 
-			// Tee the request body so we can audit it while still forwarding the
-			// full payload upstream. The capped buffer fills as the downstream
-			// handler reads the body.
 			var reqBody *cappedBuffer
-			// Workflow inputs are free text a caller may paste secrets into;
-			// the entry records the workflow, action and outcome instead.
 			if a.logRequestBody && r.Body != nil && extractDatasourceType(r.URL.Path) != "workflows" {
 				reqBody = &cappedBuffer{limit: a.maxBodyBytes}
 				r.Body = readCloser{Reader: io.TeeReader(r.Body, reqBody), Closer: r.Body}
 			}
 
-			// Wrap response writer to capture status code and bytes, plus an
-			// optional capped copy of the response body.
 			wrapped := &responseCapture{ResponseWriter: w, statusCode: http.StatusOK}
 			if _, mintsToken := handlers.ParseDevnetTokenPath(r.URL.Path); a.logResponseBody && !mintsToken {
 				wrapped.bodyCapture = &cappedBuffer{limit: a.maxBodyBytes}
@@ -69,10 +56,8 @@ func (a *Auditor) Middleware() func(http.Handler) http.Handler {
 			ctx, decision := withAuthzDecision(r.Context())
 			r = r.WithContext(ctx)
 
-			// Call next handler.
 			next.ServeHTTP(wrapped, r)
 
-			// Build audit fields.
 			fields := logrus.Fields{
 				"method":          r.Method,
 				"path":            r.URL.Path,
@@ -84,7 +69,6 @@ func (a *Auditor) Middleware() func(http.Handler) http.Handler {
 				"duration_ms":     time.Since(start).Milliseconds(),
 			}
 
-			// Resolve user identity from auth context.
 			if proxyUser := GetAuthUser(r.Context()); proxyUser != nil {
 				fields["subject"] = proxyUser.Subject
 				fields["username"] = proxyUser.Username
@@ -119,8 +103,6 @@ func (a *Auditor) Middleware() func(http.Handler) http.Handler {
 				fields["datasource_name"] = ds
 			}
 
-			// Caller-supplied attribution (e.g. the human a chat agent acts
-			// for). Untrusted free-text: audit context only.
 			if v := r.Header.Get(attribution.Header); v != "" {
 				fields["on_behalf_of"] = v
 			}
@@ -148,9 +130,6 @@ func (a *Auditor) Middleware() func(http.Handler) http.Handler {
 	}
 }
 
-// cappedBuffer accumulates written bytes up to limit and records whether more
-// data was discarded. It always reports a full write so it is safe as an
-// io.TeeReader sink and never short-circuits the underlying copy.
 type cappedBuffer struct {
 	buf       []byte
 	limit     int
@@ -158,7 +137,6 @@ type cappedBuffer struct {
 	truncated bool
 }
 
-// Write appends up to the remaining capacity and tracks truncation.
 func (c *cappedBuffer) Write(p []byte) (int, error) {
 	c.len += len(p)
 
@@ -176,13 +154,10 @@ func (c *cappedBuffer) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// String returns the captured prefix of the body.
 func (c *cappedBuffer) String() string {
 	return string(c.buf)
 }
 
-// readCloser pairs a (tee'd) reader with the original body's Closer so the
-// upstream handler can still close the request body.
 type readCloser struct {
 	io.Reader
 	io.Closer

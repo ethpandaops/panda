@@ -214,5 +214,4 @@ def call_api(prompt, options, context):
         output = _codex_complete(model, instructions, input_messages, reasoning_effort)
     except Exception as exc:  # noqa: BLE001 - surface as a provider error promptfoo reports
         return {"error": f"codex judge ({model}) failed: {exc}"}
-    # llm-rubric parses the JSON verdict out of `output` itself; just hand back the text.
     return {"output": output}

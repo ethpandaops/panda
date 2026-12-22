@@ -21,14 +21,11 @@ type cacheData struct {
 	EIPs      []types.EIP `json:"eips"`
 }
 
-// Registry manages a collection of parsed EIPs with disk caching.
 type Registry struct {
 	eips []types.EIP
 	mu   sync.RWMutex
 }
 
-// NewRegistry creates an EIP registry, fetching from GitHub if the
-// cache is stale.
 func NewRegistry(
 	ctx context.Context,
 	log logrus.FieldLogger,
@@ -98,7 +95,6 @@ func NewRegistry(
 	return buildRegistry(newCache), nil
 }
 
-// All returns a copy of all EIPs.
 func (r *Registry) All() []types.EIP {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
@@ -109,7 +105,6 @@ func (r *Registry) All() []types.EIP {
 	return out
 }
 
-// Count returns the number of EIPs in the registry.
 func (r *Registry) Count() int {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
@@ -117,17 +112,14 @@ func (r *Registry) Count() int {
 	return len(r.eips)
 }
 
-// Statuses returns sorted unique status values across all EIPs.
 func (r *Registry) Statuses() []string {
 	return r.uniqueField(func(e types.EIP) string { return e.Status })
 }
 
-// Categories returns sorted unique category values across all EIPs.
 func (r *Registry) Categories() []string {
 	return r.uniqueField(func(e types.EIP) string { return e.Category })
 }
 
-// Types returns sorted unique type values across all EIPs.
 func (r *Registry) Types() []string {
 	return r.uniqueField(func(e types.EIP) string { return e.Type })
 }

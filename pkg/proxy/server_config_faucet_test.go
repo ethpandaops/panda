@@ -7,9 +7,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// TestToFaucetHandlerConfig covers the credential fallback chain: dedicated
-// faucet block wins, ethnode credential is the fallback, neither disables the
-// route.
 func TestToFaucetHandlerConfig(t *testing.T) {
 	ethnode := &EthNodeInstanceConfig{Username: "srv", Password: "srv-pass"}
 

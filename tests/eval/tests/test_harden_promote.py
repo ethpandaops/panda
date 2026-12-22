@@ -57,11 +57,9 @@ def test_promote_refuses_dirty_checkout(repo: Path) -> None:
 
 def test_promote_aborts_cleanly_on_conflict(repo: Path) -> None:
     branch = _harden_branch(repo)
-    # Conflicting commit on main touching the same file the champion adds.
     (repo / "b.txt").write_text("conflicting\n")
     _git(repo, "add", "."), _git(repo, "commit", "-qm", "conflict")
 
     assert _promote(str(repo), branch, log=lambda m: None) is False
-    # No in-progress cherry-pick left behind; tree is clean.
     assert _git(repo, "status", "--porcelain") == ""
     assert "harden round 1" not in _git(repo, "log", "--oneline", "-2")

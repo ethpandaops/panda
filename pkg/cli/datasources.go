@@ -61,9 +61,6 @@ func runDatasources(cmd *cobra.Command, _ []string) error {
 	rows := make([][]string, 0, len(response.Datasources))
 
 	for _, info := range response.Datasources {
-		// Dataset names only, deduplicated: a dataset bound more than once
-		// (e.g. otel-logs in two databases) is one entry here. Placement
-		// detail lives in `panda datasets`.
 		seen := make(map[string]bool, len(info.Contents))
 		datasets := make([]string, 0, len(info.Contents))
 
@@ -105,7 +102,6 @@ func runDatasources(cmd *cobra.Command, _ []string) error {
 	return nil
 }
 
-// formatBindingParams renders a binding's opaque params as sorted "k=v" pairs.
 func formatBindingParams(params map[string]string) string {
 	keys := make([]string, 0, len(params))
 	for k := range params {

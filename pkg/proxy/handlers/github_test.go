@@ -14,7 +14,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// allowAfter is a GlobalTriggerRateLimiter that denies once its budget is spent.
 type allowAfter struct {
 	remaining int
 }
@@ -85,9 +84,6 @@ func TestGitHubHandlerEnforcesGlobalTriggerBudget(t *testing.T) {
 func TestGitHubHandlerNilGlobalLimiterSkipsBudget(t *testing.T) {
 	t.Parallel()
 
-	// With a nil limiter the global budget is disabled; a fresh workflow passes
-	// the rate-limit gates and proceeds to dispatch (which fails against the
-	// unreachable GitHub API, surfacing as a bad gateway rather than a 429).
 	h := newTestGitHubHandler(t, nil)
 	h.httpClient = &http.Client{Transport: errRoundTripper{}}
 

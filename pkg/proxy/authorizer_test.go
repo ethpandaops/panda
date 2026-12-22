@@ -58,9 +58,6 @@ func requestWithProxyUser(method, path string, groups []string) *http.Request {
 	return req.WithContext(ctx)
 }
 
-// requestWithOAuthUser simulates an OAuth-authenticated user.
-// In the real OAuth flow, Groups is populated from Orgs (see auth_simple.go line 339),
-// so both auth paths are exercised via the proxy AuthUser context.
 func requestWithOAuthUser(method, path string, orgs []string) *http.Request {
 	req := httptest.NewRequest(method, path, nil)
 	ctx := withAuthUser(req.Context(), &AuthUser{
@@ -79,13 +76,11 @@ func TestAuthorizerMiddlewareAllowsMatchingOrg(t *testing.T) {
 	srv, err := newServer(logrus.New(), cfg, "http://proxy.test", "18081")
 	require.NoError(t, err)
 
-	// User in ethpandaops org accessing restricted clickhouse.
 	rec := httptest.NewRecorder()
 	req := requestWithProxyUser(http.MethodPost, "/clickhouse", []string{"ethpandaops"})
 	req.Header.Set("X-Datasource", "restricted")
 	srv.mux.ServeHTTP(rec, req)
 
-	// Should reach the handler (400 = missing query, not 403).
 	assert.NotEqual(t, http.StatusForbidden, rec.Code, "should not be forbidden")
 }
 
@@ -96,7 +91,6 @@ func TestAuthorizerMiddlewareDeniesNonMatchingOrg(t *testing.T) {
 	srv, err := newServer(logrus.New(), cfg, "http://proxy.test", "18081")
 	require.NoError(t, err)
 
-	// User in wrong org accessing restricted clickhouse.
 	rec := httptest.NewRecorder()
 	req := requestWithProxyUser(http.MethodPost, "/clickhouse", []string{"other-org"})
 	req.Header.Set("X-Datasource", "restricted")
@@ -112,8 +106,6 @@ func TestAuthorizerMiddlewareWildcardAllowsAnyAuthenticatedUser(t *testing.T) {
 	srv, err := newServer(logrus.New(), cfg, "http://proxy.test", "18081")
 	require.NoError(t, err)
 
-	// "*" admits identities that carry no org group at all (CI accounts,
-	// Dex tokens with only org:team groups).
 	for _, groups := range [][]string{{"panda-ci"}, {"ethpandaops:Core"}, nil} {
 		rec := httptest.NewRecorder()
 		req := requestWithProxyUser(http.MethodPost, "/clickhouse", groups)
@@ -151,8 +143,6 @@ func TestAuthorizerMiddlewareDefaultDeny(t *testing.T) {
 		})
 	}
 
-	// An authenticated identity without groups (CI accounts, some Dex tokens)
-	// must not be mistaken for auth mode "none".
 	for _, groups := range [][]string{nil, {}} {
 		for _, datasource := range []string{"restricted", "unset"} {
 			rec := httptest.NewRecorder()
@@ -172,7 +162,7 @@ func TestAuthorizerDeniesMissingUserWhenAuthRequired(t *testing.T) {
 	cfg.Auth.Mode = AuthModeOIDC
 
 	a := newTestAuthorizer(t, logrus.New(), cfg)
-	ctx := context.Background() // no user in context
+	ctx := context.Background()
 
 	for _, tt := range []struct{ dsType, dsName string }{
 		{"clickhouse", "public"},
@@ -200,9 +190,6 @@ func TestAuthorizerMiddlewareAllowsNoAuthUser(t *testing.T) {
 	srv, err := newServer(logrus.New(), cfg, "http://proxy.test", "18081")
 	require.NoError(t, err)
 
-	// No auth user (none mode) — allowed_orgs is not enforced, so even
-	// datasources without allowed_orgs and unknown names pass through to the
-	// handler (which 404s the unknown one).
 	for _, datasource := range []string{"restricted", "unset", "does-not-exist"} {
 		rec := httptest.NewRecorder()
 		req := httptest.NewRequest(http.MethodPost, "/clickhouse", nil)
@@ -220,7 +207,6 @@ func TestAuthorizerMiddlewareOAuthMode(t *testing.T) {
 	srv, err := newServer(logrus.New(), cfg, "http://proxy.test", "18081")
 	require.NoError(t, err)
 
-	// OAuth user with matching org.
 	rec := httptest.NewRecorder()
 	req := requestWithOAuthUser(http.MethodPost, "/clickhouse", []string{"ethpandaops"})
 	req.Header.Set("X-Datasource", "restricted")
@@ -228,7 +214,6 @@ func TestAuthorizerMiddlewareOAuthMode(t *testing.T) {
 
 	assert.NotEqual(t, http.StatusForbidden, rec.Code, "oauth user with matching org should pass")
 
-	// OAuth user without matching org.
 	rec = httptest.NewRecorder()
 	req = requestWithOAuthUser(http.MethodPost, "/clickhouse", []string{"wrong-org"})
 	req.Header.Set("X-Datasource", "restricted")
@@ -250,37 +235,30 @@ func TestAuthorizerFilterDatasources(t *testing.T) {
 		EmbeddingModel:     "openai/text-embedding-3-small",
 	}
 
-	// Embedding is infrastructure metadata, not a per-user datasource — it must
-	// survive filtering unconditionally regardless of org membership.
 	assertEmbeddingPreserved := func(t *testing.T, filtered DatasourcesResponse) {
 		t.Helper()
 		assert.True(t, filtered.EmbeddingAvailable)
 		assert.Equal(t, "openai/text-embedding-3-small", filtered.EmbeddingModel)
 	}
 
-	// User in ethpandaops — sees everything that has allowed_orgs set and
-	// matching; never "unset" (empty allowed_orgs) or "unconfigured" (no rule).
 	ctx := withAuthUser(context.Background(), &AuthUser{Groups: []string{"ethpandaops"}})
 	filtered := authorizer.FilterDatasources(ctx, resp)
 	assert.Equal(t, []string{"restricted", "public"}, datasourceNames(filtered.ClickHouseInfo))
 	assert.Equal(t, []string{"internal"}, datasourceNames(filtered.PrometheusInfo))
 	assertEmbeddingPreserved(t, filtered)
 
-	// User in sigp — should see public clickhouse + internal prometheus.
 	ctx = withAuthUser(context.Background(), &AuthUser{Groups: []string{"sigp"}})
 	filtered = authorizer.FilterDatasources(ctx, resp)
 	assert.Equal(t, []string{"public"}, datasourceNames(filtered.ClickHouseInfo))
 	assert.Equal(t, []string{"internal"}, datasourceNames(filtered.PrometheusInfo))
 	assertEmbeddingPreserved(t, filtered)
 
-	// User in unknown org — only "*" datasources.
 	ctx = withAuthUser(context.Background(), &AuthUser{Groups: []string{"unknown"}})
 	filtered = authorizer.FilterDatasources(ctx, resp)
 	assert.Equal(t, []string{"public"}, datasourceNames(filtered.ClickHouseInfo))
 	assert.Empty(t, filtered.PrometheusInfo)
 	assertEmbeddingPreserved(t, filtered)
 
-	// No auth user — return everything.
 	filtered = authorizer.FilterDatasources(context.Background(), resp)
 	assert.Equal(t, resp, filtered)
 }
@@ -292,7 +270,6 @@ func TestAuthorizerFilterDatasourcesEndpoint(t *testing.T) {
 	srv, err := newServer(logrus.New(), cfg, "http://proxy.test", "18081")
 	require.NoError(t, err)
 
-	// User in ethpandaops — should see all datasources.
 	rec := httptest.NewRecorder()
 	req := requestWithProxyUser(http.MethodGet, "/datasources", []string{"ethpandaops"})
 	srv.mux.ServeHTTP(rec, req)
@@ -306,7 +283,6 @@ func TestAuthorizerFilterDatasourcesEndpoint(t *testing.T) {
 
 	assert.NotContains(t, datasourceNames(resp.ClickHouseInfo), "unset")
 
-	// User in unknown org — should only see "*" datasources.
 	rec = httptest.NewRecorder()
 	req = requestWithProxyUser(http.MethodGet, "/datasources", []string{"unknown"})
 	srv.mux.ServeHTTP(rec, req)
@@ -638,7 +614,6 @@ func TestAuthorizerEthnode(t *testing.T) {
 				assert.Equal(t, http.StatusForbidden, rec.Code)
 			}
 
-			// The listing must agree with the route.
 			rec = httptest.NewRecorder()
 			req = requestWithProxyUser(http.MethodGet, "/datasources", tt.groups)
 			srv.mux.ServeHTTP(rec, req)
@@ -648,7 +623,6 @@ func TestAuthorizerEthnode(t *testing.T) {
 			require.NoError(t, json.NewDecoder(rec.Body).Decode(&resp))
 			assert.Equal(t, tt.wantAllowed, resp.EthNodeAvailable)
 
-			// None mode (no user) is unrestricted.
 			ctx := context.Background()
 			assert.True(t, srv.authorizer.isAllowed(ctx, "ethnode", ""))
 			assert.True(t, srv.authorizer.FilterDatasources(ctx, DatasourcesResponse{EthNodeAvailable: true}).EthNodeAvailable)
@@ -677,14 +651,12 @@ func TestAuthorizerVariantWithoutAllowedOrgsIsUnreachable(t *testing.T) {
 	authorizer := newTestAuthorizer(t, logrus.New(), cfg)
 	chConfigs, _, _ := cfg.ToHandlerConfigs()
 
-	// The variant without allowed_orgs is not a catch-all.
 	otherCtx := withAuthUser(context.Background(), &AuthUser{Groups: []string{"other-org"}})
 	assert.False(t, authorizer.isAllowed(otherCtx, "clickhouse", "clickhouse-raw"))
 
 	coreCtx := withAuthUser(context.Background(), &AuthUser{Groups: []string{"ethpandaops:Core"}})
 	assert.Equal(t, "internal", clickHouseUsernameForRoute(chConfigs, authorizer, coreCtx))
 
-	// None mode still selects the first variant.
 	assert.Equal(t, "internal", clickHouseUsernameForRoute(chConfigs, authorizer, context.Background()))
 }
 
@@ -703,8 +675,6 @@ func TestAuthorizerRouteTypes(t *testing.T) {
 		Uploads: &UploadsConfig{Bucket: "b", AllowedOrgs: []string{AllowAllAuthenticated}},
 	}
 
-	// Features configured without allowed_orgs. The faucet is enabled through
-	// the ethnode credential fallback; ethnode's "*" must not extend to it.
 	unset := ServerConfig{
 		Auth: AuthConfig{Mode: AuthModeNone},
 		EthNode: &EthNodeInstanceConfig{
@@ -722,7 +692,7 @@ func TestAuthorizerRouteTypes(t *testing.T) {
 		name        string
 		cfg         ServerConfig
 		path        string
-		groups      []string // noUser = no authenticated user (auth mode none)
+		groups      []string
 		wantAllowed bool
 	}{
 		{name: "github matching org", cfg: gated, path: "/github/workflows/dispatch", groups: []string{"ethpandaops"}, wantAllowed: true},
@@ -809,7 +779,6 @@ func TestNewAuthorizerWarnsAboutUnreachableRules(t *testing.T) {
 		return entries
 	}
 
-	// ethnode, then the faucet that inherits the ethnode credential.
 	entries := warnings(AuthModeOIDC)
 	require.Len(t, entries, 4)
 
@@ -826,7 +795,6 @@ func TestNewAuthorizerWarnsAboutUnreachableRules(t *testing.T) {
 
 	assert.Equal(t, []string{"clickhouse:unset", "ethnode", "faucet", "prometheus:prom variant 1"}, got)
 
-	// Without authentication nothing is unreachable, so nothing is logged.
 	assert.Empty(t, warnings(AuthModeNone))
 }
 
@@ -1119,8 +1087,6 @@ func TestWorkflowDispatchAuthorization(t *testing.T) {
 	assert.False(t, srv.authorizer.AuthorizeWorkflow(asUser("github:1002"), "dispatch", "integration", false))
 	assert.False(t, srv.authorizer.AuthorizeWorkflow(asUser("github:1001"), "dispatch", "other", false))
 
-	// Through the route: an undeclared input is a 400, which is only reachable
-	// once authorization passed.
 	body := `{"workflow":"integration","inputs":{"extra":"x"}}`
 	for _, tt := range []struct {
 		principalID string

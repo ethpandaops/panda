@@ -1,22 +1,14 @@
-# Dockerfile for the Panda server
-# Build: docker build -f Dockerfile.mcp -t ethpandaops-panda-server .
-
-# Build stage
 FROM golang:1.26-alpine AS builder
 
 WORKDIR /app
 
-# Install build dependencies
 RUN apk add --no-cache git ca-certificates
 
-# Copy go mod files
 COPY go.mod go.sum ./
 RUN go mod download
 
-# Copy source code
 COPY . .
 
-# Build the server binary
 ARG VERSION=dev
 ARG GIT_COMMIT=unknown
 ARG BUILD_TIME=unknown
@@ -28,32 +20,24 @@ RUN CGO_ENABLED=0 GOOS=linux go build \
         -X github.com/ethpandaops/panda/internal/version.BuildTime=${BUILD_TIME}" \
     -o /ethpandaops-panda-server ./cmd/server
 
-# Runtime stage
 FROM alpine:3.24
 
 WORKDIR /app
 
-# Install runtime dependencies
 RUN apk add --no-cache ca-certificates tzdata su-exec
 
-# Copy binary from builder
 COPY --from=builder /ethpandaops-panda-server /usr/local/bin/ethpandaops-panda-server
 
-# Create non-root user
 RUN addgroup -g 1000 panda && \
     adduser -u 1000 -G panda -D panda
 
-# Pre-create the cache directory with correct ownership.
 RUN mkdir -p /data/cache && chown panda:panda /data/cache
 
-# Entrypoint runs as root to fix volume ownership, then drops to panda.
 COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 RUN chmod +x /usr/local/bin/docker-entrypoint.sh
 
-# Expose server port
 EXPOSE 2480
 
-# Health check
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
     CMD wget --no-verbose --tries=1 --spider http://localhost:2480/health || exit 1
 

@@ -32,9 +32,9 @@ from scripts.ci_report import sanitize_branch
 
 _TEMPLATE = Path(__file__).with_name("report_template.html")
 
-KEEP_MASTER = 300  # one entry per merge — years of history
-KEEP_BRANCH = 50  # one entry per PR push
-MAX_BRANCH_AGE_DAYS = 90  # drop non-master branches idle this long
+KEEP_MASTER = 300
+KEEP_BRANCH = 50
+MAX_BRANCH_AGE_DAYS = 90
 
 
 def _parse_args() -> argparse.Namespace:
@@ -145,8 +145,6 @@ def _prune(entries: list[dict], now: datetime) -> tuple[list[dict], list[dict]]:
 def publish(args: argparse.Namespace) -> None:
     payload = json.loads(Path(args.payload).read_text())
     record = payload["record"]
-    # CI payloads key by branch/sha; release payloads form a "releases"
-    # pseudo-branch keyed by tag, so the viewer walks them like commits.
     if record.get("kind") == "ci":
         run_id = f"{sanitize_branch(record['branch'])}/{record['commit']}"
     else:
@@ -157,9 +155,6 @@ def publish(args: argparse.Namespace) -> None:
     dst = ci_dir / "runs" / f"{run_id}.json"
     dst.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy(Path(args.payload), dst)
-    # The viewer is one shared page, refreshed on every publish so it always
-    # matches the newest template (older payloads stay readable: the page only
-    # expects the {record, runs, history} shape).
     shutil.copy(_TEMPLATE, ci_dir / "index.html")
 
     entries = [e for e in _manifest(ci_dir) if e["id"] != run_id]

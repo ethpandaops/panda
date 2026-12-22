@@ -11,7 +11,6 @@ import (
 	"github.com/ethpandaops/panda/pkg/types"
 )
 
-// Registry holds loaded runbooks and provides access for indexing and search.
 type Registry struct {
 	log      logrus.FieldLogger
 	runbooks []types.Runbook
@@ -20,7 +19,6 @@ type Registry struct {
 	mu       sync.RWMutex
 }
 
-// NewRegistry creates a new runbook registry and loads all embedded runbooks.
 func NewRegistry(log logrus.FieldLogger) (*Registry, error) {
 	log = log.WithField("component", "runbook_registry")
 
@@ -48,7 +46,6 @@ func NewRegistry(log logrus.FieldLogger) (*Registry, error) {
 	}, nil
 }
 
-// RefURI returns the stable runbooks:// URI used by search results and readers.
 func RefURI(rb types.Runbook) string {
 	key := RefKey(rb)
 	if key == "" {
@@ -58,8 +55,6 @@ func RefURI(rb types.Runbook) string {
 	return "runbooks://" + key
 }
 
-// RefKey returns the stable URI key for a runbook. Embedded runbooks use the
-// markdown filename stem so refs remain shell-safe and independent of title text.
 func RefKey(rb types.Runbook) string {
 	filePath := strings.TrimSpace(rb.FilePath)
 	if filePath != "" {
@@ -106,19 +101,16 @@ func slugRefKey(s string) string {
 	return strings.Trim(b.String(), "-_")
 }
 
-// All returns all loaded runbooks.
 func (r *Registry) All() []types.Runbook {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 
-	// Return a copy to prevent external mutation.
 	result := make([]types.Runbook, len(r.runbooks))
 	copy(result, r.runbooks)
 
 	return result
 }
 
-// Get returns a runbook by name, or nil if not found.
 func (r *Registry) Get(name string) *types.Runbook {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
@@ -126,7 +118,6 @@ func (r *Registry) Get(name string) *types.Runbook {
 	return r.byName[name]
 }
 
-// GetByRef returns a runbook by its stable ref key, or nil if not found.
 func (r *Registry) GetByRef(ref string) *types.Runbook {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
@@ -134,7 +125,6 @@ func (r *Registry) GetByRef(ref string) *types.Runbook {
 	return r.byRef[ref]
 }
 
-// Count returns the number of loaded runbooks.
 func (r *Registry) Count() int {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
@@ -142,7 +132,6 @@ func (r *Registry) Count() int {
 	return len(r.runbooks)
 }
 
-// Tags returns all unique tags across all runbooks.
 func (r *Registry) Tags() []string {
 	r.mu.RLock()
 	defer r.mu.RUnlock()

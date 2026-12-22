@@ -111,8 +111,6 @@ def render(run_dir: str | Path, history: list[dict] | None = None) -> Path | Non
     )
     fig.suptitle(f"harden {Path(run_dir).name}", fontsize=11)
 
-    # Champion best-so-far: the hill climb. Verdict-less measured rounds (baseline,
-    # reconstruction) count as steps; explicit rejects don't.
     best = baseline.get("score", 0.0)
     xs, ys = [baseline["round"]], [best]
     for h in measured:

@@ -1,7 +1,6 @@
 package embedding
 
 import (
-	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
@@ -13,12 +12,8 @@ import (
 	"github.com/sirupsen/logrus"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-
-	"github.com/ethpandaops/panda/pkg/cache"
 )
 
-// newMockProxy creates a test server that handles /v3/embedding and /v3/embedding/check.
-// checkHandler can be nil if the test doesn't expect a check call.
 func newMockProxy(
 	t *testing.T,
 	embedHandler http.HandlerFunc,
@@ -34,7 +29,6 @@ func newMockProxy(
 			return
 		}
 
-		// Default: nothing cached.
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(embedCheckResponse{Dimensions: 8})
 	})
@@ -51,7 +45,6 @@ func TestRemoteEmbedder_Embed(t *testing.T) {
 
 	fakeVector := []float32{0.1, 0.2, 0.3}
 
-	// Single embed goes directly to /v3/embedding, no /v3/embedding/check call.
 	srv := newMockProxy(t, func(w http.ResponseWriter, r *http.Request) {
 		require.Equal(t, http.MethodPost, r.Method)
 
@@ -192,7 +185,6 @@ func TestRemoteEmbedder_EmbedBatch_AllMisses(t *testing.T) {
 		},
 		func(w http.ResponseWriter, r *http.Request) {
 			checkCalled.Store(true)
-			// Nothing cached.
 			w.Header().Set("Content-Type", "application/json")
 			_ = json.NewEncoder(w).Encode(embedCheckResponse{Dimensions: 8})
 		},
@@ -307,7 +299,6 @@ func TestRemoteEmbedder_EmbedBatch_PartialCache(t *testing.T) {
 		func(w http.ResponseWriter, r *http.Request) {
 			var req embedRequest
 			require.NoError(t, json.NewDecoder(r.Body).Decode(&req))
-			// Only the uncached item should be sent.
 			require.Len(t, req.Items, 1)
 			assert.Equal(t, "uncached-text", req.Items[0].Text)
 
@@ -318,7 +309,6 @@ func TestRemoteEmbedder_EmbedBatch_PartialCache(t *testing.T) {
 			})
 		},
 		func(w http.ResponseWriter, _ *http.Request) {
-			// Only "cached-text" is cached.
 			w.Header().Set("Content-Type", "application/json")
 			_ = json.NewEncoder(w).Encode(embedCheckResponse{Dimensions: 8,
 				Cached: []embedResult{{Hash: cachedHash, Vector: cachedVec}},
@@ -495,82 +485,6 @@ func TestRemoteEmbedder_V2RejectsNonZeroDimensionsMismatch(t *testing.T) {
 	_, err := embedder.EmbedBatch([]string{"alpha", "beta"})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "embedding space")
-}
-
-func TestRemoteEmbedder_LocalCacheKeyShapesByProtocol(t *testing.T) {
-	t.Parallel()
-
-	const text = "same text"
-
-	tests := []struct {
-		name     string
-		protocol Protocol
-		path     string
-		model    string
-		dims     int
-		wantKey  string
-	}{
-		{
-			name:     "v1",
-			protocol: ProtocolV1,
-			path:     "/embed",
-			model:    "model-v1",
-			wantKey:  "model-v1:" + sha256Hex(text),
-		},
-		{
-			name:     "v2",
-			protocol: ProtocolV2,
-			path:     "/v2/embedding",
-			model:    "model-v2",
-			dims:     8,
-			wantKey:  "model-v2:8:" + sha256Hex(text),
-		},
-		{
-			name:     "v3",
-			protocol: ProtocolV3,
-			path:     "/v3/embedding",
-			model:    "model-v3",
-			dims:     8,
-			wantKey:  "model-v3:8:query:" + sha256Hex(text),
-		},
-	}
-
-	for _, tt := range tests {
-		tt := tt
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			mux := http.NewServeMux()
-			mux.HandleFunc(tt.path, func(w http.ResponseWriter, r *http.Request) {
-				var req embedRequest
-				require.NoError(t, json.NewDecoder(r.Body).Decode(&req))
-				require.Len(t, req.Items, 1)
-
-				w.Header().Set("Content-Type", "application/json")
-				require.NoError(t, json.NewEncoder(w).Encode(embedResponse{
-					Model:      tt.model,
-					Dimensions: tt.dims,
-					Results: []embedResult{{
-						Hash:   req.Items[0].Hash,
-						Vector: []float32{1, 0},
-					}},
-				}))
-			})
-
-			srv := httptest.NewServer(mux)
-			t.Cleanup(srv.Close)
-
-			localCache := cache.NewInMemory(0)
-			embedder := NewRemote(logrus.New(), srv.URL, func() string { return "" }, nil, localCache, tt.model, tt.dims, tt.protocol)
-
-			_, err := embedder.Embed(text)
-			require.NoError(t, err)
-
-			got, err := localCache.GetMulti(context.Background(), []string{tt.wantKey})
-			require.NoError(t, err)
-			assert.Len(t, got, 1)
-		})
-	}
 }
 
 func TestRemoteEmbedder_V3RejectsWrongModelEcho(t *testing.T) {

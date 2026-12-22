@@ -163,11 +163,6 @@ func runKubeSetup(cmd *cobra.Command, _ []string) error {
 	return nil
 }
 
-// planKubeSetup makes a session per entry and the kubeconfig entries for its
-// clusters. A subject token command from the environment overrides the
-// entry's; only the entry's own command goes into the kubeconfig. With a
-// command in the environment, entries that local config doesn't name are
-// skipped.
 func planKubeSetup(entries []access.Entry, envCommand, command string, prompt io.Writer) ([]kubeSetupGroup, []kubeconfigEntry) {
 	var (
 		groups      []kubeSetupGroup
@@ -401,8 +396,6 @@ func selectClusters(entries []access.Entry, names []string) ([]access.Entry, err
 	return selected, nil
 }
 
-// pandaCommand is the command kubectl runs for 'panda kube token': "panda"
-// when that is this binary on PATH, and this binary's path otherwise.
 func pandaCommand() string {
 	self, err := os.Executable()
 	if err != nil {

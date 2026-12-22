@@ -1,4 +1,3 @@
-// Package observability provides metrics capabilities for ethpandaops-panda.
 package observability
 
 import (
@@ -16,15 +15,11 @@ import (
 	"github.com/ethpandaops/panda/pkg/config"
 )
 
-// Service defines the interface for observability services.
 type Service interface {
-	// Start initializes and starts the metrics HTTP server if enabled.
 	Start(ctx context.Context) error
-	// Stop gracefully shuts down the metrics server.
 	Stop() error
 }
 
-// service implements the Service interface.
 type service struct {
 	log    logrus.FieldLogger
 	cfg    config.ObservabilityConfig
@@ -32,7 +27,6 @@ type service struct {
 	mu     sync.Mutex
 }
 
-// NewService creates a new observability service.
 func NewService(log logrus.FieldLogger, cfg config.ObservabilityConfig) Service {
 	return &service{
 		log: log.WithField("component", "observability"),
@@ -40,7 +34,6 @@ func NewService(log logrus.FieldLogger, cfg config.ObservabilityConfig) Service 
 	}
 }
 
-// Start initializes and starts the metrics HTTP server if enabled.
 func (s *service) Start(ctx context.Context) error {
 	if !s.cfg.MetricsEnabled {
 		s.log.Info("Metrics are disabled, skipping metrics server startup")
@@ -90,7 +83,6 @@ func (s *service) Start(ctx context.Context) error {
 	return nil
 }
 
-// Stop gracefully shuts down the metrics server.
 func (s *service) Stop() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -115,7 +107,6 @@ func (s *service) Stop() error {
 	return nil
 }
 
-// healthHandler returns a simple health check response.
 func (s *service) healthHandler(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
@@ -123,7 +114,6 @@ func (s *service) healthHandler(w http.ResponseWriter, _ *http.Request) {
 	_, _ = w.Write([]byte(`{"status":"healthy"}`))
 }
 
-// readyHandler returns a readiness check response.
 func (s *service) readyHandler(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
@@ -131,5 +121,4 @@ func (s *service) readyHandler(w http.ResponseWriter, _ *http.Request) {
 	_, _ = w.Write([]byte(`{"status":"ready"}`))
 }
 
-// Compile-time interface compliance check.
 var _ Service = (*service)(nil)

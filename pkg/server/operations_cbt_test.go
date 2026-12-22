@@ -74,9 +74,6 @@ func TestCBTDebugCoverageRequiresPosition(t *testing.T) {
 	assert.Nil(t, transport.last)
 }
 
-// TestCBTExternalBoundsIgnoresDatabaseArg pins that the bounds listing does
-// not forward a database query param: the CBT spec declares none on
-// /models/external/bounds.
 func TestCBTExternalBoundsIgnoresDatabaseArg(t *testing.T) {
 	t.Parallel()
 

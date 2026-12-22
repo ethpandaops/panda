@@ -1,4 +1,3 @@
-// Package cli provides the command-line interface for ethpandaops Ethereum analytics.
 package cli
 
 import (
@@ -18,7 +17,6 @@ import (
 	"github.com/ethpandaops/panda/internal/version"
 )
 
-// Command group IDs for cobra help grouping.
 const (
 	groupWorkflow  = "workflow"
 	groupDiscovery = "discovery"
@@ -51,12 +49,8 @@ Most topic words are search terms, not subcommands. Full guide:
 Most commands reach data through the ethPandaOps proxy and need a one-time
 GitHub sign-in: panda auth login`
 
-// updateResult carries the latest version from the background check.
-// A nil value means the check failed or was skipped.
 var updateResult = make(chan *string, 1)
 
-// skipUpdateCheckCommands lists commands that should not trigger
-// update checks or display update notifications.
 var skipUpdateCheckCommands = map[string]bool{
 	"upgrade":    true,
 	"version":    true,
@@ -111,8 +105,6 @@ var rootCmd = &cobra.Command{
 	SilenceUsage: true,
 }
 
-// Execute runs the root command and translates its error into a process
-// exit code.
 func Execute() {
 	err := executeWithSignals()
 	if err == nil {
@@ -122,9 +114,6 @@ func Execute() {
 	os.Exit(1)
 }
 
-// executeWithSignals runs the root command with a context that is canceled
-// on SIGINT or SIGTERM, so in-flight work aborts when the user hits Ctrl+C.
-// A failure is followed by at most one hint on stderr.
 func executeWithSignals() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -152,8 +141,6 @@ func executeWithSignals() error {
 	return err
 }
 
-// noArgs rejects positional arguments, and names the flag meant when a chat
-// app or editor turned its leading "--" into a dash character.
 func noArgs(cmd *cobra.Command, args []string) error {
 	if len(args) == 0 {
 		return nil
@@ -208,17 +195,11 @@ func init() {
 		})
 }
 
-// shouldCheckForUpdate reports whether a command run should trigger the
-// background update check and notification. Dev builds have no release
-// to compare against, so they never check.
 func shouldCheckForUpdate(cmd *cobra.Command) bool {
 	return version.Version != "dev" && !skipUpdateCheckCommands[cmd.Name()]
 }
 
-// backgroundUpdateCheck returns a cached version if fresh, otherwise
-// queries GitHub and updates the cache.
 func backgroundUpdateCheck() {
-	// Use cached result if it's less than 10 minutes old.
 	if cache, _ := github.LoadCache(); cache != nil && cache.IsFresh() {
 		updateResult <- &cache.LatestVersion
 		return
@@ -243,8 +224,6 @@ func backgroundUpdateCheck() {
 	updateResult <- &release.TagName
 }
 
-// printUpdateNotification waits briefly for the background check and
-// prints a one-line update notice to stderr if a newer version exists.
 func printUpdateNotification() {
 	var latestVersion *string
 

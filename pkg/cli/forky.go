@@ -24,7 +24,6 @@ Examples:
   panda forky labels mainnet`,
 }
 
-// forkyFilterFlags holds the shared frame filter flags for listing commands.
 type forkyFilterFlags struct {
 	node            string
 	slot            int64
@@ -67,7 +66,6 @@ func init() {
 	}
 }
 
-// registerForkyFilterFlags wires the shared frame filter flags onto a command.
 func registerForkyFilterFlags(cmd *cobra.Command, flags *forkyFilterFlags) {
 	cmd.Flags().StringVar(&flags.node, "node", "", "Filter by node name")
 	cmd.Flags().Int64Var(&flags.slot, "slot", -1, "Filter by wall-clock slot")
@@ -82,7 +80,6 @@ func registerForkyFilterFlags(cmd *cobra.Command, flags *forkyFilterFlags) {
 	cmd.Flags().IntVar(&flags.limit, "limit", 100, "Maximum results to return")
 }
 
-// operationArgs converts the filter flags into server operation args.
 func (f *forkyFilterFlags) operationArgs(network string) map[string]any {
 	args := map[string]any{
 		"network": network,
@@ -312,8 +309,6 @@ func init() {
 	registerForkyFilterFlags(forkyLabelsCmd, &forkyLabelsFilter)
 }
 
-// runForkyValueListing runs a metadata value listing operation and prints the
-// scalar results one per line.
 func runForkyValueListing(
 	cmd *cobra.Command,
 	operationID, key string,
@@ -343,9 +338,6 @@ func runForkyValueListing(
 	return nil
 }
 
-// formatJSONNumber renders a decoded JSON value, keeping integral float64
-// numbers (slots, epochs, totals) in plain decimal notation instead of the
-// scientific form %v would use.
 func formatJSONNumber(value any) string {
 	number, ok := value.(float64)
 	if !ok {

@@ -10,30 +10,15 @@ import (
 )
 
 const (
-	// defaultResolveLimit caps how many candidates resource discovery returns.
 	defaultResolveLimit = 8
-	// minResolveScore drops weak lexical matches so suggestions stay relevant.
-	minResolveScore = 0.2
+	minResolveScore     = 0.2
 )
 
-// resolveResources returns ranked resource candidates for a fuzzy or partial
-// resource path, matching lexically (token + trigram similarity) over every
-// known resource path: static URIs and runbook / consensus-spec ref keys. It
-// resolves the right path when the caller guessed wrong (typo, partial, wrong
-// scheme) without knowing it exactly.
-//
-// It is deliberately path-resolution only — discovery "by meaning" is the
-// search tool's job. Numeric EIP refs are not lexically discoverable; reach
-// those via search.
 func (s *service) resolveResources(query string, limit int) []serverapi.ResourceCandidate {
 	if limit <= 0 {
 		limit = defaultResolveLimit
 	}
 
-	// Score on the key portion of a URI input, not the scheme: the scheme is
-	// scope, not content, so matching it would surface every same-scheme path
-	// (a typo'd `runbooks://finalty` should rank the finality runbook, not list
-	// all runbooks).
 	q := textmatch.NewQuery(refContent(query))
 
 	byURI := map[string]*serverapi.ResourceCandidate{}
@@ -60,7 +45,6 @@ func (s *service) resolveResources(query string, limit int) []serverapi.Resource
 		}
 	}
 
-	// Lexical: static resources (panda://, networks://, datasets://, …).
 	if s.resourceRegistry != nil {
 		for _, res := range s.resourceRegistry.ListStatic() {
 			add(res.URI, res.Name, res.Description, "resource",
@@ -68,7 +52,6 @@ func (s *service) resolveResources(query string, limit int) []serverapi.Resource
 		}
 	}
 
-	// Lexical: runbook ref keys (runbooks://{key}).
 	if s.runbookRegistry != nil {
 		for _, rb := range s.runbookRegistry.All() {
 			uri := runbooks.RefURI(rb)
@@ -77,7 +60,6 @@ func (s *service) resolveResources(query string, limit int) []serverapi.Resource
 		}
 	}
 
-	// Lexical: consensus-spec ref keys (consensus-specs://{fork}/{topic}).
 	if s.specsRegistry != nil {
 		for _, spec := range s.specsRegistry.AllSpecs() {
 			uri := "consensus-specs://" + spec.Fork + "/" + spec.Topic
@@ -109,9 +91,6 @@ func (s *service) resolveResources(query string, limit int) []serverapi.Resource
 	return candidates
 }
 
-// refContent returns the part of a URI-style input after the scheme separator,
-// or the whole string when there is no scheme. The scheme is discovery scope,
-// not content, so it is excluded from lexical scoring.
 func refContent(s string) string {
 	if _, after, ok := strings.Cut(s, "://"); ok {
 		return after

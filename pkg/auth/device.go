@@ -11,7 +11,6 @@ import (
 	"github.com/sirupsen/logrus"
 )
 
-// handleDeviceCode handles POST /auth/device/code (RFC 8628 device authorization request).
 func (s *authorizationServer) handleDeviceCode(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseForm(); err != nil {
 		s.writeError(w, http.StatusBadRequest, "invalid_request", "invalid form data")
@@ -81,7 +80,6 @@ func (s *authorizationServer) handleDeviceCode(w http.ResponseWriter, r *http.Re
 	})
 }
 
-// handleDevicePage handles GET /auth/device (browser page to enter user code).
 func (s *authorizationServer) handleDevicePage(w http.ResponseWriter, r *http.Request) {
 	userCode := r.URL.Query().Get("code")
 
@@ -89,7 +87,6 @@ func (s *authorizationServer) handleDevicePage(w http.ResponseWriter, r *http.Re
 	_, _ = w.Write([]byte(buildDevicePage(userCode, "")))
 }
 
-// handleDeviceVerify handles POST /auth/device/verify (user code form submission).
 func (s *authorizationServer) handleDeviceVerify(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseForm(); err != nil {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -108,7 +105,6 @@ func (s *authorizationServer) handleDeviceVerify(w http.ResponseWriter, r *http.
 		return
 	}
 
-	// Look up device auth by user code and copy needed fields while holding the lock.
 	s.devicesMu.RLock()
 	deviceCode, ok := s.userCodes[normalized]
 
@@ -135,7 +131,6 @@ func (s *authorizationServer) handleDeviceVerify(w http.ResponseWriter, r *http.
 		return
 	}
 
-	// Create a pending auth that links to this device code.
 	githubState, err := s.generateState()
 	if err != nil {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -153,7 +148,6 @@ func (s *authorizationServer) handleDeviceVerify(w http.ResponseWriter, r *http.
 	}
 	s.pendingMu.Unlock()
 
-	// Redirect to GitHub for authentication.
 	baseURL := s.issuerURL
 	callbackURL := baseURL + "/auth/callback"
 	githubURL := s.github.GetAuthorizationURL(callbackURL, githubState, "read:user read:org")
@@ -166,7 +160,6 @@ func (s *authorizationServer) handleDeviceVerify(w http.ResponseWriter, r *http.
 	http.Redirect(w, r, githubURL, http.StatusFound)
 }
 
-// handleDeviceTokenGrant handles the device_code grant type in POST /auth/token.
 func (s *authorizationServer) handleDeviceTokenGrant(w http.ResponseWriter, r *http.Request) {
 	deviceCode := r.FormValue("device_code")
 	clientID := r.FormValue("client_id")
@@ -224,7 +217,6 @@ func (s *authorizationServer) handleDeviceTokenGrant(w http.ResponseWriter, r *h
 		return
 	}
 
-	// Consume the device auth — tokens are issued once.
 	login := dev.GitHubLogin
 	ghID := dev.GitHubID
 	githubToken := dev.GitHubToken
@@ -261,7 +253,6 @@ func (s *authorizationServer) handleDeviceTokenGrant(w http.ResponseWriter, r *h
 	s.writeTokenResponse(w, accessToken, refreshToken)
 }
 
-// generateUserCode creates a random user code in XXXX-XXXX format using consonants only.
 func (s *authorizationServer) generateUserCode() (string, error) {
 	b := make([]byte, userCodeHalfLen*2)
 	if _, err := rand.Read(b); err != nil {
@@ -276,7 +267,6 @@ func (s *authorizationServer) generateUserCode() (string, error) {
 	return string(code[:userCodeHalfLen]) + "-" + string(code[userCodeHalfLen:]), nil
 }
 
-// generateUniqueUserCode generates a user code that doesn't collide with existing codes.
 func (s *authorizationServer) generateUniqueUserCode() (string, error) {
 	const maxRetries = 5
 
@@ -298,7 +288,6 @@ func (s *authorizationServer) generateUniqueUserCode() (string, error) {
 	return "", fmt.Errorf("failed to generate unique user code after %d attempts", maxRetries)
 }
 
-// normalizeUserCode strips hyphens/spaces and uppercases a user code for comparison.
 func normalizeUserCode(code string) string {
 	code = strings.ToUpper(code)
 	code = strings.ReplaceAll(code, "-", "")

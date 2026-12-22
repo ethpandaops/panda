@@ -23,9 +23,8 @@ import (
 	"github.com/ethpandaops/panda/pkg/operations"
 )
 
-const serverDialTimeout = 5 * time.Second
-
-var (
+const (
+	serverDialTimeout   = 5 * time.Second
 	serverProbeInterval = 10 * time.Second
 	serverProbeTimeout  = 5 * time.Second
 )
@@ -299,10 +298,6 @@ func runServerOperationRaw(cmd *cobra.Command, operationID string, args map[stri
 	return serverOperationRaw(commandContext(cmd), operationID, args)
 }
 
-// apiError is a non-2xx response from the server. It exposes the status and
-// message so a command can attach a datasource-specific hint in place of the
-// generic status hint — e.g. a ClickHouse unknown-table error arrives as a 404
-// whose generic hint would wrongly point at a missing datasource.
 type apiError struct {
 	Status  int
 	Message string
@@ -334,8 +329,6 @@ func decodeAPIError(status int, data []byte) error {
 }
 
 func serverErrorHint(status int, message string) string {
-	// Error classification is the ClickHouse module's knowledge; the CLI only
-	// owns the command-idiom wording per class.
 	switch clickhousemodule.ClassifyQueryError(message) {
 	case clickhousemodule.QueryErrorPrimaryKeyFilterRequired:
 		return "ClickHouse requires a query shape that can use the table's primary-key/order-key columns; inspect key clauses with 'panda schema <cluster> <database> <table>' and add selective WHERE filters on those keys. Partition filters help bound work but may not satisfy force_primary_key. Do not disable force_primary_key on an unbounded scan; only append 'SETTINGS force_primary_key=0' when the query is otherwise tightly bounded and you can explain why the key cannot be used"
@@ -399,6 +392,5 @@ func isConnectionRefused(err error) bool {
 		return true
 	}
 
-	// Fallback: some wrapped errors don't propagate the syscall errno.
 	return strings.Contains(err.Error(), "connection refused")
 }

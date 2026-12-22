@@ -127,8 +127,6 @@ func (t *sshTarget) run(ctx context.Context, files sshFiles, command string, tty
 	return 0, err
 }
 
-// tunnel presents the target's certificate to the jump host too, because the
-// jump host only forwards to the host a certificate names.
 func (t *sshTarget) tunnel(ctx context.Context, first net.Conn, signer ssh.Signer, address string) (net.Conn, error) {
 	if t.ssh.Jump == "" {
 		return first, nil

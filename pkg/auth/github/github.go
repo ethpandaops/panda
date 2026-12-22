@@ -1,4 +1,3 @@
-// Package github provides GitHub OAuth integration.
 package github
 
 import (
@@ -17,26 +16,20 @@ import (
 	"github.com/ethpandaops/panda/internal/version"
 )
 
-// Error sentinels for GitHub OAuth operations.
 var (
-	// ErrGitHubOAuth indicates a failure in the GitHub OAuth flow.
 	ErrGitHubOAuth = errors.New("GitHub OAuth error")
 
-	// ErrGitHubAPI indicates a failure calling the GitHub API.
 	ErrGitHubAPI = errors.New("GitHub API error")
 )
 
 const (
-	// GitHub OAuth endpoints.
 	githubAuthorizeURL = "https://github.com/login/oauth/authorize"
 	githubTokenURL     = "https://github.com/login/oauth/access_token"
 	githubAPIURL       = "https://api.github.com"
 
-	// Default HTTP timeout.
 	defaultTimeout = 30 * time.Second
 )
 
-// Client provides GitHub OAuth operations.
 type Client struct {
 	log          logrus.FieldLogger
 	clientID     string
@@ -44,7 +37,6 @@ type Client struct {
 	httpClient   *http.Client
 }
 
-// NewClient creates a new GitHub OAuth client.
 func NewClient(log logrus.FieldLogger, clientID, clientSecret string) *Client {
 	return &Client{
 		log:          log.WithField("component", "github_client"),
@@ -57,7 +49,6 @@ func NewClient(log logrus.FieldLogger, clientID, clientSecret string) *Client {
 	}
 }
 
-// GetAuthorizationURL generates the GitHub OAuth authorization URL.
 func (c *Client) GetAuthorizationURL(redirectURI, state, scope string) string {
 	if scope == "" {
 		scope = "read:user read:org"
@@ -81,7 +72,6 @@ func (c *Client) GetAuthorizationURL(redirectURI, state, scope string) string {
 	return authURL
 }
 
-// ExchangeCode exchanges an authorization code for an access token.
 func (c *Client) ExchangeCode(ctx context.Context, code, redirectURI string) (*TokenResponse, error) {
 	data := url.Values{
 		"client_id":     {c.clientID},
@@ -135,15 +125,12 @@ func (c *Client) ExchangeCode(ctx context.Context, code, redirectURI string) (*T
 	return &tokenResp, nil
 }
 
-// GetUser fetches the user profile and organization memberships.
 func (c *Client) GetUser(ctx context.Context, accessToken string) (*GitHubUser, error) {
-	// Get user profile.
 	userResp, err := c.getUserProfile(ctx, accessToken)
 	if err != nil {
 		return nil, err
 	}
 
-	// Get user organizations.
 	orgs, err := c.getUserOrganizations(ctx, accessToken)
 	if err != nil {
 		return nil, fmt.Errorf("fetching user organizations: %w", err)
@@ -167,7 +154,6 @@ func (c *Client) GetUser(ctx context.Context, accessToken string) (*GitHubUser, 
 	return user, nil
 }
 
-// getUserProfile fetches the user's GitHub profile.
 func (c *Client) getUserProfile(ctx context.Context, accessToken string) (*githubUserResponse, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, fmt.Sprintf("%s/user", githubAPIURL), nil)
 	if err != nil {
@@ -206,7 +192,6 @@ func (c *Client) getUserProfile(ctx context.Context, accessToken string) (*githu
 	return &userResp, nil
 }
 
-// getUserOrganizations fetches the user's organization memberships.
 func (c *Client) getUserOrganizations(ctx context.Context, accessToken string) ([]string, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, fmt.Sprintf("%s/user/orgs", githubAPIURL), nil)
 	if err != nil {
@@ -260,17 +245,14 @@ func ValidateRedirectURI(uri string) bool {
 		return false
 	}
 
-	// Check for localhost (allowed with HTTP).
 	host := parsed.Hostname()
 	if host == "localhost" || host == "127.0.0.1" || host == "::1" {
 		return parsed.Scheme == "http" || parsed.Scheme == "https"
 	}
 
-	// Non-localhost must be HTTPS.
 	if parsed.Scheme != "https" {
 		return false
 	}
 
-	// Must have a valid host.
 	return host != ""
 }

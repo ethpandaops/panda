@@ -58,10 +58,6 @@ func runRead(cmd *cobra.Command, args []string) error {
 	return nil
 }
 
-// formatResourceReadError turns a resource-read miss into a path-discovery aid:
-// when the server attached candidate URIs, it lists them as copy-paste
-// `panda read` hints; otherwise it points to semantic search for finding a
-// resource by meaning.
 func formatResourceReadError(input string, status int, data []byte) error {
 	var payload serverapi.ReadResourceError
 	if err := json.Unmarshal(data, &payload); err != nil {
@@ -69,7 +65,6 @@ func formatResourceReadError(input string, status int, data []byte) error {
 	}
 
 	if len(payload.Candidates) == 0 {
-		// No close path matched — search owns discovery "by meaning".
 		return fmt.Errorf("%w\n\n  tip: search by meaning — panda search %q", decodeAPIError(status, data), searchHintQuery(input))
 	}
 
@@ -94,8 +89,6 @@ func formatResourceReadError(input string, status int, data []byte) error {
 	return errors.New(strings.TrimRight(b.String(), "\n"))
 }
 
-// searchHintQuery reduces a failed ref input to plain search terms for the
-// "search by meaning" tip (a typo'd "finalty" ref → the search query "finalty").
 func searchHintQuery(input string) string {
 	var b strings.Builder
 

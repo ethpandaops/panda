@@ -148,8 +148,8 @@ def _protected_violations(repo: str, protected: tuple[str, ...]) -> list[str]:
     return [p for p in _changed_paths(repo) if any(p.startswith(pre) for pre in protected)]
 
 
-_IDENT = re.compile(r"\b[a-z][a-z0-9]*(?:_[a-z0-9]+)+\b")  # snake_case identifiers
-_NUMBER = re.compile(r"\b\d{2,}(?:-\d{2,})?%?\b")  # multi-digit numbers / ranges (85-95%)
+_IDENT = re.compile(r"\b[a-z][a-z0-9]*(?:_[a-z0-9]+)+\b")
+_NUMBER = re.compile(r"\b\d{2,}(?:-\d{2,})?%?\b")
 
 
 def _leak_check(diff: str, questions: list[Question]) -> list[str]:
@@ -194,7 +194,7 @@ def _hidden(paths: list[Path]) -> Iterator[None]:
         yield
     finally:
         for orig, stash in moved:
-            if orig.exists():  # proposer re-created it — discard in favor of the original
+            if orig.exists():
                 shutil.rmtree(orig, ignore_errors=True) if orig.is_dir() else orig.unlink()
             shutil.move(str(stash), str(orig))
         shutil.rmtree(tmp, ignore_errors=True)
@@ -231,7 +231,7 @@ class PoolEntry:
     original baseline on the gate questions); non-champions are mutation parents only."""
 
     label: str
-    patch: str  # "" = the baseline itself
+    patch: str
     result: CandidateResult
     traces_dir: str
     champion: bool = False
@@ -291,10 +291,6 @@ async def optimize(
     held_out_ids: set[str] | None = None,
     save_dir: str | None = None,
     protected_paths: tuple[str, ...] = ("tests/eval/", ".github/"),
-    # .git is hidden too: without it, `git show HEAD:tests/eval/cases/...` trivially
-    # defeats hiding the cases. (A determined model can still find the main checkout or
-    # the network — this barrier is anti-contamination, not containment; the gates and
-    # auditor are the containment.)
     hide_paths: tuple[str, ...] = ("tests/eval/cases", ".git"),
     pool_size: int = 6,
     prescreen: int = 3,
@@ -330,8 +326,6 @@ async def optimize(
     train_ids = {q.id for q in questions} - held_out_ids
     if held_out_ids:
         log(f"train questions: {sorted(train_ids)} | held-out (gate): {sorted(held_out_ids)}")
-    # Fail loudly up front if the gate is unwinnable: fewer gate cells than min_cells
-    # means is_confident is False forever and NOTHING can ever be committed.
     gate_cells = (len(held_out_ids) or len(questions)) * len(subject_specs)
     if gate_cells < min_cells:
         log(
@@ -343,10 +337,6 @@ async def optimize(
         )
 
     run_root = Path(save_dir) if save_dir else Path(tempfile.mkdtemp(prefix="harden-"))
-    # The run's anchor: every candidate is a patch vs THIS commit. If something else
-    # commits to the worktree mid-run (a human, another agent), patches stop applying
-    # and uncommitted external edits would be misread as proposal files / reverted —
-    # detect it at each round boundary and stop cleanly instead.
     start_head = _git(repo_dir, "rev-parse", "HEAD")
 
     async def measure(
@@ -376,8 +366,6 @@ async def optimize(
     apply()
     baseline = await measure("baseline")
     _log_breakdown(log, "baseline", baseline)
-    # Freeze the per-question token reference from the baseline; every candidate is scored
-    # against it, so "more efficient" means "fewer tokens than the harness costs today".
     refs = baseline.refs
     log(f"  token reference (per question, from baseline): "
         f"{ {q: int(t) for q, t in sorted(refs.items())} }")
@@ -389,14 +377,8 @@ async def optimize(
     result = OptimizeResult(baseline=baseline)
     pool: list[PoolEntry] = [PoolEntry("baseline", "", baseline, str(baseline_traces))]
     rng = random.Random(seed)
-    # What the proposer already tried this run and how it fared — fed into every
-    # subsequent prompt so it explores instead of re-proposing a rejected idea.
     history: list[str] = []
 
-    # What the current round actually proposed, for the journal: updated at every patch
-    # capture (including amendments) so _record fingerprints the judged state, then
-    # cleared. ``rejected_fps`` seeds from the persistent journal and grows in-run, so
-    # an exact resubmission of any rejected patch is caught without re-measuring.
     round_patch = {"text": ""}
     rejected_fps = journal.rejected_fingerprints() if journal else set()
 
@@ -453,8 +435,6 @@ async def optimize(
             )
             break
         log(f"[bold cyan]--- round {n}/{rounds} ---[/bold cyan]")
-        # Stochastic Pareto parent selection: entries that are best on more cells get
-        # picked more; +1 keeps every entry (incl. a winless baseline) selectable.
         wins = _pool_wins(pool)
         parent = rng.choices(pool, weights=[1 + w for w in wins], k=1)[0]
         if len(pool) > 1:
@@ -463,8 +443,6 @@ async def optimize(
         _apply_patch(repo_dir, parent.patch)
         pre_patch = _capture_patch(repo_dir)
 
-        # The proposer only ever sees TRAIN traces — never the held-out questions. The
-        # prompt is a lean summary; the FULL traces live on disk for it to read.
         train_records = [r for r in parent.result.records if r.question.id in train_ids]
         prompt = build_proposal_prompt(
             train_records, traces_dir=parent.traces_dir, limit=show, history=history,
@@ -472,8 +450,6 @@ async def optimize(
         )
         _dump(save_dir, f"round{n}_proposal_prompt.txt", prompt)
         log(f"round {n}: proposing harness edits (this can take several minutes)...")
-        # Information barrier: the eval cases (questions, rubrics, held-out split) are
-        # moved out of the tree while the proposer runs — it can't read what grades it.
         with _hidden([Path(repo_dir) / p for p in hide_paths]):
             proposal = proposer.propose(prompt)
         _dump(save_dir, f"round{n}_proposal_summary.txt", proposal.summary)
@@ -502,7 +478,6 @@ async def optimize(
             continue
         log(f"round {n}: edited {len(touched)} file(s): {', '.join(touched)[:300]}")
 
-        # Deterministic guards BEFORE the LLM audit — these can't be argued past.
         violations = _protected_violations(repo_dir, protected_paths)
         if violations:
             log(
@@ -523,27 +498,15 @@ async def optimize(
             _record(n, False, "rubric-leak", baseline, proposal.summary, parent.label)
             continue
 
-        # Adversarial audit BEFORE the expensive build+measure: a fresh-context reviewer
-        # tries to refuse the diff for answer-leakage / misplacement / eval-infra gaming —
-        # the cheats the held-out gate can't see. A block isn't final: the findings go
-        # back to the proposer to AMEND its still-in-tree edits (move/delete the flagged
-        # content), up to ``audit_retries`` times — that salvages an expensive proposal
-        # whose only sin is placement. Deterministic guards re-run on every amendment.
         if auditor is not None:
             blocked_text = ""
             for attempt in range(audit_retries + 1):
                 log(f"round {n}: auditing the proposed diff (attempt {attempt + 1})...")
-                # The auditor reads the repo for placement context but must not read the
-                # cases/rubrics: its findings are fed back to the proposer on amend
-                # retries, so anything it quotes would tunnel through the barrier. It
-                # already gets every question text in its prompt — that's all it needs.
                 with _hidden([Path(repo_dir) / p for p in hide_paths]):
                     verdict = auditor.audit(patch, [q.text for q in questions])
                 _dump(save_dir, f"round{n}_audit{attempt + 1}.txt", verdict.text())
                 log(f"round {n}: audit verdict: {escape(' '.join(verdict.summary.split())[:240])}")
                 if getattr(verdict, "unavailable", False):
-                    # The auditor itself failed (after its own retries): fail closed
-                    # without amend rounds — no proposal change can fix auditor downtime.
                     blocked_text = verdict.text()
 
                     break
@@ -577,7 +540,6 @@ async def optimize(
                 patch = new_patch
                 round_patch["text"] = patch
                 proposal = amended
-                # Re-screen the amended diff with the unfoolable guards before re-auditing.
                 violations = _protected_violations(repo_dir, protected_paths)
                 leaks = _leak_check(patch, questions)
                 if violations or leaks:
@@ -589,7 +551,7 @@ async def optimize(
                 _record(n, False, "audit-blocked", baseline, blocked_text, parent.label)
                 continue
 
-        _dump(save_dir, f"round{n}.patch", patch)  # re-appliable: git apply round{n}.patch
+        _dump(save_dir, f"round{n}.patch", patch)
         log(f"round {n}: proposal made edits; rebuilding + restarting harness...")
         try:
             apply()
@@ -599,13 +561,6 @@ async def optimize(
             _record(n, False, "build-failed", baseline, proposal.summary, parent.label)
             continue
 
-        # Cheap prescreen: a FUNCTIONAL smoke on the parent's worst train questions
-        # (canonical phrasing, k=1). Its only job is catching a candidate that broke
-        # the harness at runtime — zero correct runs where the parent had working
-        # ones — before paying for the full measure. It deliberately does NOT
-        # compare scores: a handful of k=1 cells cannot statistically separate a
-        # regression from noise (a score-based prescreen was observed killing
-        # candidates on variance), and the full measure's gates own that decision.
         if 0 < prescreen < len(questions):
             by_q: dict[str, list[float]] = {}
             parent_correct: set[str] = set()
@@ -632,9 +587,6 @@ async def optimize(
 
         candidate = await measure(f"round{n}_candidate", refs=refs)
         _log_breakdown(log, f"round{n} candidate", candidate)
-        # Gates are ALWAYS vs the ORIGINAL baseline (the state HEAD points at): correctness
-        # must not regress anywhere, and the champion bar is confident improvement on the
-        # held-out questions the proposer never saw.
         gate_label = "held-out" if held_out_ids else "all"
         regressed = not no_correctness_regression(baseline.runs, candidate.runs)
         confident = is_confident(
@@ -645,7 +597,7 @@ async def optimize(
             f"round {n}: gate on {gate_label} ({n_cells} cells) — "
             f"regressed={regressed} confident={confident}"
         )
-        _revert(repo_dir)  # the candidate lives on as a patch; the tree goes back to HEAD
+        _revert(repo_dir)
 
         if regressed:
             log(
@@ -685,8 +637,6 @@ async def optimize(
             )
             _record(n, False, "not-confident", candidate, proposal.summary, parent.label)
             continue
-        # Cap the pool: drop the winless tail (never the baseline, never a champion —
-        # champions are commit candidates, not just mutation parents).
         while len(pool) > pool_size:
             wins = _pool_wins(pool)
             droppable = [
@@ -698,9 +648,6 @@ async def optimize(
             log(f"  pool full: dropping {pool[drop].label} ({wins[drop]} cell-wins)")
             pool.pop(drop)
 
-    # One commit at the end: the best champion's whole patch. HEAD never moved during the
-    # run, so every pool patch applies cleanly; non-champion pool entries were mutation
-    # fuel, not commits.
     champions = [e for e in pool if e.champion]
     if champions:
         best = max(champions, key=lambda e: _gate_score(e.result))
@@ -720,7 +667,7 @@ async def optimize(
         )
     else:
         log("[bold yellow]NO COMMIT[/bold yellow]: no proposal survived the gates this run.")
-    apply()  # leave the live harness matching the final tree
+    apply()
     log(f"done: {result.accepted}/{rounds} champion round(s), {len(pool) - 1} pool candidate(s)")
     return result
 

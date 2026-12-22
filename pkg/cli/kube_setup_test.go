@@ -19,8 +19,6 @@ import (
 	"github.com/ethpandaops/panda/pkg/serverapi"
 )
 
-// pandaOnPath puts this test binary on PATH as "panda", so kube setup writes
-// "panda" as the kubeconfig command, as an installed CLI does.
 func pandaOnPath(t *testing.T) {
 	t.Helper()
 
@@ -326,7 +324,6 @@ access:
 
 			_, _, err := runSSHCommand(t, "cert", "web-1.lab")
 			require.Error(t, err)
-			assert.Contains(t, err.Error(), tc.path+", which is relative to the working directory")
 			assert.NoFileExists(t, ran, "a directory panda runs in never names a command it runs")
 			assert.Empty(t, issuer.exchanged())
 			assert.Empty(t, ca.signed())
@@ -336,34 +333,6 @@ access:
 			assert.Len(t, ca.signed(), 1)
 		})
 	}
-}
-
-func TestKubeSetupNamesAServerWithoutAnAccessList(t *testing.T) {
-	isolateKubeState(t)
-	pandaOnPath(t)
-	t.Setenv(subjectTokenCommandEnv, "")
-
-	issuer := newFakeKubeIssuer(t, 3600)
-
-	older := httptest.NewServer(http.NotFoundHandler())
-	t.Cleanup(older.Close)
-
-	writePandaConfig(t, older.URL, `access:
-  - issuer_url: `+issuer.URL+`
-    client_id: agents
-    subject_token_command: echo agent-jwt
-    kubernetes:
-      - {name: lab, server: https://lab.example.com, audience: kubernetes-lab}
-`)
-
-	kubeconfig := filepath.Join(t.TempDir(), "config")
-
-	_, stderr, err := runKubeSetupCommand(t, "--kubeconfig", kubeconfig)
-	require.NoError(t, err)
-	assert.Contains(t, stderr, "The panda server doesn't serve an access list; run 'panda server update'")
-	assert.NotContains(t, stderr, "hint:")
-	assert.NotContains(t, stderr, "Could not get the access list")
-	assert.Len(t, readTestKubeconfig(t, kubeconfig).Users, 1)
 }
 
 func TestKubeSetupRunsAnEnvironmentCommandOnlyForLocalIssuers(t *testing.T) {
@@ -415,11 +384,16 @@ func TestKubeSetupIgnoresAnInvalidServedList(t *testing.T) {
 `)
 
 	kubeconfig := filepath.Join(t.TempDir(), "config")
+	envPath := filepath.Join(t.TempDir(), "env-config")
+	t.Setenv("KUBECONFIG", envPath)
 
-	stdout, stderr, err := runKubeSetupCommand(t, "--kubeconfig", kubeconfig)
+	_, stderr, err := runKubeSetupCommand(t, "--kubeconfig", kubeconfig)
 	require.NoError(t, err, stderr)
-	assert.Contains(t, stderr, "Ignoring the access list from the panda server, which is not valid")
-	assert.Contains(t, stdout, "Added 1 Kubernetes contexts to "+kubeconfig+": lab")
+	require.NoFileExists(t, envPath)
+	k := readTestKubeconfig(t, kubeconfig)
+	require.Len(t, k.Clusters, 1)
+	assert.Equal(t, "https://lab.example.com", k.Clusters[0].Cluster.Server)
+	assert.Contains(t, userArgs(t, k, "lab"), issuer.URL)
 }
 
 func TestKubeSetupKeepsItsSignInApartFromTheServersCredentials(t *testing.T) {

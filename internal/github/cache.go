@@ -15,7 +15,6 @@ const (
 	cacheTTL      = 10 * time.Minute
 )
 
-// UpdateCache stores the result of a GitHub release check.
 type UpdateCache struct {
 	LatestVersion string    `json:"latest_version"`
 	CheckedAt     time.Time `json:"checked_at"`
@@ -41,7 +40,6 @@ func LoadCache() (*UpdateCache, error) {
 	return &cache, nil
 }
 
-// SaveCache writes the cache to disk.
 func SaveCache(cache *UpdateCache) error {
 	path := cachePath()
 
@@ -61,7 +59,6 @@ func SaveCache(cache *UpdateCache) error {
 	return nil
 }
 
-// IsFresh returns true if the cache is younger than the TTL.
 func (c *UpdateCache) IsFresh() bool {
 	return time.Since(c.CheckedAt) < cacheTTL
 }

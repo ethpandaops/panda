@@ -31,8 +31,6 @@ type blockArchiveNetwork struct {
 	Polling    bool   `json:"polling"`
 }
 
-// blockArchiveNetworksCache caches the supported-networks list fetched from
-// the block-archiver's /api/v1/networks endpoint.
 type blockArchiveNetworksCache struct {
 	mu        sync.Mutex
 	networks  []blockArchiveNetwork

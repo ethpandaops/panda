@@ -14,8 +14,6 @@ import (
 	"github.com/testcontainers/testcontainers-go/wait"
 )
 
-// startRedisCache starts a Redis container and returns a connected RedisCache.
-// The caller should defer cleanup and cache.Close().
 func startRedisCache(t *testing.T, ctx context.Context) (*RedisCache, func()) {
 	t.Helper()
 
@@ -48,7 +46,6 @@ func TestRedisCache_GetSet(t *testing.T) {
 	rc, cleanup := startRedisCache(t, ctx)
 	defer cleanup()
 
-	// Set a value and read it back.
 	require.NoError(t, rc.Set(ctx, "k1", []byte("v1")))
 
 	val, ok, err := rc.Get(ctx, "k1")
@@ -56,7 +53,6 @@ func TestRedisCache_GetSet(t *testing.T) {
 	assert.True(t, ok)
 	assert.Equal(t, []byte("v1"), val)
 
-	// Overwrite the same key.
 	require.NoError(t, rc.Set(ctx, "k1", []byte("v2")))
 
 	val, ok, err = rc.Get(ctx, "k1")
@@ -81,7 +77,6 @@ func TestRedisCache_GetMulti_SetMulti(t *testing.T) {
 	rc, cleanup := startRedisCache(t, ctx)
 	defer cleanup()
 
-	// SetMulti with several entries.
 	entries := map[string][]byte{
 		"a": []byte("1"),
 		"b": []byte("2"),
@@ -89,7 +84,6 @@ func TestRedisCache_GetMulti_SetMulti(t *testing.T) {
 	}
 	require.NoError(t, rc.SetMulti(ctx, entries))
 
-	// GetMulti for all keys.
 	result, err := rc.GetMulti(ctx, []string{"a", "b", "c"})
 	require.NoError(t, err)
 	assert.Len(t, result, 3)
@@ -97,14 +91,12 @@ func TestRedisCache_GetMulti_SetMulti(t *testing.T) {
 	assert.Equal(t, []byte("2"), result["b"])
 	assert.Equal(t, []byte("3"), result["c"])
 
-	// Partial hit: request keys where some are missing.
 	result, err = rc.GetMulti(ctx, []string{"a", "missing", "c"})
 	require.NoError(t, err)
 	assert.Len(t, result, 2)
 	assert.Equal(t, []byte("1"), result["a"])
 	assert.Equal(t, []byte("3"), result["c"])
 
-	// Empty key slice returns a non-nil empty map.
 	result, err = rc.GetMulti(ctx, []string{})
 	require.NoError(t, err)
 	assert.NotNil(t, result)
@@ -138,7 +130,6 @@ func TestRedisCache_ConcurrentAccess(t *testing.T) {
 				assert.NotNil(t, got)
 			}
 
-			// Exercise multi operations.
 			batch := map[string][]byte{
 				key:          val,
 				key + "-alt": val,
