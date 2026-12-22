@@ -257,7 +257,7 @@ func TestGeneratedDevnetOperationsRelayTheSpecRequest(t *testing.T) {
 			method: http.MethodGet, path: "/devnet/upgradoor/pq-devnet-2/api/v1/hosts/node-1",
 		},
 		{
-			operation: "upgradoor.list_rollouts", args: `{"network": "devnet-2", "limit": "5"}`,
+			operation: "upgradoor.list_rollouts", args: `{"network": "devnet-2", "limit": 5.0}`,
 			method: http.MethodGet, path: "/devnet/upgradoor/pq-devnet-2/api/v1/rollouts", query: "limit=5",
 		},
 		{

@@ -172,11 +172,15 @@ func formatClickHouseArrayLiteral(value any) string {
 }
 
 func formatClickHouseNumber(s string) string {
-	if !strings.ContainsAny(s, ".eE") {
+	const (
+		maxLength      = 128
+		maxZeroPadding = 324
+	)
+
+	if len(s) > maxLength || !strings.ContainsAny(s, ".eE") {
 		return s
 	}
 
-	const maxZeroPadding = 324
 	d, err := decimal.NewFromString(s)
 	if err != nil || d.Exponent() > maxZeroPadding || int(d.Exponent()) < -len(s)-maxZeroPadding {
 		return s
