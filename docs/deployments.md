@@ -474,6 +474,11 @@ a proxy.
   it leaked, replace `client_secret` too, which stored sign-ins need.
 - Removing the section, or going back to a version without it, leaves the stored
   sign-ins valid at the issuer until they expire. Disable the client there first.
+- Give every server that shares a database the same section. One without it treats
+  nobody as being in `groups`, so it ends everyone's approvals.
+- While a connection has an approval, panda rereads the person's groups in the
+  background, which keeps their `hosted.upstream` sign-in in use. The connection
+  still ends after `idle_expiry` without a call.
 - For everyone outside `groups`, for connections without the permission, and on
   servers without the section, `search` doesn't list the operations and calling
   one answers that it is unknown. Panda checks the groups on every call, from an
