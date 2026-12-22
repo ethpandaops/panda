@@ -14,7 +14,7 @@ import (
 var queryCmd = &cobra.Command{
 	GroupID: groupWorkflow,
 	Use:     "query <operation> ['<args as JSON>']",
-	Short:   "Run a read operation by id, as the MCP query tool does",
+	Short:   "Run any read operation by id, with its arguments as JSON",
 	Long: `Run any read operation by its id with its arguments as a JSON object, the
 same way an agent runs it with the MCP query tool. Operations that change
 something run with 'panda trigger'.
@@ -35,7 +35,7 @@ Examples:
 var triggerCmd = &cobra.Command{
 	GroupID: groupWorkflow,
 	Use:     "trigger <operation> ['<args as JSON>']",
-	Short:   "Run an operation that changes something, as the MCP trigger tool does",
+	Short:   "Run any operation that changes something by id, with its arguments as JSON",
 	Long: `Run an operation with side effects, such as starting a faucet claim or a
 workflow, by its id with its arguments as a JSON object, the same way an agent
 runs it with the MCP trigger tool. Read operations run with 'panda query'.
@@ -113,6 +113,10 @@ func completeOperationIDs(effect operations.Effect) cobra.CompletionFunc {
 // operationUsage is the command line that runs the operation id, by its own
 // command when it has one.
 func operationUsage(id string) string {
+	if id == operations.UploadsCreate.ID {
+		return uploadCmd.UseLine()
+	}
+
 	def, _ := knownOperation(id)
 	prefix, name, _ := strings.Cut(id, ".")
 

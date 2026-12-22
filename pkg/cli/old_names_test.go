@@ -32,11 +32,16 @@ func TestOldCommandLinesRunTheirReplacements(t *testing.T) {
 		"dora get-slot hoodi 1":                                            "dora get-slot hoodi 1",
 		"spamoor my-devnet get-clients":                                    "spamoor my-devnet get-clients",
 		"clickhouse query ds":                                              "clickhouse query ds",
+		"getting-started":                                                  "--help",
 	} {
 		assert.Equal(t, want, strings.Join(currentArgs(strings.Fields(old)), " "), old)
 	}
 
 	for _, name := range oldNames {
+		if name.new == "--help" {
+			continue
+		}
+
 		path := strings.Fields(argumentPlace.ReplaceAllString(name.new, ""))
 		cmd, _, err := rootCmd.Find(path[:2])
 		require.NoError(t, err, name.old)

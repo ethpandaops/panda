@@ -21,7 +21,7 @@ See `docs/architecture.md` for the canonical boundary definition.
 - `proxy` is a thin credentialed upstream gateway, not a product operations API
 - module behavior is exposed through server operations, CLI commands, examples, resources, and search; agents reach it through the operation catalog, never through new MCP tools
 - datasource identity is owned by the proxy route that advertised it; the server has no datasource view of its own and reads every datasource as the caller of the request
-- rendered content (resources, examples, getting-started, error hints) is written in CLI voice: it tells the reader which `panda` command to run
+- rendered content (resources, examples, `--help`, error hints) is written in CLI voice: it tells the reader which `panda` command to run
 
 ## Supported Deployment Modes
 
@@ -185,7 +185,6 @@ CLI commands and groups include:
 - `ethnode`
 - `evm` (faucet claims and local wallets)
 - `forky`
-- `getting-started`
 - `init`
 - `kube` (Kubernetes credentials: `kube setup`, alias `kube login`, signs in once per issuer unless `auth login` already did and writes kubeconfig entries for the clusters in the access list, which the proxy serves at `GET /infrastructure` and the `access` config section overrides; `kube token` is kubectl's exec credential plugin and exchanges a session token, or a device-flow login, for a cluster token; see `docs/kube.md`)
 - `kubectl` (runs the kubectl on `PATH` when it is 1.31 or newer, else downloads a pinned, SHA-256-checked kubectl into the cache; see `docs/kube.md`)

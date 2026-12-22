@@ -26,18 +26,18 @@ var operationGroups = map[string]operationGroup{
 	"block_archive": {"Fetch canonical beacon blocks from the block archive", groupDirect, nil},
 	"cbt":           {"Query CBT pipeline status: models, table bounds, coverage", groupDirect, nil},
 	"clickhouse":    {"Query ClickHouse databases", groupDirect, nil},
-	"datasources":   {"List available datasources from the server", groupDiscovery, nil},
-	"devnet":        {"Call the tooling services devnets run, as you", groupDirect, []string{"devnets"}},
+	"datasources":   {"List the datasources you can query", groupDiscovery, nil},
+	"devnet":        {"Find devnets with tooling services, and call their APIs", groupDirect, []string{"devnets"}},
 	"dora":          {"Query Dora beacon chain explorer", groupDirect, nil},
 	"ethnode":       {"Query Ethereum beacon and execution nodes", groupDirect, nil},
-	"evm":           {"Fund saved wallets with recoverable faucet jobs", groupDirect, nil},
+	"evm":           {"Create wallets and claim test ETH from faucets", groupDirect, nil},
 	"forky":         {"Query Forky fork-choice snapshots", groupDirect, nil},
 	"network":       {"List networks and devnets with their forks, clients and endpoints", groupDiscovery, []string{"networks"}},
 	"prometheus":    {"Query Prometheus metrics", groupDirect, nil},
-	"resources":     {"List and read server resources", groupDiscovery, nil},
+	"resources":     {"List and read panda's docs", groupDiscovery, nil},
 	"specs":         {"Read consensus-spec constants and documents", groupDiscovery, nil},
 	"tracoor":       {"Query Tracoor forensics archives: beacon states, bad blocks/blobs, execution traces", groupDirect, nil},
-	"workflows":     {"Dispatch the GitHub Actions workflows you have been granted", groupWorkflow, []string{"workflow"}},
+	"workflows":     {"Start the GitHub Actions workflows you have access to, and check their runs", groupWorkflow, []string{"workflow"}},
 }
 
 var operationGroupCmds = map[string]*cobra.Command{}
@@ -189,9 +189,12 @@ func newOperationCmd(def operations.Definition, name string, table *tableHint, f
 
 	cmd.Long += "\n\nReturns " + def.Returns + ".\nRuns the operation " + def.ID + "; -o json prints the whole answer."
 
-	cmd.Args = cobra.RangeArgs(minArgs, maxArgs)
-	if maxArgs < 0 {
-		cmd.Args = cobra.MinimumNArgs(minArgs)
+	cmd.Args = func(cmd *cobra.Command, args []string) error {
+		if len(args) < minArgs || (maxArgs >= 0 && len(args) > maxArgs) {
+			return fmt.Errorf("got %d arguments; usage: %s (details: %s --help)", len(args), cmd.UseLine(), cmd.CommandPath())
+		}
+
+		return nil
 	}
 
 	cmd.ValidArgsFunction = func(cmd *cobra.Command, args []string, prefix string) ([]string, cobra.ShellCompDirective) {

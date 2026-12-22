@@ -76,6 +76,7 @@ var oldNames = []oldName{
 	{"forky labels", "forky list-labels", forkyFlags},
 	{"forky nodes", "forky list-nodes", forkyFlags},
 	{"forky slots", "forky list-slots", forkyFlags},
+	{"getting-started", "--help", nil},
 	{"network --devnets", "network list --devnets-only", nil},
 	{"network clients", "network get", nil},
 	{"network endpoints", "network get", nil},
