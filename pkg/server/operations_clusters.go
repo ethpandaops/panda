@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"time"
 
@@ -57,11 +58,15 @@ func runKubectl(ctx context.Context, args operations.KubectlArgs, effect operati
 
 	switch {
 	case err != nil:
-		return operations.CommandOutput{}, operations.NewError(http.StatusBadRequest, err.Error())
+		err = fmt.Errorf("%w: %w", clusters.ErrInvalid, err)
 	case command.Changes && effect == operations.Read:
-		return operations.CommandOutput{}, operations.NewError(http.StatusBadRequest, "kubectl exec and delete have side effects; run them with "+operations.KubectlRun.ID+" and the trigger tool")
+		err = fmt.Errorf("%w: kubectl exec and delete have side effects; run them with %s and the trigger tool", clusters.ErrInvalid, operations.KubectlRun.ID)
 	case !command.Changes && effect == operations.Trigger:
-		return operations.CommandOutput{}, operations.NewError(http.StatusBadRequest, "this kubectl command only reads; run it with "+operations.KubectlRead.ID+" and the query tool")
+		err = fmt.Errorf("%w: this kubectl command only reads; run it with %s and the query tool", clusters.ErrInvalid, operations.KubectlRead.ID)
+	}
+
+	if err != nil {
+		return commandOutput(clusters.Output{}, access.runner.Refuse(access.caller, "kubectl", args.Cluster, args.Command, err))
 	}
 
 	return commandOutput(access.runner.Kubectl(ctx, access.caller, args.Cluster, command, seconds(args.TimeoutSeconds)))
@@ -81,7 +86,7 @@ func seconds(n int) time.Duration {
 }
 
 func commandOutput(output clusters.Output, err error) (operations.CommandOutput, error) {
-	var signIn *grant.SignInRequired
+	var signIn *clusters.SignInRequired
 
 	switch {
 	case err == nil:

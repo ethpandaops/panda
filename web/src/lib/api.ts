@@ -58,6 +58,7 @@ export const connectionSchema = z.object({
   last_used_at: z.string().nullable(),
   expires_at: z.string(),
   calls_7d: z.number(),
+  clusters_approved_at: z.string().optional(),
 });
 export type Connection = z.infer<typeof connectionSchema>;
 

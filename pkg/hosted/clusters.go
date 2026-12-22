@@ -143,6 +143,10 @@ func (c *clusterSignIns) save(ctx context.Context, signIn clusterSignIn, tok *oa
 // is the current one. Refresh tokens work once, so the stored one stays locked
 // until its successor is saved.
 func (c *clusterSignIns) accessToken(ctx context.Context, principal, grantID, stale string) (string, error) {
+	if live, err := c.store.hasClusterSignIn(ctx, grantID); err != nil || !live {
+		return "", errors.Join(err, errNoClusterSignIn)
+	}
+
 	if token, ok := c.cached(principal, grantID); ok && token != stale {
 		return token, nil
 	}
@@ -160,7 +164,13 @@ func (c *clusterSignIns) accessToken(ctx context.Context, principal, grantID, st
 		outcome error
 	)
 
-	err = c.store.withClusterSignIn(ctx, grantID, func(tx pgx.Tx, sealed []byte) error {
+	err = c.store.withClusterSignIn(ctx, grantID, func(tx pgx.Tx, sealed []byte, ended bool) error {
+		if ended {
+			outcome = errNoClusterSignIn
+
+			return nil
+		}
+
 		if current, ok := c.cached(principal, grantID); ok && current != stale {
 			token = current
 
@@ -169,7 +179,11 @@ func (c *clusterSignIns) accessToken(ctx context.Context, principal, grantID, st
 
 		signIn, err := c.open(principal, grantID, sealed)
 		if err != nil {
-			return err
+			c.log.WithError(err).WithField("connection", grantID).Warn("Can't read a stored cluster sign-in; it needs a new approval")
+
+			outcome = errNoClusterSignIn
+
+			return nil
 		}
 
 		tok, err := oauth.TokenSource(ctx, &oauth2.Token{RefreshToken: signIn.Refresh}).Token()
@@ -329,7 +343,47 @@ func (s *Service) clusterToken(ctx context.Context, principal, grantID, audience
 		used = subject
 	}
 
-	return "", &grant.SignInRequired{URL: s.cfg.BaseURL + clusterSignInPath + "?connection=" + url.QueryEscape(grantID)}
+	return "", &clusters.SignInRequired{URL: s.cfg.BaseURL + "/auth/login?return_to=" +
+		url.QueryEscape(clusterSignInPath+"?connection="+url.QueryEscape(grantID))}
+}
+
+// recheckClusterHolders reads the current groups of everyone with a cluster
+// sign-in, which ends the sign-ins of those who may no longer use them.
+func (s *Service) recheckClusterHolders(ctx context.Context) {
+	if s.cfg.Clusters == nil {
+		return
+	}
+
+	held, err := s.store.clusterSignInHolders(ctx)
+	if err != nil {
+		s.log.WithError(err).Warn("Could not list cluster sign-ins")
+		return
+	}
+
+	for _, h := range held {
+		if err := s.revalidate(ctx, h.Principal); err != nil && ctx.Err() == nil {
+			s.log.WithError(err).WithField("connection", h.GrantID).Warn("Could not check who holds a cluster sign-in")
+		}
+	}
+
+	s.dropEndedClusterSignIns(ctx)
+}
+
+// clusterPeopleOnly hides next from everyone who may not use cluster access: to
+// them it answers as a path that doesn't exist, as on a server without it.
+func (s *Service) clusterPeopleOnly(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if cookie, err := r.Cookie(sessionCookie); err == nil {
+			if principal, err := s.store.sessionPrincipal(r.Context(), sessionHash(cookie.Value)); err == nil {
+				if u, err := s.store.getUser(r.Context(), principal); err == nil && s.cfg.Clusters.Admits(u.Groups) {
+					frameDenied(s.requireSession(next)).ServeHTTP(w, r)
+					return
+				}
+			}
+		}
+
+		s.unknownPath(w, r)
+	}
 }
 
 // dropEndedClusterSignIns forgets and revokes the sign-ins of connections that
@@ -348,13 +402,13 @@ func (s *Service) dropEndedClusterSignIns(ctx context.Context) {
 		return
 	}
 
-	for grantID, principal := range held {
-		if _, err := s.clusterGrant(ctx, principal, grantID); !errors.Is(err, errGrantInactive) {
+	for _, h := range held {
+		if _, err := s.clusterGrant(ctx, h.Principal, h.GrantID); !h.Ended && !errors.Is(err, errGrantInactive) {
 			continue
 		}
 
-		if err := s.clusters.drop(ctx, principal, grantID); err != nil {
-			s.log.WithError(err).WithField("connection", grantID).Warn("Could not revoke an ended cluster sign-in at the issuer")
+		if err := s.clusters.drop(ctx, h.Principal, h.GrantID); err != nil {
+			s.log.WithError(err).WithField("connection", h.GrantID).Warn("Could not revoke an ended cluster sign-in at the issuer")
 		}
 	}
 }
@@ -362,7 +416,7 @@ func (s *Service) dropEndedClusterSignIns(ctx context.Context) {
 // drop revokes a sign-in and then deletes it. When the issuer can't be reached
 // the sign-in stays stored, so that the next sweep revokes it.
 func (c *clusterSignIns) drop(ctx context.Context, principal, grantID string) error {
-	err := c.store.withClusterSignIn(ctx, grantID, func(tx pgx.Tx, sealed []byte) error {
+	err := c.store.withClusterSignIn(ctx, grantID, func(tx pgx.Tx, sealed []byte, _ bool) error {
 		c.uncache(grantID)
 
 		if signIn, err := c.open(principal, grantID, sealed); err != nil {

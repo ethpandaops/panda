@@ -73,6 +73,7 @@ export function connections(): Connection[] {
       last_used_at: minutes(4),
       expires_at: inMinutes(60 * 24 * 30),
       calls_7d: 1288,
+      clusters_approved_at: days(3),
     },
     {
       id: "conn_01JE5R8T2N",

@@ -132,7 +132,10 @@ function Connections() {
                     </TableCell>
                     <TableCell>
                       <div className="flex items-center gap-1.5">
-                        <PermissionChips permissions={c.permissions} />
+                        <div>
+                          <PermissionChips permissions={c.permissions} />
+                          <ClustersApproved connection={c} />
+                        </div>
                         <Tooltip>
                           <TooltipTrigger asChild>
                             <Button
@@ -186,6 +189,7 @@ function Connections() {
                     <dt className="text-xs text-muted-foreground">Permissions</dt>
                     <dd className="mt-1">
                       <PermissionChips permissions={c.permissions} />
+                      <ClustersApproved connection={c} />
                     </dd>
                   </div>
                   <div>
@@ -274,7 +278,8 @@ function Connections() {
 const clusterResults: Record<string, { title: string; description: string; failed?: boolean }> = {
   ready: {
     title: "Cluster access is on",
-    description: "Go back to your agent and ask it to run the command again.",
+    description:
+      "Go back to your agent and ask it to run the command again. This stays on while the agent keeps using it. To end it, edit or revoke the agent below.",
   },
   denied: {
     title: "Cluster access wasn't approved",
@@ -345,6 +350,19 @@ function AgentCell({ connection }: { connection: Connection }) {
         </div>
       </div>
     </div>
+  );
+}
+
+function ClustersApproved({ connection }: { connection: Connection }) {
+  const approved = connection.clusters_approved_at;
+  if (!approved) return null;
+  return (
+    <p className="mt-1.5 text-xs text-muted-foreground">
+      kubectl and SSH approved{" "}
+      <time dateTime={approved} title={formatDateTime(approved)}>
+        {formatDate(approved)}
+      </time>
+    </p>
   );
 }
 

@@ -470,6 +470,10 @@ a proxy.
 - Panda stores the sign-in's refresh token encrypted with `encryption_key`, so an
   approval survives a restart. Unticking the permission or revoking the
   connection deletes the sign-in and revokes it at the issuer.
+- To replace `encryption_key`, change it and restart: everyone approves again. If
+  it leaked, replace `client_secret` too, which stored sign-ins need.
+- Removing the section, or going back to a version without it, leaves the stored
+  sign-ins valid at the issuer until they expire. Disable the client there first.
 - For everyone outside `groups`, for connections without the permission, and on
   servers without the section, `search` doesn't list the operations and calling
   one answers that it is unknown. Panda checks the groups on every call, from an
@@ -484,6 +488,8 @@ a proxy.
   most 48 KiB of output. A person runs at most 4 commands at once and the server 16.
 - The server logs each command before and after it runs, with the person, the
   connection, the identity it ran as, the target, the command and its exit code.
+  It logs commands it refuses too. When a command can't be run, the agent gets a
+  short error and the log has the reason.
 
 The client at `issuer_url` needs the redirect URI
 `<base_url>/auth/clusters/callback`, the authorization code, refresh token and

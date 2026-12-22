@@ -102,7 +102,11 @@ func (l *clusterListener) signInPath(token string) string {
 	_, after, found := strings.Cut(rec.Body.String(), "http://localhost:2480")
 	require.True(l.t, found, rec.Body.String())
 
-	return strings.Fields(after)[0]
+	link, err := url.Parse(strings.Fields(after)[0])
+	require.NoError(l.t, err)
+	require.Equal(l.t, "/auth/login", link.Path, "the link works for someone who has to sign in to panda first")
+
+	return link.Query().Get("return_to")
 }
 
 type startedSignIn struct {
@@ -144,6 +148,13 @@ func (l *clusterListener) signIn(token string, session *http.Cookie, sub string)
 
 	rec := l.finishSignIn(l.startSignIn(l.signInPath(token), session), session, sub)
 	require.Equal(l.t, "/connections?clusters=ready", rec.Header().Get("Location"), rec.Body.String())
+}
+
+func (l *clusterListener) setPermissions(session *http.Cookie, permissions grant.Permissions) {
+	l.t.Helper()
+
+	rec := hostedtest.Web(l.t, l.handler, http.MethodPatch, "/api/hosted/v1/connections/"+l.connectionID(session), session, map[string]any{"permissions": permissions})
+	require.Equal(l.t, http.StatusOK, rec.Code, rec.Body.String())
 }
 
 func output(t *testing.T, rec *httptest.ResponseRecorder) operations.CommandOutput {
@@ -204,7 +215,7 @@ func TestClusterCommandsRunAsTheConnectionsAgent(t *testing.T) {
 	}
 
 	require.Len(t, logged, 6, "each command is logged before and after it runs")
-	assert.Contains(t, logged[4], `"command":["uptime"]`)
+	assert.Contains(t, logged[4], `"command":"[\"uptime\"]"`)
 	assert.Contains(t, logged[4], `"target":"root@web-1.lab"`)
 
 	answers := read.Body.String() + deleted.Body.String() + shell.Body.String()
@@ -357,6 +368,17 @@ func TestClusterCommandsReportRefusalsAndMistakes(t *testing.T) {
 
 	assert.Empty(t, l.idp.Exchanges(), "a mistake got a token")
 
+	refused := l.logs.AllEntries()
+	require.Len(t, refused, 9, "one line for asking to sign in, and one for each mistake")
+
+	for _, entry := range refused[1:] {
+		assert.Equal(t, "Cluster command refused", entry.Message)
+		assert.Equal(t, "alice", entry.Data["person"])
+		assert.NotEmpty(t, entry.Data["target"])
+		assert.NotEmpty(t, entry.Data["command"])
+		assert.Less(t, len(entry.Data["command"].(string)), 9<<10)
+	}
+
 	assert.Equal(t, 3, output(t, l.operation(token, "ssh.run", map[string]any{"cluster": "lab", "host": "web-1", "command": "exit 3"})).ExitCode)
 
 	l.ca.Set(time.Minute, http.StatusForbidden, "")
@@ -365,7 +387,10 @@ func TestClusterCommandsReportRefusalsAndMistakes(t *testing.T) {
 	l.ca.Set(time.Minute, 0, "")
 	require.NoError(t, os.WriteFile(filepath.Join(filepath.Dir(l.ran), "ssh_known_hosts"),
 		[]byte("web-1.lab "+string(ssh.MarshalAuthorizedKey(sshtest.NewSigner(t).PublicKey()))), 0o600))
-	assert.Equal(t, http.StatusBadGateway, l.operation(token, "ssh.run", map[string]any{"cluster": "lab", "host": "web-1", "command": "id"}).Code)
+	unreachable := l.operation(token, "ssh.run", map[string]any{"cluster": "lab", "host": "web-1", "command": "id"})
+	assert.Equal(t, http.StatusBadGateway, unreachable.Code)
+	assert.NotContains(t, unreachable.Body.String(), "host key", "the reason is only in the log")
+	assert.ErrorContains(t, l.logs.LastEntry().Data["error"].(error), "host key")
 	assert.Equal(t, []string{"root: exit 3"}, l.network.Commands())
 }
 
@@ -398,7 +423,8 @@ func TestAClusterSignInLastsUntilTheIssuerEndsIt(t *testing.T) {
 	_, err := l.db.Exec(t.Context(), `INSERT INTO hosted_cluster_sign_ins (grant_id, sealed)
 		SELECT g.id, s.sealed FROM hosted_grants g, hosted_cluster_sign_ins s WHERE g.id <> s.grant_id`)
 	require.NoError(t, err)
-	assert.Equal(t, http.StatusBadGateway, l.operation(second, "kubectl.read", getPods).Code, "a sign-in copied to another connection doesn't work there")
+	l.signInPath(second)
+	assert.Len(t, l.idp.Exchanges(), 4, "a sign-in copied to another connection doesn't work there")
 
 	l.idp.EndClusterSignIns()
 	l.signInPath(first)
@@ -415,6 +441,9 @@ func TestAClusterSignInTheIssuerCouldNotRevokeIsRevokedLater(t *testing.T) {
 	}
 
 	l.idp.Configure(func(f *hostedtest.IdP) { f.RefuseRevocations = true })
+	l.setPermissions(alice, allDataPermission)
+	l.setPermissions(alice, clusterPermission)
+	l.signInPath(token)
 	revokeAll()
 	require.Equal(t, http.StatusUnauthorized, l.operation(token, "kubectl.read", getPods).Code)
 	require.Equal(t, 1, l.idp.ClusterSignIns())
@@ -422,4 +451,49 @@ func TestAClusterSignInTheIssuerCouldNotRevokeIsRevokedLater(t *testing.T) {
 	l.idp.Configure(func(f *hostedtest.IdP) { f.RefuseRevocations = false })
 	revokeAll()
 	assert.Zero(t, l.idp.ClusterSignIns())
+}
+
+func TestLeavingAndRejoiningTakesANewApproval(t *testing.T) {
+	l := newClusterListener(t)
+	alice := l.member("alice")
+	token := l.connect(alice, clusterPermission)
+	l.signIn(token, alice, "alice")
+	output(t, l.operation(token, "kubectl.read", getPods))
+
+	l.idp.Configure(func(f *hostedtest.IdP) { f.RefuseRevocations = true })
+	l.idp.SetGroups("alice")
+	require.Equal(t, http.StatusNotFound, l.operation(token, "kubectl.read", getPods).Code)
+
+	l.idp.SetGroups("alice", clusterGroup)
+	l.signInPath(token)
+}
+
+func TestClusterSignInPagesLookMissingToEveryoneElse(t *testing.T) {
+	l := newClusterListener(t)
+	alice, carol := l.member("alice"), l.person("carol")
+	l.connect(alice, clusterPermission)
+
+	page := "/auth/clusters?connection=" + l.connectionID(alice)
+
+	ask := func(method, path string, session *http.Cookie) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(method, path, nil)
+		if session != nil {
+			r.AddCookie(session)
+		}
+
+		return l.serve(r)
+	}
+
+	for _, method := range []string{http.MethodGet, http.MethodPost} {
+		for _, session := range []*http.Cookie{nil, carol} {
+			for _, path := range []string{page, "/auth/clusters/callback?code=x&state=y"} {
+				got, want := ask(method, path, session), ask(method, "/auth/no-such-page", session)
+				assert.Equal(t, want.Code, got.Code, "%s %s", method, path)
+				assert.Equal(t, want.Body.String(), got.Body.String())
+				assert.Equal(t, want.Header(), got.Header())
+			}
+		}
+	}
+
+	assert.Equal(t, http.StatusFound, ask(http.MethodGet, page, alice).Code)
 }

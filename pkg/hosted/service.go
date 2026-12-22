@@ -97,11 +97,13 @@ type Service struct {
 	proxyURL string
 	proxyAud string
 	web      fs.FS
-	http     *http.Client
-	waits    *deviceWaits
-	limits   rateLimits
-	stop     context.CancelFunc
-	stopped  sync.WaitGroup
+	// unknownPath answers requests for paths that don't exist.
+	unknownPath http.HandlerFunc
+	http        *http.Client
+	waits       *deviceWaits
+	limits      rateLimits
+	stop        context.CancelFunc
+	stopped     sync.WaitGroup
 }
 
 // New connects to the database, applies its schema and builds the OAuth
@@ -247,7 +249,7 @@ func (s *Service) collectGarbage(ctx context.Context) {
 			s.log.WithError(err).Warn("Hosted garbage collection failed")
 		}
 
-		s.dropEndedClusterSignIns(ctx)
+		s.recheckClusterHolders(ctx)
 	}
 }
 
@@ -285,10 +287,8 @@ func (s *Service) Routes(r chi.Router) {
 	r.With(frameDenied).Get("/auth/callback", s.handleLoginCallback)
 	r.With(frameDenied).Post("/auth/logout", s.handleLogout)
 
-	if s.cfg.Clusters != nil {
-		r.With(frameDenied, s.PersonMiddleware).Get(clusterSignInPath, s.handleClusterSignIn)
-		r.With(frameDenied, s.PersonMiddleware).Get(clusterCallbackPath, s.handleClusterCallback)
-	}
+	r.Handle(clusterSignInPath, s.clusterPeopleOnly(s.handleClusterSignIn))
+	r.Handle(clusterCallbackPath, s.clusterPeopleOnly(s.handleClusterCallback))
 
 	r.Route("/api/hosted/v1", s.webAPI)
 

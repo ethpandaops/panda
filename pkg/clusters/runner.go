@@ -34,6 +34,7 @@ const (
 	maxTotal           = 16
 	maxOutput          = 48 << 10
 	maxCommand         = 8 << 10
+	maxLoggedTarget    = 512
 	certificateLife    = "5m"
 	kubectlFetchBudget = 2 * time.Minute
 )
@@ -45,8 +46,18 @@ var (
 	// ErrBusy means too many commands are running already.
 	ErrBusy = errors.New("too many commands are running; wait for one to finish")
 	// ErrRefused means a policy outside panda refused the command.
-	ErrRefused = sshaccess.ErrRefused
+	ErrRefused = errors.New("refused")
+	// ErrUnavailable means the command could not be run. The log has the reason.
+	ErrUnavailable = errors.New("the command could not be run")
 )
+
+// SignInRequired says that the person must approve something at URL first.
+type SignInRequired struct{ URL string }
+
+func (e *SignInRequired) Error() string {
+	return "your person needs to approve cluster access for this connection. " +
+		"Ask them to open " + e.URL + " and then run this again"
+}
 
 // Caller is the connection a command runs for.
 type Caller struct {
@@ -120,11 +131,32 @@ func (r *Runner) SSHDomains() []string {
 	return slices.Clone(r.cfg.SSH.Domains)
 }
 
+// Refuse logs a command that is not run because of reason, and returns reason.
+func (r *Runner) Refuse(caller Caller, kind, target string, command []string, reason error) error {
+	r.entry(caller, kind, target, command).WithError(reason).Warn("Cluster command refused")
+
+	return reason
+}
+
+func (r *Runner) entry(caller Caller, kind, target string, command []string) logrus.FieldLogger {
+	words, _ := json.Marshal(command)
+
+	return r.log.WithFields(logrus.Fields{
+		"command_id": rand.Text(), "person": caller.Username, "principal": caller.Principal, "connection": caller.Connection,
+		"kind": kind, "target": truncate(target, maxLoggedTarget), "command": truncate(string(words), maxCommand),
+	})
+}
+
+func truncate(s string, limit int) string {
+	return strings.ToValidUTF8(s[:min(len(s), limit)], "")
+}
+
 // Kubectl runs command against the cluster named name.
 func (r *Runner) Kubectl(ctx context.Context, caller Caller, name string, command kubectl.Command, timeout time.Duration) (Output, error) {
 	i := slices.IndexFunc(r.cfg.Kubernetes, func(cluster access.Cluster) bool { return cluster.Name == name })
 	if i < 0 {
-		return Output{}, fmt.Errorf("%w: no cluster %q; the clusters are %s", ErrInvalid, name, strings.Join(r.Kubernetes(), ", "))
+		return Output{}, r.Refuse(caller, "kubectl", name, command.Args(),
+			fmt.Errorf("%w: no cluster %q; the clusters are %s", ErrInvalid, name, strings.Join(r.Kubernetes(), ", ")))
 	}
 
 	cluster := r.cfg.Kubernetes[i]
@@ -146,17 +178,21 @@ func (r *Runner) Kubectl(ctx context.Context, caller Caller, name string, comman
 
 // SSH runs command in the login shell of host in domain.
 func (r *Runner) SSH(ctx context.Context, caller Caller, domain, host, command string, timeout time.Duration) (Output, error) {
+	refuse := func(format string, args ...any) (Output, error) {
+		return Output{}, r.Refuse(caller, "ssh", host+"."+domain, []string{command}, fmt.Errorf("%w: "+format, append([]any{ErrInvalid}, args...)...))
+	}
+
 	if !slices.Contains(r.SSHDomains(), domain) {
-		return Output{}, fmt.Errorf("%w: no hosts in %q; SSH reaches hosts in %s", ErrInvalid, domain, strings.Join(r.SSHDomains(), ", "))
+		return refuse("no hosts in %q; SSH reaches hosts in %s", domain, strings.Join(r.SSHDomains(), ", "))
 	}
 
 	target := sshaccess.Target{User: r.cfg.SSH.User, Host: strings.ToLower(host + "." + domain), SSH: *r.cfg.SSH}
 	if !access.ValidHostname(target.Host) {
-		return Output{}, fmt.Errorf("%w: %q is not a host name", ErrInvalid, host)
+		return refuse("%q is not a host name", host)
 	}
 
 	if strings.TrimSpace(command) == "" {
-		return Output{}, fmt.Errorf("%w: the command is empty, and there is no terminal for a shell", ErrInvalid)
+		return refuse("the command is empty, and there is no terminal for a shell")
 	}
 
 	return r.run(ctx, caller, job{
@@ -183,7 +219,7 @@ func (r *Runner) run(ctx context.Context, caller Caller, j job) (Output, error) 
 	}
 
 	if size > maxCommand {
-		return Output{}, fmt.Errorf("%w: the command is longer than %d bytes", ErrInvalid, maxCommand)
+		return Output{}, r.Refuse(caller, j.kind, j.target, j.command, fmt.Errorf("%w: the command is longer than %d bytes", ErrInvalid, maxCommand))
 	}
 
 	if j.timeout <= 0 {
@@ -192,23 +228,25 @@ func (r *Runner) run(ctx context.Context, caller Caller, j job) (Output, error) 
 
 	release, err := r.acquire(caller.Principal)
 	if err != nil {
-		return Output{}, err
+		return Output{}, r.Refuse(caller, j.kind, j.target, j.command, err)
 	}
 	defer release()
 
 	limited, cancel := context.WithTimeout(ctx, min(j.timeout, MaxTimeout))
 	defer cancel()
 
-	log := r.log.WithFields(logrus.Fields{
-		"command_id": rand.Text(), "person": caller.Username, "principal": caller.Principal, "connection": caller.Connection,
-		"kind": j.kind, "target": j.target, "command": j.command,
-	})
+	log := r.entry(caller, j.kind, j.target, j.command)
 
 	token, err := caller.Token(limited, j.audience)
 	if err != nil {
 		log.WithError(err).Warn("Cluster command not run: no credential")
 
-		return Output{}, err
+		var signIn *SignInRequired
+		if errors.As(err, &signIn) {
+			return Output{}, err
+		}
+
+		return Output{}, fmt.Errorf("%w: panda got no credential for %s", ErrUnavailable, j.target)
 	}
 
 	ranAs := agentName(token)
@@ -230,7 +268,14 @@ func (r *Runner) run(ctx context.Context, caller Caller, j job) (Output, error) 
 	if err != nil {
 		log.WithError(err).Warn("Cluster command failed")
 
-		return Output{}, err
+		switch {
+		case ctx.Err() != nil:
+			return Output{}, ctx.Err()
+		case errors.Is(err, sshaccess.ErrRefused):
+			return Output{}, fmt.Errorf("%w: the SSH CA doesn't let this agent log in to %s", ErrRefused, j.target)
+		default:
+			return Output{}, fmt.Errorf("%w: could not reach %s", ErrUnavailable, j.target)
+		}
 	}
 
 	log.WithFields(logrus.Fields{
