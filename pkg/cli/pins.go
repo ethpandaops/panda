@@ -252,7 +252,7 @@ func pinSSHDomains(entries, list []access.Entry, only string, local localDestina
 
 func pinApprovals(entry access.Entry, list []access.Entry, local localDestinations, accept bool, stderr io.Writer) error {
 	pin := newApprovalsPin(entry)
-	rerun := fmt.Sprintf("panda access list --url %s --%s", pin.URL, acceptChangesFlag)
+	rerun := "panda access list --" + acceptChangesFlag
 	accepted := false
 
 	err := updatePins(list, rerun, func(pinned accessPins, pins *accessPins) pinRefusals {

@@ -357,6 +357,9 @@ func TestAccessShowsWhatItAccepts(t *testing.T) {
 	_, stderr, acceptErr := runAccessCommand(t, "revoke", "alice", "--no-browser", "--accept-changes")
 	require.NoError(t, acceptErr)
 
+	_, command, _ := strings.Cut(err.Error(), "then run")
+	assert.NotContains(t, command, service.URL, "a served URL could carry shell syntax into a command people paste")
+
 	for _, shown := range []string{err.Error(), stderr} {
 		assert.Contains(t, shown, service.URL)
 		assert.Contains(t, shown, "audience approvals")

@@ -36,10 +36,10 @@ A proxy older than this setting refuses to start with it, so update the proxy be
 panda sends the exchanged token only to `url`, and follows no redirects. A service in your own config needs no flag. A service from a served list needs `--accept-changes` the first time you use it, and again when the list changes its URL, audience, issuer or client. Until then panda makes no token and sends nothing: it prints the service and the command that accepts it, such as
 
 ```text
-panda access list --url https://approvals.example.com --accept-changes
+panda access list --accept-changes
 ```
 
-Check the URL and the audience before you run it, because panda will send that service tokens in your name. Accepting pins the service and forgets pinned services the list no longer has. `panda auth login` doesn't sign you in for an approvals service; its first use does.
+Add `--url` when the list has several services. Check the URL and the audience before you run it, because panda will send that service tokens in your name. Accepting pins the service and forgets pinned services the list no longer has. `panda auth login` doesn't sign you in for an approvals service; its first use does.
 
 `audience` must not be one that a cluster or an `ssh` block uses, in the list or among the destinations panda has pinned. panda refuses such a service even with `--accept-changes`, because its tokens would open that cluster. Nor may another approvals service, cluster or SSH CA at the same identity provider take over the audience of one that's pinned. If a service really moved to another entry, remove its old pin from `access_pins.json`, or put the new one in your own `access` section.
 
