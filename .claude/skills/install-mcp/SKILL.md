@@ -16,7 +16,7 @@ The MCP server offers three tools: `search` (operations and their arguments, plu
 examples, runbooks, EIPs and consensus specs), `query` (run a read operation such as
 a ClickHouse or PromQL query) and `trigger` (run an operation with side effects, such
 as starting a workflow). It also serves read-only resources such as
-`panda://getting-started` and `runbooks://<name>`. Faucet claims and uploads are only
+`skill://panda/SKILL.md` and `runbooks://<name>`. Faucet claims and uploads are only
 in the `panda` CLI, so the assistant benefits from the `panda` binary on its PATH too
 (see the install-panda skill). Tell the user this when you finish.
 
