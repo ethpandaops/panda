@@ -95,6 +95,8 @@ func serviceSource(svc service, specsDir string) string {
 		field(&b, "Method", op.Method)
 		field(&b, "Path", op.Path)
 
+		field(&b, "Returns", op.Returns)
+
 		if op.BodyRequired {
 			b.WriteString("BodyRequired: true,\n")
 		}

@@ -118,8 +118,10 @@ func executeWithSignals() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	configureAccessCommandVisibility(os.Args[1:])
-	bindDevnetNetwork(os.Args[1:])
+	args := currentArgs(os.Args[1:])
+	rootCmd.SetArgs(args)
+	configureAccessCommandVisibility(args)
+	bindDevnetNetwork(args)
 
 	cmd, err := rootCmd.ExecuteContextC(ctx)
 	if err == nil {
@@ -178,7 +180,7 @@ func init() {
 	rootCmd.PersistentFlags().StringVar(&logLevel, "log-level", "info",
 		"log level (debug, info, warn, error)")
 	rootCmd.PersistentFlags().StringVarP(&outputFormat, "output", "o", "text",
-		"output format (text, json)")
+		"output format: text or json")
 	rootCmd.PersistentFlags().Bool("json", false,
 		"output in JSON format (shorthand for --output json)")
 	_ = rootCmd.PersistentFlags().MarkHidden("json")

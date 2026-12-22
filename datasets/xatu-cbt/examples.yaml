@@ -13,7 +13,7 @@ table_coverage:
       never answer "is data missing?" or "how far back does it go?" with a
       MIN/MAX table scan.
     query: |
-      panda cbt coverage mainnet mainnet.fct_block
+      panda cbt transformation-coverage mainnet --id mainnet.fct_block
 
 block_timing:
   name: Block Timing Analysis

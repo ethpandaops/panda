@@ -1,6 +1,9 @@
 package server
 
 import (
+	"bytes"
+	"cmp"
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -16,112 +19,40 @@ import (
 
 func (s *service) clickHouseBindings() []operations.Binding {
 	return []operations.Binding{
-		bindHandler(operations.ClickHouseListDatasources, s.handleClickHouseListDatasources),
-		bindHandler(operations.ClickHouseQuery, s.handleClickHouseQuery),
-		bindHandler(operations.ClickHouseQueryRaw, s.handleClickHouseQuery),
+		operations.Bind(operations.ClickHouseQuery, s.clickHouseQuery),
 	}
 }
 
-func (s *service) handleClickHouseListDatasources(w http.ResponseWriter, r *http.Request) {
-	view, err := s.view(r.Context())
-	if err != nil {
-		writeAPIError(w, http.StatusBadGateway, err.Error())
-		return
+func (s *service) clickHouseQuery(ctx context.Context, args operations.ClickHouseQueryArgs) (operations.Media, error) {
+	params := url.Values{
+		"default_format": {cmp.Or(args.Format, "TabSeparatedWithNames")},
+		"output_format_json_quote_64bit_integers": {"0"},
 	}
-
-	items := make([]listItem, 0)
-	for _, info := range view.ofType("clickhouse") {
-		item := listItem{
-			Name:        info.Name,
-			Description: info.Description,
-			URL:         info.Metadata["url"],
-			Type:        info.Type,
-		}
-
-		extra := make(map[string]any, 2)
-
-		if database := info.Metadata["database"]; database != "" {
-			extra["database"] = database
-		}
-
-		if len(info.Contents) > 0 {
-			datasets := make([]map[string]any, 0, len(info.Contents))
-			for _, b := range info.Contents {
-				d := map[string]any{"dataset": b.Dataset}
-				if len(b.Params) > 0 {
-					d["params"] = b.Params
-				}
-
-				if b.Notes != "" {
-					d["notes"] = b.Notes
-				}
-
-				datasets = append(datasets, d)
-			}
-
-			extra["datasets"] = datasets
-		}
-
-		if len(extra) > 0 {
-			item.Extra = extra
-		}
-
-		items = append(items, item)
-	}
-
-	writeOperationResponse(s.log, w, http.StatusOK, operations.Response{
-		Kind: operations.ResultKindObject,
-		Data: map[string]any{"datasources": items},
-	})
-}
-
-func (s *service) handleClickHouseQuery(w http.ResponseWriter, r *http.Request) {
-	req, err := decodeOperationRequest(r)
-	if err != nil {
-		writeAPIError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-
-	datasource, err := requiredStringArg(req.Args, "datasource")
-	if err != nil {
-		writeAPIError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-
-	sql, err := requiredStringArg(req.Args, "sql")
-	if err != nil {
-		writeAPIError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-
-	params := url.Values{"default_format": {"TabSeparatedWithNames"}}
-	for key, value := range optionalMapArg(req.Args, "parameters") {
+	for key, value := range args.Parameters {
 		params.Set("param_"+key, formatClickHouseParamValue(value))
 	}
 
 	body, status, headers, err := s.proxyDatasourceRequest(
-		r.Context(),
+		ctx,
 		"clickhouse",
-		datasource,
+		args.Datasource,
 		http.MethodPost,
 		"/clickhouse/?"+params.Encode(),
-		strings.NewReader(sql),
+		strings.NewReader(args.SQL),
 		http.Header{
-			handlers.DatasourceHeader: []string{datasource},
+			handlers.DatasourceHeader: []string{args.Datasource},
 			"Content-Type":            []string{"text/plain"},
 		},
 	)
 	if err != nil {
-		writeAPIError(w, status, err.Error())
-		return
+		return operations.Media{}, operations.NewError(status, err.Error())
 	}
 
 	if status < 200 || status >= 300 {
-		writeAPIError(w, status, strings.TrimSpace(string(body)))
-		return
+		return operations.Media{}, operations.NewError(status, strings.TrimSpace(string(body)))
 	}
 
-	writePassthroughResponse(w, http.StatusOK, headers.Get("Content-Type"), body)
+	return operations.Media{ContentType: cmp.Or(headers.Get("Content-Type"), "application/octet-stream"), Body: bytes.NewReader(body)}, nil
 }
 
 func formatClickHouseParamValue(value any) string {

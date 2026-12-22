@@ -36,6 +36,8 @@ type Operation struct {
 	Params       []Param
 	BodyRequired bool
 	Table        *Table
+	// Returns outlines the JSON answer the spec describes.
+	Returns string
 }
 
 type Param struct {

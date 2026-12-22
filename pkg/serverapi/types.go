@@ -4,12 +4,8 @@ import (
 	"time"
 
 	"github.com/ethpandaops/panda/pkg/access"
-	"github.com/ethpandaops/panda/pkg/types"
+	"github.com/ethpandaops/panda/pkg/operations"
 )
-
-type DatasourcesResponse struct {
-	Datasources []types.DatasourceInfo `json:"datasources"`
-}
 
 type InfrastructureResponse struct {
 	Access []access.Entry `json:"access"`
@@ -61,42 +57,12 @@ type AuthLoginStateResponse struct {
 	Error string         `json:"error,omitempty"`
 }
 
-type ResourceResponse struct {
-	URI      string `json:"uri"`
-	MIMEType string `json:"mime_type"`
-	Content  string `json:"content"`
-}
-
-type ResourceInfo struct {
-	URI         string `json:"uri"`
-	Name        string `json:"name"`
-	Description string `json:"description,omitempty"`
-	MIMEType    string `json:"mime_type,omitempty"`
-}
-
-type ResourceTemplateInfo struct {
-	URITemplate string `json:"uri_template"`
-	Name        string `json:"name"`
-	Description string `json:"description,omitempty"`
-	MIMEType    string `json:"mime_type,omitempty"`
-}
-
-type ListResourcesResponse struct {
-	Resources []ResourceInfo         `json:"resources"`
-	Templates []ResourceTemplateInfo `json:"templates,omitempty"`
-}
-
 type ResourceCandidate struct {
 	URI         string  `json:"uri"`
 	Title       string  `json:"title,omitempty"`
 	Description string  `json:"description,omitempty"`
 	Kind        string  `json:"kind"`
 	Score       float64 `json:"score"`
-}
-
-type ReadResourceError struct {
-	Error      string              `json:"error"`
-	Candidates []ResourceCandidate `json:"candidates,omitempty"`
 }
 
 type SearchExampleResult struct {
@@ -219,49 +185,18 @@ type BuildStatusResponse struct {
 	HTMLURL    string `json:"html_url"`
 }
 
-type WorkflowListResponse struct {
-	Workflows []WorkflowSummary `json:"workflows"`
+// SearchOperationsResponse lists the operations a search matched, as the MCP
+// search tool returns them: by id, with their arguments and what they return
+// when the query names them, and the tool that runs each, query or trigger.
+type SearchOperationsResponse struct {
+	Query      string            `json:"query"`
+	Operations []SearchOperation `json:"operations"`
 }
 
-type WorkflowSummary struct {
-	ID          string                 `json:"id"`
-	Description string                 `json:"description,omitempty"`
-	Repository  string                 `json:"repository"`
-	Workflow    string                 `json:"workflow"`
-	Ref         string                 `json:"ref"`
-	Inputs      []WorkflowInputSummary `json:"inputs,omitempty"`
-}
-
-type WorkflowInputSummary struct {
-	Name        string   `json:"name"`
-	Description string   `json:"description,omitempty"`
-	Required    bool     `json:"required,omitempty"`
-	Value       *string  `json:"value,omitempty"`
-	Enum        []string `json:"enum,omitempty"`
-	Pattern     string   `json:"pattern,omitempty"`
-	Format      string   `json:"format,omitempty"`
-	MaxLength   int      `json:"max_length"`
-}
-
-type WorkflowDispatchRequest struct {
-	Workflow string            `json:"workflow"`
-	Inputs   map[string]string `json:"inputs,omitempty"`
-}
-
-type WorkflowDispatchResponse struct {
-	WorkflowURL string `json:"workflow_url"`
-	RunID       int64  `json:"run_id,omitempty"`
-	RunURL      string `json:"run_url,omitempty"`
-}
-
-type WorkflowRunStatusRequest struct {
-	Workflow string `json:"workflow"`
-	RunID    int64  `json:"run_id"`
-}
-
-type WorkflowRunStatusResponse struct {
-	RunID      int64  `json:"run_id"`
-	Status     string `json:"status"`
-	Conclusion string `json:"conclusion"`
-	HTMLURL    string `json:"html_url"`
+type SearchOperation struct {
+	ID      string           `json:"id"`
+	Summary string           `json:"summary"`
+	Args    []operations.Arg `json:"args,omitempty"`
+	Returns string           `json:"returns,omitempty"`
+	Tool    string           `json:"tool"`
 }

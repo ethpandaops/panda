@@ -2,14 +2,16 @@ package server
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"regexp"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -20,501 +22,132 @@ import (
 var ethnodeSegmentPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*[a-z0-9]$|^[a-z0-9]$`)
 
 func (s *service) ethNodeBindings() []operations.Binding {
-	return []operations.Binding{
-		bindHandler(operations.EthNodeListDatasources, s.handleEthNodeListDatasources),
-		bindHandler(operations.EthNodeListNetworks, s.handleEthNodeListNetworks),
-		bindHandler(operations.EthNodeBeaconGet, s.handleEthNodeBeaconGet),
-		bindHandler(operations.EthNodeBeaconPost, s.handleEthNodeBeaconPost),
-		bindHandler(operations.EthNodeExecutionRPC, s.handleEthNodeExecutionRPC),
-		bindHandler(operations.EthNodeGetNodeVersion, func(w http.ResponseWriter, r *http.Request) {
-			s.handleEthNodeCuratedBeaconGet(w, r, "/eth/v1/node/version")
-		}),
-		bindHandler(operations.EthNodeGetNodeSyncing, func(w http.ResponseWriter, r *http.Request) {
-			s.handleEthNodeCuratedBeaconGet(w, r, "/eth/v1/node/syncing")
-		}),
-		bindHandler(operations.EthNodeGetPeers, func(w http.ResponseWriter, r *http.Request) {
-			s.handleEthNodeCuratedBeaconGet(w, r, "/eth/v1/node/peers")
-		}),
-		bindHandler(operations.EthNodeGetPeerCount, func(w http.ResponseWriter, r *http.Request) {
-			s.handleEthNodeCuratedBeaconGet(w, r, "/eth/v1/node/peer_count")
-		}),
-		bindHandler(operations.EthNodeGetBeaconHeaders, s.handleEthNodeBeaconHeaders),
-		bindHandler(operations.EthNodeGetFinalityCheckpoints, s.handleEthNodeFinalityCheckpoints),
-		bindHandler(operations.EthNodeGetConfigSpec, func(w http.ResponseWriter, r *http.Request) {
-			s.handleEthNodeCuratedBeaconGet(w, r, "/eth/v1/config/spec")
-		}),
-		bindHandler(operations.EthNodeGetForkSchedule, func(w http.ResponseWriter, r *http.Request) {
-			s.handleEthNodeCuratedBeaconGet(w, r, "/eth/v1/config/fork_schedule")
-		}),
-		bindHandler(operations.EthNodeGetDepositContract, func(w http.ResponseWriter, r *http.Request) {
-			s.handleEthNodeCuratedBeaconGet(w, r, "/eth/v1/config/deposit_contract")
-		}),
-		bindHandler(operations.EthNodeGetNodeHealth, s.handleEthNodeHealth),
-		bindHandler(operations.EthNodeEthBlockNumber, func(w http.ResponseWriter, r *http.Request) {
-			s.handleEthNodeHexRPC(w, r, "eth_blockNumber", "block_number")
-		}),
-		bindHandler(operations.EthNodeEthSyncing, func(w http.ResponseWriter, r *http.Request) {
-			s.handleEthNodeExecutionRPCMethod(w, r, "eth_syncing")
-		}),
-		bindHandler(operations.EthNodeEthChainID, func(w http.ResponseWriter, r *http.Request) {
-			s.handleEthNodeHexRPC(w, r, "eth_chainId", "chain_id")
-		}),
-		bindHandler(operations.EthNodeEthGetBlockByNumber, s.handleEthNodeGetBlockByNumber),
-		bindHandler(operations.EthNodeNetPeerCount, func(w http.ResponseWriter, r *http.Request) {
-			s.handleEthNodeHexRPC(w, r, "net_peerCount", "peer_count")
-		}),
-		bindHandler(operations.EthNodeWeb3ClientVersion, func(w http.ResponseWriter, r *http.Request) {
-			s.handleEthNodeExecutionRPCMethod(w, r, "web3_clientVersion")
-		}),
-	}
-}
-
-func (s *service) handleEthNodeListDatasources(w http.ResponseWriter, r *http.Request) {
-	view, ok := s.ethNodeView(w, r)
-	if !ok {
-		return
-	}
-
-	items := make([]listItem, 0)
-	for _, info := range view.ofType("ethnode") {
-		items = append(items, listItem{
-			Name:        info.Name,
-			Description: info.Description,
-			Type:        info.Type,
+	beacon := func(op *operations.Operation[operations.EthNodeArgs, operations.Media], path string) operations.Binding {
+		return operations.Bind(op, func(ctx context.Context, args operations.EthNodeArgs) (operations.Media, error) {
+			return s.ethNodeBeacon(ctx, http.MethodGet, args.Network, args.Instance, path, nil, nil)
 		})
 	}
 
-	writeOperationResponse(s.log, w, http.StatusOK, operations.Response{
-		Kind: operations.ResultKindObject,
-		Data: map[string]any{"datasources": items},
-	})
+	execution := func(op *operations.Operation[operations.EthNodeArgs, operations.Media], method string) operations.Binding {
+		return operations.Bind(op, func(ctx context.Context, args operations.EthNodeArgs) (operations.Media, error) {
+			return s.ethNodeExecution(ctx, args.Network, args.Instance, method, nil)
+		})
+	}
+
+	return []operations.Binding{
+		operations.Bind(operations.EthNodeListNetworks, s.ethNodeListNetworks),
+		operations.Bind(operations.EthNodeBeaconGet, func(ctx context.Context, args operations.EthNodeBeaconGetArgs) (operations.Media, error) {
+			return s.ethNodeBeacon(ctx, http.MethodGet, args.Network, args.Instance, args.Path, args.Params, nil)
+		}),
+		operations.Bind(operations.EthNodeBeaconPost, func(ctx context.Context, args operations.EthNodeBeaconPostArgs) (operations.Media, error) {
+			return s.ethNodeBeacon(ctx, http.MethodPost, args.Network, args.Instance, args.Path, nil, args.Body)
+		}),
+		operations.Bind(operations.EthNodeExecutionRPC, func(ctx context.Context, args operations.EthNodeExecutionRPCArgs) (operations.Media, error) {
+			if !proxy.ReadOnlyExecutionMethod(args.Method) {
+				return operations.Media{}, operations.NewError(http.StatusForbidden,
+					fmt.Sprintf("%s is not a read-only JSON-RPC method; ethnode.execution_rpc only reads", args.Method))
+			}
+
+			return s.ethNodeExecution(ctx, args.Network, args.Instance, args.Method, args.Params)
+		}),
+		beacon(operations.EthNodeGetNodeVersion, "/eth/v1/node/version"),
+		beacon(operations.EthNodeGetNodeSyncing, "/eth/v1/node/syncing"),
+		beacon(operations.EthNodeGetPeers, "/eth/v1/node/peers"),
+		beacon(operations.EthNodeGetPeerCount, "/eth/v1/node/peer_count"),
+		operations.Bind(operations.EthNodeGetBeaconHeaders, func(ctx context.Context, args operations.EthNodeHeaderArgs) (operations.Media, error) {
+			path := "/eth/v1/beacon/headers/" + cmp.Or(args.Slot, "head")
+
+			return s.ethNodeBeacon(ctx, http.MethodGet, args.Network, args.Instance, path, nil, nil)
+		}),
+		operations.Bind(operations.EthNodeGetFinalityCheckpoints, func(ctx context.Context, args operations.EthNodeFinalityArgs) (operations.Media, error) {
+			path := "/eth/v1/beacon/states/" + cmp.Or(args.StateID, "head") + "/finality_checkpoints"
+
+			return s.ethNodeBeacon(ctx, http.MethodGet, args.Network, args.Instance, path, nil, nil)
+		}),
+		beacon(operations.EthNodeGetConfigSpec, "/eth/v1/config/spec"),
+		beacon(operations.EthNodeGetForkSchedule, "/eth/v1/config/fork_schedule"),
+		beacon(operations.EthNodeGetDepositContract, "/eth/v1/config/deposit_contract"),
+		operations.Bind(operations.EthNodeGetNodeHealth, s.ethNodeHealth),
+		execution(operations.EthNodeEthBlockNumber, "eth_blockNumber"),
+		execution(operations.EthNodeEthSyncing, "eth_syncing"),
+		execution(operations.EthNodeEthChainID, "eth_chainId"),
+		execution(operations.EthNodeNetPeerCount, "net_peerCount"),
+		execution(operations.EthNodeWeb3ClientVersion, "web3_clientVersion"),
+		operations.Bind(operations.EthNodeEthGetBlockByNumber, func(ctx context.Context, args operations.EthNodeBlockArgs) (operations.Media, error) {
+			return s.ethNodeExecution(ctx, args.Network, args.Instance, "eth_getBlockByNumber", []any{cmp.Or(args.Block, "latest"), args.FullTx})
+		}),
+	}
 }
 
-func (s *service) handleEthNodeListNetworks(w http.ResponseWriter, r *http.Request) {
-	if _, ok := s.ethNodeView(w, r); !ok {
-		return
+func (s *service) ethNodeListNetworks(ctx context.Context, _ operations.EthNodeListNetworksArgs) (operations.EthNodeNetworks, error) {
+	networks := operations.EthNodeNetworks{Networks: []operations.EthNodeNetwork{}}
+
+	if _, err := s.ethNodeReachable(ctx); err != nil {
+		return networks, err
 	}
 
 	if s.cartographoorClient == nil {
-		writeAPIError(w, http.StatusServiceUnavailable, "ethnode network discovery is unavailable")
-		return
+		return networks, operations.NewError(http.StatusServiceUnavailable, "ethnode network discovery is unavailable")
 	}
 
-	active := s.cartographoorClient.GetActiveNetworks()
-	items := make([]listItem, 0, len(active))
-	for name := range active {
-		items = append(items, listItem{
-			Name: name,
-			Type: "ethnode",
-		})
+	for _, name := range slices.Sorted(maps.Keys(s.cartographoorClient.GetActiveNetworks())) {
+		networks.Networks = append(networks.Networks, operations.EthNodeNetwork{Name: name})
 	}
 
-	sort.Slice(items, func(i, j int) bool {
-		return items[i].Name < items[j].Name
-	})
-
-	writeOperationResponse(s.log, w, http.StatusOK, operations.Response{
-		Kind: operations.ResultKindObject,
-		Data: map[string]any{"networks": items},
-	})
+	return networks, nil
 }
 
-func (s *service) ethNodeView(w http.ResponseWriter, r *http.Request) (*callerView, bool) {
-	view, err := s.view(r.Context())
+func (s *service) ethNodeReachable(ctx context.Context) (*callerView, error) {
+	view, err := s.view(ctx)
 	if err != nil {
-		writeAPIError(w, http.StatusBadGateway, err.Error())
-
-		return nil, false
+		return nil, operations.NewError(http.StatusBadGateway, err.Error())
 	}
 
 	if len(view.ofType("ethnode")) == 0 {
-		writeAPIError(w, http.StatusServiceUnavailable, "Ethnode is not enabled or no node access is available.")
-
-		return nil, false
+		return nil, operations.NewError(http.StatusServiceUnavailable, "Ethnode is not enabled or no node access is available.")
 	}
 
-	return view, true
+	return view, nil
 }
 
-func (s *service) handleEthNodeBeaconGet(w http.ResponseWriter, r *http.Request) {
-	req, err := decodeOperationRequest(r)
-	if err != nil {
-		writeAPIError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-
-	network, instance, path, err := parseEthNodeBeaconArgs(req.Args)
-	if err != nil {
-		writeAPIError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-
-	body, contentType, status, err := s.ethNodeBeaconRequestRaw(
-		r.Context(),
-		http.MethodGet,
-		network,
-		instance,
-		path,
-		optionalMapArg(req.Args, "params"),
-		nil,
-	)
-	if err != nil {
-		writeAPIError(w, status, err.Error())
-		return
-	}
-
-	writePassthroughResponse(w, http.StatusOK, contentType, body)
-}
-
-func (s *service) handleEthNodeBeaconPost(w http.ResponseWriter, r *http.Request) {
-	req, err := decodeOperationRequest(r)
-	if err != nil {
-		writeAPIError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-
-	network, instance, path, err := parseEthNodeBeaconArgs(req.Args)
-	if err != nil {
-		writeAPIError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-
-	body, contentType, status, err := s.ethNodeBeaconRequestRaw(
-		r.Context(),
-		http.MethodPost,
-		network,
-		instance,
-		path,
-		nil,
-		req.Args["body"],
-	)
-	if err != nil {
-		writeAPIError(w, status, err.Error())
-		return
-	}
-
-	writePassthroughResponse(w, http.StatusOK, contentType, body)
-}
-
-func (s *service) handleEthNodeExecutionRPC(w http.ResponseWriter, r *http.Request) {
-	req, err := decodeOperationRequest(r)
-	if err != nil {
-		writeAPIError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-
-	network, instance, err := parseEthNodeNodeArgs(req.Args)
-	if err != nil {
-		writeAPIError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-
-	method, err := requiredStringArg(req.Args, "method")
-	if err != nil {
-		writeAPIError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-
-	if !proxy.ReadOnlyExecutionMethod(method) {
-		writeAPIError(w, http.StatusForbidden, fmt.Sprintf("%s is not a read-only JSON-RPC method; ethnode.execution_rpc only reads", method))
-		return
-	}
-
-	body, contentType, status, err := s.ethNodeExecutionRPCRaw(r.Context(), network, instance, method, optionalSliceArg(req.Args, "params"))
-	if err != nil {
-		writeAPIError(w, status, err.Error())
-		return
-	}
-
-	writePassthroughResponse(w, http.StatusOK, contentType, body)
-}
-
-func (s *service) handleEthNodeCuratedBeaconGet(w http.ResponseWriter, r *http.Request, path string) {
-	req, err := decodeOperationRequest(r)
-	if err != nil {
-		writeAPIError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-
-	network, instance, err := parseEthNodeNodeArgs(req.Args)
-	if err != nil {
-		writeAPIError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-
-	data, status, err := s.ethNodeBeaconRequest(r.Context(), http.MethodGet, network, instance, path, nil, nil)
-	if err != nil {
-		writeAPIError(w, status, err.Error())
-		return
-	}
-
-	writeOperationResponse(s.log, w, http.StatusOK, operations.Response{
-		Kind: operations.ResultKindObject,
-		Data: data,
-		Meta: map[string]any{
-			"network":  network,
-			"instance": instance,
-			"path":     path,
-		},
-	})
-}
-
-func (s *service) handleEthNodeBeaconHeaders(w http.ResponseWriter, r *http.Request) {
-	req, err := decodeOperationRequest(r)
-	if err != nil {
-		writeAPIError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-
-	slot := optionalStringArg(req.Args, "slot")
-	if slot == "" {
-		slot = "head"
-	}
-
-	s.handleEthNodeCuratedBeaconPath(w, r, req, fmt.Sprintf("/eth/v1/beacon/headers/%s", url.PathEscape(slot)))
-}
-
-func (s *service) handleEthNodeFinalityCheckpoints(w http.ResponseWriter, r *http.Request) {
-	req, err := decodeOperationRequest(r)
-	if err != nil {
-		writeAPIError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-
-	stateID := optionalStringArg(req.Args, "state_id")
-	if stateID == "" {
-		stateID = "head"
-	}
-
-	s.handleEthNodeCuratedBeaconPath(w, r, req, fmt.Sprintf("/eth/v1/beacon/states/%s/finality_checkpoints", url.PathEscape(stateID)))
-}
-
-func (s *service) handleEthNodeCuratedBeaconPath(w http.ResponseWriter, r *http.Request, req operations.Request, path string) {
-	network, instance, err := parseEthNodeNodeArgs(req.Args)
-	if err != nil {
-		writeAPIError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-
-	data, status, err := s.ethNodeBeaconRequest(r.Context(), http.MethodGet, network, instance, path, nil, nil)
-	if err != nil {
-		writeAPIError(w, status, err.Error())
-		return
-	}
-
-	writeOperationResponse(s.log, w, http.StatusOK, operations.Response{
-		Kind: operations.ResultKindObject,
-		Data: data,
-		Meta: map[string]any{
-			"network":  network,
-			"instance": instance,
-			"path":     path,
-		},
-	})
-}
-
-func (s *service) handleEthNodeHealth(w http.ResponseWriter, r *http.Request) {
-	req, err := decodeOperationRequest(r)
-	if err != nil {
-		writeAPIError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-
-	network, instance, err := parseEthNodeNodeArgs(req.Args)
-	if err != nil {
-		writeAPIError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-
-	statusCode, status, err := s.ethNodeBeaconHealthRequest(r.Context(), network, instance)
-	if err != nil {
-		writeAPIError(w, status, err.Error())
-		return
-	}
-
-	writeOperationResponse(s.log, w, http.StatusOK, operations.Response{
-		Kind: operations.ResultKindObject,
-		Data: map[string]any{"status_code": statusCode},
-		Meta: map[string]any{
-			"network":  network,
-			"instance": instance,
-		},
-	})
-}
-
-func (s *service) handleEthNodeHexRPC(w http.ResponseWriter, r *http.Request, method, field string) {
-	req, err := decodeOperationRequest(r)
-	if err != nil {
-		writeAPIError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-
-	network, instance, err := parseEthNodeNodeArgs(req.Args)
-	if err != nil {
-		writeAPIError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-
-	result, status, err := s.ethNodeExecutionRPC(r.Context(), network, instance, method, nil)
-	if err != nil {
-		writeAPIError(w, status, err.Error())
-		return
-	}
-
-	hexValue, ok := result.(string)
-	if !ok {
-		writeAPIError(w, http.StatusBadGateway, "unexpected JSON-RPC result shape")
-		return
-	}
-
-	parsedValue, err := parseHexUint64(hexValue)
-	if err != nil {
-		writeAPIError(w, http.StatusBadGateway, err.Error())
-		return
-	}
-
-	writeOperationResponse(s.log, w, http.StatusOK, operations.Response{
-		Kind: operations.ResultKindObject,
-		Data: map[string]any{
-			"hex": hexValue,
-			field: parsedValue,
-		},
-		Meta: map[string]any{
-			"network":  network,
-			"instance": instance,
-			"method":   method,
-		},
-	})
-}
-
-func (s *service) handleEthNodeExecutionRPCMethod(w http.ResponseWriter, r *http.Request, method string) {
-	req, err := decodeOperationRequest(r)
-	if err != nil {
-		writeAPIError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-
-	network, instance, err := parseEthNodeNodeArgs(req.Args)
-	if err != nil {
-		writeAPIError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-
-	result, status, err := s.ethNodeExecutionRPC(r.Context(), network, instance, method, nil)
-	if err != nil {
-		writeAPIError(w, status, err.Error())
-		return
-	}
-
-	writeOperationResponse(s.log, w, http.StatusOK, operations.Response{
-		Kind: operations.ResultKindObject,
-		Data: result,
-		Meta: map[string]any{
-			"network":  network,
-			"instance": instance,
-			"method":   method,
-		},
-	})
-}
-
-func (s *service) handleEthNodeGetBlockByNumber(w http.ResponseWriter, r *http.Request) {
-	req, err := decodeOperationRequest(r)
-	if err != nil {
-		writeAPIError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-
-	network, instance, err := parseEthNodeNodeArgs(req.Args)
-	if err != nil {
-		writeAPIError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-
-	block := optionalStringArg(req.Args, "block")
-	if block == "" {
-		block = "latest"
-	}
-
-	fullTx, _ := req.Args["full_tx"].(bool)
-
-	result, status, err := s.ethNodeExecutionRPC(r.Context(), network, instance, "eth_getBlockByNumber", []any{block, fullTx})
-	if err != nil {
-		writeAPIError(w, status, err.Error())
-		return
-	}
-
-	writeOperationResponse(s.log, w, http.StatusOK, operations.Response{
-		Kind: operations.ResultKindObject,
-		Data: result,
-		Meta: map[string]any{
-			"network":  network,
-			"instance": instance,
-			"method":   "eth_getBlockByNumber",
-		},
-	})
-}
-
-func parseEthNodeBeaconArgs(args map[string]any) (string, string, string, error) {
-	network, instance, err := parseEthNodeNodeArgs(args)
-	if err != nil {
-		return "", "", "", err
-	}
-
-	path, err := requiredStringArg(args, "path")
-	if err != nil {
-		return "", "", "", err
-	}
-
+func (s *service) ethNodeBeacon(ctx context.Context, method, network, instance, path string, params map[string]any, body any) (operations.Media, error) {
 	if !strings.HasPrefix(path, "/") {
 		path = "/" + path
 	}
 
-	return network, instance, path, nil
+	data, contentType, status, err := s.ethNodeBeaconRequestRaw(ctx, method, network, instance, path, params, body)
+	if err != nil {
+		return operations.Media{}, operations.NewError(status, err.Error())
+	}
+
+	return operations.Media{ContentType: contentType, Body: bytes.NewReader(data)}, nil
 }
 
-func parseEthNodeNodeArgs(args map[string]any) (string, string, error) {
-	network, err := requiredStringArg(args, "network")
+func (s *service) ethNodeExecution(ctx context.Context, network, instance, method string, params []any) (operations.Media, error) {
+	data, contentType, status, err := s.ethNodeExecutionRPCRaw(ctx, network, instance, method, params)
 	if err != nil {
-		return "", "", err
+		return operations.Media{}, operations.NewError(status, err.Error())
 	}
 
-	instance, err := requiredStringArg(args, "instance")
-	if err != nil {
-		return "", "", err
-	}
-
-	if !ethnodeSegmentPattern.MatchString(network) {
-		return "", "", fmt.Errorf("invalid network name: must match [a-z0-9-]")
-	}
-
-	if !ethnodeSegmentPattern.MatchString(instance) {
-		return "", "", fmt.Errorf("invalid instance name: must match [a-z0-9-]")
-	}
-
-	return network, instance, nil
+	return operations.Media{ContentType: contentType, Body: bytes.NewReader(data)}, nil
 }
 
-func (s *service) ethNodeBeaconRequest(
-	ctx context.Context,
-	method, network, instance, path string,
-	params map[string]any,
-	body any,
-) (any, int, error) {
-	responseBody, _, status, err := s.ethNodeBeaconRequestRaw(ctx, method, network, instance, path, params, body)
-	if err != nil {
-		return nil, status, err
+func (s *service) ethNodeHealth(ctx context.Context, args operations.EthNodeArgs) (operations.BeaconNodeHealth, error) {
+	body, status, _, err := s.proxyRequest(ctx, http.MethodGet, "/beacon/"+args.Network+"/"+args.Instance+"/eth/v1/node/health", nil, nil)
+
+	switch {
+	case err != nil:
+		return operations.BeaconNodeHealth{}, operations.NewError(http.StatusBadGateway, err.Error())
+	case status == http.StatusOK || status == http.StatusPartialContent || status == http.StatusServiceUnavailable:
+		return operations.BeaconNodeHealth{StatusCode: status}, nil
 	}
 
-	if len(responseBody) == 0 {
-		return map[string]any{}, http.StatusOK, nil
+	message := fmt.Sprintf("the beacon node answered /eth/v1/node/health with HTTP %d, which is not a health status: %s", status, strings.TrimSpace(string(body)))
+	if status < http.StatusBadRequest {
+		status = http.StatusBadGateway
 	}
 
-	var data any
-	if err := json.Unmarshal(responseBody, &data); err != nil {
-		return nil, http.StatusBadGateway, fmt.Errorf("invalid beacon JSON response: %w", err)
-	}
-
-	return data, http.StatusOK, nil
+	return operations.BeaconNodeHealth{}, operations.NewError(status, message)
 }
 
 func (s *service) ethNodeBeaconRequestRaw(
@@ -562,15 +195,6 @@ func (s *service) ethNodeBeaconRequestRaw(
 	}
 
 	return data, contentType, http.StatusOK, nil
-}
-
-func (s *service) ethNodeBeaconHealthRequest(ctx context.Context, network, instance string) (int, int, error) {
-	_, status, _, err := s.proxyRequest(ctx, http.MethodGet, "/beacon/"+network+"/"+instance+"/eth/v1/node/health", nil, nil)
-	if err != nil {
-		return 0, http.StatusBadGateway, err
-	}
-
-	return status, http.StatusOK, nil
 }
 
 func (s *service) ethNodeExecutionRPC(

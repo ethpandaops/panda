@@ -241,7 +241,7 @@ prometheus:
 # Each service is the feature Feature::"<name>": allowed_orgs (or an
 # authorization policy on it) decides who may use the relay at all. Agents
 # acting for a person cannot use it.
-# With identity set, POST /devnet/token/{devnet} (`panda devnets token`) also
+# With identity set, POST /devnet/token/{devnet} (`panda devnet token`) also
 # returns the caller's own devnet token, to call any service the devnet's
 # authenticatoor protects directly. That is the feature
 # Feature::"devnet-token", which only an authorization policy grants, e.g.
@@ -303,7 +303,7 @@ prometheus:
 #   #   # private_key_file: /etc/panda-proxy/github-app.pem
 #   allowed_orgs:             # who may trigger builds/workflows
 #     - ethpandaops
-#   # Workflows served on /workflows (`panda workflow`). Nothing else can be
+#   # Workflows served on /workflows (`panda workflows`). Nothing else can be
 #   # dispatched there: each entry pins the repository, workflow file and ref,
 #   # and callers may pass only the inputs listed, each with exactly one of
 #   # value (fixed), enum, pattern (whole value) or schema (JSON Schema, with

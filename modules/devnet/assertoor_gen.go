@@ -15,6 +15,7 @@ var assertoorAPI = serviceapi.Service{
 			Description:  "Returns the test/run id & status of the cancelled test.",
 			Method:       "POST",
 			Path:         "/api/v1/test_run/{runId}/cancel",
+			Returns:      "{data: {name: string, run_id: integer, status: string, test_id: string}, status: string}",
 			BodyRequired: true,
 			Params: []serviceapi.Param{
 				{Name: "run_id", Wire: "runId", In: serviceapi.InPath, Type: "string", Required: true, Description: "ID of the test run to cancel"},
@@ -28,6 +29,7 @@ var assertoorAPI = serviceapi.Service{
 			Description:  "Deletes test runs",
 			Method:       "POST",
 			Path:         "/api/v1/test_runs/delete",
+			Returns:      "{data: {deleted: [integer], errors: [string]}, status: string}",
 			BodyRequired: true,
 			Params: []serviceapi.Param{
 				{Name: "test_runs", Wire: "test_runs", In: serviceapi.InBody, Type: "array", Items: "integer"},
@@ -40,6 +42,7 @@ var assertoorAPI = serviceapi.Service{
 			Description:  "Deletes tests",
 			Method:       "POST",
 			Path:         "/api/v1/tests/delete",
+			Returns:      "{data: {deleted: [string], errors: [string]}, status: string}",
 			BodyRequired: true,
 			Params: []serviceapi.Param{
 				{Name: "tests", Wire: "tests", In: serviceapi.InBody, Type: "array", Items: "string"},
@@ -52,6 +55,7 @@ var assertoorAPI = serviceapi.Service{
 			Description: "Returns the list of configured consensus and execution layer clients with their current status.",
 			Method:      "GET",
 			Path:        "/api/v1/clients",
+			Returns:     "{data: {client_count: integer, clients: [{cl_error: string, cl_head_root: string, cl_head_slot: integer, cl_ready: boolean, cl_refresh: string, cl_status: string, cl_type: integer, cl_version: string, el_error: string, el_head_hash: string, el_head_number: integer, el_ready: boolean, el_refresh: string, el_status: string, el_type: integer, el_version: string, index: integer, name: string}]}, status: string}",
 			Table:       &serviceapi.Table{Rows: []string{"data", "clients"}, Columns: []string{"name", "cl_error", "cl_head_root", "cl_head_slot", "cl_ready", "cl_refresh"}},
 		},
 		{
@@ -61,6 +65,7 @@ var assertoorAPI = serviceapi.Service{
 			Description: "Returns the persisted dashboard layout (JSON blob). Public read; mutations are auth-gated via PUT. Returns 204 when no config has been saved yet — the UI falls back to a built-in default in that case.",
 			Method:      "GET",
 			Path:        "/api/v1/dashboard_config",
+			Returns:     "[integer]",
 		},
 		{
 			Command:     "get-global-variables",
@@ -69,6 +74,7 @@ var assertoorAPI = serviceapi.Service{
 			Description: "Returns the names of all configured global variables. Values are not included as they may contain sensitive data.",
 			Method:      "GET",
 			Path:        "/api/v1/global_variables",
+			Returns:     "{data: {names: [string]}, status: string}",
 		},
 		{
 			Command:     "get-logs",
@@ -77,6 +83,7 @@ var assertoorAPI = serviceapi.Service{
 			Description: "Returns application-level logs from the coordinator. Protected endpoint - requires authentication unless auth is disabled.",
 			Method:      "GET",
 			Path:        "/api/v1/logs/{since}",
+			Returns:     "{data: {log: [{data: {[key]: string}, datalen: integer, level: integer, msg: string, tidx: integer, time: string}]}, status: string}",
 			Params: []serviceapi.Param{
 				{Name: "since", Wire: "since", In: serviceapi.InPath, Type: "string", Required: true, Description: "Log index to start from (0 for all)"},
 			},
@@ -89,6 +96,7 @@ var assertoorAPI = serviceapi.Service{
 			Description: "Aggregated snapshot of the chain (head, finalized, justified, current slot/epoch) and the orchestration state (client readiness counts, test queue depth). Powers the dashboard `network_status` tile.",
 			Method:      "GET",
 			Path:        "/api/v1/network_status",
+			Returns:     "{data: {chain_id: integer, cl_ready_count: integer, client_count: integer, current_epoch: integer, current_slot: integer, el_head_hash: string, el_head_number: integer, el_ready_count: integer, finalized_epoch: integer, finalized_root: string, genesis_time: integer, head_root: string, head_slot: integer, justified_epoch: integer, justified_root: string, network_name: string, slot_duration_ms: integer, slots_per_epoch: integer, tests_queued: integer, tests_running: integer}, status: string}",
 		},
 		{
 			Command:     "get-playbook-library",
@@ -97,6 +105,7 @@ var assertoorAPI = serviceapi.Service{
 			Description: "Returns the index of playbooks available from the configured upstream (default: ethpandaops/assertoor master). The response includes the resolved base URL used to fetch individual playbooks and the folder metadata harvested from `_header.yaml` files. The index is cached server-side; a stale copy is served if a refresh fails.",
 			Method:      "GET",
 			Path:        "/api/v1/playbook_library",
+			Returns:     "{data: {base_url: string, folders: [{description: string, name: string, path: string}], generated: string, index_url: string, playbooks: [{description: string, file: string, id: string, name: string, tags: [string], timeout: string, version: string}]}, status: string}",
 		},
 		{
 			Command:     "get-playbook-library-check",
@@ -105,6 +114,7 @@ var assertoorAPI = serviceapi.Service{
 			Description: "Fetches the remote YAML for the given library file and compares it against any locally registered test with the same id. The response tells the caller whether to register fresh (absent), skip registration and run the existing test (same), or warn before overwriting (different). Requires authentication because the response includes local YAML which may contain sensitive configuration.",
 			Method:      "GET",
 			Path:        "/api/v1/playbook_library/check",
+			Returns:     "{data: {local_name: string, local_test_id: string, local_yaml: string, remote_id: string, remote_name: string, remote_url: string, remote_yaml: string, state: string}, status: string}",
 			Params: []serviceapi.Param{
 				{Name: "file", Wire: "file", In: serviceapi.InQuery, Type: "string", Required: true, Description: "Library file path (e.g. stable/stability-check.yaml)"},
 			},
@@ -116,6 +126,7 @@ var assertoorAPI = serviceapi.Service{
 			Description: "Returns a single task descriptor by name with its JSON schema",
 			Method:      "GET",
 			Path:        "/api/v1/task_descriptor/{name}",
+			Returns:     "{data: {aliases: [string], category: string, configSchema: [integer], description: string, name: string, outputs: [{description: string, name: string, type: string}]}, status: string}",
 			Params: []serviceapi.Param{
 				{Name: "name", Wire: "name", In: serviceapi.InPath, Type: "string", Required: true, Description: "Task name"},
 			},
@@ -128,6 +139,7 @@ var assertoorAPI = serviceapi.Service{
 			Description: "Returns a list of all available task descriptors with their JSON schemas",
 			Method:      "GET",
 			Path:        "/api/v1/task_descriptors",
+			Returns:     "{data: [{aliases: [string], category: string, configSchema: [integer], description: string, name: string, outputs: [{description: string, name: string, type: string}]}], status: string}",
 			Table:       &serviceapi.Table{Rows: []string{"data"}, Columns: []string{"name", "category", "description"}},
 		},
 		{
@@ -137,6 +149,7 @@ var assertoorAPI = serviceapi.Service{
 			Description: "Returns the test definition with given ID.",
 			Method:      "GET",
 			Path:        "/api/v1/test/{testId}",
+			Returns:     "{data: {basePath: string, config: {[key]: any}, configVars: {[key]: string}, description: string, id: string, name: string, schedule: {cron: [string], skipQueue: boolean, startup: boolean}, source: string, tags: [string], timeout: integer, vars: {[key]: any}, version: string}, status: string}",
 			Params: []serviceapi.Param{
 				{Name: "test_id", Wire: "testId", In: serviceapi.InPath, Type: "string", Required: true, Description: "ID of the test definition to get details for"},
 			},
@@ -148,6 +161,7 @@ var assertoorAPI = serviceapi.Service{
 			Description: "Walks recent runs of the test (newest first) and returns the first $ASSERTOOR_TEST_RESULT markdown blob found. Returns 200 with metadata in headers (X-Run-Id, X-Run-Status, X-Run-Start-Time) and the markdown as the body. When ?meta=1 is set, returns a JSON envelope instead (handy for tile fetchers that want one round-trip).",
 			Method:      "GET",
 			Path:        "/api/v1/test/{testId}/latest_result",
+			Returns:     "string",
 			Params: []serviceapi.Param{
 				{Name: "test_id", Wire: "testId", In: serviceapi.InPath, Type: "string", Required: true, Description: "Test ID"},
 				{Name: "meta", Wire: "meta", In: serviceapi.InQuery, Type: "string", Description: "Set to 1 to receive a JSON envelope"},
@@ -160,6 +174,7 @@ var assertoorAPI = serviceapi.Service{
 			Description: "Walks each cron expression on the test's schedule and returns the next firing time per expression plus the overall earliest one. Empty when the test has no cron schedule.",
 			Method:      "GET",
 			Path:        "/api/v1/test/{testId}/next_run",
+			Returns:     "{data: {earliest: {expression: string, next: integer}, entries: [{expression: string, next: integer}], test_id: string}, status: string}",
 			Params: []serviceapi.Param{
 				{Name: "test_id", Wire: "testId", In: serviceapi.InPath, Type: "string", Required: true, Description: "Test ID"},
 			},
@@ -172,6 +187,7 @@ var assertoorAPI = serviceapi.Service{
 			Description: "Returns the pending test queue in execution order plus any currently running tests at the head. Used by the StartTestModal's QueuePicker to let users slot a new run at a chosen position.",
 			Method:      "GET",
 			Path:        "/api/v1/test_queue",
+			Returns:     "{data: {queue: [{name: string, run_id: integer, status: string, test_id: string}]}, status: string}",
 			Table:       &serviceapi.Table{Rows: []string{"data", "queue"}, Columns: []string{"name", "status", "run_id", "test_id"}},
 		},
 		{
@@ -181,6 +197,7 @@ var assertoorAPI = serviceapi.Service{
 			Description: "Returns the run details with given ID. Includes a summary and a list of task with limited details",
 			Method:      "GET",
 			Path:        "/api/v1/test_run/{runId}",
+			Returns:     "{data: {name: string, run_id: integer, start_time: integer, status: string, stop_time: integer, tasks: [{completed: boolean, index: integer, name: string, parent_index: integer, result: string, result_error: string, result_files: [{index: integer, name: string, size: integer, type: string, url: string}], run_concurrent: boolean, runtime: integer, start_time: integer, started: boolean, status: string, stop_time: integer, timeout: integer, title: string}], test_id: string}, status: string}",
 			Params: []serviceapi.Param{
 				{Name: "run_id", Wire: "runId", In: serviceapi.InPath, Type: "string", Required: true, Description: "ID of the test run to get details for"},
 			},
@@ -193,6 +210,7 @@ var assertoorAPI = serviceapi.Service{
 			Description: "Returns the run details with given ID. Includes a summary and a list of task with all details (incl. logs & task configurations)",
 			Method:      "GET",
 			Path:        "/api/v1/test_run/{runId}/details",
+			Returns:     "{data: {name: string, run_id: integer, start_time: integer, status: string, stop_time: integer, tasks: [{completed: boolean, config_yaml: string, index: integer, log: [{data: {[key]: string}, datalen: integer, level: string, msg: string, time: string}], name: string, parent_index: integer, progress: number, progress_message: string, result: string, result_error: string, result_files: [{index: integer, name: string, size: integer, type: string, url: string}], result_yaml: string, run_concurrent: boolean, runtime: integer, start_time: integer, started: boolean, status: string, stop_time: integer, timeout: integer, title: string}], test_id: string}, status: string}",
 			Params: []serviceapi.Param{
 				{Name: "run_id", Wire: "runId", In: serviceapi.InPath, Type: "string", Required: true, Description: "ID of the test run to get details for"},
 			},
@@ -205,6 +223,7 @@ var assertoorAPI = serviceapi.Service{
 			Description: "Returns the markdown blob that tasks have collectively written to $ASSERTOOR_TEST_RESULT during the run, if any. Rendered by the UI as the run's prominent Result panel.",
 			Method:      "GET",
 			Path:        "/api/v1/test_run/{runId}/result",
+			Returns:     "string",
 			Params: []serviceapi.Param{
 				{Name: "run_id", Wire: "runId", In: serviceapi.InPath, Type: "string", Required: true, Description: "ID of the test run"},
 			},
@@ -216,6 +235,7 @@ var assertoorAPI = serviceapi.Service{
 			Description: "Returns the run status with given ID.",
 			Method:      "GET",
 			Path:        "/api/v1/test_run/{runId}/status",
+			Returns:     "{data: string, status: string}",
 			Params: []serviceapi.Param{
 				{Name: "run_id", Wire: "runId", In: serviceapi.InPath, Type: "string", Required: true, Description: "ID of the test run to get the status for"},
 			},
@@ -227,6 +247,7 @@ var assertoorAPI = serviceapi.Service{
 			Description: "Returns the task details with given run ID and task index. Includes full log, configuration and result variables (unless security trimmed).",
 			Method:      "GET",
 			Path:        "/api/v1/test_run/{runId}/task/{taskIndex}/details",
+			Returns:     "{data: {completed: boolean, config_yaml: string, index: integer, log: [{data: {[key]: string}, datalen: integer, level: string, msg: string, time: string}], name: string, parent_index: integer, progress: number, progress_message: string, result: string, result_error: string, result_files: [{index: integer, name: string, size: integer, type: string, url: string}], result_yaml: string, run_concurrent: boolean, runtime: integer, start_time: integer, started: boolean, status: string, stop_time: integer, timeout: integer, title: string}, status: string}",
 			Params: []serviceapi.Param{
 				{Name: "run_id", Wire: "runId", In: serviceapi.InPath, Type: "string", Required: true, Description: "ID of the test run"},
 				{Name: "task_index", Wire: "taskIndex", In: serviceapi.InPath, Type: "string", Required: true, Description: "Index of the task to get details for"},
@@ -239,6 +260,7 @@ var assertoorAPI = serviceapi.Service{
 			Description: "Returns a list of all test runs.",
 			Method:      "GET",
 			Path:        "/api/v1/test_runs",
+			Returns:     "{data: [{name: string, run_id: integer, start_time: integer, status: string, stop_time: integer, test_id: string}], status: string}",
 			Params: []serviceapi.Param{
 				{Name: "test_id", Wire: "test_id", In: serviceapi.InQuery, Type: "string", Description: "Return test runs for this test ID only"},
 			},
@@ -251,6 +273,7 @@ var assertoorAPI = serviceapi.Service{
 			Description: "Returns the full YAML source for a test definition. For API-registered tests, returns the stored YAML. For external tests referenced by file/URL, loads and returns the content from the original source. Requires authentication as YAML may contain sensitive configuration.",
 			Method:      "GET",
 			Path:        "/api/v1/test/{testId}/yaml",
+			Returns:     "{data: {source: string, yaml: string}, status: string}",
 			Params: []serviceapi.Param{
 				{Name: "test_id", Wire: "testId", In: serviceapi.InPath, Type: "string", Required: true, Description: "ID of the test definition to get YAML for"},
 			},
@@ -262,6 +285,7 @@ var assertoorAPI = serviceapi.Service{
 			Description: "Returns the list of test definitions. These test definitions can be used to create new test runs and are supplied via the assertoor configuration.",
 			Method:      "GET",
 			Path:        "/api/v1/tests",
+			Returns:     "{data: [{basePath: string, description: string, id: string, name: string, source: string, tags: [string], version: string}], status: string}",
 			Table:       &serviceapi.Table{Rows: []string{"data"}, Columns: []string{"id", "name", "basePath", "description", "source", "version"}},
 		},
 		{
@@ -271,6 +295,7 @@ var assertoorAPI = serviceapi.Service{
 			Description: "Returns the build version (commit hash) and release of the running Assertoor binary.",
 			Method:      "GET",
 			Path:        "/api/v1/version",
+			Returns:     "{data: {release: string, version: string}, status: string}",
 		},
 		{
 			Command:      "register-external-test",
@@ -279,6 +304,7 @@ var assertoorAPI = serviceapi.Service{
 			Description:  "Returns the test id and name of the added test.",
 			Method:       "POST",
 			Path:         "/api/v1/tests/register_external",
+			Returns:      "{data: {config: {[key]: any}, name: string, test_id: string}, status: string}",
 			BodyRequired: true,
 			Params: []serviceapi.Param{
 				{Name: "config", Wire: "config", In: serviceapi.InBody, Type: "object"},
@@ -296,6 +322,7 @@ var assertoorAPI = serviceapi.Service{
 			Description:  "Returns the test id and name of the added test.",
 			Method:       "POST",
 			Path:         "/api/v1/tests/register",
+			Returns:      "{data: {config: {[key]: any}, name: string, test_id: string}, status: string}",
 			BodyRequired: true,
 			Params: []serviceapi.Param{
 				{Name: "cleanup_tasks", Wire: "cleanupTasks", In: serviceapi.InBody, Type: "array", Items: "object"},
@@ -315,6 +342,7 @@ var assertoorAPI = serviceapi.Service{
 			Description:  "Returns the test & run id of the scheduled test execution.",
 			Method:       "POST",
 			Path:         "/api/v1/test_runs/schedule",
+			Returns:      "{data: {config: {[key]: any}, name: string, run_id: integer, test_id: string}, status: string}",
 			BodyRequired: true,
 			Params: []serviceapi.Param{
 				{Name: "allow_duplicate", Wire: "allow_duplicate", In: serviceapi.InBody, Type: "boolean"},
@@ -331,6 +359,7 @@ var assertoorAPI = serviceapi.Service{
 			Description: "Auth-required. Persists the supplied JSON blob as the active dashboard layout. The body is treated as opaque — the server only checks that it parses as valid JSON; semantic validation lives in the client.",
 			Method:      "PUT",
 			Path:        "/api/v1/dashboard_config",
+			Returns:     "{data: any, status: string}",
 		},
 		{
 			Command:      "update-test-schedule",
@@ -339,6 +368,7 @@ var assertoorAPI = serviceapi.Service{
 			Description:  "Auth-required. Replaces the schedule (cron + startup + skipQueue) for a registered test. Cron expressions are validated up-front; invalid input rejects the whole request without changing state.",
 			Method:       "PUT",
 			Path:         "/api/v1/test/{testId}/schedule",
+			Returns:      "{data: any, status: string}",
 			BodyRequired: true,
 			Params: []serviceapi.Param{
 				{Name: "test_id", Wire: "testId", In: serviceapi.InPath, Type: "string", Required: true, Description: "Test ID"},

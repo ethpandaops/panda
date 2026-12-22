@@ -8,17 +8,17 @@ tracoor_capture_discovery:
       description: List networks with Tracoor, then see which nodes and client implementations have captures
       query: |
         panda tracoor networks
-        panda tracoor unique <network> beacon_state node beacon_implementation
+        panda tracoor unique-values <network> beacon_state node beacon_implementation
 
     - name: Latest captured beacon states
       description: Show the most recently captured beacon states across all nodes
       query: |
-        panda tracoor states mainnet --limit 10
+        panda tracoor list-artifacts mainnet beacon_state --limit 10
 
     - name: Find a beacon state at a specific slot
       description: Check whether any node captured a state at a given slot, across client implementations
       query: |
-        panda tracoor states mainnet --slot 14535165
+        panda tracoor list-artifacts mainnet beacon_state --slot 14535165
 
 tracoor_bad_block_forensics:
   name: Bad Block and Blob Forensics
@@ -29,26 +29,26 @@ tracoor_bad_block_forensics:
     - name: Recent invalid beacon blocks
       description: List the latest gossiped-but-invalid beacon blocks with which client rejected them
       query: |
-        panda tracoor bad-blocks mainnet --count
-        panda tracoor bad-blocks mainnet --limit 20
+        panda tracoor count-artifacts mainnet beacon_bad_block
+        panda tracoor list-artifacts mainnet beacon_bad_block --limit 20
 
     - name: Bad blocks in a time window
       description: Count and inspect invalid blocks seen during an incident window
       query: |
-        panda tracoor bad-blocks mainnet --after 2026-06-01T00:00:00Z --before 2026-06-12T00:00:00Z --count
-        panda tracoor bad-blocks mainnet --after 2026-06-01T00:00:00Z --before 2026-06-12T00:00:00Z
+        panda tracoor count-artifacts mainnet beacon_bad_block --after 2026-06-01T00:00:00Z --before 2026-06-12T00:00:00Z
+        panda tracoor list-artifacts mainnet beacon_bad_block --after 2026-06-01T00:00:00Z --before 2026-06-12T00:00:00Z
 
     - name: Invalid blob sidecars for a block
-      description: Find rejected blob sidecars, including the blob index; add --root to narrow to one block
+      description: Find rejected blob sidecars, including the blob index; add --block-root to narrow to one block
       query: |
-        panda tracoor bad-blobs mainnet --limit 10
-        panda tracoor bad-blobs mainnet --root <block_root>
+        panda tracoor list-artifacts mainnet beacon_bad_blob --limit 10
+        panda tracoor list-artifacts mainnet beacon_bad_blob --block-root <block_root>
 
     - name: Invalid execution blocks
       description: List execution-layer bad blocks (debug_getBadBlocks) with extra-data, often identifying the buggy builder
       query: |
-        panda tracoor bad-execution-blocks mainnet --limit 10 --json \
-          | jq -c '.[][] | {block_number, execution_implementation, block_extra_data, block_hash}'
+        panda tracoor list-artifacts mainnet execution_bad_block --limit 10 --json \
+          | jq -c '.execution_bad_blocks[] | {block_number, execution_implementation, block_extra_data, block_hash}'
 
 tracoor_execution_traces:
   name: Execution Traces
@@ -57,13 +57,13 @@ tracoor_execution_traces:
     - name: Traces for a block
       description: Find which nodes captured an execution trace for a given block number or hash
       query: |
-        panda tracoor traces mainnet --block-number 23000000
-        panda tracoor traces mainnet --block-hash <block_hash>
+        panda tracoor list-artifacts mainnet execution_block_trace --block-number 23000000
+        panda tracoor list-artifacts mainnet execution_block_trace --block-hash <block_hash>
 
     - name: Trace coverage by implementation
       description: See which execution clients are contributing traces
       query: |
-        panda tracoor unique mainnet execution_block_trace execution_implementation node
+        panda tracoor unique-values mainnet execution_block_trace execution_implementation node
 
 tracoor_artifact_access:
   name: Artifact Access
@@ -72,12 +72,12 @@ tracoor_artifact_access:
     - name: Download URL for a captured state
       description: Resolve the raw artifact URL (SSZ/JSON, possibly gzip) for offline analysis with zcli/ncli/lcli
       query: |
-        panda tracoor states mainnet --limit 1
-        panda tracoor url mainnet beacon_state <id>
+        panda tracoor list-artifacts mainnet beacon_state --limit 1
+        panda tracoor download-url mainnet beacon_state <id>
 
     - name: Deep link to the bad-blocks view
       description: Link a human straight to an artifact listing or a single capture in the Tracoor UI
       query: |
-        panda tracoor link mainnet beacon_bad_block
-        panda tracoor bad-blocks mainnet --limit 1
-        panda tracoor link mainnet beacon_bad_block <id>
+        panda tracoor link-artifact mainnet beacon_bad_block
+        panda tracoor list-artifacts mainnet beacon_bad_block --limit 1
+        panda tracoor link-artifact mainnet beacon_bad_block --id <id>

@@ -40,8 +40,8 @@ func agentResult(id string, trigger bool, media operations.Media, err error) (*m
 			return mcp.NewToolResultText(fmt.Sprintf("%s ran and %s.", id, reason)), status
 		}
 
-		return mcp.NewToolResultError(fmt.Sprintf("%s %s; fetch it with the panda CLI",
-			id, reason)), http.StatusNotAcceptable
+		return mcp.NewToolResultError(fmt.Sprintf("%s %s; run it with the panda CLI and write the bytes to a file: panda query %s '<args as JSON>' > <file>",
+			id, reason, id)), http.StatusNotAcceptable
 	}
 
 	if len(data) <= agentResultLimit {

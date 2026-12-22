@@ -125,7 +125,7 @@ config_synthesis:
   dry_run: { attempted: true, command: "kurtosis run --dry-run ...", passed: true }
   # kurtosis/docker unavailable => { attempted: false, command: "<what would have run>" }
   # attempted: true + passed: false is ONLY for an args-file the package rejected
-  citations: ["node inventory (node_inventory_url) for client pairs + images", "panda devnets forks peerdas-devnet-6 -o json"]
+  citations: ["node inventory (node_inventory_url) for client pairs + images", "panda network get peerdas-devnet-6 -o json"]
 ```
 
 ## Self-Check

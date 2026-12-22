@@ -6,20 +6,18 @@ on:
     branches: [master]
     paths:
       - "modules/benchmarkoor/**"
-      - "pkg/cli/benchmarkoor.go"
+      - "pkg/operations/benchmarkoor.go"
       - "pkg/proxy/**"
       - "pkg/server/operations_benchmarkoor*.go"
-      - "pkg/server/testdata/benchmarkoor_openapi.yaml"
       - "scripts/e2e-benchmarkoor.sh"
       - ".github/workflows/benchmarkoor-smoke.yaml"
   push:
     branches: [master]
     paths:
       - "modules/benchmarkoor/**"
-      - "pkg/cli/benchmarkoor.go"
+      - "pkg/operations/benchmarkoor.go"
       - "pkg/proxy/**"
       - "pkg/server/operations_benchmarkoor*.go"
-      - "pkg/server/testdata/benchmarkoor_openapi.yaml"
       - "scripts/e2e-benchmarkoor.sh"
       - ".github/workflows/benchmarkoor-smoke.yaml"
 

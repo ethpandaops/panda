@@ -74,7 +74,7 @@ docker compose up -d          # Full local stack: server + proxy
 # CLI (requires a running server)
 ./panda datasources                          # List available datasources
 ./panda schema                               # Show ClickHouse table schemas
-./panda clickhouse query-raw <datasource> "SELECT 1"  # Run a ClickHouse query
+./panda clickhouse query <datasource> "SELECT 1"  # Run a ClickHouse query
 ./panda upload report.html                   # Share a file via a preview page
 ./panda search examples "block count"        # Semantic search examples
 ./panda search runbooks "finality delay"     # Semantic search runbooks
@@ -143,17 +143,21 @@ MCP tools are exactly these three in every mode, with the same names, schemas, a
 - `query` — run a read operation from the catalog
 - `trigger` — run an operation with side effects, such as starting a workflow
 
-Add operations, not MCP tools:
+Add operations instead of MCP tools:
 
-- Declare each operation in `pkg/operations/operations.go`. Set `Effect` to `Read` or `Trigger` and `Needs` to the required resource. Mark agent operations `Agent` and operator-only operations `Operator`.
-- Bind each operation exactly once in `pkg/server/operations_*.go`. Missing, duplicate or orphan bindings prevent startup.
-- Add agent operations and their arguments to `pkg/server/catalog.go` so agents can find them with `search` and run them with `query` or `trigger`.
+- Export the definition in `pkg/operations/operations.go`. Set `Read` or `Trigger` (side effects), the required hosted resource, `Agent` for agent access and `Operator` for operator-only access.
+- Bind each definition exactly once in `pkg/server/operations_*.go`. Missing, duplicate or orphan bindings prevent startup.
+- The CLI generates `panda <group> <name>` from the definition, so an operation has a command the moment it is declared. Set `NoCommand` to the reason when it must not have one. Write a command by hand only for local or multi-step work.
 
-`/api/v1/operations/{id}` runs a `Trigger` only on POST. Devnet service operations (`spamoor.*`, `assertoor.*`, `upgradoor.*`) are generated from the API specs in `specs/` (see `specs/README.md`), not written by hand. Deleting published uploads stays in the `panda` CLI, where it is confirmed interactively.
+An operation is an `Operation[A, R]`. The tags of `A` (`json`, `required`, `description`, `enum`, `pattern`, `flag`) are its arguments everywhere: validation, `search`, and the CLI's positional arguments and flags. `R` is `Media` when an upstream service answers, and the bytes go to the caller unchanged; never decode an upstream's answer into a Go struct on its way through, because the struct drops the fields it does not name. Use a Go type for `R` only when panda creates the answer, such as a link or a faucet job.
+
+Agents learn what an operation returns from `Returns` in `search`, which panda derives from `R` or, for devnet services, from the API spec. For an upstream's answer it says only that; agents run the call and read the answer. Do not write field lists by hand.
+
+Operations are served at `/api/v2/operations/{id}`; a trigger takes only POST. On the trusted listener the v1 routes answer 426 and tell an older CLI to run `panda upgrade`. Devnet service operations (`spamoor.*`, `assertoor.*`, `upgradoor.*`) are generated from `specs/` (see `specs/README.md`). Deleting published uploads stays in the `panda` CLI, where it is confirmed interactively.
 
 Who an agent acts for depends on the mode:
 - local (no `hosted:` config): the person running the server. Read and trigger are allowed, `trigger` is always listed, nothing is recorded, and operations run with the server's own proxy credentials. The local server also serves MCP resources.
-- hosted (`hosted:` config): the agent's connection. Operations run as the person, capped by the permissions the person granted the connection (all data or chosen datasources, workflows, and the `ethnode`, `faucet` and `uploads` features); `search` offers only operations the connection can use, calls outside them fail with 403 before reaching the proxy, and `trigger` is listed only for connections with a workflow, `faucet` or `uploads`; every call is recorded on the connection; requests without a connection fail. The same operations are on `/api/v1/search` and `/api/v1/operations/{id}`.
+- hosted (`hosted:` config): the agent's connection. Operations run as the person, capped by the permissions the person granted the connection (all data or chosen datasources, workflows, and the `ethnode`, `faucet` and `uploads` features); `search` offers only operations the connection can use, calls outside them fail with 403 before reaching the proxy, and `trigger` is listed only for connections with a workflow, `faucet` or `uploads`; every call is recorded on the connection; requests without a connection fail. The same operations are on `/api/v2/search` and `/api/v2/operations/{id}`; `/api/v1/search` and `/api/v1/operations/{id}` stay as aliases with the same results, checks and usage records, for agents that kept older instructions.
 
 Module behavior is exposed through server operations, CLI commands, examples, resources, and search, and rendered content tells the reader which `panda` command to run. There are no per-module MCP tools.
 
@@ -168,7 +172,7 @@ CLI commands and groups include:
 - `config`
 - `datasets`
 - `datasources`
-- `devnets`
+- `devnet` (devnet tooling services: `list-networks`, `request`, `token`)
 - `dora`
 - `ethnode`
 - `evm` (faucet claims and local wallets)
@@ -177,19 +181,21 @@ CLI commands and groups include:
 - `init`
 - `kube` (Kubernetes credentials: `kube setup`, alias `kube login`, signs in once per issuer unless `auth login` already did and writes kubeconfig entries for the clusters in the access list, which the proxy serves at `GET /infrastructure` and the `access` config section overrides; `kube token` is kubectl's exec credential plugin and exchanges a session token, or a device-flow login, for a cluster token; see `docs/kube.md`)
 - `kubectl` (runs the kubectl on `PATH` when it is 1.31 or newer, else downloads a pinned, SHA-256-checked kubectl into the cache; see `docs/kube.md`)
-- `networks`
+- `network` (alias `networks`)
 - `prometheus`
+- `query`, `trigger` (`panda query <operation> '<args as JSON>'` for reads, `panda trigger` for actions)
 - `read`
 - `resources`
 - `schema`
-- `search`
+- `search` (`search operations` limits results to operations; `search <query>` includes them)
 - `server`
+- `specs` (consensus spec constants and documents)
 - `ssh` (SSH certificates: `ssh HOST.DOMAIN` gets a short-lived certificate for that host from the step-ca SSH CA in the access list and connects through its pinned jump host with panda's own SSH client (`golang.org/x/crypto/ssh`), so it needs no OpenSSH; `ssh cert` only gets the certificate; `ssh setup` writes an ssh config so plain ssh does the same; see `docs/ssh.md`)
 - `tracoor`
 - `upgrade`
 - `upload`
 - `version`
-- `workflow` (dispatch allowlisted GitHub Actions workflows)
+- `workflows` (dispatch allowlisted GitHub Actions workflows)
 
 The proxy is a separate binary, built with `make build-proxy`.
 

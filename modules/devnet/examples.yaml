@@ -7,7 +7,7 @@ devnet_spamoor:
         Answer "which devnets run spamoor/assertoor/upgradoor" and whether the proxy
         relays them for you (relayed means writes and login-only reads work)
       query: |
-        panda devnets services
+        panda devnet list-networks
 
     - name: List spammers on a devnet
       description: >-
@@ -37,7 +37,7 @@ devnet_spamoor:
         Every spamoor, assertoor and upgradoor call in their API specs has a
         command; request reaches any other /api/ path of the service, as you
       query: |
-        panda devnets request <network> spamoor GET /api/spammers
+        panda devnet request <network> spamoor /api/spammers
 
 devnet_assertoor:
   name: Assertoor Test Runs

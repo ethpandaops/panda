@@ -179,7 +179,7 @@ issuers that set it share one identity namespace.
 
 ### Workflow dispatch
 
-`github.workflows` lists the only workflows `panda workflow` can dispatch (see
+`github.workflows` lists the only workflows `panda workflows` can dispatch (see
 `proxy-config.example.yaml`). Each entry pins the repository, workflow file
 and ref, and declares the inputs a caller may pass; anything undeclared is
 rejected before GitHub is called. No `allowed_orgs` applies: a workflow is

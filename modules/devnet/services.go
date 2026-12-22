@@ -8,6 +8,18 @@ import (
 	"github.com/ethpandaops/panda/pkg/types"
 )
 
+func OperationByID(id string) (serviceapi.Service, serviceapi.Operation, bool) {
+	for _, svc := range Services {
+		for _, op := range svc.Operations {
+			if op.ID == id {
+				return svc, op, true
+			}
+		}
+	}
+
+	return serviceapi.Service{}, serviceapi.Operation{}, false
+}
+
 func commandExamples() map[string]types.ExampleCategory {
 	categories := make(map[string]types.ExampleCategory, len(Services))
 

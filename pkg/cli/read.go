@@ -1,15 +1,10 @@
 package cli
 
 import (
-	"encoding/json"
-	"errors"
 	"fmt"
-	"net/url"
 	"strings"
 
 	"github.com/spf13/cobra"
-
-	"github.com/ethpandaops/panda/pkg/serverapi"
 )
 
 var readCmd = &cobra.Command{
@@ -43,62 +38,10 @@ func runRead(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("ref URI is required")
 	}
 
-	query := url.Values{"uri": []string{ref}}
-
-	data, status, _, err := serverDo(cmd.Context(), "GET", "/api/v1/resources/read", nil, query, nil)
+	response, err := readResource(commandContext(cmd), ref)
 	if err != nil {
-		return fmt.Errorf("reading %s: %w", ref, err)
+		return err
 	}
 
-	if status < 200 || status >= 300 {
-		return formatResourceReadError(ref, status, data)
-	}
-
-	fmt.Print(string(data))
-	return nil
-}
-
-func formatResourceReadError(input string, status int, data []byte) error {
-	var payload serverapi.ReadResourceError
-	if err := json.Unmarshal(data, &payload); err != nil {
-		return decodeAPIError(status, data)
-	}
-
-	if len(payload.Candidates) == 0 {
-		return fmt.Errorf("%w\n\n  tip: search by meaning — panda search %q", decodeAPIError(status, data), searchHintQuery(input))
-	}
-
-	msg := payload.Error
-	if msg == "" {
-		msg = fmt.Sprintf("no resource matched %q", input)
-	}
-
-	var b strings.Builder
-
-	fmt.Fprintf(&b, "%s\n\nNo exact match — did you mean:\n", msg)
-
-	for _, c := range payload.Candidates {
-		fmt.Fprintf(&b, "  panda read %s", c.URI)
-		if c.Title != "" {
-			fmt.Fprintf(&b, "  — %s", c.Title)
-		}
-
-		b.WriteByte('\n')
-	}
-
-	return errors.New(strings.TrimRight(b.String(), "\n"))
-}
-
-func searchHintQuery(input string) string {
-	var b strings.Builder
-
-	for _, r := range strings.ToLower(input) {
-		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
-			b.WriteRune(r)
-		} else {
-			b.WriteByte(' ')
-		}
-	}
-
-	return strings.Join(strings.Fields(b.String()), " ")
+	return writeText([]byte(response))
 }

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -104,6 +105,28 @@ func TestAgentResultRefusesOneValueOverTheLimit(t *testing.T) {
 		res, status := agentResult("x.read", false, m, nil)
 		require.True(t, res.IsError, name)
 		assert.Equal(t, http.StatusRequestEntityTooLarge, status, name)
+	}
+}
+
+func TestAgentResultHandlesDeeplyNestedAnswersInBoundedMemory(t *testing.T) {
+	const depth = 1 << 15
+
+	for name, body := range map[string]string{
+		"open":    strings.Repeat("[", 4*depth),
+		"lists":   strings.Repeat("[", depth) + strings.Repeat("]", depth),
+		"objects": strings.Repeat(`{"a":`, depth) + "1" + strings.Repeat("}", depth),
+	} {
+		var before, after runtime.MemStats
+
+		runtime.ReadMemStats(&before)
+
+		res, status := agentResult("x.read", false, mediaOf("application/json", body), nil)
+
+		runtime.ReadMemStats(&after)
+
+		assert.True(t, res.IsError, name)
+		assert.Equal(t, http.StatusRequestEntityTooLarge, status, name)
+		assert.Less(t, after.TotalAlloc-before.TotalAlloc, uint64(20*len(body)), name)
 	}
 }
 

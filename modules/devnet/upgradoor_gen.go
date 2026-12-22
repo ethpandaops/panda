@@ -15,6 +15,7 @@ var upgradoorAPI = serviceapi.Service{
 			Description:  "Closes a manual rollout; open leases finish and an aborted rollout cannot be retried. A rollout of an observed cause cannot be closed while hosts still report the cause: it is paused instead, until a person resumes it or the cause changes. rollout is required. Needs manage, or team_manage for a rollout of a team of the token.",
 			Method:       "POST",
 			Path:         "/api/v1/actions/abort",
+			Returns:      "{hosts: [string], message: string, rejected: {[key]: string}, rollout: string}",
 			BodyRequired: true,
 			Params: []serviceapi.Param{
 				{Name: "reason", Wire: "reason", In: serviceapi.InBody, Type: "string", Description: "Why, for the audit log."},
@@ -28,6 +29,7 @@ var upgradoorAPI = serviceapi.Service{
 			Description:  "The next reconcile releases the lease of the member host as ready, whatever the readiness check says. Allowed to whoever may approve the rollout (manage, team_manage for a rollout of a team of the token, or the host action's permission on every member host), and every other rollout the lease serves.",
 			Method:       "POST",
 			Path:         "/api/v1/actions/approve-lease",
+			Returns:      "{hosts: [string], message: string, rejected: {[key]: string}, rollout: string}",
 			BodyRequired: true,
 			Params: []serviceapi.Param{
 				{Name: "host", Wire: "host", In: serviceapi.InBody, Type: "string", Required: true, Description: "The member host whose verifying lease is approved."},
@@ -42,6 +44,7 @@ var upgradoorAPI = serviceapi.Service{
 			Description:  "While the initial deployment window is open only rollouts of Ansible deploys are granted leases; this ends it early. When the window is not open the answer says so and nothing changes. Needs the feature admin and nothing else.",
 			Method:       "POST",
 			Path:         "/api/v1/actions/arm-deploy-window",
+			Returns:      "{hosts: [string], message: string, rejected: {[key]: string}, rollout: string}",
 			BodyRequired: true,
 			Params: []serviceapi.Param{
 				{Name: "reason", Wire: "reason", In: serviceapi.InBody, Type: "string", Description: "Why, for the audit log."},
@@ -54,6 +57,7 @@ var upgradoorAPI = serviceapi.Service{
 			Description:  "Only served when the controller runs the teams module. The single-host override (image-override or flag-override) for the client's container of the kind on each named host, judged per host. Needs manage_image (part image) or manage_flags (part flags), or their team twin per host; hosts the login may not act on, and hosts that cannot take it, are listed in rejected. Refused with 403 only when the login may act on none of them.",
 			Method:       "POST",
 			Path:         "/api/v1/actions/client-override",
+			Returns:      "{hosts: [string], message: string, rejected: {[key]: string}, rollout: string}",
 			BodyRequired: true,
 			Params: []serviceapi.Param{
 				{Name: "client", Wire: "client", In: serviceapi.InBody, Type: "string", Required: true, Description: "The client name, as the agents report it (the containers' team)."},
@@ -74,6 +78,7 @@ var upgradoorAPI = serviceapi.Service{
 			Description:  "Only served when the controller runs the teams module. Sets the client's entry under the kind in the policyClients setting (auto or manual), or with an empty policy returns those containers to the kind's policy. Needs manage, or team_manage for a client whose reported containers are all owned by a team of the token.",
 			Method:       "POST",
 			Path:         "/api/v1/actions/client-policy",
+			Returns:      "{hosts: [string], message: string, rejected: {[key]: string}, rollout: string}",
 			BodyRequired: true,
 			Params: []serviceapi.Param{
 				{Name: "client", Wire: "client", In: serviceapi.InBody, Type: "string", Required: true, Description: "The client name, as the agents report it."},
@@ -89,6 +94,7 @@ var upgradoorAPI = serviceapi.Service{
 			Description:  "Marks the lease cancelled. It stays open, with its place in the budget, until the agent reports that it has stopped after the step in progress, and then ends as cancelled (failed when the agent goes silent or a step failed). Needs manage, or team_manage for a lease that only rolls containers of the token's teams.",
 			Method:       "POST",
 			Path:         "/api/v1/actions/end-lease",
+			Returns:      "{hosts: [string], message: string, rejected: {[key]: string}, rollout: string}",
 			BodyRequired: true,
 			Params: []serviceapi.Param{
 				{Name: "lease", Wire: "lease", In: serviceapi.InBody, Type: "string", Required: true, Description: "The ID of an open lease."},
@@ -102,6 +108,7 @@ var upgradoorAPI = serviceapi.Service{
 			Description:  "Sends the host an instruction for its overrides file; the agent decides whether it takes it, and the container follows under a lease of the host's own rollout. No flags at all takes the flag override away. until defaults to 24h from now, may be at most 7 days ahead and must lie in the future (409 otherwise). Needs manage_flags, or team_manage_flags for a container a team of the token owns.",
 			Method:       "POST",
 			Path:         "/api/v1/actions/flag-override",
+			Returns:      "{hosts: [string], message: string, rejected: {[key]: string}, rollout: string}",
 			BodyRequired: true,
 			Params: []serviceapi.Param{
 				{Name: "container", Wire: "container", In: serviceapi.InBody, Type: "string", Required: true, Description: "Name of the managed container."},
@@ -119,6 +126,7 @@ var upgradoorAPI = serviceapi.Service{
 			Description:  "Removes the hosts from the controller's store. A host that holds a lease is left alone and listed in rejected; 409 when no host can be forgotten. holders must be empty. Needs the feature admin and nothing else.",
 			Method:       "POST",
 			Path:         "/api/v1/actions/forget",
+			Returns:      "{hosts: [string], message: string, rejected: {[key]: string}, rollout: string}",
 			BodyRequired: true,
 			Params: []serviceapi.Param{
 				{Name: "hosts", Wire: "hosts", In: serviceapi.InBody, Type: "array", Items: "string", Required: true, Description: "The hosts, each once."},
@@ -133,6 +141,7 @@ var upgradoorAPI = serviceapi.Service{
 			Description: "Public. Tells a client how to talk to this controller: the devnet name, the build version, the authenticatoor URL and service name (an empty authProviderUrl means the API runs open) and the optional modules (network, teams) it runs.",
 			Method:      "GET",
 			Path:        "/api/v1/config",
+			Returns:     "{authProviderUrl: string, authService: string, modules: {network: boolean, teams: boolean}, network: string, uiScript: string, uiScriptIntegrity: string, version: string}",
 		},
 		{
 			Command:     "get-host",
@@ -141,6 +150,7 @@ var upgradoorAPI = serviceapi.Service{
 			Description: "Any login. The host's details: containers, node health, OS, needs, plan, inventory, its 20 most recent leases and 50 most recent audit entries. Without the feature details (or team_details for a host a team of the token owns a container on) the host is reduced and reduced is true; without the feature audit history is empty.",
 			Method:      "GET",
 			Path:        "/api/v1/hosts/{name}",
+			Returns:     "{actions: [{description: string, due: boolean, feature: string, impact: string, name: string, teams: [string], when: string}], agentProtocol: integer, agentVersion: string, assignedValidators: integer, broken: {[key]: string}, busy: [{busy: boolean, error: string, name: string, reason: string, scope: string}], certHash: string, checks: [{error: string, healthy: boolean, name: string}], containers: [{command: [string], configuredImage: string, digest: string, exitCode: integer, health: string, id: string, image: string, imageId: string, impact: string, kind: string, managed: boolean, name: string, notRolled: string, overridable: boolean, override: {addFlags: [string], applied: boolean, by: string, error: string, image: string, reason: string, removeFlags: [string], restoring: boolean, until: string}, registry: {checkedAt: string, digest: string, error: string, pullFailed: boolean, pulled: boolean, revision: string}, restartCount: integer, revision: string, startedAt: string, state: string, stats: {cpu: number, memory: integer, memoryLimit: integer}, team: string, version: string}], firstSeen: string, group: string, history: [{action: string, actor: string, detail: {...}, id: integer, target: string, time: string}], hold: {holds: [{at: string, by: string, holder: string, reason: string}], local: boolean, localReason: string}, incompatible: string, inventory: {...}, lastSeen: string, leases: [{agentDoneAt: string, approved: {at: string, by: string, reason: string}, baseline: {...}, cancelled: {at: string, by: string, reason: string, state: string}, charged: integer, disruptedAt: string, endedAt: string, error: string, expiresAt: string, force: boolean, grantedAt: string, grantedBy: string, host: string, id: string, impact: string, needs: [{action: {impact: string, name: string, when: string}, directiveId: string, id: string, image: {container: string, deployed: boolean, fromDigest: string, image: string, kind: string, team: string, toDigest: string, toRevision: string}, kind: string, local: boolean, override: {container: string, flags: boolean, fromDigest: string, fromImage: string, image: string, restore: boolean, toDigest: string, toRevision: string}, packages: {packages: [{from: string, name: string, to: string}]}, pullError: string, reboot: {reasons: [string]}, spec: {command: {added: [string], removed: [string], truncated: boolean}, container: string, flags: boolean, fromDigest: string, fromImage: string, image: string, key: string, kind: string, team: string, toDigest: string, toRevision: string}}], noWorseSince: string, noWorseUntil: string, operation: {...}, outcome: string, peerChecks: [{layer: string, median: integer, needs: integer, peers: integer}], readiness: string, readyAt: string, recheck: boolean, rollouts: {[key]: string}, state: string, syncedSince: string, syncedUntil: string, weight: integer}], name: string, needs: [{action: {impact: string, name: string, when: string}, directiveId: string, id: string, image: {container: string, deployed: boolean, fromDigest: string, image: string, kind: string, team: string, toDigest: string, toRevision: string}, kind: string, local: boolean, override: {container: string, flags: boolean, fromDigest: string, fromImage: string, image: string, restore: boolean, toDigest: string, toRevision: string}, packages: {packages: [{from: string, name: string, to: string}]}, pullError: string, reboot: {reasons: [string]}, spec: {command: {added: [string], removed: [string], truncated: boolean}, container: string, flags: boolean, fromDigest: string, fromImage: string, image: string, key: string, kind: string, team: string, toDigest: string, toRevision: string}}], node: {cl: {elOffline: boolean, error: string, headSlot: integer, optimistic: boolean, peers: integer, reachable: boolean, syncDistance: integer, syncing: boolean}, el: {error: string, head: integer, peers: integer, reachable: boolean, syncing: boolean}, probes: [{error: string, healthy: boolean, kind: string}]}, offline: {reason: string, until: string}, os: {arch: string, id: string, newestKernel: string, prettyName: string, rebootPackages: [string], rebootRequired: boolean, runningKernel: string, versionId: string}, pending: {blocked: integer, security: integer, upgradable: integer}, plan: {busy: string, holdRequests: [{at: string, by: string, holder: string, reason: string, release: boolean}], leaseId: string, live: integer, liveKnown: boolean, notReady: string, reason: string, slot: string, weight: integer}, reduced: boolean, remoteAddr: string, resources: {cpu: {busy: number, cores: integer, load1: number, load15: number, load5: number}, disks: [{available: integer, mount: string, total: integer, used: integer}], memory: {available: integer, swapTotal: integer, swapUsed: integer, total: integer}}, roles: [string], stale: boolean, statusFiles: [{content: {...}, error: string, modTime: string, name: string}], uptimeSeconds: integer, validators: integer, verbs: [string]}",
 			Params: []serviceapi.Param{
 				{Name: "name", Wire: "name", In: serviceapi.InPath, Type: "string", Required: true, Description: "The host name."},
 			},
@@ -152,6 +162,7 @@ var upgradoorAPI = serviceapi.Service{
 			Description: "Any login. The outcome of the scheduler's last reconcile: the global pause, the initial deployment window, the network gate, the budget, the queue of waiting hosts with their reasons, and the availability view per host and per host group.",
 			Method:      "GET",
 			Path:        "/api/v1/plan",
+			Returns:     "{budget: {allowedWeight: number, independentHosts: integer, leasedHosts: integer, maxIndependent: integer, maxLeasedHosts: integer, offlineHosts: integer, offlineWeight: integer, totalWeight: integer, unavailableWeight: integer}, computedAt: string, deployWindow: {armedAt: string, open: boolean, until: string}, gate: {network: {currentEpoch: integer, error: string, finalityLagEpochs: integer, finalizedEpoch: integer, genesisTime: string, headSlot: integer, live: integer, livenessEpoch: integer, livenessError: string, livenessKnown: boolean, phases: [{epoch: integer, slotMs: integer, start: string}], secondsPerSlot: integer, slotsPerEpoch: integer, split: string, timingError: string, tracked: integer, updatedAt: string, validatorRangesError: string}, ok: boolean, reasons: [string]}, hostGroups: {[key]: {budget: {allowedWeight: number, independentHosts: integer, leasedHosts: integer, maxIndependent: integer, maxLeasedHosts: integer, offlineHosts: integer, offlineWeight: integer, totalWeight: integer, unavailableWeight: integer}, busy: string, hosts: integer, network: boolean, paused: boolean, windowNext: string, windowOpen: boolean}} | null, hosts: {[key]: {busy: string, holdRequests: [{at: string, by: string, holder: string, reason: string, release: boolean}], leaseId: string, live: integer, liveKnown: boolean, notReady: string, reason: string, slot: string, weight: integer}}, paused: boolean, queue: [{after: string, host: string, position: integer, reason: string, rollout: string, rollouts: [string], wait: string}]}",
 			Table:       &serviceapi.Table{Rows: []string{"queue"}, Columns: []string{"after", "host", "position", "reason", "rollout", "wait"}},
 		},
 		{
@@ -161,6 +172,7 @@ var upgradoorAPI = serviceapi.Service{
 			Description: "Public. The only unauthenticated view of the hosts: the name, the running EL and CL image of each host and whether it has an open need. It carries no package versions, kernels, OS details or addresses.",
 			Method:      "GET",
 			Path:        "/api/v1/public/hosts",
+			Returns:     "{hosts: [{cl: {digest: string, image: string, revision: string}, el: {digest: string, image: string, revision: string}, name: string, updatePending: boolean}]}",
 			Table:       &serviceapi.Table{Rows: []string{"hosts"}, Columns: []string{"name", "updatePending"}},
 		},
 		{
@@ -170,6 +182,7 @@ var upgradoorAPI = serviceapi.Service{
 			Description: "Public. Groups the EL and CL containers of all hosts by image reference: the digest its tag points at, the hosts that run it and the hosts behind it, and how the image stands against the branch it is built from when that is known.",
 			Method:      "GET",
 			Path:        "/api/v1/public/images",
+			Returns:     "{images: [{commits: {[key]: string}, digest: string, hostsBehind: [string], hostsOn: [string], image: string, kind: string, revision: string, source: {commit: string, error: string, head: string, pending: boolean, ref: string, repo: string}}]}",
 			Table:       &serviceapi.Table{Rows: []string{"images"}, Columns: []string{"digest", "image", "kind", "revision"}},
 		},
 		{
@@ -179,6 +192,7 @@ var upgradoorAPI = serviceapi.Service{
 			Description: "Public. A lease's state, phase, timestamps with their slots, and one step per need. Error texts, readiness notes, people, teams and the images of containers other than EL and CL are left out. An unknown or malformed ID, and a lease that only rechecks readiness, is 404.",
 			Method:      "GET",
 			Path:        "/api/v1/public/leases/{id}",
+			Returns:     "{agentDoneAt: string, agentDoneSlot: integer, cancelled: boolean, disrupted: boolean, disruptedAt: string, disruptedSlot: integer, endedAt: string, endedSlot: integer, expiresAt: string, grantedAt: string, grantedSlot: integer, host: string, now: string, outcome: string, phase: string, pull: {attempt: integer, bytesDone: integer, bytesTotal: integer, layersDone: integer, layersTotal: integer}, readyAt: string, startedAt: string, state: string, steps: [{containerKind: string, fromDigest: string, image: string, kind: string, status: string, toDigest: string, toRevision: string}], syncedSince: string, validators: [{end: integer, start: integer}], work: string}",
 			Params: []serviceapi.Param{
 				{Name: "id", Wire: "id", In: serviceapi.InPath, Type: "string", Required: true, Description: "The lease ID."},
 			},
@@ -190,6 +204,7 @@ var upgradoorAPI = serviceapi.Service{
 			Description: "Public. One window per lease that disrupted its host and ends within the window asked for, with the host's validator ranges, ordered by start. Leases that only recheck readiness, expired leases and leases of independent containers are left out. The windows are cached for 5 seconds.",
 			Method:      "GET",
 			Path:        "/api/v1/public/maintenance",
+			Returns:     "{windows: [{failed: boolean, from: string, fromSlot: integer, host: string, lease: string, open: boolean, to: string, toSlot: integer, validators: [{end: integer, start: integer}], work: string}]}",
 			Params: []serviceapi.Param{
 				{Name: "window", Wire: "window", In: serviceapi.InQuery, Type: "integer", Description: "How far back to look, in seconds. At least 60; values above 1209600 (14 days) are capped to it."},
 			},
@@ -202,6 +217,7 @@ var upgradoorAPI = serviceapi.Service{
 			Description: "Public. Whether the network gate lets new leases be granted, every failing condition, and the beacon service's view of the chain. Error texts are replaced by fixed texts and the validator ranges state is left out; GET /api/v1/settings/sources carries them (admin).",
 			Method:      "GET",
 			Path:        "/api/v1/public/network",
+			Returns:     "{network: {currentEpoch: integer, error: string, finalityLagEpochs: integer, finalizedEpoch: integer, genesisTime: string, headSlot: integer, live: integer, livenessEpoch: integer, livenessError: string, livenessKnown: boolean, phases: [{epoch: integer, slotMs: integer, start: string}], secondsPerSlot: integer, slotsPerEpoch: integer, split: string, timingError: string, tracked: integer, updatedAt: string, validatorRangesError: string}, ok: boolean, reasons: [string]}",
 		},
 		{
 			Command:     "get-public-slots",
@@ -210,6 +226,7 @@ var upgradoorAPI = serviceapi.Service{
 			Description: "Public. The slot history of the tracked validators over a window that ends now, as columns of points (one slot each, or buckets of a power of two slots for a long window). It carries no per-host outages: the authenticated GET /api/v1/slots adds them. When the chain's timing is not known yet the columns are empty.",
 			Method:      "GET",
 			Path:        "/api/v1/public/slots",
+			Returns:     "{assigned: [integer], bucketSlots: integer, epochSeconds: number, firstSlot: integer, firstTime: string, included: [integer], minParticipationPercent: number, missed: [integer], offSlots: integer, outageHosts: integer, outages: [{assigned: integer, deployed: boolean, failed: boolean, from: string, fromStart: boolean, hosts: integer, lease: string, missed: integer, names: [string], open: boolean, rollout: string, to: string, validators: integer, work: string}], recorded: [integer], slotMs: integer, slotsPerEpoch: integer, worstAssigned: [integer], worstIncluded: [integer]}",
 			Params: []serviceapi.Param{
 				{Name: "window", Wire: "window", In: serviceapi.InQuery, Type: "integer", Description: "Length of the window that ends now, in seconds. At least 60; values above 43200 (12 hours) are capped to it. A window of more than 400 slots is served in buckets."},
 			},
@@ -222,6 +239,7 @@ var upgradoorAPI = serviceapi.Service{
 			Description: "Needs the feature admin. The settings in force, the defaults from the controller's flags, and the kinds of the fleet's managed containers.",
 			Method:      "GET",
 			Path:        "/api/v1/settings",
+			Returns:     "{defaults: {actionPolicies: {[key]: string}, baselineGrace: string, canary: boolean, grantWindow: {spans: [{days: [string], duration: string, start: string}]}, hostStaleAfter: string, leaseTtl: string, lookupInterval: string, maxConcurrentPulls: integer, maxFinalityLagEpochs: integer, maxIndependentPercent: number, maxLeasedPercent: number, maxUnavailablePercent: number, minParticipationPercent: number, minPeers: integer, pauseAfterCanaryImage: boolean, pauseAfterCanaryPackages: boolean, pauseAfterCanaryReboot: boolean, paused: boolean, policyClients: {[key]: {[key]: string}}, policyImage: string, policyKinds: {[key]: string}, policyPackages: string, policyReboot: string, readinessTimeout: string, readyAttestations: integer, readyPeerShare: number, readyStableFor: string}, kinds: [string], settings: {actionPolicies: {[key]: string}, baselineGrace: string, canary: boolean, grantWindow: {spans: [{days: [string], duration: string, start: string}]}, hostStaleAfter: string, leaseTtl: string, lookupInterval: string, maxConcurrentPulls: integer, maxFinalityLagEpochs: integer, maxIndependentPercent: number, maxLeasedPercent: number, maxUnavailablePercent: number, minParticipationPercent: number, minPeers: integer, pauseAfterCanaryImage: boolean, pauseAfterCanaryPackages: boolean, pauseAfterCanaryReboot: boolean, paused: boolean, policyClients: {[key]: {[key]: string}}, policyImage: string, policyKinds: {[key]: string}, policyPackages: string, policyReboot: string, readinessTimeout: string, readyAttestations: integer, readyPeerShare: number, readyStableFor: string}}",
 		},
 		{
 			Command:      "hold",
@@ -230,6 +248,7 @@ var upgradoorAPI = serviceapi.Service{
 			Description:  "Asks each host's agent to set a hold; a host has one hold per holder. With manage it is staff's hold; with team_manage it is the hold of the token's teams that own a managed container on the host. holders must be empty.",
 			Method:       "POST",
 			Path:         "/api/v1/actions/hold",
+			Returns:      "{hosts: [string], message: string, rejected: {[key]: string}, rollout: string}",
 			BodyRequired: true,
 			Params: []serviceapi.Param{
 				{Name: "hosts", Wire: "hosts", In: serviceapi.InBody, Type: "array", Items: "string", Required: true, Description: "The hosts, each once."},
@@ -244,6 +263,7 @@ var upgradoorAPI = serviceapi.Service{
 			Description:  "Starts the action as one staggered rollout with one directive per host. Allowed per host with admin, with the feature the action names in the host's agent.yaml (manage when it names none), or as a member of one of the action's teams. With client or all the permitted hosts that report the action are taken; a named host the login may not act on is listed in rejected. Refused with 403 when no host is permitted.",
 			Method:       "POST",
 			Path:         "/api/v1/actions/host-action",
+			Returns:      "{hosts: [string], message: string, rejected: {[key]: string}, rollout: string}",
 			BodyRequired: true,
 			Params: []serviceapi.Param{
 				{Name: "action", Wire: "action", In: serviceapi.InBody, Type: "string", Required: true, Description: "Name of the host action, as the hosts' agent.yaml defines it."},
@@ -263,6 +283,7 @@ var upgradoorAPI = serviceapi.Service{
 			Description:  "rollout is required. Allowed to whoever may approve the rollout: manage, or team_manage for a rollout of a team of the token, or for a host action's rollout a login that may start the action on every member host.",
 			Method:       "POST",
 			Path:         "/api/v1/actions/ignore-budget",
+			Returns:      "{hosts: [string], message: string, rejected: {[key]: string}, rollout: string}",
 			BodyRequired: true,
 			Params: []serviceapi.Param{
 				{Name: "reason", Wire: "reason", In: serviceapi.InBody, Type: "string", Description: "Why, for the audit log."},
@@ -276,6 +297,7 @@ var upgradoorAPI = serviceapi.Service{
 			Description:  "The budget, the host limit and the order still apply. rollout is required. Allowed to whoever may approve the rollout: manage, or team_manage for a rollout of a team of the token, or for a host action's rollout a login that may start the action on every member host.",
 			Method:       "POST",
 			Path:         "/api/v1/actions/ignore-gate",
+			Returns:      "{hosts: [string], message: string, rejected: {[key]: string}, rollout: string}",
 			BodyRequired: true,
 			Params: []serviceapi.Param{
 				{Name: "reason", Wire: "reason", In: serviceapi.InBody, Type: "string", Description: "Why, for the audit log."},
@@ -289,6 +311,7 @@ var upgradoorAPI = serviceapi.Service{
 			Description:  "rollout is required. Allowed to whoever may approve the rollout: manage, or team_manage for a rollout of a team of the token, or for a host action's rollout a login that may start the action on every member host.",
 			Method:       "POST",
 			Path:         "/api/v1/actions/ignore-window",
+			Returns:      "{hosts: [string], message: string, rejected: {[key]: string}, rollout: string}",
 			BodyRequired: true,
 			Params: []serviceapi.Param{
 				{Name: "reason", Wire: "reason", In: serviceapi.InBody, Type: "string", Description: "Why, for the audit log."},
@@ -302,6 +325,7 @@ var upgradoorAPI = serviceapi.Service{
 			Description:  "Sends the host an instruction for its overrides file; the agent decides whether it takes it, and the container follows under a lease of the host's own rollout. An empty image takes the image override away. until defaults to 24h from now, may be at most 7 days ahead and must lie in the future (409 otherwise). Needs manage_image, or team_manage_image for a container a team of the token owns.",
 			Method:       "POST",
 			Path:         "/api/v1/actions/image-override",
+			Returns:      "{hosts: [string], message: string, rejected: {[key]: string}, rollout: string}",
 			BodyRequired: true,
 			Params: []serviceapi.Param{
 				{Name: "container", Wire: "container", In: serviceapi.InBody, Type: "string", Required: true, Description: "Name of the managed container."},
@@ -318,6 +342,7 @@ var upgradoorAPI = serviceapi.Service{
 			Description: "Needs the feature audit. Entries newest first; pass the answer's nextBefore as before for the next page (0 means there is none). Without the feature details entries about hosts are reduced, and without admin what only the admin pages show is left out.",
 			Method:      "GET",
 			Path:        "/api/v1/audit",
+			Returns:     "{actors: {agents: integer, people: [{actor: string, entries: integer}]}, entries: [{action: string, actor: string, detail: {...}, id: integer, target: string, time: string}], nextBefore: integer}",
 			Params: []serviceapi.Param{
 				{Name: "who", Wire: "who", In: serviceapi.InQuery, Type: "string", Description: "Only entries of this kind of actor.", Enum: []string{"people", "scheduler", "agents"}},
 				{Name: "actor", Wire: "actor", In: serviceapi.InQuery, Type: "string", Description: "Only entries of this actor, e.g. a person's email; at most 256 characters."},
@@ -341,6 +366,7 @@ var upgradoorAPI = serviceapi.Service{
 			Description: "Any login; only served when the controller runs the teams module. The hosts that run the client, ordered by name, each with its state on the client's page and the client's containers on it. names=true answers the names of every matched host (at most 2000) instead of a page. An unknown client is 404.",
 			Method:      "GET",
 			Path:        "/api/v1/clients/{client}/hosts",
+			Returns:     "{client: string, hosts: [{containers: [{command: [string], configuredImage: string, digest: string, exitCode: integer, health: string, id: string, image: string, imageId: string, impact: string, kind: string, managed: boolean, name: string, notRolled: string, overridable: boolean, override: {addFlags: [string], applied: boolean, by: string, error: string, image: string, reason: string, removeFlags: [string], restoring: boolean, until: string}, registry: {checkedAt: string, digest: string, error: string, pullFailed: boolean, pulled: boolean, revision: string}, restartCount: integer, revision: string, startedAt: string, state: string, stats: {cpu: number, memory: integer, memoryLimit: integer}, team: string, version: string}], host: string, reason: string, slot: string, stale: boolean, state: string, usage: {cpu: integer, disk: integer, disks: [{mount: string, used: integer}], memory: integer}}], limit: integer, matched: integer, names: [string], offset: integer, total: integer, version: string}",
 			Params: []serviceapi.Param{
 				{Name: "client", Wire: "client", In: serviceapi.InPath, Type: "string", Required: true, Description: "The client name."},
 				{Name: "state", Wire: "state", In: serviceapi.InQuery, Type: "string", Description: "Comma-separated states to keep: failed, rolling, held, overridden, pending, current. Absent keeps every state; an unknown state is 400."},
@@ -359,6 +385,7 @@ var upgradoorAPI = serviceapi.Service{
 			Description: "Any login; only served when the controller runs the teams module. One row per client (the team label of its containers): its layer, its own and default image policies per kind, its configured images and the number of its hosts in each state.",
 			Method:      "GET",
 			Path:        "/api/v1/clients",
+			Returns:     "{clients: [{current: integer, defaultPolicies: {[key]: string}, failed: integer, flagOverrides: integer, held: integer, hosts: integer, imageOverrides: integer, images: [{behind: integer, command: [string], commandHosts: integer, commonArgs: [string], digest: string, hosts: integer, image: string, kind: string, revision: string}], layer: string, name: string, overridden: integer, pending: integer, policies: {[key]: string}, rolling: integer, version: string}]}",
 			Table:       &serviceapi.Table{Rows: []string{"clients"}, Columns: []string{"name", "current", "failed", "flagOverrides", "held", "hosts"}},
 		},
 		{
@@ -368,6 +395,7 @@ var upgradoorAPI = serviceapi.Service{
 			Description: "Needs the feature admin. Every host group that has hosts or settings of its own, the default group (name \"\") first, with the settings it sets itself and the global settings with those over them.",
 			Method:      "GET",
 			Path:        "/api/v1/host-groups",
+			Returns:     "{groups: [{effective: {actionPolicies: {[key]: string}, baselineGrace: string, canary: boolean, grantWindow: {spans: [{days: [string], duration: string, start: string}]}, hostStaleAfter: string, leaseTtl: string, lookupInterval: string, maxConcurrentPulls: integer, maxFinalityLagEpochs: integer, maxIndependentPercent: number, maxLeasedPercent: number, maxUnavailablePercent: number, minParticipationPercent: number, minPeers: integer, pauseAfterCanaryImage: boolean, pauseAfterCanaryPackages: boolean, pauseAfterCanaryReboot: boolean, paused: boolean, policyClients: {[key]: {[key]: string}}, policyImage: string, policyKinds: {[key]: string}, policyPackages: string, policyReboot: string, readinessTimeout: string, readyAttestations: integer, readyPeerShare: number, readyStableFor: string}, kinds: [string], name: string, settings: {actionPolicies: {[key]: string}, canary: boolean, grantWindow: {spans: [{days: [string], duration: string, start: string}]}, maxIndependentPercent: number, maxLeasedPercent: number, maxUnavailablePercent: number, minPeers: integer, pauseAfterCanaryImage: boolean, pauseAfterCanaryPackages: boolean, pauseAfterCanaryReboot: boolean, paused: boolean, policyImage: string, policyPackages: string, policyReboot: string, readinessTimeout: string, readyStableFor: string}}]}",
 			Table:       &serviceapi.Table{Rows: []string{"groups"}, Columns: []string{"name"}},
 		},
 		{
@@ -377,6 +405,7 @@ var upgradoorAPI = serviceapi.Service{
 			Description: "Any login. One row per host. A login without the feature details sees a host reduced (no agent version, OS, pending packages, uptime, usage, host actions or check texts; only the managed containers, by image unless a team of the token owns them), unless it has team_details and a team of the token owns a managed container on the host.",
 			Method:      "GET",
 			Path:        "/api/v1/hosts",
+			Returns:     "{hosts: [{actions: [{description: string, due: boolean, feature: string, impact: string, name: string, teams: [string], when: string}], agentProtocol: integer, agentVersion: string, checksFailing: [string], checksTotal: integer, containers: [{digest: string, image: string, impact: string, kind: string, managed: boolean, name: string, revision: string, state: string, team: string}], group: string, hold: {holds: [{at: string, by: string, holder: string, reason: string}], local: boolean, localReason: string}, holders: [string], incompatible: string, lastSeen: string, name: string, needs: [{kind: string}], offline: {reason: string, until: string}, os: {arch: string, id: string, newestKernel: string, prettyName: string, rebootPackages: [string], rebootRequired: boolean, runningKernel: string, versionId: string}, pending: {blocked: integer, security: integer, upgradable: integer}, plan: {busy: string, holdRequests: [{at: string, by: string, holder: string, reason: string, release: boolean}], leaseId: string, live: integer, liveKnown: boolean, notReady: string, reason: string, slot: string, weight: integer}, roles: [string], stale: boolean, uptimeSeconds: integer, usage: {cpu: integer, disk: integer, disks: [{mount: string, used: integer}], memory: integer}, validators: integer, verbs: [string]}]}",
 			Table:       &serviceapi.Table{Rows: []string{"hosts"}, Columns: []string{"name", "agentProtocol", "agentVersion", "checksTotal", "group", "incompatible"}},
 		},
 		{
@@ -386,6 +415,7 @@ var upgradoorAPI = serviceapi.Service{
 			Description: "Any login. One page of image references, each with the digests it runs at, the hosts on each and the newest registry lookup of its tag; a host the login sees reduced contributes its managed containers only. Without q every reference in alphabetical order; with q the exact match first, then the references that start with it, then those that contain it. Pass the answer's next as after for the next page.",
 			Method:      "GET",
 			Path:        "/api/v1/images",
+			Returns:     "{matches: [{name: string, registry: {checkedAt: string, digest: string, error: string}, versions: [{digest: string, hosts: [string], revision: string}]}], next: string, query: string, total: integer}",
 			Params: []serviceapi.Param{
 				{Name: "q", Wire: "q", In: serviceapi.InQuery, Type: "string", Description: "Part of an image reference; trimmed, at most 256 characters."},
 				{Name: "after", Wire: "after", In: serviceapi.InQuery, Type: "string", Description: "The next of the page before; an unknown cursor is 400."},
@@ -400,6 +430,7 @@ var upgradoorAPI = serviceapi.Service{
 			Description: "Needs the plain feature details (team_details is not enough). One page of package names, each with its installed versions, the hosts on each and the upgrades apt offers them. Without q every name in alphabetical order; with q the names that contain it, the best match first. Pass the answer's next as after for the next page; total and counts come with the first page only.",
 			Method:      "GET",
 			Path:        "/api/v1/packages",
+			Returns:     "{counts: {all: integer, differing: integer, outdated: integer, security: integer}, matches: [{name: string, upgrades: [{blocked: boolean, candidate: string, count: integer, current: string, hosts: [string], security: boolean}], versions: [{count: integer, hosts: [string], version: string}]}], next: string, query: string, total: integer}",
 			Params: []serviceapi.Param{
 				{Name: "q", Wire: "q", In: serviceapi.InQuery, Type: "string", Description: "Part of a package name; trimmed, at most 128 characters."},
 				{Name: "after", Wire: "after", In: serviceapi.InQuery, Type: "string", Description: "The next of the page before; an unknown cursor is 400."},
@@ -417,6 +448,7 @@ var upgradoorAPI = serviceapi.Service{
 			Description: "Any login. Every open rollout and the newest closed ones, each with the policy it answers to, and every open lease with the newest closed ones. Without the feature details packages rollouts carry no package list, other teams' rollout targets no command line changes, and leases no host-level need details, action output or step errors of needs no team of the token owns.",
 			Method:      "GET",
 			Path:        "/api/v1/rollouts",
+			Returns:     "{leases: [{agentDoneAt: string, approved: {at: string, by: string, reason: string}, baseline: {...}, cancelled: {at: string, by: string, reason: string, state: string}, charged: integer, disruptedAt: string, endedAt: string, error: string, expiresAt: string, force: boolean, grantedAt: string, grantedBy: string, host: string, id: string, impact: string, needs: [{action: {impact: string, name: string, when: string}, directiveId: string, id: string, image: {container: string, deployed: boolean, fromDigest: string, image: string, kind: string, team: string, toDigest: string, toRevision: string}, kind: string, local: boolean, override: {container: string, flags: boolean, fromDigest: string, fromImage: string, image: string, restore: boolean, toDigest: string, toRevision: string}, packages: {packages: [{from: string, name: string, to: string}]}, pullError: string, reboot: {reasons: [string]}, spec: {command: {added: [string], removed: [string], truncated: boolean}, container: string, flags: boolean, fromDigest: string, fromImage: string, image: string, key: string, kind: string, team: string, toDigest: string, toRevision: string}}], noWorseSince: string, noWorseUntil: string, operation: {...}, outcome: string, peerChecks: [{layer: string, median: integer, needs: integer, peers: integer}], readiness: string, readyAt: string, recheck: boolean, rollouts: {[key]: string}, state: string, syncedSince: string, syncedUntil: string, weight: integer}], open: [{action: string, approved: boolean, canary: string, containerKind: string, createdAt: string, createdBy: string, endedAt: string, force: boolean, hostGroup: string, hosts: [{error: string, host: string, leaseId: string, needId: string, noWorse: boolean, skippedBy: string, stage: integer, state: string, updatedAt: string}], id: string, ignoreBudget: boolean, ignoreGate: boolean, ignoreWindow: boolean, key: string, kind: string, packages: [{from: string, name: string, to: string}], pauseAfterCanary: boolean, pauseReason: string, paused: boolean, policy: string, policySource: string, reason: string, state: string, targets: [{command: {added: [string], removed: [string], truncated: boolean}, container: string, deployed: boolean, digest: string, flags: boolean, fromImage: string, image: string, revision: string, spec: string}], team: string, title: string, updatedAt: string}], recent: [{action: string, approved: boolean, canary: string, containerKind: string, createdAt: string, createdBy: string, endedAt: string, force: boolean, hostGroup: string, hosts: [{error: string, host: string, leaseId: string, needId: string, noWorse: boolean, skippedBy: string, stage: integer, state: string, updatedAt: string}], id: string, ignoreBudget: boolean, ignoreGate: boolean, ignoreWindow: boolean, key: string, kind: string, packages: [{from: string, name: string, to: string}], pauseAfterCanary: boolean, pauseReason: string, paused: boolean, policy: string, policySource: string, reason: string, state: string, targets: [{command: {added: [string], removed: [string], truncated: boolean}, container: string, deployed: boolean, digest: string, flags: boolean, fromImage: string, image: string, revision: string, spec: string}], team: string, title: string, updatedAt: string}], recentLeases: [{agentDoneAt: string, approved: {at: string, by: string, reason: string}, baseline: {...}, cancelled: {at: string, by: string, reason: string, state: string}, charged: integer, disruptedAt: string, endedAt: string, error: string, expiresAt: string, force: boolean, grantedAt: string, grantedBy: string, host: string, id: string, impact: string, needs: [{action: {impact: string, name: string, when: string}, directiveId: string, id: string, image: {container: string, deployed: boolean, fromDigest: string, image: string, kind: string, team: string, toDigest: string, toRevision: string}, kind: string, local: boolean, override: {container: string, flags: boolean, fromDigest: string, fromImage: string, image: string, restore: boolean, toDigest: string, toRevision: string}, packages: {packages: [{from: string, name: string, to: string}]}, pullError: string, reboot: {reasons: [string]}, spec: {command: {added: [string], removed: [string], truncated: boolean}, container: string, flags: boolean, fromDigest: string, fromImage: string, image: string, key: string, kind: string, team: string, toDigest: string, toRevision: string}}], noWorseSince: string, noWorseUntil: string, operation: {...}, outcome: string, peerChecks: [{layer: string, median: integer, needs: integer, peers: integer}], readiness: string, readyAt: string, recheck: boolean, rollouts: {[key]: string}, state: string, syncedSince: string, syncedUntil: string, weight: integer}]}",
 			Params: []serviceapi.Param{
 				{Name: "limit", Wire: "limit", In: serviceapi.InQuery, Type: "integer", Description: "How many closed rollouts and closed leases to include; values above 200 are capped to it."},
 			},
@@ -429,6 +461,7 @@ var upgradoorAPI = serviceapi.Service{
 			Description: "Needs the feature admin. The state of each beacon endpoint, the beacon service's error texts, and the validator ranges inventory with its ranges and per-host totals. Credentials are never shown.",
 			Method:      "GET",
 			Path:        "/api/v1/settings/sources",
+			Returns:     "{beacon: [{error: string, errorAt: string, finalizedEpoch: integer, headRoot: string, headSlot: integer, label: string, state: string, successAt: string}], chain: {error: string, livenessError: string, timingError: string}, validatorRanges: {attemptAt: string, changedAt: string, error: string, etag: string, hosts: [{host: string, ranges: integer, unknown: boolean, validators: integer}], lastModified: string, ranges: [{count: integer, end: integer, host: string, start: integer, unknown: boolean}], successAt: string, unknownHosts: integer, url: string, validators: integer}}",
 			Table:       &serviceapi.Table{Rows: []string{"beacon"}, Columns: []string{"error", "errorAt", "finalizedEpoch", "headRoot", "headSlot", "label"}},
 		},
 		{
@@ -438,6 +471,7 @@ var upgradoorAPI = serviceapi.Service{
 			Description: "Any login. The public slot history (GET /api/v1/public/slots) plus the outages of the window: the spans in which hosts were off, because upgradoor worked on them (a lease) or because they missed attestations in 3 or more slots no further than an epoch apart. Spans of one kind are merged when there are more than 240.",
 			Method:      "GET",
 			Path:        "/api/v1/slots",
+			Returns:     "{assigned: [integer], bucketSlots: integer, epochSeconds: number, firstSlot: integer, firstTime: string, included: [integer], minParticipationPercent: number, missed: [integer], offSlots: integer, outageHosts: integer, outages: [{assigned: integer, deployed: boolean, failed: boolean, from: string, fromStart: boolean, hosts: integer, lease: string, missed: integer, names: [string], open: boolean, rollout: string, to: string, validators: integer, work: string}], recorded: [integer], slotMs: integer, slotsPerEpoch: integer, worstAssigned: [integer], worstIncluded: [integer]}",
 			Params: []serviceapi.Param{
 				{Name: "window", Wire: "window", In: serviceapi.InQuery, Type: "integer", Description: "Length of the window that ends now, in seconds. At least 60; values above 43200 (12 hours) are capped to it. A window of more than 400 slots is served in buckets."},
 			},
@@ -450,6 +484,7 @@ var upgradoorAPI = serviceapi.Service{
 			Description: "Needs the feature audit. Newest first. view=fleet (the default) answers clusters (the login groups of one identity and user across the fleet whose times overlap), view=groups answers each host's login groups. Pass the answer's next as cursor for the next page.",
 			Method:      "GET",
 			Path:        "/api/v1/ssh-logins",
+			Returns:     "{clusters: [{endUnknown: boolean, fingerprint: string, firstLogin: string, from: [string], groups: integer, hostNames: [string], hosts: integer, identity: string, keyType: string, lastLogout: string, lastStart: string, longestMs: integer, open: integer, sessions: integer, source: string, totalMs: integer, user: string}], groups: [{closed: boolean, endUnknown: boolean, fingerprint: string, firstLogin: string, from: string, host: string, id: integer, identity: string, keyType: string, lastLogout: string, longestMs: integer, open: integer, sessions: integer, source: string, totalMs: integer, user: string}], next: string}",
 			Params: []serviceapi.Param{
 				{Name: "view", Wire: "view", In: serviceapi.InQuery, Type: "string", Description: "Clusters across the fleet, or login groups per host.", Enum: []string{"fleet", "groups"}},
 				{Name: "host", Wire: "host", In: serviceapi.InQuery, Type: "string", Description: "Only logins on this host; at most 256 characters."},
@@ -472,6 +507,7 @@ var upgradoorAPI = serviceapi.Service{
 			Description:  "A host marked known offline gets no lease, and its validators count for neither the gate's participation nor the budget. reason is required here; until, when given, must lie in the future and ends the mark by itself. Needs the feature manage; its team twin does not allow it.",
 			Method:       "POST",
 			Path:         "/api/v1/actions/mark-offline",
+			Returns:      "{hosts: [string], message: string, rejected: {[key]: string}, rollout: string}",
 			BodyRequired: true,
 			Params: []serviceapi.Param{
 				{Name: "hosts", Wire: "hosts", In: serviceapi.InBody, Type: "array", Items: "string", Required: true, Description: "The hosts, each once."},
@@ -486,6 +522,7 @@ var upgradoorAPI = serviceapi.Service{
 			Description:  "A paused rollout is granted no new lease; open leases finish. Without a rollout this is the global pause and needs the feature admin; one rollout needs manage, or team_manage for a rollout of a team of the token.",
 			Method:       "POST",
 			Path:         "/api/v1/actions/pause",
+			Returns:      "{hosts: [string], message: string, rejected: {[key]: string}, rollout: string}",
 			BodyRequired: true,
 			Params: []serviceapi.Param{
 				{Name: "reason", Wire: "reason", In: serviceapi.InBody, Type: "string", Description: "Why, for the audit log."},
@@ -499,6 +536,7 @@ var upgradoorAPI = serviceapi.Service{
 			Description:  "Creates a manual rollout that reboots each selected host under a lease. Give hosts or all. Not staggered means now: each host is granted as soon as the budget and the gate allow. Needs the feature manage; its team twin does not allow it.",
 			Method:       "POST",
 			Path:         "/api/v1/actions/reboot",
+			Returns:      "{hosts: [string], message: string, rejected: {[key]: string}, rollout: string}",
 			BodyRequired: true,
 			Params: []serviceapi.Param{
 				{Name: "all", Wire: "all", In: serviceapi.InBody, Type: "boolean", Description: "Select every host; hosts must then be empty."},
@@ -518,6 +556,7 @@ var upgradoorAPI = serviceapi.Service{
 			Description:  "Needs the feature manage. Every tag a host follows is looked up at its registry now instead of at its next interval, and the source branch of every image is read. A tag looked up too recently is left alone, and the answer says until when. The body is an empty JSON object.",
 			Method:       "POST",
 			Path:         "/api/v1/images/refresh",
+			Returns:      "{message: string, next: string, recent: integer, sources: integer, tags: integer}",
 			BodyRequired: true,
 			Params: []serviceapi.Param{
 				{Name: "body", Wire: "body", In: serviceapi.InJSON, Type: "object", Required: true, Description: "An empty JSON object, {}. Any field is refused."},
@@ -530,6 +569,7 @@ var upgradoorAPI = serviceapi.Service{
 			Description:  "Needs the feature admin. Fetches the inventory now unless the last fetch is too recent or one is running (fetched is then false and next says when to ask again). A fetch that ran is audited. The body is an empty JSON object.",
 			Method:       "POST",
 			Path:         "/api/v1/settings/sources/validator-ranges/refresh",
+			Returns:      "{changed: boolean, error: string, fetched: boolean, message: string, next: string, sources: {beacon: [{error: string, errorAt: string, finalizedEpoch: integer, headRoot: string, headSlot: integer, label: string, state: string, successAt: string}], chain: {error: string, livenessError: string, timingError: string}, validatorRanges: {attemptAt: string, changedAt: string, error: string, etag: string, hosts: [{host: string, ranges: integer, unknown: boolean, validators: integer}], lastModified: string, ranges: [{count: integer, end: integer, host: string, start: integer, unknown: boolean}], successAt: string, unknownHosts: integer, url: string, validators: integer}}}",
 			BodyRequired: true,
 			Params: []serviceapi.Param{
 				{Name: "body", Wire: "body", In: serviceapi.InJSON, Type: "object", Required: true, Description: "An empty JSON object, {}. Any field is refused."},
@@ -542,6 +582,7 @@ var upgradoorAPI = serviceapi.Service{
 			Description:  "Lifts the pause, and approves a rollout that waits under a manual policy. Without a rollout this lifts the global pause and needs the feature admin. One rollout needs manage, or team_manage for a rollout of a team of the token; a rollout of a host action may also be resumed by a login that may start that action on every member host.",
 			Method:       "POST",
 			Path:         "/api/v1/actions/resume",
+			Returns:      "{hosts: [string], message: string, rejected: {[key]: string}, rollout: string}",
 			BodyRequired: true,
 			Params: []serviceapi.Param{
 				{Name: "reason", Wire: "reason", In: serviceapi.InBody, Type: "string", Description: "Why, for the audit log."},
@@ -555,6 +596,7 @@ var upgradoorAPI = serviceapi.Service{
 			Description:  "Returns the failed hosts of the rollout (all, or the named ones) to pending, which lifts its halt, and takes back skips of the hosts it names. An aborted rollout cannot be retried (409). Without hosts it needs manage, or team_manage for a rollout of a team of the token; with hosts, manage or team_manage for members that only roll containers of the token's teams.",
 			Method:       "POST",
 			Path:         "/api/v1/actions/retry",
+			Returns:      "{hosts: [string], message: string, rejected: {[key]: string}, rollout: string}",
 			BodyRequired: true,
 			Params: []serviceapi.Param{
 				{Name: "rollout", Wire: "rollout", In: serviceapi.InBody, Type: "string", Required: true, Description: "The rollout ID."},
@@ -569,6 +611,7 @@ var upgradoorAPI = serviceapi.Service{
 			Description:  "Creates a manual rollout that recreates each selected container on what its tag points at (on the same image when the tag has not moved). Give hosts or all. Not staggered means now: each host is granted as soon as the budget and the gate allow, in no order and without waiting for readiness. Needs manage, or team_manage when every container the roll touches belongs to a team of the token.",
 			Method:       "POST",
 			Path:         "/api/v1/actions/roll",
+			Returns:      "{hosts: [string], message: string, rejected: {[key]: string}, rollout: string}",
 			BodyRequired: true,
 			Params: []serviceapi.Param{
 				{Name: "all", Wire: "all", In: serviceapi.InBody, Type: "boolean", Description: "Select every host; hosts must then be empty."},
@@ -589,6 +632,7 @@ var upgradoorAPI = serviceapi.Service{
 			Description:  "Marks the named hosts as skipped in the rollout. In a rollout of an observed cause the rollout stays open while a skipped host still has the need. rollout and hosts are required. Needs manage, or team_manage for members that only roll containers of the token's teams.",
 			Method:       "POST",
 			Path:         "/api/v1/actions/skip",
+			Returns:      "{hosts: [string], message: string, rejected: {[key]: string}, rollout: string}",
 			BodyRequired: true,
 			Params: []serviceapi.Param{
 				{Name: "rollout", Wire: "rollout", In: serviceapi.InBody, Type: "string", Required: true, Description: "The rollout ID."},
@@ -603,6 +647,7 @@ var upgradoorAPI = serviceapi.Service{
 			Description:  "Asks each host's agent to lift holds: those named in holders (staff or teams), or without holders the holds the login sets. The host's own local hold is lifted on the host only. Needs manage, or team_manage for the holds of the token's teams on hosts where they own a managed container.",
 			Method:       "POST",
 			Path:         "/api/v1/actions/unhold",
+			Returns:      "{hosts: [string], message: string, rejected: {[key]: string}, rollout: string}",
 			BodyRequired: true,
 			Params: []serviceapi.Param{
 				{Name: "hosts", Wire: "hosts", In: serviceapi.InBody, Type: "array", Items: "string", Required: true, Description: "The hosts, each once."},
@@ -617,6 +662,7 @@ var upgradoorAPI = serviceapi.Service{
 			Description:  "The hosts count for the gate and the budget again and may be granted leases. until is not read. Needs the feature manage; its team twin does not allow it.",
 			Method:       "POST",
 			Path:         "/api/v1/actions/unmark-offline",
+			Returns:      "{hosts: [string], message: string, rejected: {[key]: string}, rollout: string}",
 			BodyRequired: true,
 			Params: []serviceapi.Param{
 				{Name: "hosts", Wire: "hosts", In: serviceapi.InBody, Type: "array", Items: "string", Required: true, Description: "The hosts, each once."},
@@ -631,6 +677,7 @@ var upgradoorAPI = serviceapi.Service{
 			Description:  "Needs the feature admin. Like PUT /api/v1/settings on the group's own settings layer: a key that is named is replaced, null gives the setting back to the global one, the others stay. The result over the global settings must validate. The default group has no layer of its own and is refused; a group need not have hosts.",
 			Method:       "PUT",
 			Path:         "/api/v1/host-groups/{group}/settings",
+			Returns:      "{groups: [{effective: {actionPolicies: {[key]: string}, baselineGrace: string, canary: boolean, grantWindow: {spans: [{days: [string], duration: string, start: string}]}, hostStaleAfter: string, leaseTtl: string, lookupInterval: string, maxConcurrentPulls: integer, maxFinalityLagEpochs: integer, maxIndependentPercent: number, maxLeasedPercent: number, maxUnavailablePercent: number, minParticipationPercent: number, minPeers: integer, pauseAfterCanaryImage: boolean, pauseAfterCanaryPackages: boolean, pauseAfterCanaryReboot: boolean, paused: boolean, policyClients: {[key]: {[key]: string}}, policyImage: string, policyKinds: {[key]: string}, policyPackages: string, policyReboot: string, readinessTimeout: string, readyAttestations: integer, readyPeerShare: number, readyStableFor: string}, kinds: [string], name: string, settings: {actionPolicies: {[key]: string}, canary: boolean, grantWindow: {spans: [{days: [string], duration: string, start: string}]}, maxIndependentPercent: number, maxLeasedPercent: number, maxUnavailablePercent: number, minPeers: integer, pauseAfterCanaryImage: boolean, pauseAfterCanaryPackages: boolean, pauseAfterCanaryReboot: boolean, paused: boolean, policyImage: string, policyPackages: string, policyReboot: string, readinessTimeout: string, readyStableFor: string}}]}",
 			BodyRequired: true,
 			Params: []serviceapi.Param{
 				{Name: "group", Wire: "group", In: serviceapi.InPath, Type: "string", Required: true, Description: "The host group's name."},
@@ -660,6 +707,7 @@ var upgradoorAPI = serviceapi.Service{
 			Description:  "Needs the feature admin. Every key the body names is replaced, the others keep their values; keys are matched exactly, may not repeat and may not be null. The result is validated as a whole, applied in one step under the scheduler's lock and audited; a body that changes nothing writes no audit entry. policyClients needs the teams module.",
 			Method:       "PUT",
 			Path:         "/api/v1/settings",
+			Returns:      "{defaults: {actionPolicies: {[key]: string}, baselineGrace: string, canary: boolean, grantWindow: {spans: [{days: [string], duration: string, start: string}]}, hostStaleAfter: string, leaseTtl: string, lookupInterval: string, maxConcurrentPulls: integer, maxFinalityLagEpochs: integer, maxIndependentPercent: number, maxLeasedPercent: number, maxUnavailablePercent: number, minParticipationPercent: number, minPeers: integer, pauseAfterCanaryImage: boolean, pauseAfterCanaryPackages: boolean, pauseAfterCanaryReboot: boolean, paused: boolean, policyClients: {[key]: {[key]: string}}, policyImage: string, policyKinds: {[key]: string}, policyPackages: string, policyReboot: string, readinessTimeout: string, readyAttestations: integer, readyPeerShare: number, readyStableFor: string}, kinds: [string], settings: {actionPolicies: {[key]: string}, baselineGrace: string, canary: boolean, grantWindow: {spans: [{days: [string], duration: string, start: string}]}, hostStaleAfter: string, leaseTtl: string, lookupInterval: string, maxConcurrentPulls: integer, maxFinalityLagEpochs: integer, maxIndependentPercent: number, maxLeasedPercent: number, maxUnavailablePercent: number, minParticipationPercent: number, minPeers: integer, pauseAfterCanaryImage: boolean, pauseAfterCanaryPackages: boolean, pauseAfterCanaryReboot: boolean, paused: boolean, policyClients: {[key]: {[key]: string}}, policyImage: string, policyKinds: {[key]: string}, policyPackages: string, policyReboot: string, readinessTimeout: string, readyAttestations: integer, readyPeerShare: number, readyStableFor: string}}",
 			BodyRequired: true,
 			Params: []serviceapi.Param{
 				{Name: "action_policies", Wire: "actionPolicies", In: serviceapi.InBody, Type: "object", Description: "Policy per host action name; an action not listed is manual. Replaces the stored object; at most 64 actions."},

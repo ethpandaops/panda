@@ -21,10 +21,10 @@ var schemaCmd = &cobra.Command{
 	Long: `Show available ClickHouse tables and their schemas, scoped by cluster.
 
 Arguments progressively narrow the view:
-  panda schema                              list the available clusters
-  panda schema <cluster>                    list databases/table namespaces in one cluster
-  panda schema <cluster> <database>         list the tables in one database
-  panda schema <cluster> <database> <table> show the full schema for one table
+  panda schema                               list the available clusters
+  panda schema <cluster>                     list databases/table namespaces in one cluster
+  panda schema <cluster> <database>          list the tables in one database
+  panda schema <cluster> <database> <table>  show the full schema for one table
 
 Run 'panda datasources --type clickhouse' (or 'panda schema' with no arguments)
 to see the available cluster names. On large databases, use --contains to narrow
@@ -330,7 +330,7 @@ func showTable(ctx context.Context, cluster, database, table string) error {
 	fmt.Printf("Table: %s.%s  (cluster: %s)\n", schema.Database, schema.Name, response.Cluster)
 
 	if schema.Comment != "" {
-		fmt.Printf("Comment: %s\n", schema.Comment)
+		fmt.Printf("Comment: %s\n", printable(schema.Comment))
 	}
 
 	if schema.Engine != "" {
@@ -390,7 +390,7 @@ func renderSchemaClusterIndex(ctx context.Context) error {
 
 	printTable([]string{"CLUSTER", "DESCRIPTION"}, rows)
 	fmt.Println("\nUse: panda schema <cluster> <database> [--contains <term>]")
-	fmt.Println("Or read schema resources directly: panda resources clickhouse://tables/<cluster>/<database>/<table>")
+	fmt.Println("Or read schema resources directly: panda resources read clickhouse://tables/<cluster>/<database>/<table>")
 	fmt.Println("Cluster names are ClickHouse datasource names, not dataset names.")
 
 	return nil
@@ -416,7 +416,7 @@ func readClickHouseTable(ctx context.Context, cluster, database, table string) (
 	}
 
 	var payload clickhousemodule.TableDetailResponse
-	if err := json.Unmarshal([]byte(response.Content), &payload); err != nil {
+	if err := json.Unmarshal([]byte(response), &payload); err != nil {
 		return nil, fmt.Errorf("decoding table detail: %w", err)
 	}
 
@@ -430,7 +430,7 @@ func readClickHouseTablesURI(ctx context.Context, uri string) (*clickhousemodule
 	}
 
 	var payload clickhousemodule.TablesListResponse
-	if err := json.Unmarshal([]byte(response.Content), &payload); err != nil {
+	if err := json.Unmarshal([]byte(response), &payload); err != nil {
 		return nil, fmt.Errorf("decoding tables list: %w", err)
 	}
 

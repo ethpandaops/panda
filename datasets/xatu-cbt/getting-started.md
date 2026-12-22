@@ -7,10 +7,10 @@ table and network.
 - **Check coverage first:** before querying any table — and always before
   concluding data is missing or scanning for MIN/MAX timestamps — get its
   processed range from the pipeline:
-  `panda cbt coverage {network} {network}.<table>` prints the processed
+  `panda cbt transformation-coverage {network} --id {network}.<table>` prints the processed
   `(position, interval)` ranges (slot-type positions are unix seconds;
   multiple ranges mean gaps), and
-  `panda cbt coverage {network} {network}.<table> --at <position>` explains an
+  `panda cbt debug-coverage {network} {network}.<table> <position>` explains an
   unprocessed position (dependency bounds, gaps). An empty query result can mean "not yet
   transformed", not "didn't happen".
 - **Table syntax:** `FROM {network}.table_name` — there is one database per network (`mainnet`, `holesky`, …), and the database prefix **is** the network filter.
