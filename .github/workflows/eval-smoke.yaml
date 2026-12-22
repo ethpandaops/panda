@@ -155,7 +155,7 @@ jobs:
             echo "ERROR: server not ready after 240s; last 60 log lines:"; tail -60 server.log; exit 1
           fi
 
-      - name: Run smoke evals (litellm subject, panda CLI route)
+      - name: Run smoke evals (panda CLI route)
         working-directory: tests/eval
         env:
           LITELLM_PROXY_URL: ${{ vars.LITELLM_PROXY_URL }}
