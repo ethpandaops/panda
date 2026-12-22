@@ -363,6 +363,32 @@ func TestAccessShowsWhatItAccepts(t *testing.T) {
 	}
 }
 
+func TestAcceptingAnApprovalsServiceAcceptsNoLaterCluster(t *testing.T) {
+	isolateKubeState(t)
+	pandaOnPath(t)
+	t.Setenv("KUBECONFIG", "")
+	t.Setenv(subjectTokenCommandEnv, "echo agent-jwt")
+
+	issuer, service, server := newFakeKubeIssuer(t, 3600), newFakeApprovals(t), newChangingAccessServer(t)
+	writePandaConfig(t, server.URL, "access:\n  - issuer_url: "+issuer.URL+"\n    client_id: agents\n")
+
+	entry := approvalsEntryFor(issuer, service.URL)
+	server.serve(entry)
+	_, _, err := runAccessCommand(t, "delete", "g-1", "--accept-changes")
+	require.NoError(t, err)
+
+	tokens := len(issuer.exchanged())
+
+	entry.Kubernetes = []access.Cluster{{Name: "eu", Server: "https://eu.example.com", Audience: "kubernetes-eu"}}
+	server.serve(entry)
+
+	var changed *pinsChangedError
+
+	_, _, err = runKubeSetupCommand(t)
+	require.ErrorAs(t, err, &changed)
+	assert.Len(t, issuer.exchanged(), tokens)
+}
+
 func TestSignInLeavesApprovalsToItsFirstUse(t *testing.T) {
 	isolateKubeState(t)
 	t.Setenv(subjectTokenCommandEnv, "")

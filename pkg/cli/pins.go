@@ -371,7 +371,7 @@ func sameHost(a, b string) bool {
 }
 
 func (p accessPins) empty() bool {
-	return len(p.Clusters) == 0 && len(p.SSH) == 0
+	return len(p.Clusters) == 0 && len(p.SSH) == 0 && len(p.Approvals) == 0
 }
 
 func (p accessPins) clone() accessPins {
