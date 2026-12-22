@@ -143,6 +143,13 @@ func New(ctx context.Context, cfg Config, opts Options) (*Service, error) {
 		return nil, err
 	}
 
+	clusterSignIns, err := newClusterSignIns(opts.Log, cfg, st)
+	if err != nil {
+		st.close()
+
+		return nil, err
+	}
+
 	var cryptoKey [32]byte
 	copy(cryptoKey[:], encKey)
 
@@ -197,7 +204,7 @@ func New(ctx context.Context, cfg Config, opts Options) (*Service, error) {
 		storage:  storage,
 		provider: provider,
 		upstream: up,
-		clusters: newClusterSignIns(opts.Log, cfg),
+		clusters: clusterSignIns,
 		sealer:   seal,
 		key:      key,
 		proxyURL: strings.TrimRight(opts.ProxyURL, "/"),

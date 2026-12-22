@@ -134,6 +134,10 @@ func (c *Config) Validate() error {
 		if err := c.Clusters.Validate(); err != nil {
 			errs = append(errs, fmt.Errorf("hosted.clusters: %w", err))
 		}
+
+		if c.Clusters.EncryptionKey == c.EncryptionKey {
+			errs = append(errs, errors.New("hosted.clusters.encryption_key must differ from hosted.encryption_key"))
+		}
 	}
 
 	for _, p := range c.ClientIP.TrustedProxies {

@@ -47,7 +47,7 @@ type IdP struct {
 	refresh      map[string]string
 	access       map[string]string
 	refreshCalls int
-	clusterLogin map[string]bool
+	clusterLogin map[string]string
 	exchanges    []Exchange
 }
 
@@ -74,7 +74,7 @@ func NewIdP(t testing.TB, clientID string) *IdP {
 
 	idp := &IdP{
 		t: t, key: key, clientID: clientID, users: map[string]*user{}, codes: map[string][2]string{},
-		refresh: map[string]string{}, access: map[string]string{}, clusterLogin: map[string]bool{},
+		refresh: map[string]string{}, access: map[string]string{}, clusterLogin: map[string]string{},
 	}
 
 	mux := http.NewServeMux()
@@ -174,12 +174,63 @@ func (f *IdP) Exchanges() []Exchange {
 	return slices.Clone(f.exchanges)
 }
 
-// ClusterSignIns counts the cluster sign-ins that are not revoked.
+// ClusterSignIns counts the cluster sign-ins that can still be refreshed.
 func (f *IdP) ClusterSignIns() int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
-	return len(f.clusterLogin)
+	count := 0
+
+	for refresh := range f.refresh {
+		if strings.HasPrefix(refresh, clusterRefresh) {
+			count++
+		}
+	}
+
+	return count
+}
+
+// EndClusterAccessTokens makes the cluster access tokens issued so far invalid,
+// as a provider does when the person's browser session ends.
+func (f *IdP) EndClusterAccessTokens() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.clusterLogin = map[string]string{}
+}
+
+// EndClusterSignIns ends every cluster sign-in at the provider.
+func (f *IdP) EndClusterSignIns() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	for refresh := range f.refresh {
+		if strings.HasPrefix(refresh, clusterRefresh) {
+			f.endClusterFamily(clusterFamily(refresh))
+		}
+	}
+}
+
+const clusterRefresh = "cluster-"
+
+func clusterFamily(refresh string) string {
+	family, _, _ := strings.Cut(refresh, ".")
+
+	return family
+}
+
+func (f *IdP) endClusterFamily(family string) {
+	for refresh := range f.refresh {
+		if clusterFamily(refresh) == family {
+			delete(f.refresh, refresh)
+		}
+	}
+
+	for access, of := range f.clusterLogin {
+		if of == family {
+			delete(f.clusterLogin, access)
+		}
+	}
 }
 
 func (f *IdP) handleRevoke(w http.ResponseWriter, r *http.Request) {
@@ -191,7 +242,7 @@ func (f *IdP) handleRevoke(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	delete(f.clusterLogin, r.PostFormValue("token"))
+	f.endClusterFamily(clusterFamily(r.PostFormValue("token")))
 }
 
 func (f *IdP) handleExchange(w http.ResponseWriter, r *http.Request) {
@@ -205,7 +256,7 @@ func (f *IdP) handleExchange(w http.ResponseWriter, r *http.Request) {
 	u, known := f.users[sub]
 
 	if r.PostForm.Get("client_id") != ClusterClient || r.PostForm.Get("client_secret") != ClusterSecret ||
-		!f.clusterLogin[subject] || !known || u.revoked {
+		f.clusterLogin[subject] == "" || !known || u.revoked {
 		w.WriteHeader(http.StatusBadRequest)
 		_ = json.NewEncoder(w).Encode(map[string]string{"error": "invalid_grant"})
 
@@ -214,7 +265,7 @@ func (f *IdP) handleExchange(w http.ResponseWriter, r *http.Request) {
 
 	audience := r.PostForm.Get("audience")
 	token := f.sign(jwt.MapClaims{
-		"iss": f.server.URL, "aud": audience, "preferred_username": "agent:" + sub + "/" + subject[len(subject)-8:],
+		"iss": f.server.URL, "aud": audience, "preferred_username": "agent:" + sub + "/" + f.clusterLogin[subject],
 		"exp": time.Now().Add(time.Hour).Unix(), "jti": randomToken(8),
 	})
 	f.exchanges = append(f.exchanges, Exchange{Subject: sub, Audience: audience, Token: token})
@@ -300,12 +351,30 @@ func (f *IdP) handleToken(w http.ResponseWriter, r *http.Request) {
 		delete(f.codes, r.PostForm.Get("code"))
 		sub, nonce = c[0], c[1]
 		refresh = "rt-" + randomToken(12)
+
+		if clientID == ClusterClient {
+			refresh = clusterRefresh + randomToken(6) + ".1"
+		}
+
 		f.refresh[refresh] = sub
 	case "refresh_token":
 		refresh = r.PostForm.Get("refresh_token")
 		sub = f.refresh[refresh]
 
-		if _, ok := f.refresh[refresh]; ok && f.RotateRefresh {
+		if clientID == ClusterClient {
+			if sub == "" {
+				f.endClusterFamily(clusterFamily(refresh))
+			}
+
+			delete(f.refresh, refresh)
+			refresh = clusterFamily(refresh) + "." + randomToken(6)
+
+			if sub != "" {
+				f.refresh[refresh] = sub
+			}
+		}
+
+		if _, ok := f.refresh[refresh]; ok && f.RotateRefresh && clientID != ClusterClient {
 			delete(f.refresh, refresh)
 			refresh = "rt-" + randomToken(12)
 			f.refresh[refresh] = sub
@@ -339,7 +408,7 @@ func (f *IdP) handleToken(w http.ResponseWriter, r *http.Request) {
 
 	f.access[access] = sub
 	if clientID == ClusterClient {
-		f.clusterLogin[access] = true
+		f.clusterLogin[access] = clusterFamily(refresh)
 	}
 
 	resp := map[string]any{

@@ -113,7 +113,7 @@ type Connection struct {
 	ProxyHeaders func(ctx context.Context, audience string) (http.Header, error) `json:"-"`
 	// ClusterToken returns a new token for audience, a cluster or an SSH CA, that
 	// names the person's agent on this connection. It fails with a
-	// SignInRequired when the person hasn't approved cluster access lately.
+	// SignInRequired when the person needs to approve cluster access.
 	ClusterToken func(ctx context.Context, audience string) (string, error) `json:"-"`
 	// Record counts one call of operation on this connection.
 	Record func(ctx context.Context, operation string, failed, denied bool) `json:"-"`
@@ -123,7 +123,7 @@ type Connection struct {
 type SignInRequired struct{ URL string }
 
 func (e *SignInRequired) Error() string {
-	return "your person needs to approve cluster access for this connection, which lasts up to 8 hours. " +
+	return "your person needs to approve cluster access for this connection. " +
 		"Ask them to open " + e.URL + " and then run this again"
 }
 

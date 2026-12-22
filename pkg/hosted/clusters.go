@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
 	"net/http"
 	"net/url"
 	"slices"
@@ -15,6 +14,7 @@ import (
 	"time"
 
 	"github.com/coreos/go-oidc/v3/oidc"
+	"github.com/jackc/pgx/v5"
 	"github.com/sirupsen/logrus"
 	"golang.org/x/oauth2"
 
@@ -27,63 +27,183 @@ const (
 	clusterSignInPath     = "/auth/clusters"
 	clusterCallbackPath   = clusterSignInPath + "/callback"
 	clusterCookie         = "panda_clusters"
-	clusterSignInLifetime = 8 * time.Hour
 	clusterRequestTimeout = 20 * time.Second
+	clusterExpiryMargin   = 2 * time.Minute
 )
 
-// clusterSignIns holds what people approved for one connection each. It lives in
-// memory only, so nothing that reads the database can act on a cluster.
+var errNoClusterSignIn = errors.New("no cluster sign-in")
+
+// clusterSignIns holds what people approved, for one connection each. The
+// issuer decides how long that lasts.
 type clusterSignIns struct {
 	log         logrus.FieldLogger
 	cfg         *clusters.Config
 	redirectURL string
+	store       *store
+	sealer      *sealer
 
 	mu       sync.Mutex
-	live     map[string]clusterSignIn
+	access   map[string]clusterAccessToken
 	provider *oidc.Provider
 }
 
-type clusterSignIn struct {
+type clusterAccessToken struct {
 	principal string
 	token     string
 	expires   time.Time
 }
 
-func newClusterSignIns(log logrus.FieldLogger, cfg Config) *clusterSignIns {
-	return &clusterSignIns{log: log, cfg: cfg.Clusters, redirectURL: cfg.BaseURL + clusterCallbackPath, live: map[string]clusterSignIn{}}
+// clusterSignIn is stored sealed. It names its connection, so a row copied to
+// another connection doesn't work there.
+type clusterSignIn struct {
+	Principal string `json:"p"`
+	GrantID   string `json:"g"`
+	Refresh   string `json:"r"`
 }
 
-func (c *clusterSignIns) get(principal, grantID string) (string, bool) {
+func newClusterSignIns(log logrus.FieldLogger, cfg Config, st *store) (*clusterSignIns, error) {
+	c := &clusterSignIns{
+		log: log, cfg: cfg.Clusters, redirectURL: cfg.BaseURL + clusterCallbackPath, store: st, access: map[string]clusterAccessToken{},
+	}
+
+	if c.cfg == nil {
+		return c, nil
+	}
+
+	key, err := base64.StdEncoding.DecodeString(c.cfg.EncryptionKey)
+	if err != nil {
+		return nil, err
+	}
+
+	c.sealer, err = newSealer(key)
+
+	return c, err
+}
+
+func (c *clusterSignIns) cached(principal, grantID string) (string, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
-	signIn, ok := c.live[grantID]
+	access, ok := c.access[grantID]
 
-	return signIn.token, ok && signIn.principal == principal && time.Now().Before(signIn.expires)
+	return access.token, ok && access.principal == principal && time.Now().Add(clusterExpiryMargin).Before(access.expires)
 }
 
-func (c *clusterSignIns) put(grantID string, signIn clusterSignIn) {
+func (c *clusterSignIns) cache(signIn clusterSignIn, tok *oauth2.Token) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
-	c.live[grantID] = signIn
+	c.access[signIn.GrantID] = clusterAccessToken{principal: signIn.Principal, token: tok.AccessToken, expires: tok.Expiry}
 }
 
-func (c *clusterSignIns) take(grantID string) clusterSignIn {
+func (c *clusterSignIns) uncache(grantID string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
-	signIn := c.live[grantID]
-	delete(c.live, grantID)
-
-	return signIn
+	delete(c.access, grantID)
 }
 
-func (c *clusterSignIns) all() map[string]clusterSignIn {
-	c.mu.Lock()
-	defer c.mu.Unlock()
+func (c *clusterSignIns) seal(signIn clusterSignIn) []byte {
+	data, _ := json.Marshal(signIn)
 
-	return maps.Clone(c.live)
+	return c.sealer.seal(data)
+}
+
+func (c *clusterSignIns) open(principal, grantID string, sealed []byte) (clusterSignIn, error) {
+	var signIn clusterSignIn
+
+	data, err := c.sealer.open(sealed)
+	if err != nil {
+		return signIn, err
+	}
+
+	if err := json.Unmarshal(data, &signIn); err != nil {
+		return signIn, err
+	}
+
+	if signIn.Principal != principal || signIn.GrantID != grantID {
+		return signIn, errors.New("the stored cluster sign-in belongs to another connection")
+	}
+
+	return signIn, nil
+}
+
+func (c *clusterSignIns) save(ctx context.Context, signIn clusterSignIn, tok *oauth2.Token) error {
+	signIn.Refresh = tok.RefreshToken
+	if err := putClusterSignIn(ctx, c.store.db, signIn.GrantID, c.seal(signIn)); err != nil {
+		return err
+	}
+
+	c.cache(signIn, tok)
+
+	return nil
+}
+
+// accessToken returns a sign-in's current access token, or a new one when stale
+// is the current one. Refresh tokens work once, so the stored one stays locked
+// until its successor is saved.
+func (c *clusterSignIns) accessToken(ctx context.Context, principal, grantID, stale string) (string, error) {
+	if token, ok := c.cached(principal, grantID); ok && token != stale {
+		return token, nil
+	}
+
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), clusterRequestTimeout)
+	defer cancel()
+
+	_, oauth, err := c.oauth(ctx)
+	if err != nil {
+		return "", err
+	}
+
+	var (
+		token   string
+		outcome error
+	)
+
+	err = c.store.withClusterSignIn(ctx, grantID, func(tx pgx.Tx, sealed []byte) error {
+		if current, ok := c.cached(principal, grantID); ok && current != stale {
+			token = current
+
+			return nil
+		}
+
+		signIn, err := c.open(principal, grantID, sealed)
+		if err != nil {
+			return err
+		}
+
+		tok, err := oauth.TokenSource(ctx, &oauth2.Token{RefreshToken: signIn.Refresh}).Token()
+
+		var refused *oauth2.RetrieveError
+		if errors.As(err, &refused) && refused.ErrorCode == "invalid_grant" {
+			outcome = errNoClusterSignIn
+
+			c.uncache(grantID)
+
+			return deleteClusterSignIn(ctx, tx, grantID)
+		}
+
+		if err != nil {
+			return fmt.Errorf("refreshing a cluster sign-in: %w", err)
+		}
+
+		signIn.Refresh = tok.RefreshToken
+		if err := putClusterSignIn(ctx, tx, grantID, c.seal(signIn)); err != nil {
+			return err
+		}
+
+		c.cache(signIn, tok)
+		token = tok.AccessToken
+
+		return nil
+	})
+	if errors.Is(err, errNotFound) {
+		c.uncache(grantID)
+
+		return "", errNoClusterSignIn
+	}
+
+	return token, errors.Join(err, outcome)
 }
 
 func (c *clusterSignIns) oauth(ctx context.Context) (*oidc.Provider, *oauth2.Config, error) {
@@ -104,7 +224,7 @@ func (c *clusterSignIns) oauth(ctx context.Context) (*oidc.Provider, *oauth2.Con
 		ClientSecret: c.cfg.ClientSecret,
 		Endpoint:     c.provider.Endpoint(),
 		RedirectURL:  c.redirectURL,
-		Scopes:       []string{oidc.ScopeOpenID},
+		Scopes:       []string{oidc.ScopeOpenID, oidc.ScopeOfflineAccess},
 	}, nil
 }
 
@@ -187,41 +307,80 @@ func (s *Service) clusterToken(ctx context.Context, principal, grantID, audience
 		return "", err
 	}
 
-	required := &grant.SignInRequired{URL: s.cfg.BaseURL + clusterSignInPath + "?connection=" + url.QueryEscape(grantID)}
+	var used string
 
-	subject, ok := s.clusters.get(principal, grantID)
-	if !ok {
-		return "", required
-	}
+	for range 2 {
+		subject, err := s.clusters.accessToken(ctx, principal, grantID, used)
+		if errors.Is(err, errNoClusterSignIn) {
+			break
+		}
 
-	token, err := s.clusters.exchange(ctx, subject, audience)
-	if err != nil && strings.Contains(err.Error(), "invalid_grant") {
+		if err != nil {
+			return "", err
+		}
+
+		token, err := s.clusters.exchange(ctx, subject, audience)
+		if err == nil || !strings.Contains(err.Error(), "invalid_grant") {
+			return token, err
+		}
+
 		s.log.WithError(err).WithField("connection", grantID).Info("The issuer refused a cluster sign-in")
-		s.clusters.take(grantID)
 
-		return "", required
+		used = subject
 	}
 
-	return token, err
+	return "", &grant.SignInRequired{URL: s.cfg.BaseURL + clusterSignInPath + "?connection=" + url.QueryEscape(grantID)}
 }
 
 // dropEndedClusterSignIns forgets and revokes the sign-ins of connections that
 // may no longer use them.
 func (s *Service) dropEndedClusterSignIns(ctx context.Context) {
+	if s.cfg.Clusters == nil {
+		return
+	}
+
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), clusterRequestTimeout)
 	defer cancel()
 
-	for grantID, signIn := range s.clusters.all() {
-		if time.Now().Before(signIn.expires) {
-			if _, err := s.clusterGrant(ctx, signIn.principal, grantID); !errors.Is(err, errGrantInactive) {
-				continue
-			}
+	held, err := s.store.clusterSignInHolders(ctx)
+	if err != nil {
+		s.log.WithError(err).Warn("Could not list cluster sign-ins")
+		return
+	}
+
+	for grantID, principal := range held {
+		if _, err := s.clusterGrant(ctx, principal, grantID); !errors.Is(err, errGrantInactive) {
+			continue
 		}
 
-		if err := s.clusters.revoke(ctx, s.clusters.take(grantID).token); err != nil {
+		if err := s.clusters.drop(ctx, principal, grantID); err != nil {
 			s.log.WithError(err).WithField("connection", grantID).Warn("Could not revoke an ended cluster sign-in at the issuer")
 		}
 	}
+}
+
+func (c *clusterSignIns) drop(ctx context.Context, principal, grantID string) error {
+	var ended clusterSignIn
+
+	err := c.store.withClusterSignIn(ctx, grantID, func(tx pgx.Tx, sealed []byte) error {
+		c.uncache(grantID)
+
+		var err error
+		if ended, err = c.open(principal, grantID, sealed); err != nil {
+			c.log.WithError(err).WithField("connection", grantID).Warn("Deleting a cluster sign-in that can't be read")
+		}
+
+		return deleteClusterSignIn(ctx, tx, grantID)
+	})
+	if errors.Is(err, errNotFound) || err == nil && ended.Refresh == "" {
+		return nil
+	}
+
+	if err != nil {
+		return err
+	}
+
+	return c.revoke(ctx, ended.Refresh)
 }
 
 type clusterLoginState struct {
@@ -282,16 +441,14 @@ func (s *Service) handleClusterCallback(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	signIn, err := s.finishClusterSignIn(r.Context(), u.user, st, r.URL.Query().Get("code"))
-	if err != nil {
+	if err := s.finishClusterSignIn(r.Context(), u.user, st, r.URL.Query().Get("code")); err != nil {
 		s.log.WithError(err).WithField("connection", st.GrantID).Warn("Cluster sign-in failed")
 		http.Redirect(w, r, clusterResultPath("failed"), http.StatusFound)
 
 		return
 	}
 
-	s.clusters.put(st.GrantID, signIn)
-	s.log.WithField("person", u.Username).WithField("connection", st.GrantID).WithField("expires", signIn.expires).Info("Cluster access approved")
+	s.log.WithField("person", u.Username).WithField("connection", st.GrantID).Info("Cluster access approved")
 
 	http.Redirect(w, r, clusterResultPath("ready"), http.StatusFound)
 }
@@ -314,39 +471,42 @@ func (s *Service) clusterLoginState(r *http.Request) (clusterLoginState, bool) {
 	return st, err == nil && json.Unmarshal(data, &st) == nil && st.State != "" && r.URL.Query().Get("state") == st.State
 }
 
-func (s *Service) finishClusterSignIn(ctx context.Context, u user, st clusterLoginState, code string) (clusterSignIn, error) {
+func (s *Service) finishClusterSignIn(ctx context.Context, u user, st clusterLoginState, code string) error {
 	provider, oauth, err := s.clusters.oauth(ctx)
 	if err != nil {
-		return clusterSignIn{}, err
+		return err
 	}
 
 	tok, err := oauth.Exchange(ctx, code, oauth2.VerifierOption(st.Verifier))
 	if err != nil {
-		return clusterSignIn{}, fmt.Errorf("exchanging code: %w", err)
+		return fmt.Errorf("exchanging code: %w", err)
 	}
 
 	rawID, _ := tok.Extra("id_token").(string)
 
 	id, err := provider.VerifierContext(ctx, &oidc.Config{ClientID: s.cfg.Clusters.ClientID}).Verify(ctx, rawID)
 	if err != nil {
-		return clusterSignIn{}, fmt.Errorf("verifying id token: %w", err)
+		return fmt.Errorf("verifying id token: %w", err)
 	}
 
 	switch {
 	case id.Nonce != st.Nonce:
-		return clusterSignIn{}, errors.New("nonce mismatch")
+		return errors.New("nonce mismatch")
 	case id.Subject != u.Subject:
-		return clusterSignIn{}, errors.New("a different person approved cluster access")
+		return errors.New("a different person approved cluster access")
 	}
 
 	if _, err := s.clusterGrant(ctx, u.Principal, st.GrantID); err != nil {
-		return clusterSignIn{}, err
+		return err
 	}
 
-	expires := time.Now().Add(clusterSignInLifetime)
-	if !tok.Expiry.IsZero() && tok.Expiry.Before(expires) {
-		expires = tok.Expiry
+	if tok.RefreshToken == "" {
+		return errors.New("the issuer issued no refresh token; the client needs offline_access")
 	}
 
-	return clusterSignIn{principal: u.Principal, token: tok.AccessToken, expires: expires}, nil
+	if err := s.clusters.drop(ctx, u.Principal, st.GrantID); err != nil {
+		s.log.WithError(err).WithField("connection", st.GrantID).Warn("Could not revoke a replaced cluster sign-in at the issuer")
+	}
+
+	return s.clusters.save(ctx, clusterSignIn{Principal: u.Principal, GrantID: st.GrantID}, tok)
 }

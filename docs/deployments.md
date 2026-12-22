@@ -444,6 +444,7 @@ hosted:
     issuer_url: "https://idp.example.com"   # where people approve it
     client_id: "panda-clusters"
     client_secret: "${CLUSTERS_CLIENT_SECRET}"
+    encryption_key: "${CLUSTERS_ENCRYPTION_KEY}"   # 32 bytes, base64; its own key
     scopes: [openid]                        # requested on every token exchange
     kubernetes:
       - {name: prod-eu, server: "https://prod-eu.kube.example.com", audience: kubernetes-prod-eu}
@@ -463,10 +464,12 @@ a proxy.
 - A person allows it per connection, like any other permission, and it is off by
   default. The first command then returns a link, `<base_url>/auth/clusters`,
   where they approve it at `issuer_url`. That sign-in works for that one
-  connection for at most 8 hours, or less when its token expires sooner.
-- Panda keeps the sign-in in memory only, so a restart ends it. It asks for no
-  refresh token. Unticking the permission or revoking the connection drops the
-  sign-in and revokes it at the issuer.
+  connection.
+- The issuer decides how long the sign-in lasts: panda sets no limit of its own.
+  Set it with the client's refresh token lifetime.
+- Panda stores the sign-in's refresh token encrypted with `encryption_key`, so an
+  approval survives a restart. Unticking the permission or revoking the
+  connection deletes the sign-in and revokes it at the issuer.
 - For everyone outside `groups`, for connections without the permission, and on
   servers without the section, `search` doesn't list the operations and calling
   one answers that it is unknown. Panda checks the groups on every call, from an
@@ -483,8 +486,9 @@ a proxy.
   connection, the identity it ran as, the target, the command and its exit code.
 
 The client at `issuer_url` needs the redirect URI
-`<base_url>/auth/clusters/callback`, the authorization code and token exchange
-grants, and the same subject for a person as `hosted.upstream`. Give its tokens a
-short life, admit only the people in `groups`, and make it ask for consent every
-time, so that nobody can collect a sign-in from a browser that is already signed
-in. The tokens it exchanges for should name the agent apart from the person.
+`<base_url>/auth/clusters/callback`, the authorization code, refresh token and
+token exchange grants, the `offline_access` scope, and the same subject for a
+person as `hosted.upstream`. Admit only the people in `groups`, and ask for
+consent at every sign-in, so that nobody can collect one from a browser that is
+already signed in. The tokens it exchanges for should name the agent apart from
+the person.

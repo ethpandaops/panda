@@ -2,6 +2,7 @@ package clusters
 
 import (
 	"context"
+	"encoding/base64"
 	"io"
 	"os"
 	"path/filepath"
@@ -24,8 +25,9 @@ func testConfig() Config {
 			Kubernetes: []access.Cluster{{Name: "blue", Server: "https://blue.example.com", Audience: "kubernetes-blue"}},
 			SSH:        &access.SSH{CAURL: "https://ca.example.com", Audience: "ssh-ca", User: "root", Domains: []string{"lab"}},
 		},
-		ClientSecret: "secret",
-		Groups:       []string{"operators"},
+		ClientSecret:  "secret",
+		EncryptionKey: base64.StdEncoding.EncodeToString(make([]byte, 32)),
+		Groups:        []string{"operators"},
 	}
 }
 
@@ -137,6 +139,7 @@ func TestConfigNeedsWhoMayUseItAndAPinnedJumpHost(t *testing.T) {
 		"groups":         func(c *Config) { c.Groups = nil },
 		"groups must":    func(c *Config) { c.Groups = []string{"operators", " "} },
 		"client_secret":  func(c *Config) { c.ClientSecret = "" },
+		"encryption_key": func(c *Config) { c.EncryptionKey = "c2hvcnQ=" },
 		"https URL":      func(c *Config) { c.Kubernetes[0].Server = "http://blue.example.com" },
 		"jump_host_key":  func(c *Config) { c.SSH.Jump = "jump@jump.example.com" },
 		"ssh.user":       func(c *Config) { c.SSH.User = "" },

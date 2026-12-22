@@ -227,15 +227,15 @@ func (r *Runner) run(ctx context.Context, caller Caller, j job) (Output, error) 
 		output.TimedOut, output.ExitCode, err = true, -1, nil
 	}
 
-	log = log.WithFields(logrus.Fields{"exit_code": output.ExitCode, "timed_out": output.TimedOut, "truncated": output.Truncated})
-
 	if err != nil {
 		log.WithError(err).Warn("Cluster command failed")
 
 		return Output{}, err
 	}
 
-	log.Info("Cluster command finished")
+	log.WithFields(logrus.Fields{
+		"exit_code": output.ExitCode, "timed_out": output.TimedOut, "truncated": output.Truncated,
+	}).Info("Cluster command finished")
 
 	return output, nil
 }

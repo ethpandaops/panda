@@ -273,7 +273,7 @@ function Connections() {
 
 const clusterResults: Record<string, { title: string; description: string; failed?: boolean }> = {
   ready: {
-    title: "Cluster access is on for up to 8 hours",
+    title: "Cluster access is on",
     description: "Go back to your agent and ask it to run the command again.",
   },
   denied: {

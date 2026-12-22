@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -70,8 +71,9 @@ echo "ran $*"
 				},
 				SSH: sshSettings,
 			},
-			ClientSecret: hostedtest.ClusterSecret,
-			Groups:       []string{clusterGroup},
+			ClientSecret:  hostedtest.ClusterSecret,
+			EncryptionKey: hostedtest.EncryptionKey(),
+			Groups:        []string{clusterGroup},
 		}
 		c.Clusters = &cfg
 		c.UpstreamRefreshInterval = time.Nanosecond
@@ -119,7 +121,6 @@ func (l *clusterListener) startSignIn(path string, session *http.Cookie) started
 	location, err := url.Parse(rec.Header().Get("Location"))
 	require.NoError(l.t, err)
 	require.Equal(l.t, hostedtest.ClusterClient, location.Query().Get("client_id"))
-	require.NotContains(l.t, location.Query().Get("scope"), "offline_access")
 
 	return startedSignIn{cookies: rec.Result().Cookies(), query: location.Query()}
 }
@@ -366,4 +367,39 @@ func TestClusterCommandsReportRefusalsAndMistakes(t *testing.T) {
 		[]byte("web-1.lab "+string(ssh.MarshalAuthorizedKey(sshtest.NewSigner(t).PublicKey()))), 0o600))
 	assert.Equal(t, http.StatusBadGateway, l.operation(token, "ssh.run", map[string]any{"cluster": "lab", "host": "web-1", "command": "id"}).Code)
 	assert.Equal(t, []string{"root: exit 3"}, l.network.Commands())
+}
+
+func TestAClusterSignInLastsUntilTheIssuerEndsIt(t *testing.T) {
+	l := newClusterListener(t)
+	alice := l.member("alice")
+	first, second := l.connect(alice, clusterPermission), l.connect(alice, clusterPermission)
+	l.signIn(first, alice, "alice")
+
+	name := output(t, l.operation(first, "kubectl.read", getPods)).RanAs
+
+	l.idp.EndClusterAccessTokens()
+
+	var wg sync.WaitGroup
+
+	for range 3 {
+		wg.Go(func() {
+			rec := l.operation(first, "kubectl.read", getPods)
+			assert.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+			assert.Contains(t, rec.Body.String(), name, "a refreshed sign-in keeps its agent's name")
+		})
+	}
+
+	wg.Wait()
+
+	var stored []byte
+	require.NoError(t, l.db.QueryRow(t.Context(), "SELECT sealed FROM hosted_cluster_sign_ins").Scan(&stored))
+	assert.NotContains(t, string(stored), "cluster-", "the stored sign-in is encrypted")
+
+	_, err := l.db.Exec(t.Context(), `INSERT INTO hosted_cluster_sign_ins (grant_id, sealed)
+		SELECT g.id, s.sealed FROM hosted_grants g, hosted_cluster_sign_ins s WHERE g.id <> s.grant_id`)
+	require.NoError(t, err)
+	assert.Equal(t, http.StatusBadGateway, l.operation(second, "kubectl.read", getPods).Code, "a sign-in copied to another connection doesn't work there")
+
+	l.idp.EndClusterSignIns()
+	l.signInPath(first)
 }

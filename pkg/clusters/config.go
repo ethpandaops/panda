@@ -4,6 +4,7 @@
 package clusters
 
 import (
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"slices"
@@ -19,6 +20,9 @@ type Config struct {
 	access.Entry `yaml:",inline"`
 	// ClientSecret authenticates the client at the issuer.
 	ClientSecret string `yaml:"client_secret"`
+	// EncryptionKey is a base64-encoded 32-byte key that encrypts stored cluster
+	// sign-ins. It must not be the key that encrypts anything else.
+	EncryptionKey string `yaml:"encryption_key"`
 	// Groups may use cluster access. Everyone else never sees that it exists.
 	Groups []string `yaml:"groups"`
 }
@@ -29,6 +33,10 @@ func (c *Config) Validate() error {
 
 	if c.ClientSecret == "" {
 		errs = append(errs, errors.New("client_secret is required"))
+	}
+
+	if key, err := base64.StdEncoding.DecodeString(c.EncryptionKey); err != nil || len(key) != 32 {
+		errs = append(errs, errors.New("encryption_key must be 32 bytes, base64-encoded"))
 	}
 
 	if len(c.Groups) == 0 || slices.ContainsFunc(c.Groups, func(group string) bool { return strings.TrimSpace(group) == "" }) {

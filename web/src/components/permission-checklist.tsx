@@ -134,7 +134,7 @@ export function PermissionChecklist({
             <Row label="Run kubectl and SSH commands" plain {...feature(CLUSTERS)}>
               <Detail>
                 Uses your agent access, including shells in app pods. You approve it when the agent
-                first needs it, and again every 8 hours.
+                first needs it.
               </Detail>
             </Row>
           </SourceGroup>

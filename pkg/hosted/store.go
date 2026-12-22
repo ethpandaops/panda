@@ -162,7 +162,15 @@ const schemaV5 = `
 UPDATE hosted_clients SET auth_method = 'none' WHERE kind = 'client_metadata';
 `
 
-var schemaMigrations = []string{schemaV1, schemaV2, schemaV3, schemaV4, schemaV5}
+const schemaV6 = `
+CREATE TABLE hosted_cluster_sign_ins (
+	grant_id TEXT PRIMARY KEY REFERENCES hosted_grants(id) ON DELETE CASCADE,
+	sealed BYTEA NOT NULL,
+	updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+`
+
+var schemaMigrations = []string{schemaV1, schemaV2, schemaV3, schemaV4, schemaV5, schemaV6}
 
 const (
 	eventConnected   = "connected"
@@ -568,6 +576,57 @@ func (s *store) revokeGrantByID(ctx context.Context, id, reason string) error {
 			WHERE id = $1 AND revoked_at IS NULL RETURNING *)`+logRevoked, id, reason)
 
 	return err
+}
+
+// withClusterSignIn runs fn with a connection's sealed cluster sign-in locked.
+func (s *store) withClusterSignIn(ctx context.Context, grantID string, fn func(tx pgx.Tx, sealed []byte) error) error {
+	return pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		var sealed []byte
+
+		err := tx.QueryRow(ctx, `SELECT sealed FROM hosted_cluster_sign_ins WHERE grant_id = $1 FOR UPDATE`, grantID).Scan(&sealed)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return errNotFound
+		}
+
+		if err != nil {
+			return err
+		}
+
+		return fn(tx, sealed)
+	})
+}
+
+func putClusterSignIn(ctx context.Context, db execer, grantID string, sealed []byte) error {
+	_, err := db.Exec(ctx, `
+		INSERT INTO hosted_cluster_sign_ins (grant_id, sealed) VALUES ($1, $2)
+		ON CONFLICT (grant_id) DO UPDATE SET sealed = EXCLUDED.sealed, updated_at = now()`, grantID, sealed)
+
+	return err
+}
+
+func deleteClusterSignIn(ctx context.Context, db execer, grantID string) error {
+	_, err := db.Exec(ctx, `DELETE FROM hosted_cluster_sign_ins WHERE grant_id = $1`, grantID)
+
+	return err
+}
+
+func (s *store) clusterSignInHolders(ctx context.Context) (map[string]string, error) {
+	rows, err := s.db.Query(ctx, `SELECT c.grant_id, g.principal FROM hosted_cluster_sign_ins c JOIN hosted_grants g ON g.id = c.grant_id`)
+	if err != nil {
+		return nil, err
+	}
+
+	held := map[string]string{}
+
+	var grantID, principal string
+
+	_, err = pgx.ForEachRow(rows, []any{&grantID, &principal}, func() error {
+		held[grantID] = principal
+
+		return nil
+	})
+
+	return held, err
 }
 
 func (s *store) recordUse(ctx context.Context, grantID, operation, userAgent string, failed, denied bool) error {
