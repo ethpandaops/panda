@@ -185,18 +185,25 @@ func addSkillResources(srv *mcpserver.MCPServer, skills []skill) {
 }
 
 func handleSkillFile(w http.ResponseWriter, r *http.Request) {
-	uri := "skill://" + chi.URLParam(r, "*")
+	f, ok := agentSkillFile("skill://" + chi.URLParam(r, "*"))
+	if !ok {
+		http.NotFound(w, r)
 
+		return
+	}
+
+	w.Header().Set("Content-Type", f.mimeType+"; charset=utf-8")
+	_, _ = w.Write(f.content)
+}
+
+func agentSkillFile(uri string) (skillFile, bool) {
 	for _, s := range agentSkills {
 		if f, ok := s.file(uri); ok {
-			w.Header().Set("Content-Type", f.mimeType+"; charset=utf-8")
-			_, _ = w.Write(f.content)
-
-			return
+			return f, true
 		}
 	}
 
-	http.NotFound(w, r)
+	return skillFile{}, false
 }
 
 type skillsRequest struct {
@@ -207,8 +214,6 @@ type skillsRequest struct {
 	} `json:"params"`
 }
 
-// serveSkills answers the skills/list and skills/get methods of the MCP skills
-// extension, which mcp-go does not route, and passes every other request on.
 func serveSkills(skills []skill, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {

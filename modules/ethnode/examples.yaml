@@ -6,19 +6,19 @@ ethnode_sync_status:
       description: Get sync status from a specific beacon node
       query: |
         panda ethnode networks
-        panda ethnode syncing <network> <instance-name>
+        panda ethnode node-syncing <network> <instance-name>
 
     - name: Check execution node sync status
       description: Get sync status from a specific execution node
       query: |
-        panda ethnode exec-rpc <network> <instance-name> eth_syncing
-        panda ethnode block-number <network> <instance-name>
+        panda ethnode eth-syncing <network> <instance-name>
+        panda ethnode eth-block-number <network> <instance-name>
 
     - name: Compare sync across multiple nodes
       description: Compare sync status across multiple nodes to detect splits
       query: |
         for instance in <instance-a> <instance-b> <instance-c>; do
-          echo "$instance: head_slot=$(panda ethnode syncing <network> "$instance" --json | jq -r '.data.head_slot')"
+          echo "$instance: head_slot=$(panda ethnode node-syncing <network> "$instance" --json | jq -r '.data.head_slot')"
         done
 
 ethnode_node_info:
@@ -28,13 +28,14 @@ ethnode_node_info:
     - name: Get node version
       description: Get the software version of a node's beacon and execution clients
       query: |
-        panda ethnode version <network> <instance-name>
+        panda ethnode node-version <network> <instance-name>
+        panda ethnode execution-rpc <network> <instance-name> web3_clientVersion
 
     - name: Check peer connectivity
       description: Check peer count and connectivity of a node
       query: |
-        panda ethnode peers <network> <instance-name>
-        panda ethnode exec-rpc <network> <instance-name> net_peerCount
+        panda ethnode peer-count <network> <instance-name>
+        panda ethnode net-peer-count <network> <instance-name>
 
 ethnode_chain_status:
   name: Chain Status
@@ -43,27 +44,27 @@ ethnode_chain_status:
     - name: Check finality checkpoints
       description: Get finality checkpoint information from a beacon node
       query: |
-        panda ethnode finality <network> <instance-name>
+        panda ethnode finality-checkpoints <network> <instance-name>
 
     - name: Get chain configuration
       description: Get the chain spec and fork schedule
       query: |
-        panda ethnode beacon-get <network> <instance-name> /eth/v1/config/spec | jq '.data | {CONFIG_NAME, PRESET_BASE}'
-        panda ethnode beacon-get <network> <instance-name> /eth/v1/config/fork_schedule | jq -c '.data[] | {current_version, epoch}'
+        panda ethnode config-spec <network> <instance-name> --json | jq '.data | {CONFIG_NAME, PRESET_BASE}'
+        panda ethnode fork-schedule <network> <instance-name>
 
     - name: Get latest beacon header and EL block
-      description: Get the latest beacon block header and execution block number
+      description: Get the latest beacon block header and execution block
       query: |
-        panda ethnode header <network> <instance-name>
-        panda ethnode block-number <network> <instance-name>
+        panda ethnode beacon-headers <network> <instance-name>
+        panda ethnode eth-get-block-by-number <network> <instance-name> --block latest
 
     - name: Compare head roots and finality across nodes
       description: Compare direct beacon-node head roots, sync status, and finalized checkpoints across several instances to validate splits or finality lag.
       query: |
         for instance in <instance-a> <instance-b> <instance-c>; do
-          syncing=$(panda ethnode syncing <network> "$instance" --json)
-          finalized=$(panda ethnode finality <network> "$instance" --json | jq -r '.data.finalized.epoch')
-          head_root=$(panda ethnode header <network> "$instance" --json | jq -r '.data.root')
+          syncing=$(panda ethnode node-syncing <network> "$instance" --json)
+          finalized=$(panda ethnode finality-checkpoints <network> "$instance" --json | jq -r '.data.finalized.epoch')
+          head_root=$(panda ethnode beacon-headers <network> "$instance" --json | jq -r '.data.root')
           echo "$syncing" | jq -c --arg instance "$instance" --arg finalized "$finalized" --arg head_root "$head_root" \
             '{instance: $instance, head_slot: .data.head_slot, sync_distance: .data.sync_distance, is_syncing: .data.is_syncing, finalized_epoch: $finalized, head_root: $head_root}'
         done
@@ -71,7 +72,7 @@ ethnode_chain_status:
     - name: Detect ePBS and payload-attestation fields
       description: Inspect a beacon block body for Gloas/ePBS fields such as signed_execution_payload_bid and payload_attestations.
       query: |
-        panda ethnode beacon-get <network> <instance-name> /eth/v2/beacon/blocks/head | jq '.data.message.body | {
+        panda ethnode beacon-get <network> <instance-name> /eth/v2/beacon/blocks/head --json | jq '.data.message.body | {
           is_epbs: has("signed_execution_payload_bid"),
           has_payload_attestations: has("payload_attestations"),
           has_data_column_fields: (tostring | contains("blob_data_available"))
@@ -85,7 +86,7 @@ ethnode_epbs_payloads:
       description: For an ePBS slot, read the signed execution payload bid from the slot block and the PTC payload_present verdict from the next block. builder_index 18446744073709551615 means a self-built payload.
       query: |
         slot=123456
-        panda ethnode beacon-get <network> <instance-name> /eth/v2/beacon/blocks/$slot | jq '.data.message | {
+        panda ethnode beacon-get <network> <instance-name> /eth/v2/beacon/blocks/$slot --json | jq '.data.message | {
           slot,
           proposer_index,
           builder_index: .body.signed_execution_payload_bid.message.builder_index,
@@ -93,7 +94,7 @@ ethnode_epbs_payloads:
           block_hash: .body.signed_execution_payload_bid.message.block_hash,
           is_self_build: (.body.signed_execution_payload_bid.message.builder_index == "18446744073709551615")
         }'
-        panda ethnode beacon-get <network> <instance-name> /eth/v2/beacon/blocks/$((slot + 1)) \
+        panda ethnode beacon-get <network> <instance-name> /eth/v2/beacon/blocks/$((slot + 1)) --json \
           | jq --arg slot "$slot" '[.data.message.body.payload_attestations[]?.data | select(.slot == $slot)][0] | {payload_present, blob_data_available}'
 
 ethnode_advanced:
@@ -104,10 +105,10 @@ ethnode_advanced:
       description: Use beacon-get for any beacon API endpoint
       query: |
         panda ethnode beacon-get <network> <instance-name> /eth/v1/config/deposit_contract
-        panda ethnode beacon-get <network> <instance-name> /eth/v1/node/identity | jq -r '.data.peer_id'
+        panda ethnode beacon-get <network> <instance-name> /eth/v1/node/identity --json | jq -r '.data.peer_id'
 
     - name: Generic execution RPC call
-      description: Use exec-rpc for any JSON-RPC method
+      description: Use execution-rpc for any read-only JSON-RPC method; write methods are refused
       query: |
-        panda ethnode exec-rpc <network> <instance-name> eth_getBlockByNumber '["latest", false]' --json \
+        panda ethnode execution-rpc <network> <instance-name> eth_getBlockByNumber --params '["latest", false]' --json \
           | jq '.result | {number, hash, transactions: (.transactions | length)}'

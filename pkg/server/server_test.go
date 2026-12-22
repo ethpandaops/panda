@@ -1,15 +1,21 @@
 package server
 
 import (
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 
+	"github.com/ethpandaops/cartographoor/pkg/discovery"
+	"github.com/sirupsen/logrus"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ethpandaops/panda/pkg/config"
+	"github.com/ethpandaops/panda/pkg/operations"
 	"github.com/ethpandaops/panda/pkg/resource"
 )
 
@@ -17,8 +23,8 @@ func TestLocalServerRefusesWebPagesButNotItsClients(t *testing.T) {
 	transport := &recordingTransport{body: `{"ok":true}`, contentType: "application/json"}
 	svc := devnetTestService(t, transport, devnetTestUpgradoor, devnetTestToken)
 	svc.resourceRegistry = resource.NewRegistry(svc.log)
-	svc.cfg.BaseURL = "http://panda.example.test:2480"
-	svc.cfg.AllowedHosts = []string{"Host.Docker.Internal"}
+	testTrustedListener(svc).BaseURL = "http://panda.example.test:2480"
+	testTrustedListener(svc).AllowedHosts = []string{"Host.Docker.Internal"}
 
 	srv := httptest.NewServer(localMCPHandler(svc))
 	t.Cleanup(srv.Close)
@@ -26,10 +32,18 @@ func TestLocalServerRefusesWebPagesButNotItsClients(t *testing.T) {
 	_, port, err := net.SplitHostPort(strings.TrimPrefix(srv.URL, "http://"))
 	require.NoError(t, err)
 
+	const (
+		resume = "/api/v2/operations/devnet.request"
+		mint   = "/api/v2/operations/devnet.token"
+	)
+
 	send := func(method, path, host, contentType string, header map[string]string) int {
 		t.Helper()
 
 		body := `{"args":{"network":"devnet-2","service":"upgradoor","method":"POST","path":"/api/v1/actions/resume","body":{"rollout":"r-1"}}}`
+		if path == mint {
+			body = `{"args":{"network":"devnet-2"}}`
+		}
 
 		req, err := http.NewRequest(method, srv.URL+path, strings.NewReader(body))
 		require.NoError(t, err)
@@ -47,11 +61,6 @@ func TestLocalServerRefusesWebPagesButNotItsClients(t *testing.T) {
 
 		return resp.StatusCode
 	}
-
-	const (
-		resume = "/api/v1/operations/devnet.request"
-		mint   = "/api/v1/operations/devnet.token"
-	)
 
 	for name, tc := range map[string]struct {
 		method, path, host string
@@ -119,6 +128,40 @@ func TestLocalServerRefusesWebPagesButNotItsClients(t *testing.T) {
 	assert.Equal(t, "/devnet/token/pq-devnet-2", transport.last.URL.Path)
 }
 
+func TestServerDoesNotFollowNetworkServiceRedirects(t *testing.T) {
+	t.Parallel()
+
+	var reached atomic.Int32
+
+	internal := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		reached.Add(1)
+		_, _ = w.Write([]byte(`{"data":{}}`))
+	}))
+	t.Cleanup(internal.Close)
+
+	log := logrus.New()
+	log.SetOutput(io.Discard)
+
+	built, ok := NewService(log, config.ServerConfig{}, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil).(*service)
+	require.True(t, ok)
+
+	for _, status := range []int{http.StatusFound, http.StatusTemporaryRedirect} {
+		upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			http.Redirect(w, r, internal.URL+"/api/v1/infrastructure", status)
+		}))
+		t.Cleanup(upstream.Close)
+
+		svc := fakeService(t, nil, false)
+		svc.httpClient = built.httpClient
+		svc.cartographoorClient = fakeCartographoor{networks: map[string]discovery.Network{"testnet": {ServiceURLs: &discovery.ServiceURLs{Dora: upstream.URL}}}}
+
+		_, err := runAsOperator(svc, operations.DoraGetSlot.ID, `{"network": "testnet", "slot_or_hash": "1"}`)
+		require.Error(t, err, "redirect %d", status)
+	}
+
+	assert.Zero(t, reached.Load(), "a redirect from a network service reached another server")
+}
+
 func TestLocalServerAnswersAServiceNameOnlyWhenAllowed(t *testing.T) {
 	const serviceName = "panda.example.svc.cluster.local"
 
@@ -127,8 +170,8 @@ func TestLocalServerAnswersAServiceNameOnlyWhenAllowed(t *testing.T) {
 
 		svc := devnetTestService(t, &recordingTransport{})
 		svc.resourceRegistry = resource.NewRegistry(svc.log)
-		svc.cfg.BaseURL = "https://panda.example.test"
-		svc.cfg.AllowedHosts = allowedHosts
+		testTrustedListener(svc).BaseURL = "https://panda.example.test"
+		testTrustedListener(svc).AllowedHosts = allowedHosts
 
 		req := httptest.NewRequest(http.MethodGet, "/health", nil)
 		req.Host = serviceName + ":2480"

@@ -23,40 +23,25 @@ import (
 )
 
 const (
-	// githubTriggerBurst is the cross-workflow trigger budget: this many
-	// workflow_dispatch triggers may fire before the budget throttles.
-	githubTriggerBurst = 10
-	// githubTriggerRefillPerMinute is how fast the trigger budget refills.
-	// Ten per ten minutes refills at one per minute.
+	githubTriggerBurst           = 10
 	githubTriggerRefillPerMinute = 1
 
-	// uploadsBurst is the per-user upload budget: this many uploads may fire
-	// back-to-back (e.g. `panda upload *.png`) before the budget throttles.
-	uploadsBurst = 20
-	// uploadsRefillPerMinute caps sustained per-user uploads to one per second.
+	uploadsBurst           = 20
 	uploadsRefillPerMinute = 60
 )
 
-// Server is the credential proxy server interface.
-// This is the standalone proxy server that runs separately from the MCP server.
 type Server interface {
-	// Start starts the proxy server.
 	Start(ctx context.Context) error
 
-	// Stop stops the proxy server.
 	Stop(ctx context.Context) error
 
-	// URL returns the proxy URL.
 	URL() string
 
-	// ClickHouseDatasources returns the list of ClickHouse datasource names.
 	ClickHouseDatasources() []string
 
-	// PrometheusDatasources returns the list of Prometheus datasource names.
 	PrometheusDatasources() []string
 }
 
-// server implements the Server interface.
 type server struct {
 	log     logrus.FieldLogger
 	cfg     ServerConfig
@@ -99,13 +84,11 @@ type server struct {
 	serveDone chan struct{}
 }
 
-// Compile-time interface check.
 var (
 	_ Server  = (*server)(nil)
 	_ Service = (*server)(nil)
 )
 
-// NewServer creates a new proxy server.
 func NewServer(log logrus.FieldLogger, cfg ServerConfig) (Server, error) {
 	hostURL, port := advertisedURLs(cfg.Server.ListenAddr)
 
@@ -135,7 +118,6 @@ func newServer(log logrus.FieldLogger, cfg ServerConfig, hostURL, port string) (
 		},
 	}
 
-	// Create authenticator based on mode.
 	switch cfg.Auth.Mode {
 	case AuthModeNone:
 		s.authenticator = NewNoneAuthenticator(log)
@@ -171,7 +153,6 @@ func newServer(log logrus.FieldLogger, cfg ServerConfig, hostURL, port string) (
 		return nil, fmt.Errorf("unsupported auth mode: %s", cfg.Auth.Mode)
 	}
 
-	// Create rate limiter if enabled.
 	if cfg.RateLimiting.Enabled {
 		s.rateLimiter = NewRateLimiter(log, RateLimiterConfig{
 			RequestsPerMinute: cfg.RateLimiting.RequestsPerMinute,
@@ -179,12 +160,10 @@ func newServer(log logrus.FieldLogger, cfg ServerConfig, hostURL, port string) (
 		})
 	}
 
-	// Create auditor if enabled.
 	if cfg.Audit.Enabled {
 		s.auditor = NewAuditor(log, cfg.Audit)
 	}
 
-	// Create authorizer for per-datasource access control.
 	authorizer, err := NewAuthorizer(log, cfg)
 	if err != nil {
 		return nil, err
@@ -192,7 +171,6 @@ func newServer(log logrus.FieldLogger, cfg ServerConfig, hostURL, port string) (
 
 	s.authorizer = authorizer
 
-	// Create handlers from config.
 	chConfigs, promConfigs, ethNodeConfig := cfg.ToHandlerConfigs()
 	s.staticClickHouseNames = clickHouseConfigNameSet(chConfigs)
 	s.dynamicClickHouseNames = make(map[string]struct{})
@@ -210,9 +188,6 @@ func newServer(log logrus.FieldLogger, cfg ServerConfig, hostURL, port string) (
 		s.ethNodeHandler = handlers.NewEthNodeHandler(log, *ethNodeConfig)
 	}
 
-	// The faucet ingress credential: the dedicated faucet block when set, else
-	// the ethnode credential (the faucet is served on the same credential-gated
-	// ethpandaops.io domain as the nodes).
 	if faucetConfig := cfg.ToFaucetHandlerConfig(); faucetConfig != nil {
 		s.faucetHandler = handlers.NewFaucetHandler(log, *faucetConfig)
 	}
@@ -242,7 +217,6 @@ func newServer(log logrus.FieldLogger, cfg ServerConfig, hostURL, port string) (
 		log.Warn("loki is no longer supported; ignoring the loki config block")
 	}
 
-	// Create embedding service if configured.
 	if cfg.Embedding != nil {
 		if cfg.Embedding.Dimensions != 0 {
 			log.WithFields(logrus.Fields{
@@ -266,7 +240,6 @@ func newServer(log logrus.FieldLogger, cfg ServerConfig, hostURL, port string) (
 		)
 	}
 
-	// Create v2/v3 embedding service if configured.
 	if cfg.EmbeddingV2 != nil {
 		embCacheV2, err := buildEmbeddingCache(cfg.EmbeddingV2.Cache)
 		if err != nil {
@@ -284,7 +257,6 @@ func newServer(log logrus.FieldLogger, cfg ServerConfig, hostURL, port string) (
 		)
 	}
 
-	// Create GitHub handler if configured.
 	if cfg.GitHub != nil && (cfg.GitHub.Token != "" || cfg.GitHub.App.IsSet()) {
 		githubCfg := handlers.GitHubConfig{Token: cfg.GitHub.Token}
 
@@ -319,21 +291,17 @@ func newServer(log logrus.FieldLogger, cfg ServerConfig, hostURL, port string) (
 		s.url = fmt.Sprintf("http://localhost:%s", port)
 	}
 
-	// Register routes.
 	s.registerRoutes()
 
 	return s, nil
 }
 
-// registerRoutes sets up the HTTP routes.
 func (s *server) registerRoutes() {
-	// Health check endpoint (no auth required).
 	s.mux.HandleFunc("/health", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte("ok"))
 	})
 
-	// Ready check endpoint (no auth required).
 	s.mux.HandleFunc("/ready", func(w http.ResponseWriter, _ *http.Request) {
 		s.mu.RLock()
 		ready := s.started
@@ -348,14 +316,10 @@ func (s *server) registerRoutes() {
 		}
 	})
 
-	// Branding endpoint (no auth required) — serves success_page config as JSON.
 	s.mux.HandleFunc("/auth/branding", s.handleBranding)
 
-	// Auth metadata endpoint (no auth required) — lets clients discover auth settings.
 	s.mux.HandleFunc("/auth/metadata", s.handleAuthMetadata)
 
-	// Datasources info endpoint (for discovery by the panda server).
-	// Build middleware chain.
 	chain := s.buildMiddlewareChain()
 
 	if s.authService != nil {
@@ -378,7 +342,6 @@ func (s *server) registerRoutes() {
 		s.mux.Method(http.MethodPost, "/v3/embedding/check", s.metricsMiddleware(chain(http.HandlerFunc(s.handleEmbedCheckV3))))
 	}
 
-	// Authenticated routes.
 	if s.clickhouseHandler != nil {
 		s.handleSubtreeRoute("/clickhouse", s.metricsMiddleware(chain(s.clickhouseHandler)))
 	}
@@ -393,7 +356,6 @@ func (s *server) registerRoutes() {
 	}
 
 	if s.faucetHandler != nil {
-		// chain (auth) runs first and sets the AuthUser the limiter keys on.
 		faucetLimiter := newFaucetSessionRateLimiter(faucetSessionLimit, faucetSessionWindow)
 		s.handleSubtreeRoute("/faucet", s.metricsMiddleware(chain(faucetLimiter.middleware(s.faucetHandler))))
 	}
@@ -415,9 +377,6 @@ func (s *server) registerRoutes() {
 	}
 
 	if s.uploadsHandler != nil {
-		// A dedicated per-user limiter (keyed on the authenticated subject, so it
-		// runs inside chain() after auth) throttles uploads tighter than the
-		// generic request limiter, since each upload writes bytes to R2.
 		var uploads http.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			s.uploadsHandler.ServeHTTP(w, r.WithContext(handlers.WithUploader(r.Context(), GetUserID(r.Context()))))
 		})
@@ -437,30 +396,24 @@ func (s *server) handleSubtreeRoute(pattern string, handler http.Handler) {
 	s.mux.Handle(base+"/*", handler)
 }
 
-// buildMiddlewareChain builds the middleware chain for authenticated routes.
 func (s *server) buildMiddlewareChain() func(http.Handler) http.Handler {
 	return func(handler http.Handler) http.Handler {
 		h := handler
 
-		// Rate limiting (innermost).
 		if s.rateLimiter != nil {
 			h = s.rateLimiter.Middleware()(h)
 		}
 
-		// Authorization (per-datasource org check).
 		if s.authorizer != nil {
 			h = s.authorizer.Middleware()(h)
 		}
 
-		// Audit logging (after auth, wraps authorizer and rate limiter
-		// so that 403s and 429s are captured in the audit log).
 		if s.auditor != nil {
 			h = s.auditor.Middleware()(h)
 		}
 
 		h = stripCallerCredentials(h)
 
-		// Authentication (outermost).
 		h = s.authenticator.Middleware()(h)
 
 		return h
@@ -475,19 +428,15 @@ func (s *server) buildMiddlewareChain() func(http.Handler) http.Handler {
 // (clickhouse/prometheus) for compatibility with older peers; that list
 // is derived from the *Info fields and never stored separately.
 type DatasourcesResponse struct {
-	ClickHouseInfo   []types.DatasourceInfo `json:"clickhouse_info,omitempty"`
-	PrometheusInfo   []types.DatasourceInfo `json:"prometheus_info,omitempty"`
-	BenchmarkoorInfo []types.DatasourceInfo `json:"benchmarkoor_info,omitempty"`
-	// DevnetInfo lists the devnet services (spamoor, assertoor) the /devnet
-	// relay serves to the caller, one entry per service.
+	ClickHouseInfo     []types.DatasourceInfo `json:"clickhouse_info,omitempty"`
+	PrometheusInfo     []types.DatasourceInfo `json:"prometheus_info,omitempty"`
+	BenchmarkoorInfo   []types.DatasourceInfo `json:"benchmarkoor_info,omitempty"`
 	DevnetInfo         []types.DatasourceInfo `json:"devnet_info,omitempty"`
 	EthNodeAvailable   bool                   `json:"ethnode_available,omitempty"`
 	EmbeddingAvailable bool                   `json:"embedding_available,omitempty"`
 	EmbeddingModel     string                 `json:"embedding_model,omitempty"`
 }
 
-// datasourcesResponseWire is the on-the-wire shape of DatasourcesResponse,
-// carrying both the name-only lists and the detailed *Info lists.
 type datasourcesResponseWire struct {
 	ClickHouse         []string               `json:"clickhouse,omitempty"`
 	Prometheus         []string               `json:"prometheus,omitempty"`
@@ -500,8 +449,6 @@ type datasourcesResponseWire struct {
 	EmbeddingModel     string                 `json:"embedding_model,omitempty"`
 }
 
-// MarshalJSON emits both the detailed *Info lists and the derived name-only
-// lists so older peers that only read the name lists continue to work.
 func (d DatasourcesResponse) MarshalJSON() ([]byte, error) {
 	return json.Marshal(datasourcesResponseWire{
 		ClickHouse:         datasourceNames(d.ClickHouseInfo),
@@ -516,8 +463,6 @@ func (d DatasourcesResponse) MarshalJSON() ([]byte, error) {
 	})
 }
 
-// UnmarshalJSON reads the detailed *Info lists when present and otherwise
-// reconstructs them from the name-only lists emitted by older peers.
 func (d *DatasourcesResponse) UnmarshalJSON(data []byte) error {
 	var wire datasourcesResponseWire
 	if err := json.Unmarshal(data, &wire); err != nil {
@@ -535,7 +480,6 @@ func (d *DatasourcesResponse) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// datasourceNames returns the non-empty names from a list of DatasourceInfo.
 func datasourceNames(infos []types.DatasourceInfo) []string {
 	if len(infos) == 0 {
 		return nil
@@ -551,8 +495,6 @@ func datasourceNames(infos []types.DatasourceInfo) []string {
 	return names
 }
 
-// infoFromWire prefers the detailed info list and falls back to synthesizing
-// info entries from a name-only list (older peers).
 func infoFromWire(kind string, infos []types.DatasourceInfo, names []string) []types.DatasourceInfo {
 	if len(infos) > 0 {
 		return normalizeInfo(kind, infos, "")
@@ -561,8 +503,6 @@ func infoFromWire(kind string, infos []types.DatasourceInfo, names []string) []t
 	return namesToInfo(kind, names, "")
 }
 
-// handleDatasources returns the list of available datasources,
-// filtered by the authenticated user's org membership.
 func (s *server) handleDatasources(w http.ResponseWriter, r *http.Request) {
 	info := DatasourcesResponse{
 		ClickHouseInfo:     s.ClickHouseDatasourceInfo(),
@@ -586,18 +526,12 @@ func (s *server) handleDatasources(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// AccessResponse is the body of GET /access: what the authenticated person
-// may grant an agent. A delegated caller gets its person's access, not the
-// delegation's.
 type AccessResponse struct {
 	Datasources []AccessDatasource `json:"datasources"`
 	Workflows   []AccessWorkflow   `json:"workflows"`
-	// Features lists FeatureEthNode, FeatureFaucet and FeatureUploads.
-	Features []string `json:"features"`
+	Features    []string           `json:"features"`
 }
 
-// AccessDatasource is a datasource the person may query. ID is the
-// "<type>/<name>" used in DelegatedPermissions.Datasources.
 type AccessDatasource struct {
 	ID          string   `json:"id"`
 	Type        string   `json:"type"`
@@ -606,7 +540,6 @@ type AccessDatasource struct {
 	Datasets    []string `json:"datasets,omitempty"`
 }
 
-// AccessWorkflow is a workflow the person may dispatch.
 type AccessWorkflow struct {
 	ID          string `json:"id"`
 	Description string `json:"description,omitempty"`
@@ -673,9 +606,6 @@ func (s *server) handleAccess(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// InfrastructureResponse is the body of GET /infrastructure: how clients sign
-// in to the clusters and SSH hosts this deployment lists for the caller, from
-// the proxy's access config. It carries no credentials.
 type InfrastructureResponse struct {
 	Access []access.Entry `json:"access"`
 }
@@ -712,7 +642,6 @@ func callerGroups(ctx context.Context) []string {
 	return nil
 }
 
-// handleEmbed handles v1 embedding requests by delegating to the v1 service.
 func (s *server) handleEmbed(w http.ResponseWriter, r *http.Request) {
 	var req EmbedRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -743,8 +672,6 @@ func (s *server) handleEmbed(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// handleEmbedCheck returns cached v1 vectors for the given hashes without
-// embedding new content.
 func (s *server) handleEmbedCheck(w http.ResponseWriter, r *http.Request) {
 	var req EmbedCheckRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -778,7 +705,6 @@ func (s *server) handleEmbedCheck(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// handleEmbedV2 handles symmetric fixed-dimensional embedding requests.
 func (s *server) handleEmbedV2(w http.ResponseWriter, r *http.Request) {
 	var req EmbedRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -809,7 +735,6 @@ func (s *server) handleEmbedV2(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// handleEmbedCheckV2 returns cached v2 vectors for the given hashes.
 func (s *server) handleEmbedCheckV2(w http.ResponseWriter, r *http.Request) {
 	var req EmbedCheckRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -844,7 +769,6 @@ func (s *server) handleEmbedCheckV2(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// handleEmbedV3 handles task-typed fixed-dimensional embedding requests.
 func (s *server) handleEmbedV3(w http.ResponseWriter, r *http.Request) {
 	var req EmbedRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -885,7 +809,6 @@ func (s *server) handleEmbedV3(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// handleEmbedCheckV3 returns cached task-scoped v3 vectors for the given hashes.
 func (s *server) handleEmbedCheckV3(w http.ResponseWriter, r *http.Request) {
 	var req EmbedCheckRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -930,7 +853,6 @@ func (s *server) handleEmbedCheckV3(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// handleBranding returns the success_page config as JSON, or 204 if not configured.
 func (s *server) handleBranding(w http.ResponseWriter, _ *http.Request) {
 	if s.cfg.Auth.SuccessPage == nil {
 		w.WriteHeader(http.StatusNoContent)
@@ -945,7 +867,6 @@ func (s *server) handleBranding(w http.ResponseWriter, _ *http.Request) {
 	}
 }
 
-// AuthMetadataResponse describes the proxy's auth configuration for client discovery.
 type AuthMetadataResponse struct {
 	Enabled   bool   `json:"enabled"`
 	Mode      string `json:"mode"`
@@ -953,8 +874,6 @@ type AuthMetadataResponse struct {
 	ClientID  string `json:"client_id,omitempty"`
 }
 
-// handleAuthMetadata returns the proxy's auth config so clients can discover
-// the correct issuer URL and client ID without hardcoding them.
 func (s *server) handleAuthMetadata(w http.ResponseWriter, _ *http.Request) {
 	resp := AuthMetadataResponse{
 		Enabled: s.cfg.Auth.Mode != AuthModeNone,
@@ -965,8 +884,6 @@ func (s *server) handleAuthMetadata(w http.ResponseWriter, _ *http.Request) {
 		resp.IssuerURL = s.cfg.Auth.IssuerURL
 		resp.ClientID = s.cfg.Auth.ClientID
 
-		// In oidc mode the trusted issuers live in Auth.Issuers; advertise the
-		// first (interactive) one so clients know where to log in.
 		if s.cfg.Auth.Mode == AuthModeOIDC && len(s.cfg.Auth.Issuers) > 0 {
 			resp.IssuerURL = s.cfg.Auth.Issuers[0].IssuerURL
 			resp.ClientID = s.cfg.Auth.Issuers[0].ClientID
@@ -981,7 +898,6 @@ func (s *server) handleAuthMetadata(w http.ResponseWriter, _ *http.Request) {
 	}
 }
 
-// Start starts the proxy server.
 func (s *server) Start(ctx context.Context) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -990,12 +906,10 @@ func (s *server) Start(ctx context.Context) error {
 		return fmt.Errorf("proxy already started")
 	}
 
-	// Start authenticator.
 	if err := s.authenticator.Start(ctx); err != nil {
 		return fmt.Errorf("starting authenticator: %w", err)
 	}
 
-	// Create listener first to detect port conflicts immediately.
 	listener, err := net.Listen("tcp", s.cfg.Server.ListenAddr)
 	if err != nil {
 		return fmt.Errorf("binding to %s: %w", s.cfg.Server.ListenAddr, err)
@@ -1016,7 +930,6 @@ func (s *server) Start(ctx context.Context) error {
 	s.log.WithField("addr", s.cfg.Server.ListenAddr).Info("Starting proxy server")
 	s.serveDone = make(chan struct{})
 
-	// Start server in background with the already-bound listener.
 	go func() {
 		defer close(s.serveDone)
 		if err := s.httpSrv.Serve(listener); err != nil && err != http.ErrServerClosed {
@@ -1030,7 +943,6 @@ func (s *server) Start(ctx context.Context) error {
 	return nil
 }
 
-// Stop stops the proxy server.
 func (s *server) Stop(ctx context.Context) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -1041,12 +953,10 @@ func (s *server) Stop(ctx context.Context) error {
 
 	s.stopAutodiscoveryLocked()
 
-	// Stop authenticator.
 	if err := s.authenticator.Stop(); err != nil {
 		s.log.WithError(err).Warn("Error stopping authenticator")
 	}
 
-	// Stop rate limiters.
 	if s.rateLimiter != nil {
 		s.rateLimiter.Stop()
 	}
@@ -1059,7 +969,6 @@ func (s *server) Stop(ctx context.Context) error {
 		s.uploadsLimiter.Stop()
 	}
 
-	// Close embedding service.
 	if s.embeddingService != nil {
 		if err := s.embeddingService.Close(); err != nil {
 			s.log.WithError(err).Warn("Error closing embedding service")
@@ -1072,7 +981,6 @@ func (s *server) Stop(ctx context.Context) error {
 		}
 	}
 
-	// Shutdown HTTP server.
 	if s.httpSrv != nil {
 		if err := s.httpSrv.Shutdown(ctx); err != nil {
 			return fmt.Errorf("shutting down proxy server: %w", err)
@@ -1092,7 +1000,6 @@ func (s *server) Stop(ctx context.Context) error {
 	return nil
 }
 
-// URL returns the proxy URL.
 func (s *server) URL() string {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -1104,8 +1011,6 @@ func (s *server) RegisterToken() string {
 	return NoAuthToken
 }
 
-// Ready reports whether the embedded proxy server has finished starting. It
-// satisfies the proxy.Service readiness contract for in-process proxies.
 func (s *server) Ready() bool {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -1113,14 +1018,12 @@ func (s *server) Ready() bool {
 	return s.started
 }
 
-// Invalidate is a no-op: the embedded proxy issues no bearer tokens.
 func (s *server) Invalidate() {
 }
 
 func (s *server) RevokeToken() {
 }
 
-// ClickHouseDatasources returns the list of ClickHouse datasource names.
 func (s *server) ClickHouseDatasources() []string {
 	if s.clickhouseHandler == nil {
 		return nil
@@ -1129,7 +1032,6 @@ func (s *server) ClickHouseDatasources() []string {
 	return s.clickhouseHandler.Clusters()
 }
 
-// ClickHouseDatasourceInfo returns detailed ClickHouse datasource info.
 func (s *server) ClickHouseDatasourceInfo() []types.DatasourceInfo {
 	if s.clickhouseHandler == nil {
 		return nil
@@ -1157,8 +1059,6 @@ func (s *server) ClickHouseDatasourceInfo() []types.DatasourceInfo {
 		seen[ch.Name] = struct{}{}
 	}
 
-	// Autodiscovered clusters keep their configured name, so their dataset
-	// bindings come from the matching config entry.
 	containsByName := make(map[string][]types.DatasetBinding, len(s.cfg.ClickHouse))
 
 	for _, ch := range s.cfg.ClickHouse {
@@ -1189,9 +1089,6 @@ func (s *server) ClickHouseDatasourceInfo() []types.DatasourceInfo {
 	return result
 }
 
-// ClickHouseQuery runs a ClickHouse SQL query against the named datasource by
-// dispatching through the proxy's own /clickhouse/ route, so the same auth,
-// authorization, and credential injection apply as for external callers.
 func (s *server) ClickHouseQuery(ctx context.Context, datasource, sql string, params url.Values) ([]byte, error) {
 	if datasource == "" {
 		return nil, fmt.Errorf("datasource name is required")
@@ -1225,7 +1122,6 @@ func (s *server) ClickHouseQuery(ctx context.Context, datasource, sql string, pa
 	return body, nil
 }
 
-// PrometheusDatasources returns the list of Prometheus datasource names.
 func (s *server) PrometheusDatasources() []string {
 	if len(s.cfg.Prometheus) == 0 {
 		return nil
@@ -1239,7 +1135,6 @@ func (s *server) PrometheusDatasources() []string {
 	return names
 }
 
-// PrometheusDatasourceInfo returns detailed Prometheus datasource info.
 func (s *server) PrometheusDatasourceInfo() []types.DatasourceInfo {
 	if len(s.cfg.Prometheus) == 0 {
 		return nil
@@ -1262,9 +1157,6 @@ func (s *server) PrometheusDatasourceInfo() []types.DatasourceInfo {
 	return result
 }
 
-// DevnetDatasourceInfo returns one entry per relayed devnet service. The
-// domain suffix lets the server check that a network's service URL is the
-// exact host this proxy will reach before relaying.
 func (s *server) DevnetDatasourceInfo() []types.DatasourceInfo {
 	devnetConfig := s.cfg.ToDevnetHandlerConfig()
 	if devnetConfig == nil {
@@ -1287,7 +1179,7 @@ func (s *server) DevnetDatasourceInfo() []types.DatasourceInfo {
 		result = append(result, types.DatasourceInfo{
 			Type:        "devnet",
 			Name:        handlers.DevnetTokenRoute,
-			Description: "Your own short-lived devnet authenticatoor tokens: panda devnets token <network>",
+			Description: "Your own short-lived devnet authenticatoor tokens: panda devnet token <network>",
 			Metadata:    map[string]string{"domain_suffix": suffix},
 		})
 	}
@@ -1295,7 +1187,6 @@ func (s *server) DevnetDatasourceInfo() []types.DatasourceInfo {
 	return result
 }
 
-// BenchmarkoorDatasourceInfo returns detailed benchmarkoor datasource info.
 func (s *server) BenchmarkoorDatasourceInfo() []types.DatasourceInfo {
 	if len(s.cfg.Benchmarkoor) == 0 {
 		return nil
@@ -1324,19 +1215,14 @@ func (s *server) BenchmarkoorDatasourceInfo() []types.DatasourceInfo {
 	return result
 }
 
-// EthNodeAvailable returns true if the ethnode handler is configured.
 func (s *server) EthNodeAvailable() bool {
 	return s.ethNodeHandler != nil
 }
 
-// EmbeddingAvailable returns true if either embedding service is configured.
 func (s *server) EmbeddingAvailable() bool {
 	return s.embeddingService != nil || s.embeddingServiceV2 != nil
 }
 
-// EmbeddingModel returns the legacy advertised embedding model. It prefers the
-// v1 service and falls through to v2 so v2-only proxies still advertise a model
-// to older discovery clients.
 func (s *server) EmbeddingModel() string {
 	if s.embeddingService != nil {
 		return s.embeddingService.Model()

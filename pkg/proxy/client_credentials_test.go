@@ -13,8 +13,6 @@ import (
 	"github.com/sirupsen/logrus"
 )
 
-// fakeIssuer is a minimal OIDC issuer serving discovery and a
-// client_credentials token endpoint. Each mint returns "svc-token-<n>".
 type fakeIssuer struct {
 	server    *httptest.Server
 	mints     atomic.Int64
@@ -58,8 +56,6 @@ func newFakeIssuer(t *testing.T, expiresIn int) *fakeIssuer {
 	return issuer
 }
 
-// newFakeProxy serves /datasources, accepting only bearer tokens for which
-// accept returns true and replying 401 otherwise.
 func newFakeProxy(t *testing.T, accept func(token string) bool) *httptest.Server {
 	t.Helper()
 
@@ -122,7 +118,6 @@ func TestClientCredentialsTokenIsCachedInMemory(t *testing.T) {
 func TestClientCredentialsReMintsExpiredToken(t *testing.T) {
 	t.Parallel()
 
-	// expires_in of 1s is inside the refresh buffer, so every call re-mints.
 	issuer := newFakeIssuer(t, 1)
 	client := newClientCredentialsClient(issuer.server.URL, "http://unused.test")
 
@@ -147,15 +142,12 @@ func TestClientCredentialsDiscoverRetriesOn401(t *testing.T) {
 
 	issuer := newFakeIssuer(t, 3600)
 
-	// The proxy rejects the first minted token (e.g. revoked server-side)
-	// and accepts the second.
 	proxy := newFakeProxy(t, func(token string) bool {
 		return token == "svc-token-2"
 	})
 
 	client := newClientCredentialsClient(issuer.server.URL, proxy.URL)
 
-	// Warm the cache with the soon-to-be-rejected token.
 	if got := client.RegisterToken(); got != "svc-token-1" {
 		t.Fatalf("RegisterToken() = %q, want svc-token-1", got)
 	}
@@ -178,7 +170,6 @@ func TestClientCredentialsDiscoverFailsWhenRetryRejected(t *testing.T) {
 
 	issuer := newFakeIssuer(t, 3600)
 
-	// The proxy rejects every token: the single retry must not loop.
 	proxy := newFakeProxy(t, func(string) bool { return false })
 
 	client := newClientCredentialsClient(issuer.server.URL, proxy.URL)
@@ -193,11 +184,6 @@ func TestClientCredentialsDiscoverFailsWhenRetryRejected(t *testing.T) {
 	}
 }
 
-// Serving a cached client_credentials token across a mint outage while the
-// token is inside the refresh buffer is covered by the token package's
-// clientCredentialsSource tests, where the in-memory cache is directly
-// controllable.
-
 func TestReadyFlipsAfterSuccessfulDiscovery(t *testing.T) {
 	t.Parallel()
 
@@ -211,7 +197,6 @@ func TestReadyFlipsAfterSuccessfulDiscovery(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	// No auth configured (local-proxy style): discovery should just succeed.
 	client := NewClient(logrus.New(), ClientConfig{URL: srv.URL}).(*proxyClient)
 
 	if client.Ready() {
@@ -230,9 +215,6 @@ func TestReadyFlipsAfterSuccessfulDiscovery(t *testing.T) {
 func TestReadyTrueWhenBlockedOnAuth(t *testing.T) {
 	t.Parallel()
 
-	// The proxy rejects every token, so discovery can never succeed without the
-	// user (re)authenticating. The server is up and can do no better unattended,
-	// so it must report ready rather than wedge the init/start wait at 503.
 	issuer := newFakeIssuer(t, 3600)
 	proxy := newFakeProxy(t, func(string) bool { return false })
 

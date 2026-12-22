@@ -1,0 +1,157 @@
+package server
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+
+	"github.com/go-chi/chi/v5"
+	mcpserver "github.com/mark3labs/mcp-go/server"
+
+	"github.com/ethpandaops/panda/pkg/operations"
+)
+
+const (
+	publicRequestBodyLimit = 1 << 20
+	delegatedResponseLimit = 4 << 20
+)
+
+func requestOwner(ctx context.Context) string {
+	auth, _ := authorityFrom(ctx)
+
+	return auth.owner()
+}
+
+func requestGrant(ctx context.Context) string {
+	auth, ok := authorityFrom(ctx)
+	if !ok || auth.kind != principalConnection {
+		return ""
+	}
+
+	return auth.grantID
+}
+
+func (s *service) buildConnectionMCP() http.Handler {
+	return serveSkills(agentSkills, mcpserver.NewStreamableHTTPServer(s.mcpServer,
+		mcpserver.WithStateLess(true),
+		mcpserver.WithHTTPContextFunc(func(ctx context.Context, r *http.Request) context.Context {
+			return carryAuthority(ctx, r.Context())
+		}),
+	))
+}
+
+func (s *service) handleConnectionSearch(w http.ResponseWriter, r *http.Request) {
+	caller, ok := connectionFrom(r.Context())
+	if !ok {
+		writeAPIError(w, http.StatusUnauthorized, "not authenticated")
+
+		return
+	}
+
+	result, err := s.agentSearch(caller, agentSearchRequest{Query: r.URL.Query().Get("q")})
+	caller.recordUse(r.Context(), "search", err != nil, false)
+
+	if err != nil {
+		writeAPIError(w, http.StatusBadRequest, err.Error())
+
+		return
+	}
+
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (s *service) handleConnectionOperation(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "operationID")
+	caller, ok := connectionFrom(r.Context())
+
+	def, found := catalogOperation(id)
+
+	var args json.RawMessage
+
+	if r.ContentLength != 0 {
+		var call json.RawMessage
+
+		err := json.NewDecoder(r.Body).Decode(&call)
+		if err == nil {
+			args, err = callArgs(def, call)
+		}
+
+		if err != nil {
+			if ok {
+				caller.recordUse(r.Context(), recordedOperation(id), true, false)
+			}
+
+			var tooLarge *http.MaxBytesError
+			if errors.As(err, &tooLarge) {
+				writeAPIError(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("request body is larger than %d bytes", publicRequestBodyLimit))
+				return
+			}
+
+			writeAPIError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+	}
+
+	if !ok {
+		writeAPIError(w, http.StatusUnauthorized, "not authenticated")
+
+		return
+	}
+
+	media, err := s.callOperation(r.Context(), id, args, found && def.Effect == operations.Trigger)
+
+	if err == nil {
+		media, err = boundedResult(media, delegatedResponseLimit)
+	}
+
+	status := resultStatus(media, err)
+	caller.recordCall(r.Context(), recordedOperation(id), status)
+
+	if err != nil {
+		if status == http.StatusForbidden {
+			w.Header().Set("WWW-Authenticate", `Bearer error="insufficient_scope"`)
+		}
+
+		writeAPIError(w, status, err.Error())
+
+		return
+	}
+
+	writeOperationResult(w, media, nil)
+}
+
+func boundedResult(media operations.Media, limit int64) (operations.Media, error) {
+	if media.Body == nil {
+		return media, nil
+	}
+
+	data, err := io.ReadAll(io.LimitReader(media.Body, limit+1))
+	switch {
+	case err != nil:
+		return operations.Media{}, operations.NewError(http.StatusBadGateway, "reading the result: "+err.Error())
+	case int64(len(data)) > limit:
+		return operations.Media{}, operations.NewError(http.StatusRequestEntityTooLarge, fmt.Sprintf("result too large: more than %d bytes; narrow the request", limit))
+	}
+
+	media.Body = bytes.NewReader(data)
+
+	return media, nil
+}
+
+func limitRequestBody(limit int64) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.ContentLength > limit {
+				writeAPIError(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("request body is larger than %d bytes", limit))
+				return
+			}
+
+			r.Body = http.MaxBytesReader(w, r.Body, limit)
+			next.ServeHTTP(w, r)
+		})
+	}
+}

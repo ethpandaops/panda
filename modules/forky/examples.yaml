@@ -15,7 +15,7 @@ forky_fork_choice_snapshots:
       query: |
         slot=$(panda forky now mainnet --json | jq '.data.slot - 2')
         frame_id=$(panda forky frames mainnet --slot "$slot" --limit 1 --json | jq -r '.data.frames[0].id')
-        panda forky frame mainnet "$frame_id" | jq '.data.frame | {
+        panda forky frame mainnet "$frame_id" --json | jq '.data.frame | {
           id: .metadata.id,
           node: .metadata.node,
           slot: .metadata.wall_clock_slot,
@@ -30,7 +30,7 @@ forky_fork_choice_snapshots:
       query: |
         slot=$(panda forky now mainnet --json | jq '.data.slot - 2')
         frame_id=$(panda forky frames mainnet --slot "$slot" --limit 1 --json | jq -r '.data.frames[0].id')
-        panda forky frame mainnet "$frame_id" | jq '
+        panda forky frame mainnet "$frame_id" --json | jq '
           .data.frame.data.fork_choice_nodes
           | group_by(.slot | tonumber)
           | map({slot: .[0].slot, roots: (map(.block_root) | unique)})
@@ -51,9 +51,9 @@ forky_node_views:
       query: |
         slot=$(panda forky now mainnet --json | jq '.data.slot - 2')
         for client in lighthouse prysm teku nimbus lodestar grandine; do
-          frame_id=$(panda forky frames mainnet --slot "$slot" --client "$client" --limit 1 --json | jq -r '.data.frames[0].id // empty')
+          frame_id=$(panda forky frames mainnet --slot "$slot" --consensus-client "$client" --limit 1 --json | jq -r '.data.frames[0].id // empty')
           [ -z "$frame_id" ] && continue
-          head=$(panda forky frame mainnet "$frame_id" \
+          head=$(panda forky frame mainnet "$frame_id" --json \
             | jq -r '.data.frame.data.fork_choice_nodes | max_by([(.slot | tonumber), (.weight | tonumber)]) | .block_root')
           echo "$client: $head"
         done
@@ -66,7 +66,7 @@ forky_reorg_analysis:
       description: List frames captured because of a reorg event
       query: |
         panda forky frames mainnet --event-source xatu_reorg_event --limit 20 --json \
-          | jq -c '.data.total, (.data.frames[] | {id, fetched_at, wall_clock_slot, node, labels})'
+          | jq -c '.data | .pagination.total, (.frames[] | {id, fetched_at, wall_clock_slot, node, labels})'
 
     - name: Browse frame labels
       description: Discover what labels exist on captured frames

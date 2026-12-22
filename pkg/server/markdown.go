@@ -14,18 +14,12 @@ import (
 	gmhtml "github.com/yuin/goldmark/renderer/html"
 )
 
-// markdownConverter renders GitHub-flavored markdown. Raw HTML in the source is
-// escaped (WithUnsafe is deliberately not set), so the only markup that reaches
-// the output is what goldmark itself emits.
 var markdownConverter = goldmark.New(
 	goldmark.WithExtensions(extension.GFM),
 	goldmark.WithParserOptions(parser.WithAutoHeadingID()),
 	goldmark.WithRendererOptions(gmhtml.WithHardWraps()),
 )
 
-// markdownSanitizer strips anything unsafe (scripts, event handlers,
-// javascript:/data: URLs) from the rendered HTML — defense in depth on top of
-// goldmark's escaping, so a hostile document can't smuggle active content.
 var markdownSanitizer = bluemonday.UGCPolicy()
 
 func isMarkdown(name string) bool {
@@ -37,9 +31,6 @@ func isMarkdown(name string) bool {
 	}
 }
 
-// renderMarkdown converts a markdown source into a self-contained, sanitized
-// HTML document and returns it under an .html name so downstream content-type
-// derivation resolves to text/html.
 func renderMarkdown(name string, src []byte) (string, []byte, error) {
 	var body bytes.Buffer
 	if err := markdownConverter.Convert(src, &body); err != nil {
@@ -51,7 +42,7 @@ func renderMarkdown(name string, src []byte) (string, []byte, error) {
 	var doc bytes.Buffer
 	if err := markdownDocTmpl.Execute(&doc, markdownDocData{
 		Title: strings.TrimSuffix(name, path.Ext(name)),
-		Body:  template.HTML(safe), //nolint:gosec // sanitized by bluemonday above
+		Body:  template.HTML(safe),
 	}); err != nil {
 		return "", nil, fmt.Errorf("wrapping markdown: %w", err)
 	}

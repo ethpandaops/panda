@@ -2,9 +2,13 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -119,19 +123,36 @@ func approvalsEntryFor(issuer *fakeKubeIssuer, serviceURL string) access.Entry {
 }
 
 func TestAccessRequest(t *testing.T) {
+	refusedWith := func(status int) func(*testing.T, error) {
+		return func(t *testing.T, err error) {
+			t.Helper()
+
+			var refused *approvalsError
+			require.ErrorAs(t, err, &refused)
+			assert.Equal(t, status, refused.status)
+		}
+	}
+
 	for _, tc := range []struct {
 		name     string
 		args     []string
 		statuses []string
 		approve  string
-		wantErr  string
+		check    func(*testing.T, error)
+		created  bool
 	}{
-		{name: "prints the link and the ID", args: []string{"k8s:exec", "eu/shop/pods/web-0", "--for", "30m", "--future-sessions"}},
-		{name: "waits until it's approved", args: []string{"k8s:exec", "x/y", "--wait"}, statuses: []string{"pending", "pending", "approved"}},
-		{name: "fails when it's deleted", args: []string{"k8s:exec", "x/y", "--wait"}, statuses: []string{"pending", "gone"}, wantErr: "g-1 was deleted or expired before anyone approved it"},
-		{name: "fails when nobody answers in time", args: []string{"k8s:exec", "x/y", "--wait", "--timeout", "50ms"}, statuses: []string{"pending"}, wantErr: "g-1 wasn't approved within 50ms"},
-		{name: "says why it was refused", args: []string{"forbidden", "x/y"}, wantErr: "answered 403: refused: no such action[2J"},
-		{name: "refuses a link to another site", args: []string{"k8s:exec", "x/y"}, approve: "https://elsewhere.example.com/approve/g-1", wantErr: "without an approval link of its own"},
+		{name: "prints the link and the ID", args: []string{"k8s:exec", "eu/shop/pods/web-0", "--for", "30m", "--future-sessions"}, created: true},
+		{name: "waits until it's approved", args: []string{"k8s:exec", "x/y", "--wait"}, statuses: []string{"pending", "pending", "approved"}, created: true},
+		{name: "fails when it's deleted", args: []string{"k8s:exec", "x/y", "--wait"}, statuses: []string{"pending", "gone"}, created: true, check: refusedWith(http.StatusNotFound)},
+		{name: "fails when nobody answers in time", args: []string{"k8s:exec", "x/y", "--wait", "--timeout", "50ms"}, statuses: []string{"pending"}, created: true, check: func(t *testing.T, err error) {
+			t.Helper()
+			require.ErrorIs(t, err, context.DeadlineExceeded)
+		}},
+		{name: "fails when it's refused", args: []string{"forbidden", "x/y"}, check: refusedWith(http.StatusForbidden)},
+		{name: "refuses a link to another site", args: []string{"k8s:exec", "x/y"}, approve: "https://elsewhere.example.com/approve/g-1", check: func(t *testing.T, err error) {
+			t.Helper()
+			require.Error(t, err)
+		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			isolateKubeState(t)
@@ -140,77 +161,194 @@ func TestAccessRequest(t *testing.T) {
 			issuer := newFakeKubeIssuer(t, 3600)
 			service := newFakeApprovals(t, tc.statuses...)
 			service.approve = tc.approve
-			writePandaConfig(t, servedAccessServer(t, []access.Entry{approvalsEntryFor(issuer, service.URL)}).URL,
-				"access:\n  - issuer_url: "+issuer.URL+"\n    client_id: agents\n")
+			writePandaConfig(t, servedAccessServer(t, nil).URL,
+				"access:\n  - issuer_url: "+issuer.URL+"\n    client_id: agents\n    approvals: {url: "+service.URL+", audience: approvals}\n")
 
 			stdout, _, err := runAccessCommand(t, append([]string{"request"}, tc.args...)...)
-			if tc.wantErr != "" {
-				require.Error(t, err)
-				assert.Contains(t, err.Error(), tc.wantErr)
-
-				return
+			if tc.check == nil {
+				require.NoError(t, err)
+			} else {
+				tc.check(t, err)
 			}
 
-			require.NoError(t, err)
-			assert.Equal(t, service.URL+"/approve/g-1\ng-1\n", stdout, "stdout holds only the link and the ID")
+			if tc.created {
+				assert.Equal(t, service.URL+"/approve/g-1\ng-1\n", stdout)
+			} else {
+				assert.Empty(t, stdout)
+			}
+
 			require.Len(t, issuer.exchanged(), 1, "waiting reuses the token")
 			assert.Equal(t, "approvals", issuer.exchanged()[0].Get("audience"))
 			assert.Equal(t, "POST /requests Bearer cluster-token-1", service.called()[0])
 
-			if len(tc.statuses) == 0 {
+			if tc.statuses == nil && tc.created {
 				assert.JSONEq(t, `{"action":"k8s:exec","resource":"eu/shop/pods/web-0","expires_in":1800,"future_sessions":true}`, service.bodies[0])
 			}
 		})
 	}
 }
 
-func TestAccessPinsTheServiceAndRefusesServedChanges(t *testing.T) {
+func TestAccessPinsServicesAndRefusesServedChanges(t *testing.T) {
 	isolateKubeState(t)
 	t.Setenv(subjectTokenCommandEnv, "echo agent-jwt")
 
-	issuer, otherIssuer := newFakeKubeIssuer(t, 3600), newFakeKubeIssuer(t, 3600)
-	service, other := newFakeApprovals(t), newFakeApprovals(t)
+	issuers := []*fakeKubeIssuer{newFakeKubeIssuer(t, 3600), newFakeKubeIssuer(t, 3600), newFakeKubeIssuer(t, 3600)}
+	first, second, other := newFakeApprovals(t), newFakeApprovals(t), newFakeApprovals(t)
 	server := newChangingAccessServer(t)
-	localConfig := "access:\n  - issuer_url: " + issuer.URL + "\n    client_id: agents\n  - issuer_url: " + otherIssuer.URL + "\n    client_id: agents\n"
-	writePandaConfig(t, server.URL, localConfig)
 
-	server.serve(approvalsEntryFor(issuer, service.URL))
-
-	_, stderr, err := runAccessCommand(t, "delete", "g-1")
-	require.NoError(t, err, stderr)
-
-	pinned := readPinsFile(t)
-	assert.Contains(t, string(pinned), `"url": "`+service.URL+`"`)
-
-	otherAudience := approvalsEntryFor(issuer, service.URL)
-	otherAudience.Approvals.Audience = "kubernetes-eu"
-
-	for want, entry := range map[string]access.Entry{
-		"approvals: URL was " + service.URL + ", now " + other.URL:                                                           approvalsEntryFor(issuer, other.URL),
-		"approvals: audience was approvals, now kubernetes-eu":                                                               otherAudience,
-		"approvals: issuer was " + issuer.URL + " (client agents), now " + otherIssuer.URL + " (client agents)":              approvalsEntryFor(otherIssuer, service.URL),
-		"approvals: issuer was " + issuer.URL + " (client agents), now " + otherIssuer.URL + " (client agents)\n  approvals": approvalsEntryFor(otherIssuer, other.URL),
-	} {
-		server.serve(entry)
-
-		calls, exchanges := len(service.called()), len(issuer.exchanged())
-		_, _, err := runAccessCommand(t, "delete", "g-1")
-		require.Error(t, err, want)
-		assert.Contains(t, err.Error(), want)
-		assert.Contains(t, err.Error(), "run 'panda access list --accept-changes'")
-		assert.Len(t, service.called(), calls, "nothing is sent")
-		assert.Empty(t, other.called(), "nothing is sent")
-		assert.Len(t, issuer.exchanged(), exchanges, "no token is made")
-		assert.Empty(t, otherIssuer.exchanged(), "no token is made")
-		assert.Equal(t, pinned, readPinsFile(t))
+	localConfig := "access:\n"
+	for _, issuer := range issuers {
+		localConfig += "  - issuer_url: " + issuer.URL + "\n    client_id: agents\n"
 	}
 
-	server.serve(approvalsEntryFor(issuer, other.URL))
+	writePandaConfig(t, server.URL, localConfig)
 
-	_, stderr, err = runAccessCommand(t, "delete", "g-1", "--accept-changes")
-	require.NoError(t, err, stderr)
-	assert.Len(t, other.called(), 1)
-	assert.NotContains(t, string(readPinsFile(t)), service.URL, "accepting a change replaces the pin")
+	exchanges := func() (n int) {
+		for _, issuer := range issuers {
+			n += len(issuer.exchanged())
+		}
+
+		return n
+	}
+	sent := func() int { return len(first.called()) + len(second.called()) + len(other.called()) }
+	use := func(service *fakeApprovals, args ...string) error {
+		_, _, err := runAccessCommand(t, append([]string{"delete", "g-1", "--url", service.URL}, args...)...)
+
+		return err
+	}
+	refused := func(name string, service *fakeApprovals) {
+		t.Helper()
+
+		pinned, err := readPins(pinsPath())
+		require.NoError(t, err)
+
+		tokens, calls := exchanges(), sent()
+
+		var changed *pinsChangedError
+		require.ErrorAs(t, use(service), &changed, name)
+		assert.Equal(t, tokens, exchanges(), "%s: no token is made", name)
+		assert.Equal(t, calls, sent(), "%s: nothing is sent", name)
+
+		after, err := readPins(pinsPath())
+		require.NoError(t, err)
+		assert.Equal(t, pinned, after, name)
+	}
+
+	firstEntry, secondEntry := approvalsEntryFor(issuers[0], first.URL), approvalsEntryFor(issuers[1], second.URL)
+
+	server.serve(firstEntry, secondEntry)
+	refused("the first service", first)
+	require.NoError(t, use(first, "--accept-changes"))
+	require.NoError(t, use(first))
+	refused("another service", second)
+	require.NoError(t, use(second, "--accept-changes"))
+	require.NoError(t, use(second))
+
+	otherAudience := approvalsEntryFor(issuers[0], first.URL)
+	otherAudience.Approvals.Audience = "kubernetes-eu"
+
+	server.serve(approvalsEntryFor(issuers[0], other.URL), secondEntry)
+	refused("URL", other)
+	server.serve(otherAudience, secondEntry)
+	refused("audience", first)
+	server.serve(approvalsEntryFor(issuers[2], first.URL), secondEntry)
+	refused("issuer", first)
+	server.serve(approvalsEntryFor(issuers[2], other.URL), secondEntry)
+	refused("issuer and URL", other)
+	require.NoError(t, use(second), "a change to one service leaves the other working")
+
+	require.NoError(t, use(other, "--accept-changes"))
+	require.NoError(t, use(other))
+	require.NoError(t, use(second))
+
+	server.serve(firstEntry, secondEntry)
+	refused("the service that was replaced", first)
+}
+
+func TestAccessNeverAsksForAClusterOrSSHToken(t *testing.T) {
+	isolateKubeState(t)
+	pandaOnPath(t)
+	t.Setenv("KUBECONFIG", "")
+	t.Setenv(subjectTokenCommandEnv, "echo agent-jwt")
+
+	issuer, ca, service, server := newFakeKubeIssuer(t, 3600), newFakeSSHCA(t), newFakeApprovals(t), newChangingAccessServer(t)
+	writePandaConfig(t, server.URL, "access:\n  - issuer_url: "+issuer.URL+"\n    client_id: agents\n")
+
+	path := pinsPath()
+	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
+	require.NoError(t, os.WriteFile(path, []byte(`{"clusters":{"eu":{"issuer_url":"`+issuer.URL+`","client_id":"agents","server":"https://eu.example.com"}},`+
+		`"ssh":{"lab":{"issuer_url":"`+issuer.URL+`","client_id":"agents","ca_url":"`+ca.URL+`"}}}`), 0o600))
+
+	server.serve(access.Entry{
+		IssuerURL: issuer.URL, ClientID: "agents",
+		Kubernetes: []access.Cluster{{Name: "eu", Server: "https://eu.example.com", Audience: "kubernetes-eu"}},
+		SSH:        &access.SSH{CAURL: ca.URL, Audience: "ssh-ca", Domains: []string{"lab"}},
+	})
+
+	_, _, err := runKubeSetupCommand(t)
+	require.NoError(t, err, "pins from before panda kept audiences need no flag")
+	_, _, err = runSSHCommand(t, "setup")
+	require.NoError(t, err)
+
+	tokens := len(issuer.exchanged())
+
+	for _, audience := range []string{"kubernetes-eu", " Kubernetes-EU ", "ssh-ca"} {
+		entry := approvalsEntryFor(issuer, service.URL)
+		entry.Approvals.Audience = audience
+		server.serve(entry)
+
+		var clash *audienceClashError
+
+		_, _, err := runAccessCommand(t, "delete", "g-1", "--accept-changes")
+		require.ErrorAs(t, err, &clash, audience)
+	}
+
+	entry := approvalsEntryFor(issuer, service.URL)
+	entry.Approvals.Audience = "kubernetes-us"
+	entry.Kubernetes = []access.Cluster{{Name: "us", Server: "https://us.example.com", Audience: "kubernetes-us"}}
+	server.serve(entry)
+
+	_, _, err = runAccessCommand(t, "delete", "g-1", "--accept-changes")
+	require.Error(t, err, "a cluster panda never pinned counts too")
+
+	assert.Len(t, issuer.exchanged(), tokens)
+	assert.Empty(t, service.called())
+}
+
+func TestAccessShowsWhatItAccepts(t *testing.T) {
+	isolateKubeState(t)
+	t.Setenv(subjectTokenCommandEnv, "")
+
+	issuer, service := newFakeKubeIssuer(t, 3600), newFakeApprovals(t)
+	writePandaConfig(t, servedAccessServer(t, []access.Entry{approvalsEntryFor(issuer, service.URL)}).URL, "")
+
+	_, _, err := runAccessCommand(t, "revoke", "alice", "--no-browser")
+
+	var changed *pinsChangedError
+	require.ErrorAs(t, err, &changed)
+
+	_, stderr, acceptErr := runAccessCommand(t, "revoke", "alice", "--no-browser", "--accept-changes")
+	require.NoError(t, acceptErr)
+
+	for _, shown := range []string{err.Error(), stderr} {
+		assert.Contains(t, shown, service.URL)
+		assert.Contains(t, shown, "audience approvals")
+	}
+}
+
+func TestSignInLeavesApprovalsToItsFirstUse(t *testing.T) {
+	isolateKubeState(t)
+	t.Setenv(subjectTokenCommandEnv, "")
+
+	issuer := newFakeKubeIssuer(t, 3600)
+	writePandaConfig(t, servedAccessServer(t, []access.Entry{approvalsEntryFor(issuer, "https://one.example.com")}).URL, "")
+
+	require.NoError(t, signInForInfrastructure(t.Context(), false, io.Discard, io.Discard))
+	assert.Zero(t, issuer.deviceLogins())
+
+	pins, err := readPins(pinsPath())
+	require.NoError(t, err)
+	assert.Empty(t, pins.Approvals)
 }
 
 func TestAccessPicksOneService(t *testing.T) {
@@ -228,11 +366,12 @@ func TestAccessPicksOneService(t *testing.T) {
 
 	local("  - issuer_url: " + issuer.URL + "\n    client_id: agents\n")
 	_, _, err := runAccessCommand(t, "delete", "g-1")
-	require.ErrorContains(t, err, "no access entry has an approvals service")
+	require.Error(t, err)
 
 	local(entry(issuer, service.URL), entry(otherIssuer, other.URL))
 	_, _, err = runAccessCommand(t, "delete", "g-1")
-	require.ErrorContains(t, err, "pick one with --url")
+	require.Error(t, err, "it doesn't guess between two services")
+	assert.Empty(t, append(service.called(), other.called()...))
 
 	_, stderr, err := runAccessCommand(t, "delete", "g-1", "--url", other.URL+"/")
 	require.NoError(t, err, stderr)

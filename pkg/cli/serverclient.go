@@ -15,22 +15,19 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/spf13/cobra"
-
+	"github.com/ethpandaops/panda/internal/version"
 	clickhousemodule "github.com/ethpandaops/panda/modules/clickhouse"
 	"github.com/ethpandaops/panda/pkg/attribution"
 	"github.com/ethpandaops/panda/pkg/config"
-	"github.com/ethpandaops/panda/pkg/operations"
 )
 
-const serverDialTimeout = 5 * time.Second
-
-var (
+const (
+	serverDialTimeout   = 5 * time.Second
 	serverProbeInterval = 10 * time.Second
 	serverProbeTimeout  = 5 * time.Second
 )
 
-var serverHTTP = &http.Client{Transport: serverTransport()}
+var serverHTTP = &http.Client{Transport: &version.Transport{Base: serverTransport()}}
 
 func serverTransport() *http.Transport {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
@@ -66,11 +63,6 @@ func isLoopbackHost(host string) bool {
 	ip := net.ParseIP(host)
 
 	return ip != nil && ip.IsLoopback()
-}
-
-type rawServerResponse struct {
-	Body        []byte
-	ContentType string
 }
 
 func serverBaseURL() (string, error) {
@@ -252,57 +244,6 @@ func serverPostJSON(ctx context.Context, path string, payload any, target any) e
 	return nil
 }
 
-func serverOperation(ctx context.Context, operationID string, args map[string]any) (*operations.Response, error) {
-	var response operations.Response
-
-	err := serverPostJSON(ctx, "/api/v1/operations/"+operationID, operations.Request{Args: args}, &response)
-	if err != nil {
-		return nil, err
-	}
-
-	return &response, nil
-}
-
-func serverOperationRaw(ctx context.Context, operationID string, args map[string]any) (*rawServerResponse, error) {
-	body, err := json.Marshal(operations.Request{Args: args})
-	if err != nil {
-		return nil, fmt.Errorf("marshaling request: %w", err)
-	}
-
-	data, status, responseHeaders, err := serverDo(
-		ctx,
-		http.MethodPost,
-		"/api/v1/operations/"+operationID,
-		bytes.NewReader(body),
-		nil,
-		map[string]string{"Content-Type": "application/json"},
-	)
-	if err != nil {
-		return nil, err
-	}
-
-	if status < 200 || status >= 300 {
-		return nil, decodeAPIError(status, data)
-	}
-
-	return &rawServerResponse{
-		Body:        data,
-		ContentType: responseHeaders.Get("Content-Type"),
-	}, nil
-}
-
-func runServerOperation(cmd *cobra.Command, operationID string, args map[string]any) (*operations.Response, error) {
-	return serverOperation(commandContext(cmd), operationID, args)
-}
-
-func runServerOperationRaw(cmd *cobra.Command, operationID string, args map[string]any) (*rawServerResponse, error) {
-	return serverOperationRaw(commandContext(cmd), operationID, args)
-}
-
-// apiError is a non-2xx response from the server. It exposes the status and
-// message so a command can attach a datasource-specific hint in place of the
-// generic status hint — e.g. a ClickHouse unknown-table error arrives as a 404
-// whose generic hint would wrongly point at a missing datasource.
 type apiError struct {
 	Status  int
 	Message string
@@ -330,12 +271,20 @@ func decodeAPIError(status int, data []byte) error {
 		message = strings.TrimSpace(string(data))
 	}
 
-	return &apiError{Status: status, Message: message}
+	// No panda server answers a route it has with the router's own 404.
+	if status == http.StatusNotFound && message == "404 page not found" {
+		return errors.New("this panda CLI is newer than the panda server it talks to; upgrade the server: panda upgrade does it for a server on this machine")
+	}
+
+	lines := strings.Split(message, "\n")
+	for i, line := range lines {
+		lines[i] = printable(line)
+	}
+
+	return &apiError{Status: status, Message: strings.Join(lines, "\n  ")}
 }
 
 func serverErrorHint(status int, message string) string {
-	// Error classification is the ClickHouse module's knowledge; the CLI only
-	// owns the command-idiom wording per class.
 	switch clickhousemodule.ClassifyQueryError(message) {
 	case clickhousemodule.QueryErrorPrimaryKeyFilterRequired:
 		return "ClickHouse requires a query shape that can use the table's primary-key/order-key columns; inspect key clauses with 'panda schema <cluster> <database> <table>' and add selective WHERE filters on those keys. Partition filters help bound work but may not satisfy force_primary_key. Do not disable force_primary_key on an unbounded scan; only append 'SETTINGS force_primary_key=0' when the query is otherwise tightly bounded and you can explain why the key cannot be used"
@@ -346,7 +295,7 @@ func serverErrorHint(status int, message string) string {
 	case clickhousemodule.QueryErrorSyntax:
 		return "ClickHouse rejected the SQL syntax; confirm dataset syntax with 'panda datasets <name>' and table shape with 'panda schema <cluster> <database> <table>'. For FINAL with aliases, use 'FROM table AS alias FINAL' or wrap the FINAL read in a subquery"
 	case clickhousemodule.QueryErrorDatasourceNotFound:
-		return "the first ClickHouse argument must be a datasource/cluster name; list them with 'panda datasources --type clickhouse' or 'panda clickhouse list-datasources'"
+		return "the first ClickHouse argument must be a datasource/cluster name; list them with 'panda datasources --type clickhouse'"
 	case clickhousemodule.QueryErrorDistributedJoinDenied:
 		return "ClickHouse denied a distributed subquery or join; filter each side before joining, use GLOBAL/ANY JOIN when appropriate for distributed tables, or resolve the small side first and pass literal filter values into the next query"
 	case clickhousemodule.QueryErrorUnknownTable:
@@ -379,7 +328,7 @@ func serverErrorHint(status int, message string) string {
 	}
 
 	if strings.Contains(normalized, "prometheus datasource") && strings.Contains(normalized, "not found") {
-		return "the first Prometheus argument must be a live datasource name; list them with 'panda prometheus list-datasources' or 'panda datasources --type prometheus'"
+		return "the first Prometheus argument must be a live datasource name; list them with 'panda datasources --type prometheus'"
 	}
 
 	switch status {
@@ -399,6 +348,5 @@ func isConnectionRefused(err error) bool {
 		return true
 	}
 
-	// Fallback: some wrapped errors don't propagate the syscall errno.
 	return strings.Contains(err.Error(), "connection refused")
 }

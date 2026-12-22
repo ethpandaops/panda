@@ -1,6 +1,3 @@
-// Package serviceapi describes the API operations of devnet services that
-// panda generates from their OpenAPI specs (see specs/README.md), and builds
-// the relay request of an operation from its arguments.
 package serviceapi
 
 import (
@@ -14,53 +11,39 @@ import (
 	"github.com/ethpandaops/panda/pkg/operations"
 )
 
-// NetworkArg is the argument every operation takes to name the devnet; it is
-// not part of the service's own request.
 const NetworkArg = "network"
 
-// Where a parameter goes in the service request.
 const (
 	InPath  = "path"
 	InQuery = "query"
-	// InBody is a property of a JSON object body.
-	InBody = "body"
-	// InJSON is the whole JSON body.
-	InJSON = "json"
+	InBody  = "body"
+	InJSON  = "json"
 )
 
-// Service is a devnet service whose API panda exposes as commands and
-// operations.
 type Service struct {
-	Name string
-	// Title says what the service is on a devnet, e.g. "test runner".
+	Name       string
 	Title      string
 	Operations []Operation
 }
 
-// Operation is one call of a service API.
 type Operation struct {
-	// Command is the CLI command name and ID the server operation id.
-	Command string
-	ID      string
-	Summary string
-	// Description is longer help; it may be empty.
+	Command      string
+	ID           string
+	Summary      string
 	Description  string
 	Method       string
 	Path         string
 	Params       []Param
 	BodyRequired bool
-	// Table, when set, says how to show the response as a table.
-	Table *Table
+	Table        *Table
+	// Returns outlines the JSON answer the spec describes.
+	Returns string
 }
 
-// Param is an argument of an operation.
 type Param struct {
-	// Name is the argument name; Wire its name in the service request.
-	Name string
-	Wire string
-	In   string
-	// Type is string, integer, number, boolean, array or object; Items is the
-	// type of an array's items.
+	Name        string
+	Wire        string
+	In          string
 	Type        string
 	Items       string
 	Required    bool
@@ -68,23 +51,17 @@ type Param struct {
 	Enum        []string
 }
 
-// Table names the list in a response to show as rows, by the keys that lead
-// to it from the response root, and the row fields to show as columns.
 type Table struct {
 	Rows    []string
 	Columns []string
 }
 
-// Trigger reports whether the operation changes the service.
 func (op Operation) Trigger() bool {
 	return op.Method != "GET"
 }
 
 var globalFlags = []string{"config", "help", "json", "log-level", "output"}
 
-// Flag returns the CLI flag of a query or body parameter. A parameter named
-// like a flag every panda command has gets its location as a prefix, such as
-// --body-config.
 func (p Param) Flag() string {
 	name := strings.ReplaceAll(p.Name, "_", "-")
 	if slices.Contains(globalFlags, name) {
@@ -94,8 +71,6 @@ func (p Param) Flag() string {
 	return name
 }
 
-// Usage returns the panda command line that runs the operation, with
-// placeholders for the network, the path parameters and the required flags.
 func (op Operation) Usage(service string) string {
 	parts := []string{"panda", service, "<network>", op.Command}
 
@@ -113,17 +88,13 @@ func (op Operation) Usage(service string) string {
 	return strings.Join(parts, " ")
 }
 
-// Request is a service request built from an operation's arguments.
 type Request struct {
 	Method string
 	Path   string
 	Query  url.Values
-	// Body is the JSON body, or nil for none.
-	Body []byte
+	Body   []byte
 }
 
-// Request validates args, keyed by parameter name, and builds the service
-// request. NetworkArg is ignored; any other unknown argument is an error.
 func (op Operation) Request(args map[string]any) (Request, error) {
 	req := Request{Method: op.Method, Path: op.Path, Query: url.Values{}}
 
@@ -354,9 +325,6 @@ func queryValues(value any) []string {
 	}
 }
 
-// StreamingPath reports whether an API path serves an event stream, which the
-// devnet relay does not carry: it buffers responses, so a stream would hang
-// until the request times out.
 func StreamingPath(path string) bool {
 	return strings.HasSuffix(path, "/stream") || strings.HasSuffix(path, "/events") || strings.Contains(path, "/events/")
 }

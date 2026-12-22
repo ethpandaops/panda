@@ -25,7 +25,7 @@ func TestConsentGrantsOnlyWhatThePersonCanGrant(t *testing.T) {
 	t.Parallel()
 
 	env := newTestEnv(t)
-	env.idp.addUser("alice")
+	env.idp.AddUser("alice")
 	session := env.login("alice")
 	clientID := env.register(testRedirectURI)
 
@@ -87,7 +87,7 @@ func TestChangingPermissionsAppliesToTheNextCall(t *testing.T) {
 	t.Parallel()
 
 	env := newTestEnv(t)
-	env.idp.addUser("alice")
+	env.idp.AddUser("alice")
 	session := env.login("alice")
 	tokens := env.deviceTokens(session, allData)
 
@@ -98,7 +98,7 @@ func TestChangingPermissionsAppliesToTheNextCall(t *testing.T) {
 
 	rec := env.web(http.MethodPatch, "/connections/"+before.Grant, session, map[string]any{"permissions": narrowed})
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-	assert.Equal(t, narrowed.normalized(), decodeJSON[connectionView](t, rec).Permissions)
+	assert.Equal(t, narrowed.Normalized(), decodeJSON[connectionView](t, rec).Permissions)
 
 	assert.Equal(t, narrowed, env.assertion(tokens.AccessToken).Perm)
 
@@ -118,8 +118,8 @@ func TestPeopleActOnlyThroughTheirOwnConnections(t *testing.T) {
 	t.Parallel()
 
 	env := newTestEnv(t)
-	env.idp.addUser("alice")
-	env.idp.addUser("bob")
+	env.idp.AddUser("alice")
+	env.idp.AddUser("bob")
 	alice := env.login("alice")
 	bob := env.login("bob")
 

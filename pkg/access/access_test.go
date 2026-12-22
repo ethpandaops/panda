@@ -134,6 +134,18 @@ func TestMergeLetsLocalSSHDomainsWin(t *testing.T) {
 	assert.Equal(t, []string{"Lab", "eu.lab", "prod", "lab-2"}, servedSSH.Domains, "Merge must not modify the served list")
 }
 
+func TestMergeDropsAServedApprovalsServiceThatWantsALocalClustersTokens(t *testing.T) {
+	t.Parallel()
+
+	served := []Entry{{IssuerURL: "https://id.example.com/", ClientID: "c", Approvals: &Approvals{URL: "https://approvals.example.com", Audience: "kubernetes-eu"}}}
+	local := []Entry{{IssuerURL: "https://own.example.com/", ClientID: "o", Kubernetes: []Cluster{{Name: "eu", Server: "https://eu.example.com", Audience: "kubernetes-eu"}}}}
+
+	merged := Merge(served, local)
+	require.NoError(t, Validate(merged))
+	assert.Nil(t, merged[0].Approvals)
+	assert.Equal(t, local[0].Kubernetes, merged[1].Kubernetes)
+}
+
 func TestMergeDropsServedSubjectTokenCommand(t *testing.T) {
 	t.Parallel()
 
@@ -219,6 +231,13 @@ func TestValidate(t *testing.T) {
 			{IssuerURL: "https://id.example.com/", ClientID: "c", Approvals: &Approvals{URL: "https://approvals.example.com", Audience: "a"}},
 			{IssuerURL: "https://other.example.com/", ClientID: "o", Approvals: &Approvals{URL: "https://approvals.example.com/", Audience: "a"}},
 		}, want: `access[1].approvals.url "https://approvals.example.com/" is used by another entry`},
+		{name: "approvals audience of a later cluster", entries: []Entry{
+			{IssuerURL: "https://id.example.com/", ClientID: "c", Approvals: &Approvals{URL: "https://approvals.example.com", Audience: "Kubernetes-EU "}},
+			{IssuerURL: "https://other.example.com/", ClientID: "o", Kubernetes: []Cluster{{Name: "eu", Server: "https://eu.example.com", Audience: "kubernetes-eu"}}},
+		}, want: "access[0].approvals.audience"},
+		{name: "approvals audience of the ssh block", entries: []Entry{
+			{IssuerURL: "https://id.example.com/", ClientID: "c", Approvals: &Approvals{URL: "https://approvals.example.com", Audience: "ssh"}, SSH: &SSH{CAURL: "https://ca.example.com", Audience: "ssh"}},
+		}, want: "access[0].approvals.audience"},
 		{name: "ssh jump host key from a keyscan comment", entries: []Entry{{IssuerURL: "https://id.example.com/", ClientID: "c", SSH: &SSH{CAURL: "https://ca.example.com", Audience: "ssh", JumpHostKey: "# ssh.example.com:2222 SSH-2.0-OpenSSH_9.9"}}}, want: "access[0].ssh.jump_host_key is not an SSH public key"},
 	}
 
@@ -272,14 +291,15 @@ func TestJoinDropsEntriesThatSeveralListsShare(t *testing.T) {
 			{IssuerURL: "https://a.example.com/", ClientID: "a", Kubernetes: []Cluster{cluster("shared", "https://a.example.com")}},
 			{IssuerURL: "https://s1.example.com/", ClientID: "s1", SSH: sshFor("lab")},
 			{IssuerURL: "https://p1.example.com/", ClientID: "p1", SSH: sshFor("example.com")},
-			{IssuerURL: "https://g1.example.com/", ClientID: "g1", Approvals: &Approvals{URL: "https://approvals.example.com", Audience: "a"}},
+			{IssuerURL: "https://g1.example.com/", ClientID: "g1", Approvals: &Approvals{URL: "https://approvals.example.com", Audience: "approvals"}},
+			{IssuerURL: "https://g3.example.com/", ClientID: "g3", Approvals: &Approvals{URL: "https://approvals-3.example.com", Audience: unique.Kubernetes[0].Audience}},
 		},
 		[]Entry{
 			{IssuerURL: "https://b.example.com/", ClientID: "b", Kubernetes: []Cluster{cluster("shared", "https://b.example.com")}},
 			{IssuerURL: "https://id.example.com", ClientID: "people", Kubernetes: []Cluster{cluster("us", "https://us.example.com")}},
 			{IssuerURL: "https://s2.example.com/", ClientID: "s2", SSH: sshFor("Lab")},
 			{IssuerURL: "https://p2.example.com/", ClientID: "p2", SSH: sshFor("hosts.example.com")},
-			{IssuerURL: "https://g2.example.com/", ClientID: "g2", Approvals: &Approvals{URL: "https://Approvals.example.com/", Audience: "a"}},
+			{IssuerURL: "https://g2.example.com/", ClientID: "g2", Approvals: &Approvals{URL: "https://Approvals.example.com/", Audience: "approvals"}},
 			unique,
 		},
 		otherList,

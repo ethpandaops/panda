@@ -1,6 +1,6 @@
 ---
 name: Debug EVM Execution Divergence
-description: Judge whether Ethereum execution clients disagree on EVM execution — run the same bytecode or transaction against every client with debug_traceCall / debug_traceTransaction via panda ethnode exec-rpc (structLogs), align the traces, locate the first diverging opcode or gas cost, and classify the divergence as a client bug, spec ambiguity, or fork-activation difference. Use for new-opcode trials (EIP-8024 DUPN/SWAPN/EXCHANGE), gas cost mismatches, evm-fuzz triage, and any "clients return different results for the same input".
+description: Judge whether Ethereum execution clients disagree on EVM execution — run the same bytecode or transaction against every client with debug_traceCall / debug_traceTransaction via panda ethnode execution-rpc (structLogs), align the traces, locate the first diverging opcode or gas cost, and classify the divergence as a client bug, spec ambiguity, or fork-activation difference. Use for new-opcode trials (EIP-8024 DUPN/SWAPN/EXCHANGE), gas cost mismatches, evm-fuzz triage, and any "clients return different results for the same input".
 tags: [evm, execution, divergence, opcodes, tracing, gas]
 triggers:
   - same bytecode different gas or result across clients
@@ -13,7 +13,7 @@ prerequisites: [ethnode]
 
 Owns the JUDGMENT of cross-client EVM divergence: tracing one input on every client,
 finding the first diverging step, and classifying it. The mechanics are plain
-execution JSON-RPC through `panda ethnode exec-rpc` (`debug_traceCall` for bytecode,
+execution JSON-RPC through `panda ethnode execution-rpc` (`debug_traceCall` for bytecode,
 `debug_traceTransaction` for a mined transaction); escalation to spec text belongs
 to `runbooks://ethereum_spec_source_drilldown`, and a confirmed divergence enters
 the issue pipeline as an issue record
@@ -43,11 +43,11 @@ Commands are a shape to adapt — substitute network, instances, and input.
    CODE=0x600160020100   # PUSH1 1, PUSH1 2, ADD, STOP — no "to", so it runs as init code
    OPTS='{"enableMemory":true,"enableStack":true,"disableStorage":false}'
    for i in <instance> <instance>; do
-     panda ethnode exec-rpc <network> "$i" debug_traceCall \
+     panda ethnode execution-rpc <network> "$i" debug_traceCall --params \
        "[{\"data\":\"$CODE\",\"gas\":\"0x100000\",\"value\":\"0x0\"},\"latest\",$OPTS]" \
        --json | jq '.result.structLogs' > "trace-$i.json"
    done
-   # for an on-chain tx: debug_traceTransaction "[\"<tx_hash>\",$OPTS]"
+   # for an on-chain tx: debug_traceTransaction --params "[\"<tx_hash>\",$OPTS]"
    ```
 
 3. **Align step-by-step and find the FIRST divergence.** Compare `(op, pc, gasCost,

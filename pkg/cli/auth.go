@@ -14,15 +14,10 @@ import (
 	"github.com/ethpandaops/panda/pkg/serverapi"
 )
 
-// defaultProxyAuthClientID is the OAuth client ID assumed when a config does not
-// specify one.
 const defaultProxyAuthClientID = "panda"
 
-// minLoginPollInterval bounds how often the CLI polls the server for login
-// completion, regardless of the provider's advertised interval.
 const minLoginPollInterval = 2 * time.Second
 
-// authHintTimeout bounds the auth-status probe made after a failed command.
 const authHintTimeout = 3 * time.Second
 
 var authCmd = &cobra.Command{
@@ -101,7 +96,6 @@ func signInForInfrastructure(ctx context.Context, openBrowser bool, stdout, stde
 		clusters, domains []string
 		signIns           []access.Entry
 		envCommand        = os.Getenv(subjectTokenCommandEnv)
-		hasApprovals      bool
 	)
 
 	for _, entry := range entries {
@@ -113,15 +107,13 @@ func signInForInfrastructure(ctx context.Context, openBrowser bool, stdout, stde
 			domains = append(domains, entry.SSH.Domains...)
 		}
 
-		hasApprovals = hasApprovals || entry.Approvals != nil
-
-		hasTargets := len(entry.Kubernetes) > 0 || (entry.SSH != nil && len(entry.SSH.Domains) > 0) || entry.Approvals != nil
+		hasTargets := len(entry.Kubernetes) > 0 || (entry.SSH != nil && len(entry.SSH.Domains) > 0)
 		if hasTargets && entrySession(entry, envCommand, stderr, openBrowser).subjectCommand == "" {
 			signIns = append(signIns, entry)
 		}
 	}
 
-	if len(clusters) == 0 && len(domains) == 0 && !hasApprovals {
+	if len(clusters) == 0 && len(domains) == 0 {
 		return nil
 	}
 
@@ -152,12 +144,6 @@ func signInForInfrastructure(ctx context.Context, openBrowser bool, stdout, stde
 			continue
 		}
 
-		if err := pinApprovals([]access.Entry{entry}, localDestinations, false, "panda access list --"+acceptChangesFlag); err != nil {
-			errs = append(errs, err)
-
-			continue
-		}
-
 		key := s.issuer + "\n" + s.clientID
 		if signedIn[key] {
 			continue
@@ -181,10 +167,6 @@ func signInForInfrastructure(ctx context.Context, openBrowser bool, stdout, stde
 	return errors.Join(errs...)
 }
 
-// authLogin asks the server to start a device-authorization login, prints the
-// verification details for the user, and waits for the server to complete the
-// flow. The tokens are minted into and held by the server; they never reach the
-// CLI.
 func authLogin(ctx context.Context, openInBrowser bool) error {
 	var resp serverapi.AuthLoginResponse
 	if err := serverPostJSON(ctx, "/api/v1/auth/login", nil, &resp); err != nil {
@@ -215,8 +197,6 @@ func authLogin(ctx context.Context, openInBrowser bool) error {
 
 	fmt.Println("Waiting for authorization...")
 
-	// Bound the wait by the device code's lifetime; the server also stops
-	// polling when the code expires.
 	if resp.ExpiresIn > 0 {
 		var cancel context.CancelFunc
 
@@ -255,7 +235,6 @@ func authLogin(ctx context.Context, openInBrowser bool) error {
 	}
 }
 
-// runAuthLogout asks the server to clear its stored credentials.
 func runAuthLogout(cmd *cobra.Command, _ []string) error {
 	if err := serverPostJSON(commandContext(cmd), "/api/v1/auth/logout", nil, nil); err != nil {
 		return fmt.Errorf("logging out: %w", err)
@@ -266,7 +245,6 @@ func runAuthLogout(cmd *cobra.Command, _ []string) error {
 	return nil
 }
 
-// runAuthStatus reports the server's credential state.
 func runAuthStatus(cmd *cobra.Command, _ []string) error {
 	var st serverapi.AuthStatusResponse
 	if err := serverGetJSON(commandContext(cmd), "/api/v1/auth/status", nil, &st); err != nil {
@@ -303,9 +281,6 @@ func runAuthStatus(cmd *cobra.Command, _ []string) error {
 	return nil
 }
 
-// printRefreshTokenStatus reports what is knowable about the refresh token. The
-// refresh token itself is never exposed; only its presence and last rotation
-// time are reported by the server.
 func printRefreshTokenStatus(st *serverapi.AuthStatusResponse) {
 	switch {
 	case !st.RefreshTokenPresent:
@@ -320,10 +295,6 @@ func printRefreshTokenStatus(st *serverapi.AuthStatusResponse) {
 	}
 }
 
-// authRequiredHint points at 'panda auth login' after a failed command when the
-// server holds no usable proxy credentials. Missing auth surfaces as anything
-// from a 401 to an undiscovered datasource, so it keys on auth state, not on
-// the error. Setup commands manage auth themselves and are skipped.
 func authRequiredHint(ctx context.Context, cmd *cobra.Command) string {
 	if cmd == nil || topLevelCommand(cmd).GroupID == groupSetup {
 		return ""
@@ -348,7 +319,6 @@ func authRequiredHint(ctx context.Context, cmd *cobra.Command) string {
 	}
 }
 
-// topLevelCommand returns the ancestor of cmd that sits directly under root.
 func topLevelCommand(cmd *cobra.Command) *cobra.Command {
 	for cmd.HasParent() && cmd.Parent().HasParent() {
 		cmd = cmd.Parent()

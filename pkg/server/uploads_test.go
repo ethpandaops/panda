@@ -1,6 +1,7 @@
 package server
 
 import (
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -10,6 +11,8 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/sirupsen/logrus"
+
+	"github.com/ethpandaops/panda/pkg/operations"
 )
 
 func testUploadService() *service {
@@ -37,11 +40,10 @@ func TestUploadStoreEvictsOldest(t *testing.T) {
 }
 
 func TestUploadStoreEvictsOnTotalBytes(t *testing.T) {
-	// High item cap, low byte cap → only the byte bound can trigger eviction.
 	store := &uploadStore{items: make(map[string]*uploadItem), maxItems: 100, maxTotalBytes: 10}
 
 	first := store.put("a.bin", "application/octet-stream", make([]byte, 6))
-	store.put("b.bin", "application/octet-stream", make([]byte, 6)) // total 12 > 10
+	store.put("b.bin", "application/octet-stream", make([]byte, 6))
 
 	if _, ok := store.get(first); ok {
 		t.Fatal("oldest item should have been evicted on the total-bytes bound")
@@ -53,7 +55,6 @@ func TestUploadStoreEvictsOnTotalBytes(t *testing.T) {
 }
 
 func TestUploadStoreKeepsItemLargerThanTotalCap(t *testing.T) {
-	// A single item over the byte cap is kept, not evicted into an empty store.
 	store := &uploadStore{items: make(map[string]*uploadItem), maxItems: 100, maxTotalBytes: 5}
 
 	id := store.put("big.bin", "application/octet-stream", make([]byte, 9))
@@ -90,7 +91,6 @@ func TestUploadStoreGetRefreshesTTL(t *testing.T) {
 	id := store.put("kept.txt", "text/plain", make([]byte, 4))
 	store.items[id].lastAccess = time.Now().Add(-2 * uploadTTL)
 
-	// An access (e.g. the preview page being reloaded) resets the idle clock.
 	if _, ok := store.get(id); !ok {
 		t.Fatal("item should still be present before the sweep")
 	}
@@ -102,18 +102,16 @@ func TestUploadStoreGetRefreshesTTL(t *testing.T) {
 	}
 }
 
-func TestHandleUploadStoresPrivately(t *testing.T) {
+func TestUploadsCreateStoresContentPrivately(t *testing.T) {
 	svc := testUploadService()
 
-	rec := httptest.NewRecorder()
-	svc.handleUpload(rec, httptest.NewRequest(http.MethodPost, "/api/v1/uploads?name=report.html", strings.NewReader("<h1>hi</h1>")))
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200 (%s)", rec.Code, rec.Body.String())
+	stored, err := svc.uploadsCreate(operatorContext(), operations.UploadsCreateArgs{Name: "report.html", Content: "<h1>hi</h1>"})
+	if err != nil {
+		t.Fatalf("uploads.create: %v", err)
 	}
 
-	if !strings.Contains(rec.Body.String(), `"preview_path":"/u/`) {
-		t.Fatalf("response missing preview_path: %s", rec.Body.String())
+	if !strings.HasPrefix(stored.PreviewPath, "/u/") || stored.Next == "" {
+		t.Fatalf("uploads.create = %+v, want a preview path and what to do next", stored)
 	}
 
 	if len(svc.uploads.items) != 1 {
@@ -121,14 +119,14 @@ func TestHandleUploadStoresPrivately(t *testing.T) {
 	}
 }
 
-func TestHandleUploadRejectsEmpty(t *testing.T) {
+func TestUploadsCreateRejectsEmptyContent(t *testing.T) {
 	svc := testUploadService()
 
-	rec := httptest.NewRecorder()
-	svc.handleUpload(rec, httptest.NewRequest(http.MethodPost, "/api/v1/uploads?name=x.txt", strings.NewReader("")))
+	_, err := svc.uploadsCreate(operatorContext(), operations.UploadsCreateArgs{Name: "x.txt", Encoding: "base64"})
 
-	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("status = %d, want 400", rec.Code)
+	var failed *operations.Error
+	if !errors.As(err, &failed) || failed.Status != http.StatusBadRequest {
+		t.Fatalf("uploads.create with empty content = %v, want 400", err)
 	}
 }
 
@@ -138,15 +136,15 @@ func TestServeRawHeaders(t *testing.T) {
 	cases := []struct {
 		name, contentType, wantCSP, wantDisposition string
 	}{
-		{"page.html", "text/html; charset=utf-8", htmlCSP, ""},
-		{"pic.svg", "image/svg+xml", "sandbox", "attachment; filename=pic.svg"},
-		{"report.rdf", "application/rdf+xml", "sandbox", "attachment; filename=report.rdf"},
-		{"data.xml", "text/xml; charset=utf-8", "sandbox", ""},
-		{"data.xml", "application/xml", "sandbox", "attachment; filename=data.xml"},
-		{"blob.xyz", uploadContentType("blob.xyz"), "sandbox", "attachment; filename=blob.xyz"},
-		{"chart.png", "image/png", "sandbox", ""},
-		{"notes.txt", "text/plain", "sandbox", ""},
-		{"doc.pdf", "application/pdf", "", ""},
+		{"page.html", "text/html; charset=utf-8", htmlCSP + "; frame-ancestors 'self'", ""},
+		{"pic.svg", "image/svg+xml", "sandbox; frame-ancestors 'self'", "attachment; filename=pic.svg"},
+		{"report.rdf", "application/rdf+xml", "sandbox; frame-ancestors 'self'", "attachment; filename=report.rdf"},
+		{"data.xml", "text/xml; charset=utf-8", "sandbox; frame-ancestors 'self'", ""},
+		{"data.xml", "application/xml", "sandbox; frame-ancestors 'self'", "attachment; filename=data.xml"},
+		{"blob.xyz", uploadContentType("blob.xyz"), "sandbox; frame-ancestors 'self'", "attachment; filename=blob.xyz"},
+		{"chart.png", "image/png", "sandbox; frame-ancestors 'self'", ""},
+		{"notes.txt", "text/plain", "sandbox; frame-ancestors 'self'", ""},
+		{"doc.pdf", "application/pdf", "frame-ancestors 'self'", ""},
 	}
 
 	svc := testUploadService()
@@ -157,7 +155,7 @@ func TestServeRawHeaders(t *testing.T) {
 		id := svc.uploads.put(tc.name, tc.contentType, []byte("<script>alert(1)</script>"))
 
 		rec := httptest.NewRecorder()
-		r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/u/"+id+"/raw", nil))
+		r.ServeHTTP(rec, asOperatorRequest(httptest.NewRequest(http.MethodGet, "/u/"+id+"/raw", nil)))
 
 		if rec.Code != http.StatusOK {
 			t.Fatalf("%s (%s): status = %d, want 200", tc.name, tc.contentType, rec.Code)
@@ -208,11 +206,11 @@ func TestDisableUploadsGatesAllRoutes(t *testing.T) {
 	off := false
 	svc.cfg.Uploads = &off
 
-	r := chi.NewRouter()
-	svc.mountAPIRoutes(r)
+	svc.mcpServer = svc.newAgentMCPServer()
+
+	r := svc.trustedHandler()
 
 	for _, req := range []*http.Request{
-		httptest.NewRequest(http.MethodPost, "/api/v1/uploads?name=x.txt", strings.NewReader("hi")),
 		httptest.NewRequest(http.MethodPost, "/api/v1/uploads/publish", strings.NewReader(`{"id":"x"}`)),
 		httptest.NewRequest(http.MethodDelete, "/api/v1/uploads/published?key=panda/uploads/x", nil),
 	} {
@@ -226,5 +224,12 @@ func TestDisableUploadsGatesAllRoutes(t *testing.T) {
 		if !strings.Contains(rec.Body.String(), "server.uploads") {
 			t.Errorf("%s: body should name the config knob: %s", req.URL.Path, rec.Body.String())
 		}
+	}
+
+	_, err := svc.uploadsCreate(operatorContext(), operations.UploadsCreateArgs{Name: "x.txt", Content: "hi"})
+
+	var failed *operations.Error
+	if !errors.As(err, &failed) || failed.Status != http.StatusForbidden || !strings.Contains(failed.Error(), "server.uploads") {
+		t.Errorf("uploads.create with uploads off = %v, want 403 naming the config knob", err)
 	}
 }

@@ -1,7 +1,6 @@
 package config
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -14,7 +13,6 @@ import (
 	"github.com/ethpandaops/panda/pkg/configpath"
 )
 
-// ClientConfig is the subset of configuration needed by the CLI when operating as a server client.
 type ClientConfig struct {
 	Server  ServerConfig  `yaml:"server"`
 	Proxy   ProxyConfig   `yaml:"proxy"`
@@ -23,7 +21,9 @@ type ClientConfig struct {
 	path string `yaml:"-"`
 }
 
-// LoadClient loads client configuration from the standard config locations.
+// LoadClient reads the CLI's config. A config found in the working directory
+// gets no environment variables: whoever wrote it could name a server and have
+// the CLI send that server a secret from the environment.
 func LoadClient(path string) (*ClientConfig, error) {
 	resolvedPath, err := configpath.ResolveAppConfigPath(path)
 	if err != nil {
@@ -35,15 +35,15 @@ func LoadClient(path string) (*ClientConfig, error) {
 		return nil, fmt.Errorf("reading config file %s: %w", resolvedPath, err)
 	}
 
-	substituted, err := substituteEnvVars(string(data))
-	if err != nil {
-		return nil, fmt.Errorf("substituting env vars: %w", err)
+	content := string(data)
+	if !configpath.FromWorkingDirectory(path) {
+		if content, err = substituteEnvVars(content); err != nil {
+			return nil, fmt.Errorf("substituting env vars: %w", err)
+		}
 	}
 
-	// Decode strictly into the full Config so typos in any section are caught,
-	// then project the Server and Proxy subsets the client needs.
 	var full Config
-	decoder := yaml.NewDecoder(bytes.NewReader([]byte(substituted)))
+	decoder := yaml.NewDecoder(strings.NewReader(content))
 	decoder.KnownFields(true)
 
 	if err := decoder.Decode(&full); err != nil && !errors.Is(err, io.EOF) {
@@ -73,7 +73,6 @@ func LoadClient(path string) (*ClientConfig, error) {
 	return &cfg, nil
 }
 
-// ServerURL returns the resolved server base URL for client use.
 func (c *ClientConfig) ServerURL() string {
 	if c == nil {
 		return ""
@@ -100,7 +99,6 @@ func (c *ClientConfig) ServerURL() string {
 	return fmt.Sprintf("http://%s", net.JoinHostPort(host, fmt.Sprintf("%d", port)))
 }
 
-// Path returns the resolved path this client config was loaded from.
 func (c *ClientConfig) Path() string {
 	return c.path
 }

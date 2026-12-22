@@ -1,8 +1,5 @@
 name: CI
 
-# No paths filters: test/lint/govulncheck are required status checks on master,
-# and a required check that never reports blocks the PR from merging. Running
-# them on every PR (~2 min) is the price of being able to require them.
 on:
   workflow_dispatch:
   pull_request:
@@ -20,6 +17,21 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: panda
+          POSTGRES_DB: panda
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
+    env:
+      PANDA_HOSTED_TEST_DATABASE_URL: postgres://postgres:panda@127.0.0.1:5432/panda?sslmode=disable
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -74,19 +86,9 @@ jobs:
         with:
           go-version-file: go.mod
 
-      # Gate on reachable, non-allowlisted vulnerabilities. Known-unfixable
-      # advisories (no fix on a usable import path) are allowlisted in the
-      # script with justification; new reachable vulns fail the build. The
-      # govulncheck binary is a go.mod tool dependency (pinned + sum-verified).
       - name: Run govulncheck
         run: ./scripts/govulncheck.sh
 
-  # Deterministic end-to-end plumbing test of the FULL candidate-built stack:
-  # CLI -> server -> proxy -> ClickHouse, every binary built from this commit.
-  # The LLM eval workflows run against the deployed hosted proxy (no upstream
-  # credentials live in this repo), so this job is what exercises a release's
-  # proxy code before it ships — against a fixture ClickHouse container, with
-  # hard asserts and no secrets.
   stack-smoke:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -188,10 +190,10 @@ jobs:
           ./panda datasources | tee /tmp/datasources.out
           grep -q "clickhouse-fixture" /tmp/datasources.out
 
-          echo "--- panda clickhouse query-raw ---"
-          ./panda clickhouse query-raw clickhouse-fixture \
-            "SELECT count() AS n FROM fixture.blocks" | tee /tmp/query.out
-          jq -e '.columns == ["n"] and (.rows[0][0] | tostring) == "3"' /tmp/query.out
+          echo "--- panda clickhouse query ---"
+          ./panda clickhouse query clickhouse-fixture \
+            "SELECT count() AS n FROM fixture.blocks" -o json | tee /tmp/query.out
+          jq -e '.data == [{"n": 3}]' /tmp/query.out
 
           echo "stack smoke OK: candidate CLI/server/proxy round-tripped a real query"
 

@@ -16,59 +16,43 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// Workflow actions passed to a WorkflowAuthorizer.
 const (
 	WorkflowActionDispatch = "dispatch"
 	WorkflowActionRead     = "read"
 )
 
 const (
-	// defaultWorkflowInputMaxLength caps an input value when the input sets no
-	// max_length.
 	defaultWorkflowInputMaxLength = 4096
 
 	maxWorkflowRequestBytes = 256 << 10
 )
 
-// WorkflowAuthorizer reports whether the caller in ctx may perform action on
-// the workflow with the given ID. When audit is true the decision is recorded
-// as the request's authorization outcome.
 type WorkflowAuthorizer func(ctx context.Context, action, workflowID string, audit bool) bool
 
-// Workflow is one dispatchable workflow: a fixed repository, workflow file
-// and ref, and the only inputs a caller may pass.
 type Workflow struct {
 	ID          string
 	Description string
 	Repository  string
-	// File is the workflow file name. When Selector is set it contains
-	// "{<Selector>}", replaced by that input's value, and the input selects
-	// the file instead of being passed to the workflow.
-	File     string
-	Selector string
-	Ref      string
-	Inputs   map[string]WorkflowInput
+	File        string
+	Selector    string
+	Ref         string
+	Inputs      map[string]WorkflowInput
 }
 
 var workflowFileName = regexp.MustCompile(`^[A-Za-z0-9_.-]+\.ya?ml$`)
 
-// WorkflowInput constrains one workflow_dispatch input. Exactly one of Value,
-// Enum, Pattern or Schema is set.
 type WorkflowInput struct {
 	Description string
 	Required    bool
 	MaxLength   int
-	// Value is sent on every dispatch; a caller may omit it or pass the same.
-	Value *string
-	Enum  []string
+	Value       *string
+	Enum        []string
 	// Pattern must match the whole value.
 	Pattern *regexp.Regexp
-	// Schema validates the value after parsing it as Format ("json" or "yaml").
-	Schema *jsonschema.Resolved
-	Format string
+	Schema  *jsonschema.Resolved
+	Format  string
 }
 
-// WorkflowSummary describes a workflow to callers that may dispatch it.
 type WorkflowSummary struct {
 	ID          string                 `json:"id"`
 	Description string                 `json:"description,omitempty"`
@@ -78,7 +62,6 @@ type WorkflowSummary struct {
 	Inputs      []WorkflowInputSummary `json:"inputs,omitempty"`
 }
 
-// WorkflowInputSummary describes one input a caller may pass.
 type WorkflowInputSummary struct {
 	Name        string   `json:"name"`
 	Description string   `json:"description,omitempty"`
@@ -90,20 +73,16 @@ type WorkflowInputSummary struct {
 	MaxLength   int      `json:"max_length"`
 }
 
-// WorkflowDispatchRequest is the body of POST /workflows/dispatch.
 type WorkflowDispatchRequest struct {
 	Workflow string            `json:"workflow"`
 	Inputs   map[string]string `json:"inputs,omitempty"`
 }
 
-// WorkflowRunStatusRequest is the body of POST /workflows/run-status.
 type WorkflowRunStatusRequest struct {
 	Workflow string `json:"workflow"`
 	RunID    int64  `json:"run_id"`
 }
 
-// WorkflowsHandler serves /workflows: listing, dispatching and checking runs
-// of the configured workflows, each authorized per workflow.
 type WorkflowsHandler struct {
 	log       logrus.FieldLogger
 	workflows []Workflow
@@ -112,8 +91,6 @@ type WorkflowsHandler struct {
 	authorize WorkflowAuthorizer
 }
 
-// NewWorkflowsHandler creates a handler for workflows. The GitHub credentials
-// in cfg are limited to the workflows' repositories.
 func NewWorkflowsHandler(
 	log logrus.FieldLogger,
 	cfg GitHubConfig,
@@ -140,7 +117,6 @@ func NewWorkflowsHandler(
 	}
 }
 
-// ServeHTTP routes /workflows requests.
 func (h *WorkflowsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxWorkflowRequestBytes)
 
@@ -247,11 +223,6 @@ func (h *WorkflowsHandler) handleRunStatus(w http.ResponseWriter, r *http.Reques
 	writeRunStatus(w, run)
 }
 
-// ServeGitHubActions serves the /github actions API for callers without the
-// github feature, as the configured workflows it describes: a trigger is a
-// dispatch of the workflow with the same repository, ref and file, and a run
-// status is a read of the workflow that run belongs to. Both are authorized
-// and validated exactly as /workflows requests are.
 func (h *WorkflowsHandler) ServeGitHubActions(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxWorkflowRequestBytes)
 
@@ -345,8 +316,6 @@ func writeRunStatus(w http.ResponseWriter, run *gitHubWorkflowRun) {
 	})
 }
 
-// permitted returns the workflow when it exists and the caller may perform
-// action on it. Unknown and forbidden workflows are indistinguishable.
 func (h *WorkflowsHandler) permitted(ctx context.Context, action, id string) (Workflow, bool) {
 	workflow, ok := h.byID[id]
 	if !ok || !h.authorize(ctx, action, id, true) {
@@ -387,9 +356,6 @@ func (w Workflow) summary() WorkflowSummary {
 	return summary
 }
 
-// resolveFile returns the workflow file to dispatch and the inputs to pass
-// to it. With a Selector, the selector input picks the file and is removed
-// from the inputs.
 func (w Workflow) resolveFile(inputs map[string]string) (string, map[string]string, error) {
 	if w.Selector == "" {
 		return w.File, inputs, nil
@@ -415,7 +381,6 @@ func (w Workflow) resolveFile(inputs map[string]string) (string, map[string]stri
 	return file, forwarded, nil
 }
 
-// triggeredBy defaults the ref to master, as GitHubHandler does.
 func (w Workflow) triggeredBy(req GitHubTriggerRequest) (map[string]string, bool) {
 	ref := req.Ref
 	if ref == "" {
@@ -443,7 +408,6 @@ func (w Workflow) triggeredBy(req GitHubTriggerRequest) (map[string]string, bool
 	return inputs, true
 }
 
-// isRunFile reports whether file is one this workflow can dispatch.
 func (w Workflow) isRunFile(file string) bool {
 	if w.Selector == "" {
 		return file == w.File
@@ -459,8 +423,6 @@ func (w Workflow) isRunFile(file string) bool {
 	return err == nil
 }
 
-// validateInputs checks caller inputs against the workflow's declared inputs
-// and returns the inputs to dispatch, with fixed values filled in.
 func (w Workflow) validateInputs(in map[string]string) (map[string]string, error) {
 	for name := range in {
 		if _, ok := w.Inputs[name]; !ok {
@@ -511,9 +473,6 @@ func (i WorkflowInput) maxLength() int {
 	return defaultWorkflowInputMaxLength
 }
 
-// validate checks value and returns what to dispatch: the value itself, or
-// for a schema-checked input the parsed value re-encoded as compact JSON, so
-// the workflow receives exactly what was validated. JSON is valid YAML.
 func (i WorkflowInput) validate(value string) (string, error) {
 	if len(value) > i.maxLength() {
 		return "", fmt.Errorf("longer than %d bytes", i.maxLength())
@@ -549,8 +508,6 @@ func (i WorkflowInput) validate(value string) (string, error) {
 	return value, nil
 }
 
-// parseStructuredInput parses a JSON or YAML value into the JSON data model
-// the schema validator expects.
 func parseStructuredInput(format, value string) (any, error) {
 	var parsed any
 

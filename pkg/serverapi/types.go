@@ -4,15 +4,9 @@ import (
 	"time"
 
 	"github.com/ethpandaops/panda/pkg/access"
-	"github.com/ethpandaops/panda/pkg/types"
+	"github.com/ethpandaops/panda/pkg/operations"
 )
 
-type DatasourcesResponse struct {
-	Datasources []types.DatasourceInfo `json:"datasources"`
-}
-
-// InfrastructureResponse lists how to sign in to the clusters and SSH hosts
-// the configured proxies serve to the caller.
 type InfrastructureResponse struct {
 	Access []access.Entry `json:"access"`
 }
@@ -40,9 +34,6 @@ type AuthStatusResponse struct {
 	CredentialsPath      string     `json:"credentials_path,omitempty"`
 }
 
-// AuthLoginResponse is returned when a device-authorization login is started.
-// Only the user-facing verification details are exposed; the device code is
-// retained server-side and exchanged for tokens by the server's poller.
 type AuthLoginResponse struct {
 	Enabled                 bool   `json:"enabled"`
 	VerificationURI         string `json:"verification_uri,omitempty"`
@@ -52,70 +43,26 @@ type AuthLoginResponse struct {
 	Interval                int    `json:"interval,omitempty"`
 }
 
-// AuthLoginState is the state of an in-flight device-authorization login.
 type AuthLoginState string
 
 const (
-	// AuthLoginPending means the user has not yet approved the device login.
-	AuthLoginPending AuthLoginState = "pending"
-	// AuthLoginAuthenticated means the login completed and tokens were stored.
+	AuthLoginPending       AuthLoginState = "pending"
 	AuthLoginAuthenticated AuthLoginState = "authenticated"
-	// AuthLoginError means the login failed (denied, expired, or provider error).
-	AuthLoginError AuthLoginState = "error"
-	// AuthLoginNone means no login is in flight.
-	AuthLoginNone AuthLoginState = "none"
+	AuthLoginError         AuthLoginState = "error"
+	AuthLoginNone          AuthLoginState = "none"
 )
 
-// AuthLoginStateResponse reports progress of an in-flight device login so the
-// CLI can poll for completion.
 type AuthLoginStateResponse struct {
 	State AuthLoginState `json:"state"`
 	Error string         `json:"error,omitempty"`
 }
 
-type ResourceResponse struct {
-	URI      string `json:"uri"`
-	MIMEType string `json:"mime_type"`
-	Content  string `json:"content"`
-}
-
-// ResourceInfo describes a single static resource.
-type ResourceInfo struct {
-	URI         string `json:"uri"`
-	Name        string `json:"name"`
-	Description string `json:"description,omitempty"`
-	MIMEType    string `json:"mime_type,omitempty"`
-}
-
-// ResourceTemplateInfo describes a resource template with URI parameters.
-type ResourceTemplateInfo struct {
-	URITemplate string `json:"uri_template"`
-	Name        string `json:"name"`
-	Description string `json:"description,omitempty"`
-	MIMEType    string `json:"mime_type,omitempty"`
-}
-
-// ListResourcesResponse is the response for GET /api/v1/resources.
-type ListResourcesResponse struct {
-	Resources []ResourceInfo         `json:"resources"`
-	Templates []ResourceTemplateInfo `json:"templates,omitempty"`
-}
-
-// ResourceCandidate is a ranked path-resolution result attached to a read miss
-// to help the caller find the right resource path.
 type ResourceCandidate struct {
 	URI         string  `json:"uri"`
 	Title       string  `json:"title,omitempty"`
 	Description string  `json:"description,omitempty"`
 	Kind        string  `json:"kind"`
 	Score       float64 `json:"score"`
-}
-
-// ReadResourceError is the error body returned when a resource read misses; it
-// carries discovery candidates so the caller can find the right path.
-type ReadResourceError struct {
-	Error      string              `json:"error"`
-	Candidates []ResourceCandidate `json:"candidates,omitempty"`
 }
 
 type SearchExampleResult struct {
@@ -186,7 +133,6 @@ type SearchEIPsResponse struct {
 	AvailableTypes      []string           `json:"available_types"`
 }
 
-// SearchSpecResult represents a single consensus spec search result.
 type SearchSpecResult struct {
 	Fork            string  `json:"fork"`
 	Topic           string  `json:"topic"`
@@ -196,7 +142,6 @@ type SearchSpecResult struct {
 	SimilarityScore float64 `json:"similarity_score"`
 }
 
-// SearchConstantResult represents a single spec constant search result.
 type SearchConstantResult struct {
 	Name            string  `json:"name"`
 	Value           string  `json:"value"`
@@ -204,7 +149,6 @@ type SearchConstantResult struct {
 	SimilarityScore float64 `json:"similarity_score"`
 }
 
-// SearchSpecsResponse is the response for consensus spec search.
 type SearchSpecsResponse struct {
 	Type           string                  `json:"type"`
 	Query          string                  `json:"query"`
@@ -215,38 +159,25 @@ type SearchSpecsResponse struct {
 	AvailableForks []string                `json:"available_forks"`
 }
 
-// BuildTriggerRequest is the request for POST /api/v1/build/trigger.
 type BuildTriggerRequest struct {
-	// Client is the client name (e.g. "geth", "lighthouse", "prysm").
-	Client string `json:"client"`
-	// Repository is the source repository override (optional).
+	Client     string `json:"client"`
 	Repository string `json:"repository,omitempty"`
-	// Ref is the branch, tag, or SHA to build from (optional).
-	Ref string `json:"ref,omitempty"`
-	// DockerTag is the target docker tag override (optional).
-	DockerTag string `json:"docker_tag,omitempty"`
+	Ref        string `json:"ref,omitempty"`
+	DockerTag  string `json:"docker_tag,omitempty"`
 }
 
-// BuildTriggerResponse is the response from POST /api/v1/build/trigger.
 type BuildTriggerResponse struct {
-	// WorkflowURL is the URL to the GitHub Actions workflow page.
 	WorkflowURL string `json:"workflow_url"`
-	// Client is the client that was built.
-	Client string `json:"client"`
-	// Workflow is the workflow filename that was triggered.
-	Workflow string `json:"workflow"`
-	// RunID is the GitHub Actions run ID (0 if not yet available).
-	RunID int64 `json:"run_id,omitempty"`
-	// RunURL is the direct URL to the specific workflow run.
-	RunURL string `json:"run_url,omitempty"`
+	Client      string `json:"client"`
+	Workflow    string `json:"workflow"`
+	RunID       int64  `json:"run_id,omitempty"`
+	RunURL      string `json:"run_url,omitempty"`
 }
 
-// BuildStatusRequest is the request for POST /api/v1/build/status.
 type BuildStatusRequest struct {
 	RunID int64 `json:"run_id"`
 }
 
-// BuildStatusResponse is the response from POST /api/v1/build/status.
 type BuildStatusResponse struct {
 	RunID      int64  `json:"run_id"`
 	Status     string `json:"status"`
@@ -254,58 +185,18 @@ type BuildStatusResponse struct {
 	HTMLURL    string `json:"html_url"`
 }
 
-// WorkflowListResponse is the response from GET /api/v1/workflows: the
-// workflows the caller may dispatch.
-type WorkflowListResponse struct {
-	Workflows []WorkflowSummary `json:"workflows"`
+// SearchOperationsResponse lists the operations a search matched, as the MCP
+// search tool returns them: by id, with their arguments and what they return
+// when the query names them, and the tool that runs each, query or trigger.
+type SearchOperationsResponse struct {
+	Query      string            `json:"query"`
+	Operations []SearchOperation `json:"operations"`
 }
 
-// WorkflowSummary describes a dispatchable workflow and the inputs it accepts.
-type WorkflowSummary struct {
-	ID          string                 `json:"id"`
-	Description string                 `json:"description,omitempty"`
-	Repository  string                 `json:"repository"`
-	Workflow    string                 `json:"workflow"`
-	Ref         string                 `json:"ref"`
-	Inputs      []WorkflowInputSummary `json:"inputs,omitempty"`
-}
-
-// WorkflowInputSummary describes one input a workflow accepts. At most one of
-// Value, Enum, Pattern or Format is set.
-type WorkflowInputSummary struct {
-	Name        string   `json:"name"`
-	Description string   `json:"description,omitempty"`
-	Required    bool     `json:"required,omitempty"`
-	Value       *string  `json:"value,omitempty"`
-	Enum        []string `json:"enum,omitempty"`
-	Pattern     string   `json:"pattern,omitempty"`
-	Format      string   `json:"format,omitempty"`
-	MaxLength   int      `json:"max_length"`
-}
-
-// WorkflowDispatchRequest is the request for POST /api/v1/workflows/dispatch.
-type WorkflowDispatchRequest struct {
-	Workflow string            `json:"workflow"`
-	Inputs   map[string]string `json:"inputs,omitempty"`
-}
-
-// WorkflowDispatchResponse is the response from POST /api/v1/workflows/dispatch.
-type WorkflowDispatchResponse struct {
-	WorkflowURL string `json:"workflow_url"`
-	RunID       int64  `json:"run_id,omitempty"`
-	RunURL      string `json:"run_url,omitempty"`
-}
-
-// WorkflowRunStatusRequest is the request for POST /api/v1/workflows/run-status.
-type WorkflowRunStatusRequest struct {
-	Workflow string `json:"workflow"`
-	RunID    int64  `json:"run_id"`
-}
-
-// WorkflowRunStatusResponse is the response from POST /api/v1/workflows/run-status.
-type WorkflowRunStatusResponse struct {
-	RunID      int64  `json:"run_id"`
-	Status     string `json:"status"`
-	Conclusion string `json:"conclusion"`
-	HTMLURL    string `json:"html_url"`
+type SearchOperation struct {
+	ID      string           `json:"id"`
+	Summary string           `json:"summary"`
+	Args    []operations.Arg `json:"args,omitempty"`
+	Returns string           `json:"returns,omitempty"`
+	Tool    string           `json:"tool"`
 }

@@ -2,7 +2,6 @@ package auth
 
 import "time"
 
-// Config holds OAuth server configuration for a local product edge.
 type Config struct {
 	Enabled         bool               `yaml:"enabled"`
 	IssuerURL       string             `yaml:"issuer_url,omitempty"`
@@ -14,13 +13,11 @@ type Config struct {
 	SuccessPage     *SuccessPageConfig `yaml:"success_page,omitempty"`
 }
 
-// GitHubConfig holds GitHub OAuth configuration.
 type GitHubConfig struct {
 	ClientID     string `yaml:"client_id"`
 	ClientSecret string `yaml:"client_secret"`
 }
 
-// TokensConfig holds signed access token configuration.
 type TokensConfig struct {
 	SecretKey string `yaml:"secret_key"`
 }

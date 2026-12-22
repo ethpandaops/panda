@@ -4,7 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
 	"sort"
+	"strings"
 
 	"github.com/spf13/cobra"
 )
@@ -30,7 +33,6 @@ Examples:
 	RunE:              runDatasets,
 }
 
-// datasetListEntry mirrors one entry of the datasets://list resource payload.
 type datasetListEntry struct {
 	Name        string `json:"name"`
 	Description string `json:"description"`
@@ -53,9 +55,7 @@ func runDatasets(cmd *cobra.Command, args []string) error {
 			return fmt.Errorf("reading dataset guide: %w", err)
 		}
 
-		fmt.Println(guide.Content)
-
-		return nil
+		return writeText([]byte(guide + "\n"))
 	}
 
 	response, err := readResource(cmd.Context(), "datasets://list")
@@ -67,7 +67,7 @@ func runDatasets(cmd *cobra.Command, args []string) error {
 		Datasets []datasetListEntry `json:"datasets"`
 	}
 
-	if err := json.Unmarshal([]byte(response.Content), &parsed); err != nil {
+	if err := json.Unmarshal([]byte(response), &parsed); err != nil {
 		return fmt.Errorf("parsing datasets list: %w", err)
 	}
 
@@ -83,8 +83,6 @@ func runDatasets(cmd *cobra.Command, args []string) error {
 	var blankPlacementRows bool
 
 	for _, d := range parsed.Datasets {
-		// Inactive datasets are known to the release but absent from this
-		// deployment — listing them would suggest data that isn't there.
 		if !d.Active {
 			continue
 		}
@@ -135,7 +133,7 @@ func runDatasets(cmd *cobra.Command, args []string) error {
 	}
 
 	if blankPlacementRows {
-		fmt.Println("\nBlank datasource means this server did not advertise dataset placement metadata. Use the `Target` shown by `panda search examples \"<topic>\"`, or inspect concrete datasources with `panda resources datasources://clickhouse`.")
+		fmt.Println("\nBlank datasource means this server did not advertise dataset placement metadata. Use the `Target` shown by `panda search examples \"<topic>\"`, or inspect concrete datasources with `panda resources read datasources://clickhouse`.")
 	}
 
 	fmt.Println("\nRead a dataset's guide: panda datasets <name>")
@@ -143,7 +141,6 @@ func runDatasets(cmd *cobra.Command, args []string) error {
 	return nil
 }
 
-// completeDatasetNames offers active dataset names for shell completion.
 func completeDatasetNames(cmd *cobra.Command, args []string, _ string) ([]string, cobra.ShellCompDirective) {
 	if len(args) > 0 {
 		return nil, cobra.ShellCompDirectiveNoFileComp
@@ -158,7 +155,7 @@ func completeDatasetNames(cmd *cobra.Command, args []string, _ string) ([]string
 		Datasets []datasetListEntry `json:"datasets"`
 	}
 
-	if err := json.Unmarshal([]byte(response.Content), &parsed); err != nil {
+	if err := json.Unmarshal([]byte(response), &parsed); err != nil {
 		return nil, cobra.ShellCompDirectiveNoFileComp
 	}
 
@@ -183,7 +180,7 @@ func isActiveDatasetName(ctx context.Context, name string) bool {
 		Datasets []datasetListEntry `json:"datasets"`
 	}
 
-	if err := json.Unmarshal([]byte(response.Content), &parsed); err != nil {
+	if err := json.Unmarshal([]byte(response), &parsed); err != nil {
 		return false
 	}
 
@@ -194,4 +191,13 @@ func isActiveDatasetName(ctx context.Context, name string) bool {
 	}
 
 	return false
+}
+
+func formatBindingParams(params map[string]string) string {
+	pairs := make([]string, 0, len(params))
+	for _, name := range slices.Sorted(maps.Keys(params)) {
+		pairs = append(pairs, name+"="+params[name])
+	}
+
+	return strings.Join(pairs, ", ")
 }

@@ -1,13 +1,10 @@
 version: 2
 updates:
-  # Go modules.
   - package-ecosystem: gomod
     directory: "/"
     schedule:
       interval: weekly
     open-pull-requests-limit: 10
-    # Only open a PR once a new version has been published for 14 days, to dodge
-    # yanked releases and same-day supply-chain compromises.
     cooldown:
       default-days: 14
     groups:
@@ -16,8 +13,6 @@ updates:
           - minor
           - patch
 
-  # GitHub Actions — keeps the SHA-pinned actions current (Dependabot
-  # understands pinned-SHA + version-comment refs and bumps both).
   - package-ecosystem: github-actions
     directory: "/"
     schedule:
@@ -25,15 +20,11 @@ updates:
     open-pull-requests-limit: 10
     cooldown:
       default-days: 14
-    # One grouped PR for all action updates (including majors) instead of a
-    # separate PR per action.
     groups:
       actions:
         patterns:
           - "*"
 
-  # Base images in the Dockerfiles. The FROM lines are digest-pinned;
-  # Dependabot bumps tag + digest together.
   - package-ecosystem: docker
     directory: "/"
     schedule:
@@ -46,7 +37,6 @@ updates:
         patterns:
           - "*"
 
-  # opencode CLI lockfile used by the eval workflows (.github/opencode).
   - package-ecosystem: npm
     directory: "/.github/opencode"
     schedule:
@@ -59,7 +49,6 @@ updates:
         patterns:
           - "*"
 
-  # Eval harness Python deps (tests/eval/uv.lock).
   - package-ecosystem: uv
     directory: "/tests/eval"
     schedule:
@@ -67,7 +56,6 @@ updates:
     open-pull-requests-limit: 10
     cooldown:
       default-days: 14
-    # One grouped PR for all eval-harness package updates.
     groups:
       eval-python:
         patterns:

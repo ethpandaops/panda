@@ -124,8 +124,6 @@ def restrict_record(record: dict, qids: set[str]) -> dict | None:
         "runs": n_runs,
         "pass_rate": round(n_correct / n_runs, 4),
         "mean_score": None,
-        # Closest stand-in for tokens-p50 derivable from a record: the median of
-        # the shared questions' own median costs. The page marks it approximate.
         "mean_tokens_correct": round(statistics.median(refs), 1) if refs else 0.0,
         "restricted": True,
         "questions": questions,
@@ -139,9 +137,6 @@ def _assemble_history(args: argparse.Namespace, qids: set[str]) -> list[dict]:
             record = _load_record(path)
             if record and record.get("commit") != args.sha:
                 entries.append(record)
-    # Every payload embeds its comparison history, so an uncapped branch would make
-    # payload size grow with branch age. The chart only usefully shows ~30 points;
-    # baselines are appended after the cap so they always survive it.
     entries = sorted(entries, key=lambda e: e["created_at"])[-MAX_BRANCH_HISTORY:]
     for raw in args.baseline:
         path = Path(raw)
@@ -151,8 +146,6 @@ def _assemble_history(args: argparse.Namespace, qids: set[str]) -> list[dict]:
         record = _load_record(path)
         if not record:
             continue
-        # CI records already ran exactly these questions; full-suite (release)
-        # records need restricting or the per-question diff drowns in "removed" rows.
         if record.get("kind") != "ci":
             record = restrict_record(record, qids)
             if not record:

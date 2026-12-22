@@ -26,7 +26,6 @@ var (
 	configFilePattern = regexp.MustCompile(`^configs/mainnet\.yaml$`)
 )
 
-// fetchResult holds the parsed output of a tarball extraction.
 type fetchResult struct {
 	Specs     []types.ConsensusSpec
 	Constants []types.SpecConstant
@@ -44,8 +43,6 @@ func newFetcher(cfg config.ConsensusSpecsConfig) *fetcher {
 	}
 }
 
-// resolveRef determines the git ref to use. If cfg.Ref is empty, it looks up
-// the latest GitHub release tag. Returns (ref, error).
 func (f *fetcher) resolveRef(ctx context.Context) (string, error) {
 	if f.cfg.Ref != "" {
 		return f.cfg.Ref, nil
@@ -88,10 +85,7 @@ func (f *fetcher) resolveRef(ctx context.Context) (string, error) {
 	return release.TagName, nil
 }
 
-// latestCommitSHA resolves the current ref to a commit SHA for cache
-// invalidation.
 func (f *fetcher) latestCommitSHA(ctx context.Context, ref string) (string, error) {
-	// Try as a branch first, then as a tag.
 	for _, kind := range []string{"heads", "tags"} {
 		url := fmt.Sprintf(
 			"%s/repos/%s/git/ref/%s/%s",
@@ -135,8 +129,6 @@ func (f *fetcher) latestCommitSHA(ctx context.Context, ref string) (string, erro
 	return "", fmt.Errorf("could not resolve ref %q to a commit SHA", ref)
 }
 
-// fetchAll downloads the tarball for the given ref and extracts specs and
-// presets.
 func (f *fetcher) fetchAll(ctx context.Context, ref string) (*fetchResult, error) {
 	url := fmt.Sprintf(
 		"%s/repos/%s/tarball/%s",
@@ -191,7 +183,6 @@ func extractConsensusSpecs(
 			continue
 		}
 
-		// Strip the top-level directory prefix from the tarball path.
 		relPath := stripTarPrefix(header.Name)
 
 		data, err := io.ReadAll(tr)
@@ -199,7 +190,6 @@ func extractConsensusSpecs(
 			return nil, fmt.Errorf("reading %s: %w", header.Name, err)
 		}
 
-		// Match spec files: specs/{fork}/{topic}.md
 		if m := specFilePattern.FindStringSubmatch(relPath); len(m) == 3 {
 			fork, topic := m[1], m[2]
 			spec := ParseSpec(fork, topic, data, repository, ref)
@@ -208,7 +198,6 @@ func extractConsensusSpecs(
 			continue
 		}
 
-		// Match preset files: presets/mainnet/{fork}.yaml
 		if m := presetFilePattern.FindStringSubmatch(relPath); len(m) == 2 {
 			fork := m[1]
 
@@ -220,7 +209,6 @@ func extractConsensusSpecs(
 			continue
 		}
 
-		// Match mainnet config: configs/mainnet.yaml
 		if configFilePattern.MatchString(relPath) {
 			constants, parseErr := ParsePreset("_config", data)
 			if parseErr == nil {
@@ -232,8 +220,6 @@ func extractConsensusSpecs(
 	return result, nil
 }
 
-// stripTarPrefix removes the top-level directory that GitHub adds to tarballs
-// (e.g., "ethereum-consensus-specs-abc1234/specs/..." -> "specs/...").
 func stripTarPrefix(name string) string {
 	parts := strings.SplitN(name, "/", 2)
 	if len(parts) < 2 {
@@ -243,7 +229,6 @@ func stripTarPrefix(name string) string {
 	return parts[1]
 }
 
-// specGitHubURL returns the GitHub URL for a spec file.
 func specGitHubURL(repository, ref, fork, topic string) string {
 	owner, repo := splitRepository(repository)
 

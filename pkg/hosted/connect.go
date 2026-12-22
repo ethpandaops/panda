@@ -78,12 +78,12 @@ Request bodies are form-encoded unless marked JSON.
    Search first, then run the operation ids it returns. Search lists only
    what your person allowed; if you need more, ask them to change your
    permissions on their connections page.
-   - GET {{BASE}}/api/v1/search?q=<what you need> returns operation ids
+   - GET {{BASE}}/api/v2/search?q=<what you need> returns operation ids
      with summaries.
-   - GET {{BASE}}/api/v1/search?q=<operation id> returns that operation's
+   - GET {{BASE}}/api/v2/search?q=<operation id> returns that operation's
      arguments.
-   - GET {{BASE}}/api/v1/search?q= lists every operation you may use.
-   - POST {{BASE}}/api/v1/operations/<operation id> with JSON
+   - GET {{BASE}}/api/v2/search?q= lists every operation you may use.
+   - POST {{BASE}}/api/v2/operations/<operation id> with JSON
      {"args": {...}} using those arguments.
 
 6. Before your first query, read {{BASE}}/skills/panda/SKILL.md. It says how

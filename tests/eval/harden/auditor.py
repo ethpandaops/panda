@@ -104,9 +104,6 @@ class AuditVerdict:
     blocked: bool
     summary: str
     findings: list[dict] = field(default_factory=list)
-    # The auditor itself was unavailable (codex error / unparseable output after
-    # retries). Blocked, but not amendable: the loop reverts without burning
-    # proposer rounds on findings no proposal change can fix.
     unavailable: bool = False
 
     def text(self) -> str:
@@ -157,8 +154,6 @@ class CodexAuditor:
 
     def audit(self, diff: str, questions: list[str]) -> AuditVerdict:
         if len(diff) > self.max_diff_chars:
-            # Block, don't truncate: truncation would let leakage hide past the cut, and
-            # a diff this size violates "keep edits minimal" on its own.
             return AuditVerdict(
                 blocked=True,
                 summary=(
@@ -189,8 +184,6 @@ class CodexAuditor:
                 f"model_reasoning_effort={self.reasoning_effort}",
                 "-C",
                 self.repo_dir,
-                # The run's auto-created worktree is never in codex's interactive
-                # trust store; without this, headless exec refuses to start.
                 "--skip-git-repo-check",
                 "--sandbox",
                 "read-only",
@@ -206,8 +199,6 @@ class CodexAuditor:
             for attempt in range(1, self.attempts + 1):
                 if self.log:
                     self.log(f"      [audit] codex reviewing the diff (try {attempt}/{self.attempts})...")
-                # Filtered stream (one line per command + codex's messages); the
-                # structured verdict is read from the -o file, not from stdout.
                 code, raw_stream = run_codex(cmd, prompt, timeout=self.timeout, log=self.log)
                 if code == -1:
                     failure = f"auditor timed out after {self.timeout:.0f}s"
@@ -233,7 +224,6 @@ class CodexAuditor:
             return self._closed(failure)
 
         findings = data.get("findings") or []
-        # Don't trust a top-level bool; derive blocking from the findings themselves.
         blocked = any(f.get("severity") == "block" for f in findings)
         return AuditVerdict(blocked=blocked, summary=data.get("summary", ""), findings=findings)
 

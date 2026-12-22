@@ -21,86 +21,29 @@ import (
 	"github.com/ethpandaops/panda/pkg/proxy/handlers"
 )
 
-// devnetMethods are the HTTP methods devnet.request relays.
 var devnetMethods = map[string]struct{}{
 	http.MethodGet: {}, http.MethodPost: {}, http.MethodPut: {}, http.MethodPatch: {}, http.MethodDelete: {},
 }
 
-func (s *service) handleDevnetOperation(operationID string, w http.ResponseWriter, r *http.Request) bool {
-	switch operationID {
-	case "devnet.list_networks":
-		s.handleDevnetListNetworks(w, r)
-	case "devnet.request":
-		s.handleDevnetRequest(w, r)
-	case "devnet.token":
-		s.handleDevnetToken(w, r)
-	default:
-		svc, op, ok := devnet.OperationByID(operationID)
-		if !ok {
-			return false
-		}
-
-		s.handleDevnetServiceOperation(w, r, svc, op)
-	}
-
-	return true
+func (s *service) devnetBindings() []operations.Binding {
+	return append(devnet.Bindings(s.relayDevnetService),
+		operations.Bind(operations.DevnetListNetworks, s.devnetListNetworks),
+		operations.Bind(operations.DevnetRequest, s.devnetRequest),
+		operations.Bind(operations.DevnetToken, s.devnetToken),
+	)
 }
 
-func devnetServiceOperations() []catalogOperation {
-	var ops []catalogOperation
-
-	for _, svc := range devnet.Services {
-		for _, op := range svc.Operations {
-			args := []operationArg{required(serviceapi.NetworkArg, "string",
-				fmt.Sprintf("Devnet that runs %s; network.list with devnets_only lists devnets", svc.Name))}
-
-			for _, p := range op.Params {
-				args = append(args, operationArg{Name: p.Name, Type: p.Type, Required: p.Required, Description: p.Description, Enum: p.Enum})
-			}
-
-			ops = append(ops, featureOp(svc.Name, catalogOperation{
-				ID:      op.ID,
-				Summary: fmt.Sprintf("%s (%s, the devnet %s)", op.Summary, svc.Name, svc.Title),
-				Args:    args,
-				Trigger: op.Trigger(),
-			}))
-		}
-	}
-
-	return ops
-}
-
-func (s *service) handleDevnetServiceOperation(w http.ResponseWriter, r *http.Request, svc serviceapi.Service, op serviceapi.Operation) {
-	opReq, err := decodeOperationRequest(r)
-	if err != nil {
-		writeAPIError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-
-	network, err := requiredStringArg(opReq.Args, serviceapi.NetworkArg)
-	if err != nil {
-		writeAPIError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-
-	built, err := op.Request(opReq.Args)
-	if err != nil {
-		writeAPIError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-
+func (s *service) relayDevnetService(ctx context.Context, network, service string, built serviceapi.Request) (operations.Media, error) {
 	apiPath, err := devnetAPIPath(built.Path)
 	if err != nil {
-		writeAPIError(w, http.StatusBadRequest, err.Error())
-		return
+		return operations.Media{}, operations.NewError(http.StatusBadRequest, err.Error())
 	}
 
-	s.relayDevnetRequest(w, r, devnetRequest{
-		network: network, service: svc.Name, method: built.Method, path: apiPath, query: built.Query, body: built.Body,
+	return s.relayDevnet(ctx, devnetRequest{
+		network: network, service: service, method: built.Method, path: apiPath, query: built.Query, body: built.Body,
 	})
 }
 
-// devnetServiceURL returns the cartographoor URL of service on a network.
 func devnetServiceURL(network discovery.Network, service string) string {
 	if network.ServiceURLs == nil {
 		return ""
@@ -118,9 +61,6 @@ func devnetServiceURL(network discovery.Network, service string) string {
 	}
 }
 
-// relayedDevnetServices maps each devnet service a proxy relays for the
-// caller of ctx to its advertised domain suffix. The proxies list only the
-// services the caller may use.
 func (s *service) relayedDevnetServices(ctx context.Context) map[string]string {
 	if s.proxyService == nil {
 		return nil
@@ -141,43 +81,33 @@ func (s *service) relayedDevnetServices(ctx context.Context) map[string]string {
 	return relayed
 }
 
-func (s *service) handleDevnetListNetworks(w http.ResponseWriter, r *http.Request) {
+func (s *service) devnetListNetworks(ctx context.Context, _ operations.DevnetListNetworksArgs) (operations.DevnetNetworks, error) {
 	if s.cartographoorClient == nil {
-		writeAPIError(w, http.StatusServiceUnavailable, "devnet network discovery is unavailable")
-		return
+		return operations.DevnetNetworks{}, operations.NewError(http.StatusServiceUnavailable, "devnet network discovery is unavailable")
 	}
 
-	relayed := s.relayedDevnetServices(r.Context())
+	relayed := s.relayedDevnetServices(ctx)
 
-	items := make([]listItem, 0)
+	result := operations.DevnetNetworks{Networks: []operations.DevnetNetwork{}}
 	for name, network := range s.cartographoorClient.GetActiveNetworks() {
-		services := make(map[string]any, len(handlers.DevnetServiceNames))
+		services := make(map[string]operations.DevnetService, len(handlers.DevnetServiceNames))
 		for _, service := range handlers.DevnetServiceNames {
 			if serviceURL := devnetServiceURL(network, service); serviceURL != "" {
 				_, writable := relayed[service]
-				services[service] = map[string]any{"url": serviceURL, "relayed": writable}
+				services[service] = operations.DevnetService{URL: serviceURL, Relayed: writable}
 			}
 		}
 
-		if len(services) == 0 {
-			continue
+		if len(services) > 0 {
+			result.Networks = append(result.Networks, operations.DevnetNetwork{Name: name, Services: services})
 		}
-
-		items = append(items, listItem{Name: name, Type: "devnet", Extra: map[string]any{"services": services}})
 	}
 
-	sort.Slice(items, func(i, j int) bool { return items[i].Name < items[j].Name })
+	sort.Slice(result.Networks, func(i, j int) bool { return result.Networks[i].Name < result.Networks[j].Name })
 
-	writeOperationResponse(s.log, w, http.StatusOK, operations.Response{
-		Kind: operations.ResultKindObject,
-		Data: map[string]any{"networks": items},
-	})
+	return result, nil
 }
 
-// devnetLabel returns the DNS label of a service URL, requiring the exact
-// host shape {service}.{label}.{suffix} the proxy will rebuild. Cartographoor
-// network names differ from labels (focil-devnet-2 is served from
-// heze-devnet-2), so the label always comes from the URL.
 func devnetLabel(serviceURL, service, suffix string) (string, error) {
 	parsed, err := url.Parse(serviceURL)
 	if err != nil {
@@ -196,7 +126,6 @@ func devnetLabel(serviceURL, service, suffix string) (string, error) {
 	return label, nil
 }
 
-// devnetAPIPath validates a caller-supplied service API path.
 func devnetAPIPath(apiPath string) (string, error) {
 	if !strings.HasPrefix(apiPath, "/api/") || strings.ContainsAny(apiPath, "?#") ||
 		strings.TrimSuffix(apiPath, "/") != path.Clean(apiPath) {
@@ -216,97 +145,59 @@ type devnetRequest struct {
 	body                           []byte
 }
 
-func parseDevnetRequest(args map[string]any) (devnetRequest, error) {
-	var req devnetRequest
-
-	var err error
-	if req.network, err = requiredStringArg(args, "network"); err != nil {
-		return req, err
-	}
-
-	if req.service, err = requiredStringArg(args, "service"); err != nil {
-		return req, err
-	}
-
-	req.method = strings.ToUpper(optionalStringArg(args, "method"))
+func (s *service) devnetRequest(ctx context.Context, args operations.DevnetRequestArgs) (operations.Media, error) {
+	req := devnetRequest{network: args.Network, service: args.Service, method: strings.ToUpper(args.Method), query: url.Values{}}
 	if req.method == "" {
 		req.method = http.MethodGet
 	}
 
 	if _, ok := devnetMethods[req.method]; !ok {
-		return req, fmt.Errorf("unsupported method %q: use GET, POST, PUT, PATCH, or DELETE", req.method)
+		return operations.Media{}, operations.NewError(http.StatusBadRequest, fmt.Sprintf("unsupported method %q: use GET, POST, PUT, PATCH, or DELETE", args.Method))
 	}
 
-	rawPath, err := requiredStringArg(args, "path")
-	if err != nil {
-		return req, err
+	var err error
+	if req.path, err = devnetAPIPath(args.Path); err != nil {
+		return operations.Media{}, operations.NewError(http.StatusBadRequest, err.Error())
 	}
 
-	if req.path, err = devnetAPIPath(rawPath); err != nil {
-		return req, err
-	}
-
-	req.query = url.Values{}
-	for key, value := range optionalMapArg(args, "query") {
+	for key, value := range args.Query {
 		req.query.Set(key, fmt.Sprint(value))
 	}
 
-	if body, ok := args["body"]; ok && body != nil {
-		if req.body, err = json.Marshal(body); err != nil {
-			return req, fmt.Errorf("encoding body: %w", err)
+	if args.Body != nil {
+		if req.body, err = json.Marshal(args.Body); err != nil {
+			return operations.Media{}, operations.NewError(http.StatusBadRequest, "encoding body: "+err.Error())
 		}
 	}
 
-	return req, nil
+	return s.relayDevnet(ctx, req)
 }
 
-func (s *service) handleDevnetRequest(w http.ResponseWriter, r *http.Request) {
-	opReq, err := decodeOperationRequest(r)
-	if err != nil {
-		writeAPIError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-
-	req, err := parseDevnetRequest(opReq.Args)
-	if err != nil {
-		writeAPIError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-
-	s.relayDevnetRequest(w, r, req)
-}
-
-func (s *service) relayDevnetRequest(w http.ResponseWriter, r *http.Request, req devnetRequest) {
-	suffix, relayed := s.relayedDevnetServices(r.Context())[req.service]
+func (s *service) relayDevnet(ctx context.Context, req devnetRequest) (operations.Media, error) {
+	suffix, relayed := s.relayedDevnetServices(ctx)[req.service]
 	if !relayed {
-		writeAPIError(w, http.StatusForbidden, fmt.Sprintf(
+		return operations.Media{}, operations.NewError(http.StatusForbidden, fmt.Sprintf(
 			"devnet service %q is not available through the proxy: it is not configured under devnet_services, or your account is not in its allowed_orgs. "+
-				"Public endpoints are reachable at the service URL that panda devnets services lists", req.service))
-
-		return
+				"Public endpoints are reachable at the service URL that panda devnet list-networks lists", req.service))
 	}
 
 	if s.cartographoorClient == nil {
-		writeAPIError(w, http.StatusServiceUnavailable, "devnet network discovery is unavailable")
-		return
+		return operations.Media{}, operations.NewError(http.StatusServiceUnavailable, "devnet network discovery is unavailable")
 	}
 
 	network, ok := s.cartographoorClient.GetNetwork(req.network)
 	if !ok {
-		writeAPIError(w, http.StatusNotFound, fmt.Sprintf("unknown network %q; list devnets with panda devnets services", req.network))
-		return
+		return operations.Media{}, operations.NewError(http.StatusNotFound, fmt.Sprintf("unknown network %q; list devnets with panda devnet list-networks", req.network))
 	}
 
 	serviceURL := devnetServiceURL(network, req.service)
 	if serviceURL == "" {
-		writeAPIError(w, http.StatusNotFound, fmt.Sprintf("network %q has no %s service", req.network, req.service))
-		return
+		return operations.Media{}, operations.NewError(http.StatusNotFound, fmt.Sprintf("network %q has no %s service", req.network, req.service))
 	}
 
 	label, err := devnetLabel(serviceURL, req.service, suffix)
 	if err != nil {
-		writeAPIError(w, http.StatusBadGateway, err.Error())
-		return
+		return operations.Media{}, operations.NewError(http.StatusBadGateway, err.Error())
 	}
 
 	requestPath := fmt.Sprintf("/devnet/%s/%s%s", req.service, label, req.path)
@@ -322,80 +213,51 @@ func (s *service) relayDevnetRequest(w http.ResponseWriter, r *http.Request, req
 		headers.Set("Content-Type", "application/json")
 	}
 
-	data, status, respHeaders, err := s.proxyDatasourceRequest(r.Context(), "devnet", req.service, req.method, requestPath, body, headers)
+	data, status, respHeaders, err := s.proxyDatasourceRequest(ctx, "devnet", req.service, req.method, requestPath, body, headers)
 	if err != nil {
-		writeAPIError(w, status, err.Error())
-		return
+		return operations.Media{}, operations.NewError(status, err.Error())
 	}
 
 	if status < 200 || status >= 300 {
-		writeAPIError(w, status, devnetErrorMessage(req.service, status, data, respHeaders))
-		return
+		return operations.Media{}, operations.NewError(status, devnetErrorMessage(req.service, status, data, respHeaders))
 	}
 
-	writePassthroughResponse(w, status, respHeaders.Get("Content-Type"), data)
+	return operations.Media{Status: status, ContentType: respHeaders.Get("Content-Type"), Body: bytes.NewReader(data)}, nil
 }
 
-type devnetTokenResult struct {
-	Network   string    `json:"network"`
-	Token     string    `json:"token"`
-	User      string    `json:"user"`
-	ExpiresAt time.Time `json:"expires_at"`
+func devnetTokenError(status int, message string) *operations.Error {
+	failed := operations.NewError(status, message)
+	failed.Header = http.Header{"Cache-Control": []string{"no-store"}}
+
+	return failed
 }
 
-func (s *service) handleDevnetToken(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Cache-Control", "no-store")
-
-	if r.Method != http.MethodPost {
-		w.Header().Set("Allow", http.MethodPost)
-		writeAPIError(w, http.StatusMethodNotAllowed, "devnet.token mints a token and takes POST")
-
-		return
+func (s *service) devnetToken(ctx context.Context, args operations.DevnetTokenArgs) (operations.MintedDevnetToken, error) {
+	if _, err := s.view(ctx); err != nil {
+		return operations.MintedDevnetToken{}, devnetTokenError(http.StatusBadGateway, err.Error())
 	}
 
-	opReq, err := decodeOperationRequest(r)
-	if err != nil {
-		writeAPIError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-
-	name, err := requiredStringArg(opReq.Args, serviceapi.NetworkArg)
-	if err != nil {
-		writeAPIError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-
-	if _, err := s.view(r.Context()); err != nil {
-		writeAPIError(w, http.StatusBadGateway, err.Error())
-		return
-	}
-
-	suffix, available := s.relayedDevnetServices(r.Context())[handlers.DevnetTokenRoute]
+	suffix, available := s.relayedDevnetServices(ctx)[handlers.DevnetTokenRoute]
 	if !available {
-		writeAPIError(w, http.StatusForbidden, "no proxy mints devnet tokens for you: none has a devnet identity exchange, "+
+		return operations.MintedDevnetToken{}, devnetTokenError(http.StatusForbidden, "no proxy mints devnet tokens for you: none has a devnet identity exchange, "+
 			`or no authorization policy grants you Feature::"devnet-token"`)
-
-		return
 	}
 
 	if s.cartographoorClient == nil {
-		writeAPIError(w, http.StatusServiceUnavailable, "devnet network discovery is unavailable")
-		return
+		return operations.MintedDevnetToken{}, devnetTokenError(http.StatusServiceUnavailable, "devnet network discovery is unavailable")
 	}
 
-	network, ok := s.cartographoorClient.GetNetwork(name)
+	network, ok := s.cartographoorClient.GetNetwork(args.Network)
 	if !ok || network.Status != "active" {
-		writeAPIError(w, http.StatusNotFound, fmt.Sprintf("no active devnet %q; list devnets with panda devnets services", name))
-		return
+		return operations.MintedDevnetToken{}, devnetTokenError(http.StatusNotFound, fmt.Sprintf("no active devnet %q; list devnets with panda devnet list-networks", args.Network))
 	}
 
 	label, err := devnetAuthLabel(network, suffix)
 	if err != nil {
-		writeAPIError(w, http.StatusNotFound, fmt.Sprintf("network %q: %v", name, err))
-		return
+		return operations.MintedDevnetToken{}, devnetTokenError(http.StatusNotFound, fmt.Sprintf("network %q: %v", args.Network, err))
 	}
 
-	data, status, _, err := s.proxyDatasourceRequest(r.Context(), "devnet", handlers.DevnetTokenRoute,
+	data, status, _, err := s.proxyDatasourceRequest(ctx, "devnet", handlers.DevnetTokenRoute,
 		http.MethodPost, "/devnet/"+handlers.DevnetTokenRoute+"/"+label, nil, nil)
 	if err != nil || status != http.StatusOK {
 		message := strings.TrimSpace(string(data))
@@ -413,21 +275,15 @@ func (s *service) handleDevnetToken(w http.ResponseWriter, r *http.Request) {
 			status = http.StatusBadGateway
 		}
 
-		writeAPIError(w, status, message)
-
-		return
+		return operations.MintedDevnetToken{}, devnetTokenError(status, message)
 	}
 
 	var minted handlers.DevnetToken
 	if err := json.Unmarshal(data, &minted); err != nil || !handlers.IsBearerToken(minted.Token) || !minted.ExpiresAt.After(time.Now()) {
-		writeAPIError(w, http.StatusBadGateway, "the proxy answered devnet.token without a token")
-		return
+		return operations.MintedDevnetToken{}, devnetTokenError(http.StatusBadGateway, "the proxy answered devnet.token without a token")
 	}
 
-	writeOperationResponse(s.log, w, http.StatusOK, operations.Response{
-		Kind: operations.ResultKindObject,
-		Data: devnetTokenResult{Network: name, Token: minted.Token, User: minted.User, ExpiresAt: minted.ExpiresAt},
-	})
+	return operations.MintedDevnetToken{Network: args.Network, Token: minted.Token, User: minted.User, ExpiresAt: minted.ExpiresAt}, nil
 }
 
 func devnetAuthLabel(network discovery.Network, suffix string) (string, error) {
@@ -458,8 +314,6 @@ func devnetAuthLabel(network discovery.Network, suffix string) (string, error) {
 	return label, nil
 }
 
-// devnetErrorMessage adds the remedy for the relay's own failure modes to an
-// upstream error body.
 func devnetErrorMessage(service string, status int, body []byte, header http.Header) string {
 	message := strings.TrimSpace(string(body))
 	identity := header.Get(handlers.DevnetIdentityHeader)

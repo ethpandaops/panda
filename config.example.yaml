@@ -3,7 +3,7 @@
 # Environment variables can be substituted using ${VAR_NAME} or ${VAR_NAME:-default} syntax.
 
 server:
-  host: "0.0.0.0"
+  # host: "0.0.0.0"  # listen on every interface; the default is 127.0.0.1 (0.0.0.0 in the Docker images)
   port: 2480
   base_url: "http://localhost:2480"  # ep clients should point at this URL
   # The server answers requests for localhost, IP addresses and base_url's host,
@@ -37,6 +37,9 @@ proxies:
 # Hosted panda for agents (docs/deployments.md). Turns this server into a shared
 # OAuth server and web app; agents call the proxy on behalf of the person who
 # connected them, capped at the permissions that person chose.
+# A hosted server also needs local_proxy.enabled: false and a delegation_audience
+# on proxies[0]. Its own listener is then public; server.operator_address adds a
+# loopback listener for the operator.
 # hosted:
 #   base_url: "https://panda.example.com"
 #   database_url: "${HOSTED_DATABASE_URL}"

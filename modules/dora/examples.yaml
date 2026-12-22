@@ -6,15 +6,15 @@ dora_network_health:
       description: Get current network health and statistics from Dora
       query: |
         panda dora networks
-        panda dora overview sepolia
+        panda dora network-overview sepolia
 
     - name: Check network finality
       description: Check if the network is finalizing properly
       query: |
-        panda dora overview sepolia --json | jq '.data | {
+        panda dora network-overview sepolia --json | jq '.data | {
           current_epoch,
           finalized_epoch,
-          epochs_behind: ((.current_epoch | tonumber) - (.finalized_epoch | tonumber))
+          epochs_behind: (.current_epoch - .finalized_epoch)
         }'
 
 dora_validator_queries:
@@ -24,7 +24,18 @@ dora_validator_queries:
     - name: Get validator details
       description: Look up a validator by index or pubkey
       query: |
-        panda dora validator sepolia 12345 | jq '.data | {validatorindex, status, balance, activationepoch}'
+        panda dora validator sepolia 12345 --json | jq '.data | {validatorindex, status, balance, activationepoch}'
+
+    - name: List exiting validators
+      description: List the first page of validators in a status, with balances
+      query: |
+        panda dora validators sepolia --status active_exiting --limit 20
+
+    - name: Link a validator in the explorer
+      description: Print the Dora explorer URL of a validator, slot, epoch, address or execution block
+      query: |
+        panda dora link-validator sepolia 12345
+        panda dora link-slot sepolia 9000000
 
 dora_slot_epoch_queries:
   name: Slot and Epoch Queries
@@ -33,14 +44,14 @@ dora_slot_epoch_queries:
     - name: Get slot details
       description: Get information about a specific slot
       query: |
-        current_slot=$(panda dora overview sepolia --json | jq '.data.current_slot')
-        panda dora slot sepolia $((current_slot - 10)) | jq '.data | {slot, proposer, status}'
+        current_slot=$(panda dora network-overview sepolia --json | jq '.data.current_slot')
+        panda dora slot sepolia $((current_slot - 10)) --json | jq '.data | {slot, proposer, status}'
 
     - name: Get epoch summary
       description: Get summary information for the last completed epoch
       query: |
-        current_epoch=$(panda dora overview sepolia --json | jq '.data.current_epoch')
-        panda dora epoch sepolia $((current_epoch - 1)) | jq '.data | {epoch, globalparticipationrate, finalized}'
+        current_epoch=$(panda dora network-overview sepolia --json | jq '.data.current_epoch')
+        panda dora epoch sepolia $((current_epoch - 1)) --json | jq '.data | {epoch, globalparticipationrate, finalized}'
 
 dora_combined_workflows:
   name: Combined Workflows
@@ -49,7 +60,7 @@ dora_combined_workflows:
     - name: Network health dashboard
       description: Combine Dora network status with recent blocks from the xatu-raw dataset
       query: |
-        panda dora overview sepolia
+        panda dora network-overview sepolia
 
         # The xatu-raw placement names the ClickHouse datasource to query
         panda datasets xatu-raw

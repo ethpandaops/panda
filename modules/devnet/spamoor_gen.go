@@ -15,6 +15,7 @@ var spamoorAPI = serviceapi.Service{
 			Description:  "Creates a new spammer with the given configuration",
 			Method:       "POST",
 			Path:         "/api/spammer",
+			Returns:      "integer",
 			BodyRequired: true,
 			Params: []serviceapi.Param{
 				{Name: "config", Wire: "config", In: serviceapi.InBody, Type: "string"},
@@ -31,6 +32,7 @@ var spamoorAPI = serviceapi.Service{
 			Description:  "Creates a new spammer group with a shared overlay and throughput mode",
 			Method:       "POST",
 			Path:         "/api/spammer-group",
+			Returns:      "integer",
 			BodyRequired: true,
 			Params: []serviceapi.Param{
 				{Name: "auto_restart_cooldown", Wire: "auto_restart_cooldown", In: serviceapi.InBody, Type: "integer", Description: "cooldown in seconds (0 = default 300)"},
@@ -85,6 +87,7 @@ var spamoorAPI = serviceapi.Service{
 			Description: "Returns a specific audit log entry by ID",
 			Method:      "GET",
 			Path:        "/api/audit-logs/{id}",
+			Returns:     "{action_type: string, diff: string, entity_id: string, entity_name: string, entity_type: string, id: integer, metadata: string, timestamp: integer, user_email: string}",
 			Params: []serviceapi.Param{
 				{Name: "id", Wire: "id", In: serviceapi.InPath, Type: "integer", Required: true, Description: "Audit log ID"},
 			},
@@ -96,6 +99,7 @@ var spamoorAPI = serviceapi.Service{
 			Description: "Returns statistics about audit logs including counts by type and recent activity",
 			Method:      "GET",
 			Path:        "/api/audit-logs/stats",
+			Returns:     "{logs_by_action_type: {[key]: integer}, logs_by_entity_type: {[key]: integer}, logs_by_user: {[key]: integer}, recent_activity: [{action_type: string, diff: string, entity_id: string, entity_name: string, entity_type: string, id: integer, metadata: string, timestamp: integer, user_email: string}], time_range: {[key]: string}, total_logs: integer}",
 			Params: []serviceapi.Param{
 				{Name: "days", Wire: "days", In: serviceapi.InQuery, Type: "integer", Description: "Number of days to include in stats (default: 30)"},
 			},
@@ -108,6 +112,7 @@ var spamoorAPI = serviceapi.Service{
 			Description: "Returns paginated audit logs with optional filtering",
 			Method:      "GET",
 			Path:        "/api/audit-logs",
+			Returns:     "{logs: [{action_type: string, diff: string, entity_id: string, entity_name: string, entity_type: string, id: integer, metadata: string, timestamp: integer, user_email: string}], page: integer, page_size: integer, total_count: integer, total_pages: integer}",
 			Params: []serviceapi.Param{
 				{Name: "user_email", Wire: "user_email", In: serviceapi.InQuery, Type: "string", Description: "Filter by user email"},
 				{Name: "action_type", Wire: "action_type", In: serviceapi.InQuery, Type: "string", Description: "Filter by action type"},
@@ -127,6 +132,7 @@ var spamoorAPI = serviceapi.Service{
 			Description: "Returns a list of all clients with their details",
 			Method:      "GET",
 			Path:        "/api/clients",
+			Returns:     "[{block_height: integer, enabled: boolean, group: string, groups: [string], index: integer, name: string, name_override: string, ready: boolean, rpc_host: string, type: string, version: string}]",
 			Table:       &serviceapi.Table{Rows: []string{}, Columns: []string{"name", "block_height", "enabled", "group", "index", "name_override"}},
 		},
 		{
@@ -147,6 +153,7 @@ var spamoorAPI = serviceapi.Service{
 			Description: "Returns comprehensive graphs data for the dashboard including all spammers, totals, and time-series data",
 			Method:      "GET",
 			Path:        "/api/graphs/dashboard",
+			Returns:     "{data: [{baseFee: integer, blocks: integer, endBlock: integer, gapFills: integer, gasLimit: integer, othersGas: integer, rebroadcasts: integer, reorgedTxs: integer, reorgs: integer, spammers: {[key]: {confirmed: integer, delayP50: integer, delayP95: integer, failed: integer, gas: integer, pending: integer, sent: integer, submitted: integer}}, startBlock: integer, totalGas: integer, ts: string, txCount: integer}], others: {gasUsed: integer}, range: {end: string, start: string}, spammers: [{confirmed: integer, gasUsed: integer, groupId: integer, groupName: string, id: integer, name: string, pending: integer, scenario: string, status: integer, submitted: integer, updated: string}], totals: {confirmed: integer, gasUsed: integer, pending: integer, submitted: integer}}",
 			Params: []serviceapi.Param{
 				{Name: "window", Wire: "window", In: serviceapi.InQuery, Type: "string", Description: "Time window: short (30 minutes per block, default) or long (6 hours aggregated)"},
 			},
@@ -159,6 +166,7 @@ var spamoorAPI = serviceapi.Service{
 			Description: "Returns a list of pending transactions, optionally filtered by wallet address",
 			Method:      "GET",
 			Path:        "/api/pending-transactions",
+			Returns:     "[{base_fee: string, base_fee_formatted: string, fee: string, fee_formatted: string, hash: string, last_rebroadcast: string, nonce: integer, rebroadcast_count: integer, rlp_encoded: string, scenario_name: string, spammer_id: integer, submitted_at: string, value: string, value_formatted: string, wallet_address: string, wallet_name: string}]",
 			Params: []serviceapi.Param{
 				{Name: "wallet", Wire: "wallet", In: serviceapi.InQuery, Type: "string", Description: "Wallet address to filter by (optional)"},
 			},
@@ -171,6 +179,7 @@ var spamoorAPI = serviceapi.Service{
 			Description: "Returns details of a specific plugin by name",
 			Method:      "GET",
 			Path:        "/api/plugins/{name}",
+			Returns:     "{created_at: integer, deprecated: boolean, enabled: boolean, is_loaded: boolean, load_error: string, metadata_build_time: string, metadata_git_version: string, metadata_name: string, name: string, running_count: integer, scenarios: [string], source_path: string, source_type: string, updated_at: integer}",
 			Params: []serviceapi.Param{
 				{Name: "name", Wire: "name", In: serviceapi.InPath, Type: "string", Required: true, Description: "Plugin name"},
 			},
@@ -182,6 +191,7 @@ var spamoorAPI = serviceapi.Service{
 			Description: "Returns a list of all registered plugins with their status",
 			Method:      "GET",
 			Path:        "/api/plugins",
+			Returns:     "[{created_at: integer, deprecated: boolean, enabled: boolean, is_loaded: boolean, load_error: string, metadata_build_time: string, metadata_git_version: string, metadata_name: string, name: string, running_count: integer, scenarios: [string], source_path: string, source_type: string, updated_at: integer}]",
 			Table:       &serviceapi.Table{Rows: []string{}, Columns: []string{"name", "created_at", "deprecated", "enabled", "is_loaded", "load_error"}},
 		},
 		{
@@ -202,6 +212,7 @@ var spamoorAPI = serviceapi.Service{
 			Description: "Returns a list of all scenarios organized by category",
 			Method:      "GET",
 			Path:        "/api/scenarios",
+			Returns:     "[{children: [{children: [{children: [{children: [{children: [{...}], description: string, name: string, scenarios: [{...}]}], description: string, name: string, scenarios: [{description: string, name: string, plugin: string}]}], description: string, name: string, scenarios: [{description: string, name: string, plugin: string}]}], description: string, name: string, scenarios: [{description: string, name: string, plugin: string}]}], description: string, name: string, scenarios: [{description: string, name: string, plugin: string}]}]",
 			Table:       &serviceapi.Table{Rows: []string{}, Columns: []string{"name", "description"}},
 		},
 		{
@@ -211,6 +222,7 @@ var spamoorAPI = serviceapi.Service{
 			Description: "Returns detailed information about a specific spammer",
 			Method:      "GET",
 			Path:        "/api/spammer/{id}",
+			Returns:     "{config: string, description: string, id: integer, name: string, scenario: string, status: integer}",
 			Params: []serviceapi.Param{
 				{Name: "id", Wire: "id", In: serviceapi.InPath, Type: "integer", Required: true, Description: "Spammer ID"},
 			},
@@ -222,6 +234,7 @@ var spamoorAPI = serviceapi.Service{
 			Description: "Returns the index of available spammer configurations from GitHub",
 			Method:      "GET",
 			Path:        "/api/spammer-library/index",
+			Returns:     "{base_url: string, cached_at: string, configs: [{description: string, file: string, min_version: string, name: string, scenarios: [string], spammer_count: integer, tags: [string]}], generated: string}",
 			Table:       &serviceapi.Table{Rows: []string{"configs"}, Columns: []string{"name", "description", "file", "min_version", "spammer_count"}},
 		},
 		{
@@ -231,6 +244,7 @@ var spamoorAPI = serviceapi.Service{
 			Description: "Returns a list of all configured spammers (including spammer groups)",
 			Method:      "GET",
 			Path:        "/api/spammers",
+			Returns:     "[{created_at: string, description: string, group_config: {auto_restart_cooldown: integer, auto_restart_failed: boolean, throughput_mode: string, total_count: integer, total_max_pending: integer, total_throughput: integer}, group_id: integer, id: integer, is_group: boolean, member_config: {enabled: boolean, sort_order: integer, weight: integer}, name: string, scenario: string, status: integer}]",
 			Table:       &serviceapi.Table{Rows: []string{}, Columns: []string{"id", "name", "scenario", "status"}},
 		},
 		{
@@ -240,6 +254,7 @@ var spamoorAPI = serviceapi.Service{
 			Description: "Returns the most recent logs for a specific spammer",
 			Method:      "GET",
 			Path:        "/api/spammer/{id}/logs",
+			Returns:     "[{fields: {[key]: string}, level: string, message: string, time: string}]",
 			Params: []serviceapi.Param{
 				{Name: "id", Wire: "id", In: serviceapi.InPath, Type: "integer", Required: true, Description: "Spammer ID"},
 			},
@@ -252,6 +267,7 @@ var spamoorAPI = serviceapi.Service{
 			Description: "Returns detailed time-series graphs data for a specific spammer",
 			Method:      "GET",
 			Path:        "/api/graphs/spammer/{id}/timeseries",
+			Returns:     "{dataPoints: [{blockNumber: integer, confirmedTxCount: integer, gasUsed: integer, pendingTxCount: integer, timestamp: string}], spammerId: integer, spammerName: string, timeRange: {end: string, start: string}}",
 			Params: []serviceapi.Param{
 				{Name: "id", Wire: "id", In: serviceapi.InPath, Type: "integer", Required: true, Description: "Spammer ID"},
 			},
@@ -264,6 +280,7 @@ var spamoorAPI = serviceapi.Service{
 			Description: "Returns the current spamoor version information",
 			Method:      "GET",
 			Path:        "/api/version",
+			Returns:     "{release: string, version: string}",
 		},
 		{
 			Command:      "import-spammers",
@@ -272,6 +289,7 @@ var spamoorAPI = serviceapi.Service{
 			Description:  "Imports spammers from YAML data or URL with validation and deduplication",
 			Method:       "POST",
 			Path:         "/api/spammers/import",
+			Returns:      "{errors: [string], imported: [{description: string, id: integer, name: string, scenario: string, start: boolean}], imported_count: integer, message: string, validation: {duplicates: [string], invalid_scenarios: [string], spammers: [{description: string, issues: [string], name: string, scenario: string, valid: boolean}], total_spammers: integer, valid_spammers: integer}, warnings: [string]}",
 			BodyRequired: true,
 			Params: []serviceapi.Param{
 				{Name: "input", Wire: "input", In: serviceapi.InBody, Type: "string", Description: "Can be YAML data or a URL"},
@@ -307,6 +325,7 @@ var spamoorAPI = serviceapi.Service{
 			Description: "Re-loads a plugin from its original source (URL or local path)",
 			Method:      "POST",
 			Path:        "/api/plugins/{name}/reload",
+			Returns:     "{name: string, scenarios: [string]}",
 			Params: []serviceapi.Param{
 				{Name: "name", Wire: "name", In: serviceapi.InPath, Type: "string", Required: true, Description: "Plugin name"},
 			},
@@ -342,6 +361,7 @@ var spamoorAPI = serviceapi.Service{
 			Description:  "Sends a transaction from the root wallet with specified parameters",
 			Method:       "POST",
 			Path:         "/api/root-wallet/send-transaction",
+			Returns:      "{nonce: integer, txHash: string}",
 			BodyRequired: true,
 			Params: []serviceapi.Param{
 				{Name: "data", Wire: "data", In: serviceapi.InBody, Type: "string", Description: "Hex encoded calldata (optional, default: \"0x\")"},

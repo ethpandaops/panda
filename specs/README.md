@@ -39,7 +39,10 @@ From each operation the generator takes:
   `config`, becomes `--body-config`);
 - the table `panda` prints, from the list of objects in the success response:
   at its root, under a `data` envelope, as the response object's only list, or
-  the list `services.yaml` names.
+  the list `services.yaml` names;
+- the outline of the answer that `search` and `--help` show, from the success
+  response's schema. The answer itself passes through unchanged, including
+  fields the spec does not have.
 
 The generator skips calls the relay cannot carry and says so: paths outside
 `/api/`, event streams, binary downloads and non-JSON request bodies. It fails

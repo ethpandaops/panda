@@ -12,10 +12,6 @@ import (
 	"github.com/sirupsen/logrus"
 )
 
-// newDeviceMockServer returns an httptest server exposing OIDC discovery, a
-// device-authorization endpoint, and a token endpoint. The token endpoint
-// returns authorization_pending for the first pendingPolls calls, then either
-// the supplied tokens or the supplied OAuth error.
 func newDeviceMockServer(t *testing.T, pendingPolls int, finalErr string) (*httptest.Server, *atomic.Int64) {
 	t.Helper()
 
@@ -99,7 +95,6 @@ func TestBeginDeviceLoginReturnsVerificationDetails(t *testing.T) {
 func TestPollDeviceLoginReturnsTokensAfterPending(t *testing.T) {
 	t.Parallel()
 
-	// One pending poll then success exercises the pending->approved transition.
 	server, polls := newDeviceMockServer(t, 1, "")
 	defer server.Close()
 

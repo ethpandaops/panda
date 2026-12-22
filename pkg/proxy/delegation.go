@@ -14,8 +14,6 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 )
 
-// DelegationHeader carries the delegation assertion that accompanies a
-// user's token when an agent acts for them.
 const DelegationHeader = "X-Panda-Delegation"
 
 const (
@@ -43,7 +41,6 @@ func newDelegationVerifier(ctx context.Context, cfg DelegationConfig) *delegatio
 	return &delegationVerifier{cfg: cfg, keys: oidc.NewRemoteKeySet(ctx, cfg.JWKSURL)}
 }
 
-// TokenHash returns the ath value that binds an assertion to rawToken.
 func TokenHash(rawToken string) string {
 	sum := sha256.Sum256([]byte(rawToken))
 

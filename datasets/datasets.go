@@ -20,7 +20,6 @@ import (
 	"github.com/ethpandaops/panda/pkg/types"
 )
 
-// Compile-time interface checks.
 var (
 	_ module.Module           = (*Module)(nil)
 	_ module.CallerAware      = (*Module)(nil)
@@ -37,15 +36,12 @@ type manifest struct {
 }
 
 type pack struct {
-	name        string
-	description string
-	// examples are stamped with Dataset = pack name at load time.
+	name           string
+	description    string
 	examples       map[string]types.ExampleCategory
 	gettingStarted string
 }
 
-// placement records that a datasource visible to the caller declared this
-// dataset.
 type placement struct {
 	Datasource string            `json:"datasource"`
 	Params     map[string]string `json:"params,omitempty"`
@@ -68,16 +64,13 @@ type Module struct {
 	log   logrus.FieldLogger
 	packs []pack
 
-	mu     sync.RWMutex
-	loaded bool
-	caller module.Caller
-	// warnedUnknown dedupes warnings about declared datasets with no matching
-	// pack, so they are not repeated on every request.
+	mu            sync.RWMutex
+	loaded        bool
+	caller        module.Caller
 	warnedUnknown map[string]bool
 	warnedNoMatch bool
 }
 
-// New creates a new datasets module.
 func New() *Module {
 	return &Module{
 		log:           logrus.WithField("module", "datasets"),
@@ -250,8 +243,6 @@ func loadPack(dir string) (pack, error) {
 		return p, fmt.Errorf("parsing examples: %w", err)
 	}
 
-	// Stamp pack identity on every example so downstream consumers (search
-	// filtering, result display) know which dataset an example belongs to.
 	for key, cat := range p.examples {
 		for i := range cat.Examples {
 			cat.Examples[i].Dataset = p.name
@@ -270,13 +261,6 @@ func loadPack(dir string) (pack, error) {
 	return p, nil
 }
 
-// activePacks returns the packs to expose, scoped to the declared datasets.
-// A caller with no ClickHouse datasource gets none. Otherwise an empty set
-// means nothing visible declares anything (old proxy) — with no information,
-// all packs are exposed. A non-empty set is authoritative even
-// when nothing matches: the deployment said what it contains, and surfacing
-// packs for other datasets would hand the assistant guidance that is known to
-// be wrong here.
 func (m *Module) activePacks(decl declarations) []pack {
 	if !decl.clickhouse {
 		return nil
@@ -315,8 +299,6 @@ func (m *Module) Examples() map[string]types.ExampleCategory {
 				continue
 			}
 
-			// Merge into a fresh slice: appending in place would write into
-			// the first pack's backing array.
 			merged := make([]types.Example, 0, len(existing.Examples)+len(cat.Examples))
 			merged = append(merged, existing.Examples...)
 			merged = append(merged, cat.Examples...)

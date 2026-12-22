@@ -6,7 +6,7 @@ info:
     The user API of the upgradoor controller: the public views, the
     authenticated views of the fleet, the settings and the actions. Derived
     from the Go source of ethpandaops/upgradoor pkg/controller/userapi at
-    commit 359bae0497386f24cbd6651cc15c205025efe7b4 (the routes of
+    v0.0.10, commit 49e8f2e8042e2cb38cd9c5ea5722699b3a8ff463 (the routes of
     (*Handler).Routes() and the actions of (*Handler).actions()), and checked
     in until upstream publishes a spec of its own. The routes are mounted at
     the root of the controller, without a prefix.
@@ -2899,6 +2899,11 @@ components:
           description: The host's health checks, as it reports them.
           items:
             $ref: '#/components/schemas/CheckResult'
+        statusFiles:
+          type: array
+          description: The host's status files, as it reports them; absent without the full view of the host or when none is configured.
+          items:
+            $ref: '#/components/schemas/StatusFile'
         plan:
           $ref: '#/components/schemas/HostPlan'
         certHash:
@@ -4127,6 +4132,24 @@ components:
         error:
           type: string
           description: error is why the check could not run, at most 512 bytes.
+    StatusFile:
+      type: object
+      description: StatusFile is one status file of the host, a small JSON object a program on the host writes.
+      required: [name, modTime]
+      properties:
+        name:
+          type: string
+          description: The file's name in the agent configuration.
+        content:
+          type: object
+          description: The file's JSON object, served as is; absent with error.
+        modTime:
+          type: string
+          format: date-time
+          description: When the file was last written; the zero time when it cannot be read.
+        error:
+          type: string
+          description: Why the file cannot be shown.
     CheckResult:
       type: object
       description: CheckResult is the result of one health check.

@@ -34,7 +34,7 @@ Handoff shape (values illustrative):
 ```yaml
 first_bad: { kind: block, value: "0xab12…", at: "slot 4711 / 2026-07-01T10:42:07Z" }   # kind: slot|block|epoch|log|rpc|test|service-state
 evidence:
-  - { source: tracoor, ref: "panda tracoor bad-blocks <network> --after 2026-07-01T10:00:00Z --before 2026-07-01T11:00:00Z", at: "slot 4711", detail: "rejected by lighthouse (beacon_implementation), root 0xab12…" }
+  - { source: tracoor, ref: "panda tracoor list-artifacts <network> beacon_bad_block --after 2026-07-01T10:00:00Z --before 2026-07-01T11:00:00Z", at: "slot 4711", detail: "rejected by lighthouse (beacon_implementation), root 0xab12…" }
 ```
 
 ## Procedure
@@ -53,9 +53,9 @@ listing to pipe it into `jq` for grouping and sorting.
    window first — zero in one kind says nothing about the others:
 
    ```bash
-   panda tracoor bad-blocks <network> --after <rfc3339> --before <rfc3339> --count
-   panda tracoor bad-blobs <network> --after <rfc3339> --before <rfc3339> --count
-   panda tracoor bad-execution-blocks <network> --after <rfc3339> --before <rfc3339> --count
+   panda tracoor count-artifacts <network> beacon_bad_block --after <rfc3339> --before <rfc3339>
+   panda tracoor count-artifacts <network> beacon_bad_blob --after <rfc3339> --before <rfc3339>
+   panda tracoor count-artifacts <network> execution_bad_block --after <rfc3339> --before <rfc3339>
    ```
 
    Zero rejected artifacts is a finding: the incident evidence lies elsewhere

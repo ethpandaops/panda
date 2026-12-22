@@ -12,18 +12,15 @@ import (
 	"github.com/ethpandaops/panda/pkg/types"
 )
 
-// Compile-time interface checks.
 var (
 	_ module.Module           = (*Module)(nil)
 	_ module.ExamplesProvider = (*Module)(nil)
 )
 
-// Module implements the module.Module interface for the Block Archive module.
 type Module struct {
 	cfg Config
 }
 
-// New creates a new Block Archive module.
 func New() *Module {
 	return &Module{}
 }
@@ -67,7 +64,6 @@ func (m *Module) Validate() error {
 	return nil
 }
 
-// URL returns the configured block-archiver base URL.
 func (m *Module) URL() string {
 	return m.cfg.baseURL()
 }

@@ -47,7 +47,7 @@ FIXES_DIR.mkdir(parents=True, exist_ok=True)
 CODEX_MODEL = os.environ.get("STUDIO_CODEX_MODEL", "gpt-5.5")
 CODEX_EFFORT = os.environ.get("STUDIO_CODEX_EFFORT", "xhigh")
 CODEX_TIMEOUT = float(os.environ.get("STUDIO_CODEX_TIMEOUT", "2400"))
-AUTO_AMEND_ROUNDS = 2  # automatic follow-up rounds on audit-block / build failure
+AUTO_AMEND_ROUNDS = 2
 VERIFY_TIMEOUT = float(os.environ.get("STUDIO_VERIFY_TIMEOUT", "240"))
 MAX_DIFF_STORE = 120000
 
@@ -55,12 +55,8 @@ TERMINAL_FIX = ("pr_open", "failed", "discarded")
 ACTIVE_FIX = ("queued", "worktree", "codex", "audit", "amend", "build", "verify", "opening_pr")
 
 FIXES: dict[str, dict[str, Any]] = {}
-# Pipelines are isolated (own worktree, dynamic ports, per-fix binaries) and run
-# concurrently up to this cap; only two tiny critical sections need real locks.
 _PIPELINE_SEM = threading.Semaphore(int(os.environ.get("STUDIO_MAX_FIXES", "10")))
-# git worktree add/fetch mutate the SHARED ../panda repo's refs — serialize them.
 _REPO_GIT_LOCK = threading.Lock()
-# cross_build_panda_linux mutates process-global env; guard mutate+restore+copy.
 _ENV_LOCK = threading.Lock()
 
 _RICH = re.compile(r"\[/?(?:dim|bold|red|green|yellow)\]")
@@ -157,9 +153,6 @@ class FixLogger:
         self(f"\n━━━ {title} ━━━")
 
 
-# ---------------------------------------------------------------------------
-# prompts
-# ---------------------------------------------------------------------------
 
 _FIX_OBJECTIVE = """\
 You are fixing a real failure of the `panda` harness (this repository). An AI agent \
@@ -237,9 +230,6 @@ def build_fix_prompt(q: dict[str, Any], fix: dict[str, Any]) -> str:
     return "\n".join(parts)
 
 
-# ---------------------------------------------------------------------------
-# deterministic guards
-# ---------------------------------------------------------------------------
 
 
 def _leak_terms(q: dict[str, Any], fix: dict[str, Any]) -> set[str]:
@@ -275,9 +265,6 @@ def deterministic_guards(diff: str, q: dict[str, Any], fix: dict[str, Any]) -> l
     return problems
 
 
-# ---------------------------------------------------------------------------
-# rounds
-# ---------------------------------------------------------------------------
 
 
 def _stage(f: dict[str, Any], stage: str, note: str = "") -> None:
@@ -297,7 +284,6 @@ def _commit_round(f: dict[str, Any], worktree: Path, n: int) -> str:
 
 def _cumulative_diff(f: dict[str, Any], worktree: Path, sha: str) -> str:
     if not f.get("base"):
-        # Fixes dispatched before the rounds model have no recorded base.
         f["base"] = _git(["merge-base", "origin/master", sha], worktree).strip()
         save_fix(f)
     return _git(["diff", f"{f['base']}..{sha}"], worktree)
@@ -388,10 +374,6 @@ def _verify(f: dict[str, Any], q: dict[str, Any], worktree: Path, rnd: dict[str,
     try:
         env = os.environ.copy()
         if sandbox:
-            # Containerized verify, like the question runs: cross-build the
-            # WORKTREE's panda for linux into a fix-owned dir (restoring the
-            # studio's global binary pointer, which cross_build mutates) and
-            # aim the container at the scratch server via host.docker.internal.
             ensure_opencode_image()
             bin_dir = FIXES_DIR / f["id"] / "sandbox-bin"
             bin_dir.mkdir(parents=True, exist_ok=True)
@@ -654,9 +636,6 @@ def fork(f: dict[str, Any], q: dict[str, Any], round_idx: int, hints: str) -> No
             log(f"FORK FAILED: {f['error']}")
 
 
-# ---------------------------------------------------------------------------
-# human-gated actions
-# ---------------------------------------------------------------------------
 
 
 def open_pr(f: dict[str, Any], q: dict[str, Any], round_idx: int | None = None) -> str:
@@ -674,8 +653,6 @@ def open_pr(f: dict[str, Any], q: dict[str, Any], round_idx: int | None = None) 
     try:
         sha = _ensure_round_commit(f, worktree, rnd)
         title = f["pr_title"] or f"fix: {f['problem'][:60]}"
-        # Question + metadata ONLY — no answers, no expected values, no codex
-        # analysis: the PR is public history and must not leak grading data.
         models = sorted({r["model"] for r in q["runs"]})
         n_bad = sum(1 for r in q["runs"] if r.get("verdict") == "incorrect")
         body = (

@@ -1,7 +1,3 @@
-// Package access describes how panda signs in to infrastructure outside the
-// proxy, such as Kubernetes clusters and SSH. The same entries appear in
-// panda's config, in panda-proxy's config, and in the list panda-proxy serves
-// to signed-in clients.
 package access
 
 import (
@@ -20,13 +16,8 @@ import (
 	cryptossh "golang.org/x/crypto/ssh"
 )
 
-// DefaultScope is requested on exchanges when an entry sets no scopes.
 const DefaultScope = "openid"
 
-// Entry is one sign-in at an OIDC issuer and the targets it reaches. People
-// sign in at IssuerURL with ClientID using the device flow. A subject-token
-// command's tokens are exchanged at SubjectTokenIssuerURL with
-// SubjectTokenClientID instead, which default to IssuerURL and ClientID.
 type Entry struct {
 	IssuerURL             string   `yaml:"issuer_url" json:"issuer_url"`
 	ClientID              string   `yaml:"client_id" json:"client_id"`
@@ -43,15 +34,9 @@ type Entry struct {
 	SSH        *SSH       `yaml:"ssh,omitempty" json:"ssh,omitempty"`
 	Approvals  *Approvals `yaml:"approvals,omitempty" json:"approvals,omitempty"`
 
-	// Local is set by Merge on entries that local config names. A subject
-	// token command runs only for these entries, since their issuer and
-	// client, and their subject token issuer and client, come from local
-	// config.
 	Local bool `yaml:"-" json:"-"`
 }
 
-// Cluster is a Kubernetes API server that accepts tokens exchanged for
-// Audience. Name names its kubeconfig context, cluster and user.
 type Cluster struct {
 	Name                     string `yaml:"name" json:"name"`
 	Server                   string `yaml:"server" json:"server"`
@@ -59,8 +44,6 @@ type Cluster struct {
 	CertificateAuthorityData string `yaml:"certificate_authority_data,omitempty" json:"certificate_authority_data,omitempty"`
 }
 
-// SSH is an SSH certificate authority that signs certificates for tokens
-// exchanged for Audience, and the jump host in front of the hosts in Domains.
 type SSH struct {
 	CAURL       string   `yaml:"ca_url" json:"ca_url"`
 	Audience    string   `yaml:"audience" json:"audience"`
@@ -71,16 +54,11 @@ type SSH struct {
 	Lifetime    string   `yaml:"lifetime,omitempty" json:"lifetime,omitempty"`
 }
 
-// Approvals is a service that takes requests for time-limited access, with a
-// token exchanged for Audience, and has a person approve them in a browser.
 type Approvals struct {
 	URL      string `yaml:"url" json:"url"`
 	Audience string `yaml:"audience" json:"audience"`
 }
 
-// ExchangeClient returns the issuer and client that exchange this entry's
-// subject tokens: the subject-token client when withCommand is set, and the
-// sign-in client otherwise.
 func (e Entry) ExchangeClient(withCommand bool) (issuerURL, clientID string) {
 	issuerURL, clientID = e.IssuerURL, e.ClientID
 	if !withCommand {
@@ -98,7 +76,6 @@ func (e Entry) ExchangeClient(withCommand bool) (issuerURL, clientID string) {
 	return issuerURL, clientID
 }
 
-// EffectiveScopes returns the scopes requested on exchanges.
 func (e Entry) EffectiveScopes() []string {
 	if len(e.Scopes) == 0 {
 		return []string{DefaultScope}
@@ -123,13 +100,13 @@ func DomainsOverlap(a, b string) bool {
 // URL (ignoring a trailing slash) and client ID. A local entry's non-empty
 // fields replace the matching served entry's, its clusters replace served
 // clusters with the same name and add the rest, and its ssh and approvals
-// blocks replace the served ones. A local cluster also removes a served cluster of the same name
-// from every other entry, and a local SSH domain removes every domain that
-// overlaps it, the same domain, one under it or one above it, from every other
-// entry's ssh block, and a local approvals URL removes the same one from every
-// other entry. Local entries that match no served entry are added after
-// the served ones. Served subject token commands, issuers and clients are
-// dropped, and entries that local config names are marked Local.
+// blocks replace the served ones. A local cluster also removes a served cluster
+// of the same name from every other entry, a local approvals URL removes the
+// same one, the audience of a local cluster or ssh block removes an approvals
+// block with that audience, and a local SSH domain removes every domain that overlaps it, the
+// same domain, one under it or one above it. Local entries that match no served
+// entry are added after the served ones. Served subject token commands, issuers
+// and clients are dropped, and entries that local config names are marked Local.
 func Merge(served, local []Entry) []Entry {
 	localByKey := make(map[string]Entry, len(local))
 	localCluster := make(map[string]string)
@@ -195,7 +172,8 @@ func Merge(served, local []Entry) []Entry {
 		}
 
 		if entry.Approvals != nil {
-			if owner, ok := localApprovals[entry.Approvals.key()]; ok && owner != key {
+			owner, ok := localApprovals[entry.Approvals.key()]
+			if (ok && owner != key) || usesAudience(local, entry.Approvals.Audience) {
 				entry.Approvals = nil
 			}
 		}
@@ -224,10 +202,11 @@ func claimedElsewhere(owners map[string]string, domain, key string) bool {
 }
 
 // Join concatenates lists from separate sources, such as proxies. It drops
-// every entry that shares its issuer and client, a cluster name or an
-// approvals URL with an entry of another list, or has an SSH domain that overlaps one of another
-// list's, so no source can shadow another's entries or make the joined list
-// invalid.
+// every entry that shares its issuer and client, a cluster name or an approvals
+// URL with an entry of another list, has an SSH domain that overlaps one of
+// another list's, or has an approvals audience that another list's cluster or
+// ssh block uses, so no source can shadow another's entries or make the joined
+// list invalid.
 func Join(lists ...[]Entry) []Entry {
 	sources := make(map[string]map[int]bool)
 
@@ -246,17 +225,22 @@ func Join(lists ...[]Entry) []Entry {
 	joined := []Entry{}
 
 	for i, list := range lists {
-		var otherDomains []string
+		var (
+			otherDomains []string
+			others       []Entry
+		)
 
 		for j, other := range lists {
 			if j != i {
 				otherDomains = append(otherDomains, sshDomains(other)...)
+				others = append(others, other...)
 			}
 		}
 
 		for _, entry := range list {
 			shared := slices.ContainsFunc(entry.names(), func(name string) bool { return len(sources[name]) > 1 }) ||
-				anyOverlap(sshDomains([]Entry{entry}), otherDomains)
+				anyOverlap(sshDomains([]Entry{entry}), otherDomains) ||
+				(entry.Approvals != nil && usesAudience(others, entry.Approvals.Audience))
 			if !shared {
 				joined = append(joined, entry)
 			}
@@ -264,6 +248,17 @@ func Join(lists ...[]Entry) []Entry {
 	}
 
 	return joined
+}
+
+func SameAudience(a, b string) bool {
+	return strings.EqualFold(strings.TrimSpace(a), strings.TrimSpace(b))
+}
+
+func usesAudience(entries []Entry, audience string) bool {
+	return slices.ContainsFunc(entries, func(entry Entry) bool {
+		return (entry.SSH != nil && SameAudience(entry.SSH.Audience, audience)) ||
+			slices.ContainsFunc(entry.Kubernetes, func(cluster Cluster) bool { return SameAudience(cluster.Audience, audience) })
+	})
 }
 
 func (a Approvals) key() string {
@@ -354,7 +349,8 @@ func cloneClusters(clusters []Cluster) []Cluster {
 // Validate checks that every entry names its issuer and client, that every
 // cluster and ssh block is complete, that no issuer and client pair or cluster
 // name appears twice, that no SSH domain overlaps another, and that no field
-// holds a control character. URLs must be https, or http on a loopback
+// holds a control character. An approvals audience must not be one a cluster or
+// ssh block uses, because its token goes to the approvals service. URLs must be https, or http on a loopback
 // address. The ssh block's user, domains and jump host must be account and
 // host names that panda can write into an ssh config and command line as they
 // are.
@@ -423,6 +419,8 @@ func Validate(entries []Entry) error {
 
 			if strings.TrimSpace(entry.Approvals.Audience) == "" {
 				errs = append(errs, fmt.Errorf("%s.audience is required", field))
+			} else if usesAudience(entries, entry.Approvals.Audience) {
+				errs = append(errs, fmt.Errorf("%s.audience %q is a cluster's or an SSH CA's, whose tokens must not go to an approvals service", field, entry.Approvals.Audience))
 			}
 
 			if u, err := url.Parse(entry.Approvals.URL); err == nil && (u.RawQuery != "" || u.Fragment != "" || u.User != nil) {
@@ -501,14 +499,10 @@ var (
 	dnsName     = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*$`)
 )
 
-// ValidAccount reports whether name is an account name: letters, digits,
-// '.', '_' and '-', starting with a letter, digit or '_'.
 func ValidAccount(name string) bool {
 	return accountName.MatchString(name)
 }
 
-// ValidHostname reports whether name is a DNS name: labels of letters, digits
-// and inner '-', joined by dots.
 func ValidHostname(name string) bool {
 	return len(name) <= 253 && dnsName.MatchString(name)
 }

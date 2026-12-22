@@ -97,18 +97,40 @@ person (browser)    -> hosted server web app
 - MCP exposes the same `search`, `query` and `trigger` tools as a local server;
   `search` offers only operations the connection can use, `trigger` is listed
   only for connections with a workflow, `faucet` or `uploads`, and the same
-  operations are on `/api/v1`
-- `pkg/hosted` owns sign-in, grants and tokens; `web/` is the web app
+  operations run at `POST /api/v2/operations/{id}`
+- `pkg/hosted` owns sign-in, grants and tokens and mounts its own routes;
+  `web/` is the web app
+
+## Listeners and Authority
+
+`cmd/server/cmd` chooses the listeners at startup:
+
+- Without `hosted:`, the trusted listener grants operator access without
+  credentials. It binds to `127.0.0.1` unless `server.host` or
+  `PANDA_SERVER_DEFAULT_HOST` overrides it. It rejects cross-site writes
+  and unknown host names.
+- With `hosted:`, the public listener accepts bearer tokens, browser sessions
+  and one-time upload links. `pkg/hosted` implements `server.Identity` for
+  tokens and sessions and serves OAuth, sign-in and the web app. A loopback
+  `server.operator_address` adds a separate trusted listener.
+
+Each listener mounts only the routes in `pkg/server/routes.go` whose
+credentials it accepts. Operator routes never reach the public listener.
+The server derives request authority from the authenticated connection or
+person in `pkg/grant`. Operations, uploads and proxy calls use that authority
+without checking the server configuration.
 
 ## Agent MCP Surface
 
-Every server, local or hosted, exposes the same MCP tools with the same schemas and instructions, built by one function (`pkg/server/agent.go`) over one operation catalog (`pkg/server/catalog.go`):
+Local and hosted servers share the MCP tools, schemas and instructions in `pkg/server/agent.go`. The operation list in `pkg/operations` is the only one; `search` offers the entries marked for agents:
 
 - `search` finds catalog operations as id and summary, plus examples, runbooks, EIPs and consensus specs; searching operation ids returns their full arguments, and an empty query lists every operation the caller may use
 - `query` runs a read operation
 - `trigger` runs an operation with side effects, such as starting a workflow, claiming from a faucet or preparing an upload
 
-Who an agent acts for depends on the mode. Locally it is the person running the server: everything is allowed, `trigger` is always listed, and operations use the server's own proxy credentials. Hosted, it is the agent's connection: operations run as the person within the connection's permissions, each call is recorded on the connection, and a request without a connection is refused. Each catalog operation names the resource it needs: a datasource (from its `datasource` argument), Ethereum nodes, a workflow (from its `workflow` argument), or the `faucet` or `uploads` feature. The server checks it to filter `search` and to refuse calls early with a clear message; the proxy is still the enforcement point. A local server also serves MCP resources.
+Who an agent acts for depends on the listener its request arrives on. On the trusted listener it is the person running the server: everything is allowed, `trigger` is always listed, and operations use the server's own proxy credentials. On the public listener it is the agent's connection: operations run as the person within the connection's permissions, each call is recorded on the connection, and a request without a connection is refused. Each operation's definition in `pkg/operations` names its effect and the resource it needs: a datasource (from its `datasource` argument), Ethereum nodes, a workflow (from its `workflow` argument), or a feature such as `faucet` or `uploads`. Every surface runs operations through one registry, which binds each definition exactly once. An upstream service's answer passes through unchanged. The CLI generates its commands from the same definitions. On `/api/v2/operations/{id}`, an operation whose effect is `Trigger` runs only for POST; any other method gets 405 with `Allow: POST` before the operation runs. On the trusted listener `/api/v1/operations/{id}` and the routes older CLIs called answer 426 asking for `panda upgrade`; on the hosted listener `/api/v1/operations/{id}` and `/api/v1/search` are aliases of their v2 routes, so agents with older instructions keep working. The server checks it to filter `search` and to refuse calls early with a clear message; the proxy is still the enforcement point.
+
+Both listeners serve MCP resources. The server runs `resources.list` and `resources.read` as the caller and records each operation on the connection. Listing ClickHouse schemas requires access to at least one ClickHouse datasource. Reading a schema requires access to that datasource. Everyone can list and read `skill://` resources.
 
 Uploads from agents keep the CLI's private preview: `uploads.create` returns a preview link, and nothing is published until the person opens it and clicks "Make public" (hosted, signed in, through the connection that prepared it). Small files go inline in the call. For a file on the agent's disk, `uploads.create` without `content` returns a one-time `upload_url` that takes one HTTP PUT of up to 100 MB within 15 minutes and answers with the preview link; hosted, it is bound to the connection, which must still be active and have `uploads` when the file arrives. Deleting published uploads stays in the `panda` CLI, where it is confirmed interactively.
 

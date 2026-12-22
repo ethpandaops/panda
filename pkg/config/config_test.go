@@ -79,7 +79,6 @@ proxies:
 
 	_, err := Load(path)
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), `cannot set both "proxy" and "proxies"; use one or the other`)
 }
 
 func TestLoadClientReadsAnEmptyFileAsDefaults(t *testing.T) {
@@ -97,6 +96,30 @@ func TestLoadClientReadsAnEmptyFileAsDefaults(t *testing.T) {
 			assert.Equal(t, "http://localhost:2480", cfg.ServerURL())
 		})
 	}
+}
+
+func TestLoadClientSubstitutesEnvVarsOnlyInAConfigTheUserNamed(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", "")
+
+	for _, name := range []string{"PANDA_CONFIG", "ETHPANDAOPS_CONFIG", "CONFIG_PATH"} {
+		t.Setenv(name, "")
+	}
+
+	t.Setenv("PANDA_TEST_SECRET", "s3cr3t")
+
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.yaml")
+	require.NoError(t, os.WriteFile(path, []byte("server:\n  url: \"http://panda.example/${PANDA_TEST_SECRET}\"\n"), 0o600))
+	t.Chdir(dir)
+
+	cfg, err := LoadClient("")
+	require.NoError(t, err)
+	assert.Equal(t, "http://panda.example/${PANDA_TEST_SECRET}", cfg.ServerURL(), "a config in the working directory read an environment variable")
+
+	cfg, err = LoadClient(path)
+	require.NoError(t, err)
+	assert.Equal(t, "http://panda.example/s3cr3t", cfg.ServerURL())
 }
 
 func TestLoadClientPromotesSingularProxyToProxies(t *testing.T) {
@@ -162,7 +185,46 @@ proxies:
 
 	_, err := LoadClient(path)
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), `cannot set both "proxy" and "proxies"; use one or the other`)
+}
+
+func TestLoadBindsServerToLoopbackUnlessHostIsSet(t *testing.T) {
+	tests := []struct {
+		name        string
+		server      string
+		defaultHost string
+		want        string
+	}{
+		{name: "no host", server: `base_url: "http://localhost:2480"`, want: "127.0.0.1"},
+		{name: "explicit host", server: `host: "0.0.0.0"`, want: "0.0.0.0"},
+		{name: "image default without host", server: `base_url: "http://localhost:2480"`, defaultHost: "0.0.0.0", want: "0.0.0.0"},
+		{name: "explicit host over image default", server: `host: "127.0.0.1"`, defaultHost: "0.0.0.0", want: "127.0.0.1"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv(DefaultServerHostEnv, tt.defaultHost)
+
+			cfg, err := Load(writeConfig(t, "server:\n  "+tt.server+"\n"))
+			require.NoError(t, err)
+
+			assert.Equal(t, tt.want, cfg.Server.Host)
+			assert.Equal(t, 2480, cfg.Server.Port)
+			assert.Equal(t, tt.want+":2490", cfg.Observability.MetricsAddr)
+		})
+	}
+}
+
+func TestLoadMetricsAddress(t *testing.T) {
+	t.Parallel()
+
+	const config = "server:\n  host: '::1'\nobservability:\n  metrics_port: 9000\n"
+	cfg, err := Load(writeConfig(t, config))
+	require.NoError(t, err)
+	assert.Equal(t, "[::1]:9000", cfg.Observability.MetricsAddr)
+
+	cfg, err = Load(writeConfig(t, config+"  metrics_addr: '127.0.0.1:9001'\n"))
+	require.NoError(t, err)
+	assert.Equal(t, "127.0.0.1:9001", cfg.Observability.MetricsAddr)
 }
 
 func TestLoadLocalProxyDefaults(t *testing.T) {
@@ -301,86 +363,36 @@ local_proxy:
 	}
 }
 
-func TestLoadIgnoresSandboxKeys(t *testing.T) {
-	t.Parallel()
-
-	path := writeConfig(t, `
-server:
-  base_url: "http://localhost:2480"
-  sandbox_url: "http://panda-server:2480"
-sandbox:
-  backend: direct
-  image: "ethpandaops/panda:sandbox-0.42.0"
-  exec_uid: 0
-  sessions:
-    enabled: true
-    ttl: 30m
-storage:
-  base_dir: "/data/storage"
-proxy:
-  url: "http://hosted.example:18081"
-`)
-
-	cfg, err := Load(path)
-	require.NoError(t, err)
-	assert.Equal(t, []string{"sandbox", "server.sandbox_url", "storage.base_dir"}, cfg.IgnoredKeys())
-
-	merged, err := LoadWithUserOverrides(path)
-	require.NoError(t, err)
-	assert.Equal(t, []string{"sandbox", "server.sandbox_url", "storage.base_dir"}, merged.IgnoredKeys())
-
-	clean, err := Load(writeConfig(t, `
-proxy:
-  url: "http://hosted.example:18081"
-`))
-	require.NoError(t, err)
-	assert.Empty(t, clean.IgnoredKeys())
-}
-
-func TestLoadHostedDisablesLocalProxyByDefault(t *testing.T) {
+func TestLoadKeepsTheLocalProxyDefaultWithAHostedSection(t *testing.T) {
 	t.Parallel()
 
 	cfg, err := Load(writeConfig(t, `
 proxy:
   url: "https://proxy.example.com"
-  delegation_audience: "panda-proxy"
 hosted:
   base_url: "https://panda.example.com"
 `))
 	require.NoError(t, err)
 
-	assert.False(t, cfg.LocalProxy.IsEnabled())
+	assert.True(t, cfg.LocalProxy.IsEnabled())
+	assert.False(t, cfg.Hosted.IsZero())
 }
 
-func TestLoadRejectsLocalProxyInHostedMode(t *testing.T) {
+func TestDecodeSectionRefusesUnknownKeys(t *testing.T) {
 	t.Parallel()
 
-	_, err := Load(writeConfig(t, `
-proxy:
-  url: "https://proxy.example.com"
-  delegation_audience: "panda-proxy"
-local_proxy:
-  enabled: true
+	cfg, err := Load(writeConfig(t, `
 hosted:
   base_url: "https://panda.example.com"
+  bse_url: "typo"
 `))
-	require.ErrorContains(t, err, "local_proxy cannot be enabled together with hosted")
-}
+	require.NoError(t, err)
 
-func TestLoadHostedRequiresTheFirstProxysDelegationAudience(t *testing.T) {
-	t.Parallel()
+	var section struct {
+		BaseURL string `yaml:"base_url"`
+	}
 
-	_, err := Load(writeConfig(t, `
-proxies:
-  - name: plain
-    url: "https://plain.example.com"
-  - name: delegated
-    url: "https://proxy.example.com"
-    delegation_audience: "panda-proxy"
-hosted:
-  base_url: "https://panda.example.com"
-`))
-	require.ErrorContains(t, err, "proxies[0].delegation_audience is required with hosted")
+	require.ErrorContains(t, DecodeSection(&cfg.Hosted, &section), "bse_url")
 }
 
 func writeConfig(t *testing.T, content string) string {

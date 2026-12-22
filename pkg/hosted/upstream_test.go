@@ -13,6 +13,9 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/ethpandaops/panda/pkg/grant"
+	"github.com/ethpandaops/panda/pkg/hosted/hostedtest"
 )
 
 func (e *testEnv) proxyBearer(accessToken string) (int, string) {
@@ -38,8 +41,8 @@ func TestOpaqueUpstreamTokensKeepABearer(t *testing.T) {
 	t.Parallel()
 
 	env := newTestEnv(t, func(c *Config) { c.UpstreamRefreshInterval = time.Nanosecond })
-	env.idp.configure(func(f *fakeIdP) { f.opaqueAccess, f.refreshOmitsID = true, true })
-	env.idp.addUser("alice")
+	env.idp.Configure(func(f *hostedtest.IdP) { f.OpaqueAccess, f.RefreshOmitsID = true, true })
+	env.idp.AddUser("alice")
 	session := env.login("alice")
 	tokens := env.deviceTokens(session, allData)
 
@@ -47,7 +50,7 @@ func TestOpaqueUpstreamTokensKeepABearer(t *testing.T) {
 	require.Equal(t, http.StatusOK, code)
 	assert.True(t, isJWT(bearer), "the proxy bearer is the id token from sign-in, got %q", bearer)
 	assert.Equal(t, "alice", jwtSubject(bearer))
-	assert.GreaterOrEqual(t, env.idp.refreshes(), 1)
+	assert.GreaterOrEqual(t, env.idp.Refreshes(), 1)
 
 	env.exec(`UPDATE hosted_users SET upstream_bearer_expiry = now() - interval '1 second' WHERE principal = 'alice'`)
 
@@ -56,7 +59,7 @@ func TestOpaqueUpstreamTokensKeepABearer(t *testing.T) {
 	assert.Contains(t, unavailable.Body.String(), "sign in to panda again")
 	env.personIntact("alice")
 
-	env.idp.configure(func(f *fakeIdP) { f.refreshOmitsID = false })
+	env.idp.Configure(func(f *hostedtest.IdP) { f.RefreshOmitsID = false })
 
 	code, bearer = env.proxyBearer(tokens.AccessToken)
 	require.Equal(t, http.StatusOK, code)
@@ -76,8 +79,8 @@ func TestConcurrentReplicaRefreshesDoNotRevoke(t *testing.T) {
 	t.Parallel()
 
 	env := newTestEnv(t)
-	env.idp.configure(func(f *fakeIdP) { f.rotateRefresh, f.refreshDelay = true, 200*time.Millisecond })
-	env.idp.addUser("alice")
+	env.idp.Configure(func(f *hostedtest.IdP) { f.RotateRefresh, f.RefreshDelay = true, 200*time.Millisecond })
+	env.idp.AddUser("alice")
 	session := env.login("alice")
 	tokens := env.deviceTokens(session, allData)
 
@@ -101,7 +104,7 @@ func TestConcurrentReplicaRefreshesDoNotRevoke(t *testing.T) {
 		assert.NotEmpty(t, results[i].raw)
 	}
 
-	assert.Equal(t, 1, env.idp.refreshes(), "the second replica used the first one's refresh")
+	assert.Equal(t, 1, env.idp.Refreshes(), "the second replica used the first one's refresh")
 	env.personIntact("alice")
 	assert.Equal(t, http.StatusOK, env.whoami(tokens.AccessToken).Code)
 	assert.Equal(t, http.StatusOK, env.web(http.MethodGet, "/session", session, nil).Code)
@@ -111,15 +114,15 @@ func TestInvalidGrantForAReplacedRefreshTokenDoesNotRevoke(t *testing.T) {
 	t.Parallel()
 
 	env := newTestEnv(t, func(c *Config) { c.UpstreamRefreshInterval = time.Nanosecond })
-	env.idp.addUser("alice")
+	env.idp.AddUser("alice")
 	session := env.login("alice")
 	tokens := env.deviceTokens(session, allData)
 
 	var once sync.Once
 
-	env.idp.configure(func(f *fakeIdP) {
-		f.refresh = map[string]string{}
-		f.beforeRefreshFail = func() { once.Do(func() { env.login("alice") }) }
+	env.idp.ForgetRefreshTokens()
+	env.idp.Configure(func(f *hostedtest.IdP) {
+		f.BeforeRefreshFail = func() { once.Do(func() { env.login("alice") }) }
 	})
 
 	assert.NotEqual(t, http.StatusOK, env.whoami(tokens.AccessToken).Code)
@@ -133,7 +136,7 @@ func TestUserinfoAndIDTokensForPrincipalsWithColons(t *testing.T) {
 	const principal = "github:1001"
 
 	env := newTestEnv(t)
-	env.idp.addUser(principal)
+	env.idp.AddUser(principal)
 	session := env.login(principal)
 
 	device := env.deviceTokens(session, allData)
@@ -142,7 +145,7 @@ func TestUserinfoAndIDTokensForPrincipalsWithColons(t *testing.T) {
 	require.Equal(t, http.StatusOK, userinfo.Code, userinfo.Body.String())
 	assert.Equal(t, principal, decodeJSON[map[string]any](t, userinfo)["sub"])
 
-	caller := decodeJSON[Caller](t, env.whoami(device.AccessToken))
+	caller := decodeJSON[grant.Connection](t, env.whoami(device.AccessToken))
 	assert.Equal(t, principal, caller.Principal)
 
 	clientID := env.register(testRedirectURI)

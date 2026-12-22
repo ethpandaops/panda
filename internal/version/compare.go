@@ -5,10 +5,6 @@ import (
 	"strings"
 )
 
-// IsNewer returns true if remote is a newer semver than local.
-// Pre-release versions order per semver: 1.2.0-rc.1 < 1.2.0-rc.2 < 1.2.0.
-// Handles "dev" and "unknown" gracefully — local "dev" always considers
-// remote newer.
 func IsNewer(local, remote string) bool {
 	local = Clean(local)
 	remote = Clean(remote)
@@ -40,13 +36,10 @@ func IsNewer(local, remote string) bool {
 	return comparePrerelease(remotePre, localPre) > 0
 }
 
-// Clean strips a leading "v" prefix from a version string.
 func Clean(v string) string {
 	return strings.TrimPrefix(v, "v")
 }
 
-// comparePrerelease orders two pre-release suffixes per semver §11.
-// An empty suffix (a full release) ranks above any pre-release.
 func comparePrerelease(a, b string) int {
 	switch {
 	case a == b:
@@ -66,7 +59,6 @@ func comparePrerelease(a, b string) int {
 		}
 	}
 
-	// All shared identifiers equal: the longer set ranks higher (rc.1.1 > rc.1).
 	switch {
 	case len(aIDs) > len(bIDs):
 		return 1
@@ -77,9 +69,6 @@ func comparePrerelease(a, b string) int {
 	return 0
 }
 
-// compareIdentifier orders one dot-separated pre-release identifier:
-// numeric identifiers compare numerically and rank below alphanumeric
-// ones; alphanumeric identifiers compare lexically (semver §11.4).
 func compareIdentifier(a, b string) int {
 	aNum, aErr := strconv.Atoi(a)
 	bNum, bErr := strconv.Atoi(b)
@@ -103,9 +92,6 @@ func compareIdentifier(a, b string) int {
 	}
 }
 
-// parseSemver splits a version into its numeric core and pre-release
-// suffix. Build metadata ("+...") is ignored. ok is false when the core
-// is not three dot-separated numbers.
 func parseSemver(v string) (core [3]int, prerelease string, ok bool) {
 	if idx := strings.IndexByte(v, '+'); idx >= 0 {
 		v = v[:idx]

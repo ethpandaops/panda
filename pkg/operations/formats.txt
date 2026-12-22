@@ -1,0 +1,551 @@
+benchmarkoor.get_file
+benchmarkoor.get_file argument datasource string
+benchmarkoor.get_file argument path string required
+benchmarkoor.get_index
+benchmarkoor.get_index argument datasource string
+benchmarkoor.get_run
+benchmarkoor.get_run argument datasource string
+benchmarkoor.get_run argument run_id string required
+benchmarkoor.get_suite_stats
+benchmarkoor.get_suite_stats argument datasource string
+benchmarkoor.get_suite_stats argument max_runs_per_client integer
+benchmarkoor.get_suite_stats argument suite_hash string required
+benchmarkoor.link_run
+benchmarkoor.link_run answer .datasource string
+benchmarkoor.link_run answer .url string
+benchmarkoor.link_run argument datasource string
+benchmarkoor.link_run argument run_id string required
+benchmarkoor.link_suite
+benchmarkoor.link_suite answer .datasource string
+benchmarkoor.link_suite answer .url string
+benchmarkoor.link_suite argument datasource string
+benchmarkoor.link_suite argument suite_hash string required
+benchmarkoor.list_live_runs
+benchmarkoor.list_live_runs argument datasource string
+benchmarkoor.list_runs
+benchmarkoor.list_runs argument client string
+benchmarkoor.list_runs argument datasource string
+benchmarkoor.list_runs argument filters object
+benchmarkoor.list_runs argument limit integer
+benchmarkoor.list_runs argument offset integer
+benchmarkoor.list_runs argument order string
+benchmarkoor.list_runs argument run_id string
+benchmarkoor.list_runs argument select string
+benchmarkoor.list_runs argument status string
+benchmarkoor.list_runs argument suite_hash string
+benchmarkoor.list_suites
+benchmarkoor.list_suites argument datasource string
+benchmarkoor.list_suites argument filters object
+benchmarkoor.list_suites argument limit integer
+benchmarkoor.list_suites argument offset integer
+benchmarkoor.list_suites argument order string
+benchmarkoor.list_suites argument select string
+benchmarkoor.list_suites argument suite_hash string
+benchmarkoor.query_block_logs
+benchmarkoor.query_block_logs argument client string
+benchmarkoor.query_block_logs argument datasource string
+benchmarkoor.query_block_logs argument filters object
+benchmarkoor.query_block_logs argument limit integer
+benchmarkoor.query_block_logs argument offset integer
+benchmarkoor.query_block_logs argument order string
+benchmarkoor.query_block_logs argument run_id string
+benchmarkoor.query_block_logs argument select string
+benchmarkoor.query_block_logs argument suite_hash string
+benchmarkoor.query_block_logs argument test_name string
+benchmarkoor.query_test_stats
+benchmarkoor.query_test_stats argument client string
+benchmarkoor.query_test_stats argument datasource string
+benchmarkoor.query_test_stats argument filters object
+benchmarkoor.query_test_stats argument limit integer
+benchmarkoor.query_test_stats argument offset integer
+benchmarkoor.query_test_stats argument order string
+benchmarkoor.query_test_stats argument run_id string
+benchmarkoor.query_test_stats argument select string
+benchmarkoor.query_test_stats argument suite_hash string
+benchmarkoor.query_test_stats argument test_name string
+block_archive.download_ssz
+block_archive.download_ssz argument block_root string required
+block_archive.download_ssz argument network string required
+block_archive.download_ssz argument slot integer required
+block_archive.get_block_json
+block_archive.get_block_json argument block_root string required
+block_archive.get_block_json argument network string required
+block_archive.get_block_json argument slot integer required
+block_archive.link
+block_archive.link answer .download_url string
+block_archive.link answer .url string
+block_archive.link argument block_root string required
+block_archive.link argument network string required
+block_archive.link argument slot integer required
+block_archive.list_networks
+block_archive.list_networks argument active boolean
+cbt.debug_coverage
+cbt.debug_coverage argument id string required
+cbt.debug_coverage argument network string required
+cbt.debug_coverage argument position integer required
+cbt.get_external_bounds
+cbt.get_external_bounds argument id string
+cbt.get_external_bounds argument network string required
+cbt.get_external_model
+cbt.get_external_model argument id string required
+cbt.get_external_model argument network string required
+cbt.get_interval_types
+cbt.get_interval_types argument network string required
+cbt.get_scheduled_runs
+cbt.get_scheduled_runs argument database string
+cbt.get_scheduled_runs argument id string
+cbt.get_scheduled_runs argument network string required
+cbt.get_transformation
+cbt.get_transformation argument id string required
+cbt.get_transformation argument network string required
+cbt.get_transformation_coverage
+cbt.get_transformation_coverage argument database string
+cbt.get_transformation_coverage argument id string
+cbt.get_transformation_coverage argument network string required
+cbt.link_model
+cbt.link_model answer .url string
+cbt.link_model argument id string required
+cbt.link_model argument network string required
+cbt.list_external_models
+cbt.list_external_models argument database string
+cbt.list_external_models argument network string required
+cbt.list_models
+cbt.list_models argument database string
+cbt.list_models argument network string required
+cbt.list_models argument search string
+cbt.list_models argument type string
+cbt.list_networks
+cbt.list_networks answer .networks[].name string
+cbt.list_networks answer .networks[].url string
+cbt.list_transformations
+cbt.list_transformations argument database string
+cbt.list_transformations argument network string required
+cbt.list_transformations argument status string
+cbt.list_transformations argument type string
+clickhouse.query
+clickhouse.query argument datasource string required
+clickhouse.query argument format string
+clickhouse.query argument parameters object
+clickhouse.query argument sql string required
+datasources.list
+datasources.list answer .datasources[].contents[].dataset string
+datasources.list answer .datasources[].contents[].notes string
+datasources.list answer .datasources[].contents[].params{} string
+datasources.list answer .datasources[].description string
+datasources.list answer .datasources[].metadata{} string
+datasources.list answer .datasources[].name string
+datasources.list answer .datasources[].proxy_name string
+datasources.list answer .datasources[].type string
+datasources.list argument type string
+devnet.list_networks
+devnet.list_networks answer .networks[].name string
+devnet.list_networks answer .networks[].services{}.relayed boolean
+devnet.list_networks answer .networks[].services{}.url string
+devnet.request
+devnet.request argument body any
+devnet.request argument method string
+devnet.request argument network string required
+devnet.request argument path string required
+devnet.request argument query object
+devnet.request argument service string required
+devnet.token
+devnet.token answer .expires_at RFC 3339 time
+devnet.token answer .network string
+devnet.token answer .token string
+devnet.token answer .user string
+devnet.token argument network string required
+dora.get_epoch
+dora.get_epoch argument epoch string required
+dora.get_epoch argument network string required
+dora.get_network_overview
+dora.get_network_overview argument network string required
+dora.get_slot
+dora.get_slot argument network string required
+dora.get_slot argument slot_or_hash string required
+dora.get_validator
+dora.get_validator argument index_or_pubkey string required
+dora.get_validator argument network string required
+dora.get_validators
+dora.get_validators argument limit integer
+dora.get_validators argument network string required
+dora.get_validators argument status string
+dora.link_address
+dora.link_address answer .url string
+dora.link_address argument address string required
+dora.link_address argument network string required
+dora.link_block
+dora.link_block answer .url string
+dora.link_block argument network string required
+dora.link_block argument number_or_hash string required
+dora.link_epoch
+dora.link_epoch answer .url string
+dora.link_epoch argument epoch string required
+dora.link_epoch argument network string required
+dora.link_slot
+dora.link_slot answer .url string
+dora.link_slot argument network string required
+dora.link_slot argument slot_or_hash string required
+dora.link_validator
+dora.link_validator answer .url string
+dora.link_validator argument index_or_pubkey string required
+dora.link_validator argument network string required
+dora.list_networks
+dora.list_networks answer .networks[].name string
+dora.list_networks answer .networks[].url string
+ethnode.beacon_get
+ethnode.beacon_get argument instance string required
+ethnode.beacon_get argument network string required
+ethnode.beacon_get argument params object
+ethnode.beacon_get argument path string required
+ethnode.beacon_post
+ethnode.beacon_post argument body any
+ethnode.beacon_post argument instance string required
+ethnode.beacon_post argument network string required
+ethnode.beacon_post argument path string required
+ethnode.eth_block_number
+ethnode.eth_block_number argument instance string required
+ethnode.eth_block_number argument network string required
+ethnode.eth_chain_id
+ethnode.eth_chain_id argument instance string required
+ethnode.eth_chain_id argument network string required
+ethnode.eth_get_block_by_number
+ethnode.eth_get_block_by_number argument block string
+ethnode.eth_get_block_by_number argument full_tx boolean
+ethnode.eth_get_block_by_number argument instance string required
+ethnode.eth_get_block_by_number argument network string required
+ethnode.eth_syncing
+ethnode.eth_syncing argument instance string required
+ethnode.eth_syncing argument network string required
+ethnode.execution_rpc
+ethnode.execution_rpc argument instance string required
+ethnode.execution_rpc argument method string required
+ethnode.execution_rpc argument network string required
+ethnode.execution_rpc argument params array of any
+ethnode.get_beacon_headers
+ethnode.get_beacon_headers argument instance string required
+ethnode.get_beacon_headers argument network string required
+ethnode.get_beacon_headers argument slot string
+ethnode.get_config_spec
+ethnode.get_config_spec argument instance string required
+ethnode.get_config_spec argument network string required
+ethnode.get_deposit_contract
+ethnode.get_deposit_contract argument instance string required
+ethnode.get_deposit_contract argument network string required
+ethnode.get_finality_checkpoints
+ethnode.get_finality_checkpoints argument instance string required
+ethnode.get_finality_checkpoints argument network string required
+ethnode.get_finality_checkpoints argument state_id string
+ethnode.get_fork_schedule
+ethnode.get_fork_schedule argument instance string required
+ethnode.get_fork_schedule argument network string required
+ethnode.get_node_health
+ethnode.get_node_health answer .status_code integer
+ethnode.get_node_health argument instance string required
+ethnode.get_node_health argument network string required
+ethnode.get_node_syncing
+ethnode.get_node_syncing argument instance string required
+ethnode.get_node_syncing argument network string required
+ethnode.get_node_version
+ethnode.get_node_version argument instance string required
+ethnode.get_node_version argument network string required
+ethnode.get_peer_count
+ethnode.get_peer_count argument instance string required
+ethnode.get_peer_count argument network string required
+ethnode.get_peers
+ethnode.get_peers argument instance string required
+ethnode.get_peers argument network string required
+ethnode.list_networks
+ethnode.list_networks answer .networks[].name string
+ethnode.net_peer_count
+ethnode.net_peer_count argument instance string required
+ethnode.net_peer_count argument network string required
+ethnode.web3_client_version
+ethnode.web3_client_version argument instance string required
+ethnode.web3_client_version argument network string required
+evm.faucet_start
+evm.faucet_start answer .address string
+evm.faucet_start answer .amount_wei string
+evm.faucet_start answer .block_number integer
+evm.faucet_start answer .claim_hash string
+evm.faucet_start answer .error string
+evm.faucet_start answer .expires_at RFC 3339 time
+evm.faucet_start answer .job_id string
+evm.faucet_start answer .network string
+evm.faucet_start answer .session string
+evm.faucet_start answer .started_at RFC 3339 time
+evm.faucet_start answer .state string
+evm.faucet_start answer .terminal boolean
+evm.faucet_start argument address string required
+evm.faucet_start argument amount_wei string
+evm.faucet_start argument network string required
+evm.faucet_start argument request_id string
+evm.faucet_status
+evm.faucet_status answer .address string
+evm.faucet_status answer .amount_wei string
+evm.faucet_status answer .block_number integer
+evm.faucet_status answer .claim_hash string
+evm.faucet_status answer .error string
+evm.faucet_status answer .expires_at RFC 3339 time
+evm.faucet_status answer .job_id string
+evm.faucet_status answer .network string
+evm.faucet_status answer .session string
+evm.faucet_status answer .started_at RFC 3339 time
+evm.faucet_status answer .state string
+evm.faucet_status answer .terminal boolean
+evm.faucet_status argument job_id string required
+forky.get_frame
+forky.get_frame argument frame_id string required
+forky.get_frame argument network string required
+forky.get_now
+forky.get_now argument network string required
+forky.get_spec
+forky.get_spec argument network string required
+forky.link_frame
+forky.link_frame answer .url string
+forky.link_frame argument frame_id string required
+forky.link_frame argument network string required
+forky.link_node
+forky.link_node answer .url string
+forky.link_node argument network string required
+forky.link_node argument node string required
+forky.list_epochs
+forky.list_epochs argument after string
+forky.list_epochs argument before string
+forky.list_epochs argument consensus_client string
+forky.list_epochs argument epoch integer
+forky.list_epochs argument event_source string
+forky.list_epochs argument labels array of string
+forky.list_epochs argument limit integer
+forky.list_epochs argument network string required
+forky.list_epochs argument node string
+forky.list_epochs argument offset integer
+forky.list_epochs argument slot integer
+forky.list_frames
+forky.list_frames argument after string
+forky.list_frames argument before string
+forky.list_frames argument consensus_client string
+forky.list_frames argument epoch integer
+forky.list_frames argument event_source string
+forky.list_frames argument labels array of string
+forky.list_frames argument limit integer
+forky.list_frames argument network string required
+forky.list_frames argument node string
+forky.list_frames argument offset integer
+forky.list_frames argument slot integer
+forky.list_labels
+forky.list_labels argument after string
+forky.list_labels argument before string
+forky.list_labels argument consensus_client string
+forky.list_labels argument epoch integer
+forky.list_labels argument event_source string
+forky.list_labels argument labels array of string
+forky.list_labels argument limit integer
+forky.list_labels argument network string required
+forky.list_labels argument node string
+forky.list_labels argument offset integer
+forky.list_labels argument slot integer
+forky.list_networks
+forky.list_networks answer .networks[].name string
+forky.list_networks answer .networks[].url string
+forky.list_nodes
+forky.list_nodes argument after string
+forky.list_nodes argument before string
+forky.list_nodes argument consensus_client string
+forky.list_nodes argument epoch integer
+forky.list_nodes argument event_source string
+forky.list_nodes argument labels array of string
+forky.list_nodes argument limit integer
+forky.list_nodes argument network string required
+forky.list_nodes argument node string
+forky.list_nodes argument offset integer
+forky.list_nodes argument slot integer
+forky.list_slots
+forky.list_slots argument after string
+forky.list_slots argument before string
+forky.list_slots argument consensus_client string
+forky.list_slots argument epoch integer
+forky.list_slots argument event_source string
+forky.list_slots argument labels array of string
+forky.list_slots argument limit integer
+forky.list_slots argument network string required
+forky.list_slots argument node string
+forky.list_slots argument offset integer
+forky.list_slots argument slot integer
+network.get
+network.get answer .blob_schedule[].epoch integer
+network.get answer .blob_schedule[].maxBlobsPerBlock integer
+network.get answer .blob_schedule[].timestamp integer
+network.get answer .chain_id integer
+network.get answer .clients[].name string
+network.get answer .clients[].version string
+network.get answer .description string
+network.get answer .devnet_group string
+network.get answer .endpoints{} string
+network.get answer .forks.consensus{}.epoch integer
+network.get answer .forks.consensus{}.min_client_versions{} string
+network.get answer .forks.consensus{}.timestamp integer
+network.get answer .forks.execution{}.block integer
+network.get answer .forks.execution{}.timestamp integer
+network.get answer .genesis_delay integer
+network.get answer .genesis_time integer
+network.get answer .hive_url string
+network.get answer .id string
+network.get answer .is_devnet boolean
+network.get answer .links[].title string
+network.get answer .links[].url string
+network.get answer .name string
+network.get answer .node_inventory_url string
+network.get answer .repository string
+network.get answer .status string
+network.get answer .tools[].name string
+network.get answer .tools[].version string
+network.get argument network string required
+network.group
+network.group answer .group string
+network.group answer .networks[].chain_id integer
+network.group answer .networks[].devnet_group string
+network.group answer .networks[].id string
+network.group answer .networks[].is_devnet boolean
+network.group answer .networks[].name string
+network.group answer .networks[].status string
+network.group argument group string required
+network.list
+network.list answer .active_devnet_groups{}[] string
+network.list answer .groups[] string
+network.list answer .networks[].chain_id integer
+network.list answer .networks[].devnet_group string
+network.list answer .networks[].id string
+network.list answer .networks[].is_devnet boolean
+network.list answer .networks[].name string
+network.list answer .networks[].status string
+network.list argument active boolean
+network.list argument devnets_only boolean
+prometheus.get_label_values
+prometheus.get_label_values argument datasource string required
+prometheus.get_label_values argument end string
+prometheus.get_label_values argument label string required
+prometheus.get_label_values argument start string
+prometheus.get_labels
+prometheus.get_labels argument datasource string required
+prometheus.get_labels argument end string
+prometheus.get_labels argument start string
+prometheus.query
+prometheus.query argument datasource string required
+prometheus.query argument query string required
+prometheus.query argument time string
+prometheus.query_range
+prometheus.query_range argument datasource string required
+prometheus.query_range argument end string
+prometheus.query_range argument query string required
+prometheus.query_range argument start string
+prometheus.query_range argument step string required
+resources.list
+resources.list answer .resources[].description string
+resources.list answer .resources[].mime_type string
+resources.list answer .resources[].name string
+resources.list answer .resources[].uri string
+resources.list answer .templates[].description string
+resources.list answer .templates[].mime_type string
+resources.list answer .templates[].name string
+resources.list answer .templates[].uri_template string
+resources.read
+resources.read argument uri string required
+specs.get_constant
+specs.get_constant answer .fork string
+specs.get_constant answer .name string
+specs.get_constant answer .value string
+specs.get_constant argument fork string
+specs.get_constant argument name string required
+specs.get_spec
+specs.get_spec answer .content string
+specs.get_spec answer .fork string
+specs.get_spec answer .title string
+specs.get_spec answer .topic string
+specs.get_spec answer .url string
+specs.get_spec argument fork string required
+specs.get_spec argument topic string required
+specs.list_constants
+specs.list_constants answer .constants[].fork string
+specs.list_constants answer .constants[].name string
+specs.list_constants answer .constants[].value string
+specs.list_constants answer .count integer
+specs.list_constants argument fork string
+specs.list_constants argument prefix string
+tracoor.count_artifacts
+tracoor.count_artifacts argument after string
+tracoor.count_artifacts argument artifact string required
+tracoor.count_artifacts argument beacon_implementation string
+tracoor.count_artifacts argument before string
+tracoor.count_artifacts argument block_extra_data string
+tracoor.count_artifacts argument block_hash string
+tracoor.count_artifacts argument block_number integer
+tracoor.count_artifacts argument block_root string
+tracoor.count_artifacts argument epoch integer
+tracoor.count_artifacts argument execution_implementation string
+tracoor.count_artifacts argument index integer
+tracoor.count_artifacts argument network string required
+tracoor.count_artifacts argument node string
+tracoor.count_artifacts argument node_version string
+tracoor.count_artifacts argument slot integer
+tracoor.count_artifacts argument state_root string
+tracoor.download_url
+tracoor.download_url answer .url string
+tracoor.download_url argument artifact string required
+tracoor.download_url argument id string required
+tracoor.download_url argument network string required
+tracoor.get_config
+tracoor.get_config argument network string required
+tracoor.link_artifact
+tracoor.link_artifact answer .url string
+tracoor.link_artifact argument artifact string required
+tracoor.link_artifact argument id string
+tracoor.link_artifact argument network string required
+tracoor.list_artifacts
+tracoor.list_artifacts argument after string
+tracoor.list_artifacts argument artifact string required
+tracoor.list_artifacts argument beacon_implementation string
+tracoor.list_artifacts argument before string
+tracoor.list_artifacts argument block_extra_data string
+tracoor.list_artifacts argument block_hash string
+tracoor.list_artifacts argument block_number integer
+tracoor.list_artifacts argument block_root string
+tracoor.list_artifacts argument epoch integer
+tracoor.list_artifacts argument execution_implementation string
+tracoor.list_artifacts argument id string
+tracoor.list_artifacts argument index integer
+tracoor.list_artifacts argument limit integer
+tracoor.list_artifacts argument network string required
+tracoor.list_artifacts argument node string
+tracoor.list_artifacts argument node_version string
+tracoor.list_artifacts argument offset integer
+tracoor.list_artifacts argument order_by string
+tracoor.list_artifacts argument slot integer
+tracoor.list_artifacts argument state_root string
+tracoor.list_networks
+tracoor.list_networks answer .networks[].name string
+tracoor.list_networks answer .networks[].url string
+tracoor.list_unique_values
+tracoor.list_unique_values argument artifact string required
+tracoor.list_unique_values argument fields array of string required
+tracoor.list_unique_values argument network string required
+uploads.create
+uploads.create answer .content_type string
+uploads.create answer .expires_at RFC 3339 time
+uploads.create answer .id string
+uploads.create answer .max_bytes integer
+uploads.create answer .method string
+uploads.create answer .name string
+uploads.create answer .next string
+uploads.create answer .preview_path string
+uploads.create answer .preview_url string
+uploads.create answer .upload_url string
+uploads.create argument content string
+uploads.create argument encoding string
+uploads.create argument name string required
+workflows.dispatch
+workflows.dispatch argument inputs object
+workflows.dispatch argument workflow string required
+workflows.list
+workflows.run_status
+workflows.run_status argument run_id integer required
+workflows.run_status argument workflow string required

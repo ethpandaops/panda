@@ -19,6 +19,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/zitadel/oidc/v3/pkg/crypto"
+
+	"github.com/ethpandaops/panda/pkg/grant"
+	"github.com/ethpandaops/panda/pkg/hosted/hostedtest"
 )
 
 func TestRedirectURIPolicy(t *testing.T) {
@@ -103,7 +106,7 @@ func TestDenyRedirectsOnlyThroughTheServer(t *testing.T) {
 	t.Parallel()
 
 	env := newTestEnv(t)
-	env.idp.addUser("alice")
+	env.idp.AddUser("alice")
 	session := env.login("alice")
 	clientID := env.register(testRedirectURI)
 
@@ -144,7 +147,7 @@ func TestDeviceGrantIsOnlyForTheDeviceClient(t *testing.T) {
 	t.Parallel()
 
 	env := newTestEnv(t)
-	env.idp.addUser("alice")
+	env.idp.AddUser("alice")
 	session := env.login("alice")
 	clientID := env.register(testRedirectURI)
 
@@ -170,7 +173,7 @@ func TestAuthorizationCodeIsRedeemedOnce(t *testing.T) {
 	t.Parallel()
 
 	env := newTestEnv(t)
-	env.idp.addUser("alice")
+	env.idp.AddUser("alice")
 	session := env.login("alice")
 	clientID := env.register(testRedirectURI)
 
@@ -201,7 +204,7 @@ func TestDeviceCodeIsRedeemedOnceAndExpires(t *testing.T) {
 	t.Parallel()
 
 	env := newTestEnv(t)
-	env.idp.addUser("alice")
+	env.idp.AddUser("alice")
 	session := env.login("alice")
 
 	d := env.startDevice()
@@ -238,7 +241,7 @@ func TestConsentIsDecidedOnce(t *testing.T) {
 	t.Parallel()
 
 	env := newTestEnv(t)
-	env.idp.addUser("alice")
+	env.idp.AddUser("alice")
 	session := env.login("alice")
 	clientID := env.register(testRedirectURI)
 
@@ -281,7 +284,7 @@ func TestDeviceWaitIsBounded(t *testing.T) {
 	t.Parallel()
 
 	env := newTestEnv(t)
-	env.idp.addUser("alice")
+	env.idp.AddUser("alice")
 	session := env.login("alice")
 
 	wait := func(code, remote string) *httptest.ResponseRecorder {
@@ -423,13 +426,13 @@ func TestExpiredRowsAreCollected(t *testing.T) {
 	t.Parallel()
 
 	env := newTestEnv(t)
-	env.idp.addUser("alice")
+	env.idp.AddUser("alice")
 	session := env.login("alice")
 	clientID := env.register(testRedirectURI)
 	live := env.codeTokens(session, clientID, "offline_access")
 
 	old := env.codeTokens(session, clientID, "offline_access")
-	oldGrant := decodeJSON[Caller](t, env.whoami(old.AccessToken)).GrantID
+	oldGrant := decodeJSON[grant.Connection](t, env.whoami(old.AccessToken)).GrantID
 	require.NoError(t, env.svc.store.revokeGrantByID(context.Background(), oldGrant, "test"))
 	env.exec(`UPDATE hosted_grants SET revoked_at = now() - interval '40 days' WHERE id = $1`, oldGrant)
 
@@ -462,19 +465,19 @@ func TestUpstreamRevocationEndsEveryGrantAndSession(t *testing.T) {
 	t.Parallel()
 
 	env := newTestEnv(t, func(c *Config) { c.UpstreamRefreshInterval = time.Nanosecond })
-	env.idp.addUser("alice")
+	env.idp.AddUser("alice")
 	session := env.login("alice")
 	tokens := env.deviceTokens(session, allData)
 
 	require.Equal(t, http.StatusOK, env.whoami(tokens.AccessToken).Code)
 	require.Equal(t, http.StatusOK, env.web(http.MethodGet, "/session", session, nil).Code)
 
-	env.idp.setRevoked("alice", true)
+	env.idp.SetRevoked("alice", true)
 
 	assert.Equal(t, http.StatusUnauthorized, env.whoami(tokens.AccessToken).Code)
 	assert.Equal(t, http.StatusUnauthorized, env.web(http.MethodGet, "/session", session, nil).Code)
 
-	env.idp.setRevoked("alice", false)
+	env.idp.SetRevoked("alice", false)
 	fresh := env.login("alice")
 
 	assert.Equal(t, http.StatusOK, env.web(http.MethodGet, "/session", fresh, nil).Code)
@@ -487,13 +490,13 @@ func TestAdminFollowsUpstreamGroups(t *testing.T) {
 	t.Parallel()
 
 	env := newTestEnv(t, func(c *Config) { c.UpstreamRefreshInterval = time.Nanosecond })
-	env.idp.addUser("alice", adminGroup)
+	env.idp.AddUser("alice", adminGroup)
 	session := env.login("alice")
 
 	assert.True(t, decodeJSON[map[string]any](t, env.web(http.MethodGet, "/session", session, nil))["is_admin"].(bool))
 	assert.Equal(t, http.StatusOK, env.web(http.MethodGet, "/admin/usage", session, nil).Code)
 
-	env.idp.setGroups("alice")
+	env.idp.SetGroups("alice")
 
 	assert.False(t, decodeJSON[map[string]any](t, env.web(http.MethodGet, "/session", session, nil))["is_admin"].(bool))
 	assert.Equal(t, http.StatusForbidden, env.web(http.MethodGet, "/admin/usage", session, nil).Code)
@@ -503,7 +506,7 @@ func TestTokenRevocationAndUserinfoAreAuthoritative(t *testing.T) {
 	t.Parallel()
 
 	env := newTestEnv(t)
-	env.idp.addUser("alice")
+	env.idp.AddUser("alice")
 	session := env.login("alice")
 	clientA := env.register(testRedirectURI)
 	clientB := env.register(testRedirectURI)
@@ -549,7 +552,7 @@ func TestLegacyCFBTokensAreRejected(t *testing.T) {
 	t.Parallel()
 
 	env := newTestEnv(t)
-	env.idp.addUser("alice")
+	env.idp.AddUser("alice")
 	session := env.login("alice")
 	tokens := env.deviceTokens(session, allData)
 
@@ -559,7 +562,7 @@ func TestLegacyCFBTokensAreRejected(t *testing.T) {
 	key := make([]byte, 32)
 	copy(key, decodedEncryptionKey(t, env.svc.cfg.EncryptionKey))
 
-	legacy, err := crypto.EncryptAES(plain, string(key)) //nolint:staticcheck // the legacy format under test
+	legacy, err := crypto.EncryptAES(plain, string(key)) //nolint:staticcheck
 	require.NoError(t, err)
 
 	assert.Equal(t, http.StatusOK, env.whoami(tokens.AccessToken).Code)
@@ -608,7 +611,7 @@ func TestRefreshTokensOnlyWithOfflineAccess(t *testing.T) {
 	t.Parallel()
 
 	env := newTestEnv(t)
-	env.idp.addUser("alice")
+	env.idp.AddUser("alice")
 	session := env.login("alice")
 	clientID := env.register(testRedirectURI)
 
@@ -678,7 +681,7 @@ func TestStaleClientMetadataFailsClosed(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	st, err := openStore(context.Background(), testDatabaseURL(t))
+	st, err := openStore(context.Background(), hostedtest.DatabaseURL(t))
 	require.NoError(t, err)
 	t.Cleanup(st.close)
 
@@ -730,7 +733,7 @@ func TestDeviceCodesAreStoredHashed(t *testing.T) {
 	assert.NotContains(t, row, d.UserCode)
 	assert.NotContains(t, row, strings.ReplaceAll(d.UserCode, "-", ""))
 
-	env.idp.addUser("alice")
+	env.idp.AddUser("alice")
 	session := env.login("alice")
 	assert.Equal(t, http.StatusOK, env.web(http.MethodGet, "/device/"+strings.ToLower(d.UserCode), session, nil).Code)
 }

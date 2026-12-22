@@ -1,56 +1,37 @@
 package app
 
 import (
+	"net/http"
+	"net/url"
 	"testing"
-	"time"
 
 	"github.com/sirupsen/logrus"
+	"github.com/stretchr/testify/require"
 
 	"github.com/ethpandaops/panda/pkg/config"
-	"github.com/ethpandaops/panda/pkg/proxy"
 )
 
-func TestLocalProxyServerConfigMapsAutodiscover(t *testing.T) {
-	t.Parallel()
-
-	enabled := true
-	app := New(logrus.New(), &config.Config{
+func TestEmbeddedProxyAccess(t *testing.T) {
+	a := New(logrus.New(), &config.Config{
 		LocalProxy: config.LocalProxyConfig{
-			Enabled: &enabled,
 			ClickHouse: []config.LocalProxyClickHouseConfig{
-				{
-					Name:                 "local-kurtosis",
-					Description:          "Custom local Kurtosis datasource",
-					Host:                 "localhost",
-					Port:                 18123,
-					Database:             "otel",
-					Username:             "default",
-					Password:             "secret",
-					Secure:               true,
-					Autodiscover:         true,
-					AutodiscoverInterval: 15 * time.Second,
-				},
+				{Name: "test", Host: "localhost", Port: 8123, Database: "default"},
 			},
 		},
 	})
+	route, err := a.startLocalProxyRoute(t.Context(), nil)
+	require.NoError(t, err)
+	require.NotNil(t, route)
+	defer func() { require.NoError(t, a.LocalProxy.Stop(t.Context())) }()
 
-	cfg := app.localProxyServerConfig()
+	endpoint, err := url.Parse(a.LocalProxy.URL())
+	require.NoError(t, err)
+	require.Equal(t, "127.0.0.1", endpoint.Hostname())
 
-	if got := cfg.Server.ListenAddr; got != "127.0.0.1:0" {
-		t.Fatalf("ListenAddr = %q, want 127.0.0.1:0", got)
-	}
-	if got := cfg.Auth.Mode; got != proxy.AuthModeNone {
-		t.Fatalf("Auth mode = %q, want none", got)
-	}
-	if len(cfg.ClickHouse) != 1 {
-		t.Fatalf("ClickHouse length = %d, want 1", len(cfg.ClickHouse))
-	}
-
-	got := cfg.ClickHouse[0]
-	if got.Name != "local-kurtosis" || got.Host != "localhost" || got.Port != 18123 ||
-		got.Description != "Custom local Kurtosis datasource" || got.Database != "otel" ||
-		got.Username != "default" || got.Password != "secret" || !got.Secure ||
-		!got.Autodiscover || got.AutodiscoverInterval != 15*time.Second {
-		t.Fatalf("ClickHouse config = %#v, want mapped local proxy config", got)
-	}
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, endpoint.JoinPath("datasources").String(), nil)
+	require.NoError(t, err)
+	resp, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	require.NoError(t, resp.Body.Close())
+	require.Equal(t, http.StatusOK, resp.StatusCode)
 }

@@ -106,12 +106,12 @@ https://id.example.com/o/people/ (client people)
   ssh prod-eu: CA https://ca.example.com, jump host jump@ssh.example.com:2222 (SHA256:...)
 ```
 
-The first time panda sees a cluster or an SSH domain, it pins it in `access_pins.json` in panda's config directory, written atomically with mode 0600. A cluster's pin is its entry's issuer and client and its server. An SSH domain's pin is its entry's issuer and client, the CA URL, the jump host and the jump host key. First use needs no confirmation, so a new machine or sandbox works straight away.
+The first time panda sees a cluster or an SSH domain, it pins it in `access_pins.json` in panda's config directory, written atomically with mode 0600. A cluster's pin is its entry's issuer and client, its server and its audience. An SSH domain's pin is its entry's issuer and client, the CA URL, the audience, the jump host and the jump host key. First use needs no confirmation, so a new machine or sandbox works straight away.
 
 After that, panda refuses a served list that changes a pinned destination, including one that moves a cluster or domain to another issuer, and changes nothing. An SSH domain counts as changed when any pinned domain that it equals, is under or is above has another pin, since hosts under both would go to its destination:
 
 ```text
-the access list changed destinations that panda pinned:
+the access list has destinations that you haven't accepted:
   cluster prod-eu: server was https://prod-eu.kube.example.com, now https://other.kube.example.com
 check them, then run 'panda kube setup --accept-changes' to accept them
 ```

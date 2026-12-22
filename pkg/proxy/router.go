@@ -9,25 +9,16 @@ import (
 	"github.com/sirupsen/logrus"
 )
 
-// Router is a proxy client over several proxies. Which proxy owns a datasource
-// depends on who asks, so the router does not track datasources.
 type Router interface {
 	Client
 
-	// Primary returns the first external proxy client. It is nil when only
-	// local clients are configured.
 	Primary() Client
 
-	// Routes returns every proxy client in configuration order, the embedded
-	// local proxy last.
 	Routes() []ClientRoute
 }
 
-// ClientRoute is one proxy client in a router.
 type ClientRoute struct {
-	// Name is the configured proxy identifier.
-	Name string
-	// Client is the underlying proxy client.
+	Name   string
 	Client Client
 	// Local marks an in-process/local proxy. Local routes are never primary.
 	Local bool
@@ -45,7 +36,6 @@ type clientRoute struct {
 	local  bool
 }
 
-// NewRouter creates a multi-proxy router.
 func NewRouter(log logrus.FieldLogger, routes []ClientRoute) Router {
 	r := &routerClient{
 		log:    log.WithField("component", "proxy-router"),
@@ -88,7 +78,6 @@ func defaultRouteName(index int) string {
 	return fmt.Sprintf("proxy-%d", index+1)
 }
 
-// Start starts every wrapped proxy client.
 func (r *routerClient) Start(ctx context.Context) error {
 	if len(r.routes) == 0 {
 		r.log.Warn("No proxy clients configured")
@@ -106,7 +95,6 @@ func (r *routerClient) Start(ctx context.Context) error {
 	return errors.Join(errs...)
 }
 
-// Stop stops every wrapped proxy client.
 func (r *routerClient) Stop(ctx context.Context) error {
 	var errs []error
 	for _, route := range r.routes {
@@ -118,7 +106,6 @@ func (r *routerClient) Stop(ctx context.Context) error {
 	return errors.Join(errs...)
 }
 
-// Discover refreshes datasource discovery on every wrapped proxy client.
 func (r *routerClient) Discover(ctx context.Context) error {
 	var errs []error
 	for _, route := range r.routes {
@@ -130,7 +117,6 @@ func (r *routerClient) Discover(ctx context.Context) error {
 	return errors.Join(errs...)
 }
 
-// URL returns the primary proxy URL. It is empty when there is no external proxy.
 func (r *routerClient) URL() string {
 	primary := r.Primary()
 	if primary == nil {
@@ -140,7 +126,6 @@ func (r *routerClient) URL() string {
 	return primary.URL()
 }
 
-// RegisterToken returns a primary-proxy token for primary-only proxy requests.
 func (r *routerClient) RegisterToken() string {
 	primary := r.Primary()
 	if primary == nil {
@@ -168,7 +153,6 @@ func (r *routerClient) Ready() bool {
 	return true
 }
 
-// Invalidate drops the primary proxy's cached token for primary-only requests.
 func (r *routerClient) Invalidate() {
 	primary := r.Primary()
 	if primary == nil {
@@ -178,7 +162,6 @@ func (r *routerClient) Invalidate() {
 	primary.Invalidate()
 }
 
-// RevokeToken revokes a primary-proxy token for primary-only proxy requests.
 func (r *routerClient) RevokeToken() {
 	primary := r.Primary()
 	if primary == nil {
@@ -188,7 +171,6 @@ func (r *routerClient) RevokeToken() {
 	primary.RevokeToken()
 }
 
-// EnsureAuthenticated checks authentication for the primary external proxy.
 func (r *routerClient) EnsureAuthenticated(ctx context.Context) error {
 	primary := r.Primary()
 	if primary == nil {
@@ -198,7 +180,6 @@ func (r *routerClient) EnsureAuthenticated(ctx context.Context) error {
 	return primary.EnsureAuthenticated(ctx)
 }
 
-// Routes returns every proxy client in configuration order.
 func (r *routerClient) Routes() []ClientRoute {
 	routes := make([]ClientRoute, 0, len(r.routes))
 	for _, route := range r.routes {
@@ -208,7 +189,6 @@ func (r *routerClient) Routes() []ClientRoute {
 	return routes
 }
 
-// Primary returns the first external proxy client.
 func (r *routerClient) Primary() Client {
 	if r.primary == nil {
 		return nil
@@ -217,7 +197,6 @@ func (r *routerClient) Primary() Client {
 	return r.primary.client
 }
 
-// EmbeddingAvailable returns primary-proxy embedding availability.
 func (r *routerClient) EmbeddingAvailable() bool {
 	primary := r.Primary()
 	if primary == nil {
@@ -227,7 +206,6 @@ func (r *routerClient) EmbeddingAvailable() bool {
 	return primary.EmbeddingAvailable()
 }
 
-// EmbeddingModel returns the primary-proxy legacy embedding model.
 func (r *routerClient) EmbeddingModel() string {
 	primary := r.Primary()
 	if primary == nil {

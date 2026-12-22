@@ -19,25 +19,15 @@ import (
 
 const (
 	embeddingAPITimeout = 2 * time.Minute
-	// maxEmbedBatchSize limits items sent to the upstream API per request.
-	maxEmbedBatchSize = 100
-	// maxEmbedItems is the hard cap on items accepted in a single /embed request.
-	maxEmbedItems = 500
+	maxEmbedBatchSize   = 100
+	maxEmbedItems       = 500
 )
 
-// Embedding task types. Retrieval-tuned models embed queries and documents
-// asymmetrically ("questions and their answers are not semantically similar").
-// v1/v2 are symmetric and pass an empty task; v3 requires one of these values.
 const (
-	// EmbedTaskQuery marks texts that are search queries.
-	EmbedTaskQuery = "query"
-	// EmbedTaskDocument marks texts that are indexed documents.
+	EmbedTaskQuery    = "query"
 	EmbedTaskDocument = "document"
 )
 
-// embedTaskParams maps a request task to the upstream input_type and cache-key
-// segment. An empty task preserves the symmetric v1/v2 contracts: no upstream
-// input_type and no task segment in the cache key.
 func embedTaskParams(task string) (inputType, keySegment string, err error) {
 	switch task {
 	case "":
@@ -51,50 +41,39 @@ func embedTaskParams(task string) (inputType, keySegment string, err error) {
 	}
 }
 
-// EmbedCheckRequest is the request payload for the embedding check endpoints.
 type EmbedCheckRequest struct {
-	// Model is accepted for compatibility with legacy v1 clients.
 	Model  string   `json:"model,omitempty"`
 	Hashes []string `json:"hashes"`
-	// Task is required only by /v3/embedding/check.
-	Task string `json:"task,omitempty"`
+	Task   string   `json:"task,omitempty"`
 }
 
-// EmbedCheckResponse is the response from the embedding check endpoints.
 type EmbedCheckResponse struct {
 	Model      string        `json:"model,omitempty"`
 	Dimensions int           `json:"dimensions,omitempty"`
 	Cached     []EmbedResult `json:"cached"`
 }
 
-// EmbedRequest is the request payload for the embedding endpoints.
 type EmbedRequest struct {
 	Items []EmbedItem `json:"items"`
-	// Task is required only by /v3/embedding.
-	Task string `json:"task,omitempty"`
+	Task  string      `json:"task,omitempty"`
 }
 
-// EmbedItem is a single item to embed.
 type EmbedItem struct {
 	Hash string `json:"hash"`
 	Text string `json:"text"`
 }
 
-// EmbedResponse is the response payload from the embedding endpoints. v1 omits
-// dimensions; v2/v3 include model and dimensions.
 type EmbedResponse struct {
 	Results    []EmbedResult `json:"results"`
 	Model      string        `json:"model"`
 	Dimensions int           `json:"dimensions,omitempty"`
 }
 
-// EmbedResult is a single embedding result.
 type EmbedResult struct {
 	Hash   string    `json:"hash"`
 	Vector []float32 `json:"vector"`
 }
 
-// EmbeddingService handles embedding requests using a remote API with caching.
 type EmbeddingService struct {
 	log          logrus.FieldLogger
 	cache        cache.Cache
@@ -103,14 +82,9 @@ type EmbeddingService struct {
 	apiURL       string
 	client       *http.Client
 	costPerToken float64
-	// dimensions, when > 0, requests a fixed output dimensionality from the
-	// embedding API (Matryoshka truncation). 0 leaves it unset (native dims).
-	dimensions int
+	dimensions   int
 }
 
-// NewEmbeddingService creates a new EmbeddingService with native output
-// dimensionality. If costPerToken is 0, the service fetches pricing from the
-// API's /models endpoint.
 func NewEmbeddingService(
 	log logrus.FieldLogger,
 	c cache.Cache,
@@ -120,9 +94,6 @@ func NewEmbeddingService(
 	return NewEmbeddingServiceWithDimensions(log, c, apiKey, model, apiURL, costPerToken, 0)
 }
 
-// NewEmbeddingServiceWithDimensions creates a new EmbeddingService that
-// requests a fixed output dimensionality from the embedding API when dimensions
-// > 0.
 func NewEmbeddingServiceWithDimensions(
 	log logrus.FieldLogger,
 	c cache.Cache,
@@ -159,19 +130,14 @@ func NewEmbeddingServiceWithDimensions(
 	}
 }
 
-// Model returns the configured embedding model name.
 func (s *EmbeddingService) Model() string {
 	return s.model
 }
 
-// Dimensions returns the configured output dimensionality, or 0 for native.
 func (s *EmbeddingService) Dimensions() int {
 	return s.dimensions
 }
 
-// cacheKeyPrefix returns the cache-key namespace for this service's vectors.
-// The full key shape is {model}:[{dims}:][{task}:]{hash}. Dimensionality is
-// folded in when set; v1 keeps the legacy {model}: prefix.
 func (s *EmbeddingService) cacheKeyPrefix() string {
 	if s.dimensions > 0 {
 		return s.model + ":" + strconv.Itoa(s.dimensions) + ":"
@@ -180,10 +146,6 @@ func (s *EmbeddingService) cacheKeyPrefix() string {
 	return s.model + ":"
 }
 
-// Embed computes embeddings for the given items, using the cache where possible.
-// Uncached items are sent to the upstream API in sub-batches of maxEmbedBatchSize.
-// A non-empty task selects the asymmetric retrieval input_type and task-scoped
-// cache space. v1/v2 pass task == "" for symmetric embeddings.
 func (s *EmbeddingService) Embed(ctx context.Context, items []EmbedItem, task string) (*EmbedResponse, error) {
 	inputType, keySegment, err := embedTaskParams(task)
 	if err != nil {
@@ -200,14 +162,12 @@ func (s *EmbeddingService) Embed(ctx context.Context, items []EmbedItem, task st
 
 	s.log.WithFields(logrus.Fields{"items": len(items), "task": task}).Info("Embed request received")
 
-	// Build cache keys: {model}:[{dims}:][{task}:]{hash}.
 	cacheKeys := make([]string, len(items))
 
 	for i, item := range items {
 		cacheKeys[i] = s.cacheKeyPrefix() + keySegment + item.Hash
 	}
 
-	// Check cache for existing vectors.
 	cached, err := s.cache.GetMulti(ctx, cacheKeys)
 	if err != nil {
 		s.log.WithError(err).Warn("Cache GetMulti failed, will embed all items")
@@ -215,7 +175,6 @@ func (s *EmbeddingService) Embed(ctx context.Context, items []EmbedItem, task st
 		cached = nil
 	}
 
-	// Separate hits from misses.
 	results := make([]EmbedResult, len(items))
 	var misses []int
 
@@ -239,7 +198,6 @@ func (s *EmbeddingService) Embed(ctx context.Context, items []EmbedItem, task st
 		misses = append(misses, i)
 	}
 
-	// Record cache metrics.
 	cacheHits := len(items) - len(misses)
 
 	s.log.WithFields(logrus.Fields{
@@ -255,7 +213,6 @@ func (s *EmbeddingService) Embed(ctx context.Context, items []EmbedItem, task st
 	if len(misses) > 0 {
 		EmbeddingItemsTotal.WithLabelValues("cache_miss").Add(float64(len(misses)))
 
-		// Embed misses in sub-batches to avoid upstream API limits.
 		totalBatches := (len(misses) + maxEmbedBatchSize - 1) / maxEmbedBatchSize
 		toCache := make(map[string][]byte, len(misses))
 
@@ -298,7 +255,6 @@ func (s *EmbeddingService) Embed(ctx context.Context, items []EmbedItem, task st
 				}).Info("Upstream API token usage")
 			}
 
-			// L2-normalize and store results + cache entries.
 			for j, idx := range batchMisses {
 				vec := l2Normalize(vectors[j])
 				results[idx] = EmbedResult{Hash: items[idx].Hash, Vector: vec}
@@ -332,9 +288,6 @@ func (s *EmbeddingService) Embed(ctx context.Context, items []EmbedItem, task st
 	}, nil
 }
 
-// CheckCached returns cached vectors for the given hashes. A non-empty task
-// scopes the lookup to that task's vector space. Only cached hashes are
-// returned.
 func (s *EmbeddingService) CheckCached(ctx context.Context, hashes []string, task string) ([]EmbedResult, error) {
 	_, keySegment, err := embedTaskParams(task)
 	if err != nil {
@@ -386,36 +339,27 @@ func (s *EmbeddingService) CheckCached(ctx context.Context, hashes []string, tas
 	return results, nil
 }
 
-// Close releases resources held by the embedding service.
 func (s *EmbeddingService) Close() error {
 	return s.cache.Close()
 }
 
-// openRouterRequest is the request body for the OpenRouter embeddings API.
 type openRouterRequest struct {
-	Model string   `json:"model"`
-	Input []string `json:"input"`
-	// Dimensions requests a fixed output size (Matryoshka). Omitted when 0 so
-	// callers using native dimensionality send a byte-identical request.
-	Dimensions int `json:"dimensions,omitempty"`
-	// InputType asks retrieval-tuned models to embed asymmetrically. It is
-	// omitted for the symmetric v1/v2 protocol contracts.
-	InputType string `json:"input_type,omitempty"`
+	Model      string   `json:"model"`
+	Input      []string `json:"input"`
+	Dimensions int      `json:"dimensions,omitempty"`
+	InputType  string   `json:"input_type,omitempty"`
 }
 
-// openRouterResponse is the response body from the OpenRouter embeddings API.
 type openRouterResponse struct {
 	Data  []openRouterEmbedding `json:"data"`
 	Usage *openRouterUsage      `json:"usage,omitempty"`
 }
 
-// openRouterUsage contains token consumption from the API response.
 type openRouterUsage struct {
 	PromptTokens int `json:"prompt_tokens"`
 	TotalTokens  int `json:"total_tokens"`
 }
 
-// openRouterEmbedding is a single embedding in the OpenRouter response.
 type openRouterEmbedding struct {
 	Index     int       `json:"index"`
 	Embedding []float32 `json:"embedding"`
@@ -482,9 +426,6 @@ func (s *EmbeddingService) callEmbeddingAPI(ctx context.Context, texts []string,
 		}
 	}
 
-	// Sort by index to maintain input order. For fixed-dimensional services,
-	// vector length must match the advertised embedding-space identity so an
-	// upstream that ignores the Matryoshka request fails loudly.
 	vectors := make([][]float32, len(texts))
 	for _, emb := range apiResp.Data {
 		if emb.Index < 0 || emb.Index >= len(vectors) {
@@ -512,7 +453,6 @@ func (s *EmbeddingService) callEmbeddingAPI(ctx context.Context, texts []string,
 
 const embeddingCacheTTL = 30 * 24 * time.Hour
 
-// buildEmbeddingCache creates a cache instance based on the config.
 func buildEmbeddingCache(cfg EmbeddingCacheConfig) (cache.Cache, error) {
 	switch cfg.Backend {
 	case "redis":
@@ -524,24 +464,19 @@ func buildEmbeddingCache(cfg EmbeddingCacheConfig) (cache.Cache, error) {
 	}
 }
 
-// modelsResponse is the response from the OpenRouter /models endpoint.
 type modelsResponse struct {
 	Data []modelInfo `json:"data"`
 }
 
-// modelInfo represents a single model's metadata from the /models endpoint.
 type modelInfo struct {
 	ID      string       `json:"id"`
 	Pricing modelPricing `json:"pricing"`
 }
 
-// modelPricing contains per-token costs from the /models endpoint.
 type modelPricing struct {
 	Prompt string `json:"prompt"`
 }
 
-// fetchModelCostPerToken queries the API's /models endpoint and returns the
-// per-token prompt cost for the given model. Returns 0 if the model is not found.
 func fetchModelCostPerToken(client *http.Client, apiURL, model, apiKey string) (float64, error) {
 	req, err := http.NewRequestWithContext(
 		context.Background(), http.MethodGet,
@@ -592,7 +527,6 @@ func fetchModelCostPerToken(client *http.Client, apiURL, model, apiKey string) (
 	return 0, nil
 }
 
-// l2Normalize normalizes a vector to unit length.
 func l2Normalize(vec []float32) []float32 {
 	var norm float64
 	for _, v := range vec {

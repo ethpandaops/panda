@@ -8,14 +8,12 @@ import (
 	"github.com/redis/go-redis/v9"
 )
 
-// RedisCache is a cache backed by Redis.
 type RedisCache struct {
 	client *redis.Client
 	prefix string
 	ttl    time.Duration
 }
 
-// Compile-time interface check.
 var _ Cache = (*RedisCache)(nil)
 
 // NewRedis creates a new Redis-backed cache.
@@ -36,7 +34,6 @@ func NewRedis(redisURL, prefix string, ttl time.Duration) (*RedisCache, error) {
 	}, nil
 }
 
-// Get retrieves a value by key.
 func (c *RedisCache) Get(ctx context.Context, key string) ([]byte, bool, error) {
 	val, err := c.client.Get(ctx, c.prefix+key).Bytes()
 	if err == redis.Nil {
@@ -50,7 +47,6 @@ func (c *RedisCache) Get(ctx context.Context, key string) ([]byte, bool, error) 
 	return val, true, nil
 }
 
-// Set stores a value by key.
 func (c *RedisCache) Set(ctx context.Context, key string, value []byte) error {
 	if err := c.client.Set(ctx, c.prefix+key, value, c.ttl).Err(); err != nil {
 		return fmt.Errorf("redis set %q: %w", key, err)
@@ -59,7 +55,6 @@ func (c *RedisCache) Set(ctx context.Context, key string, value []byte) error {
 	return nil
 }
 
-// GetMulti retrieves multiple values by keys.
 func (c *RedisCache) GetMulti(ctx context.Context, keys []string) (map[string][]byte, error) {
 	if len(keys) == 0 {
 		return make(map[string][]byte), nil
@@ -89,7 +84,6 @@ func (c *RedisCache) GetMulti(ctx context.Context, keys []string) (map[string][]
 	return result, nil
 }
 
-// SetMulti stores multiple key-value pairs.
 func (c *RedisCache) SetMulti(ctx context.Context, entries map[string][]byte) error {
 	if len(entries) == 0 {
 		return nil
@@ -107,7 +101,6 @@ func (c *RedisCache) SetMulti(ctx context.Context, entries map[string][]byte) er
 	return nil
 }
 
-// Close closes the Redis client connection.
 func (c *RedisCache) Close() error {
 	return c.client.Close()
 }

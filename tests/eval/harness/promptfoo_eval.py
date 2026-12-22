@@ -33,12 +33,8 @@ _log = get_logger("promptfoo")
 
 _PROVIDER = str(Path(__file__).resolve().parents[1] / "promptfoo" / "provider.py")
 
-# Pinned: promptfoo is the measurement instrument — an unpinned @latest means a release
-# can change the ruler between (or worse, mid-) experiments.
 _PROMPTFOO = "promptfoo@0.121.15"
 
-# promptfoo's HTTP providers (the judge) wait REQUEST_TIMEOUT_MS per attempt, 300 s by
-# default; a rubric verdict that has not arrived in 3 minutes is a stalled request.
 _JUDGE_REQUEST_TIMEOUT_MS = "180000"
 
 _DEFAULT_ASSERT = {
@@ -47,11 +43,6 @@ _DEFAULT_ASSERT = {
     "grounded in real data the agent actually queried (not made up).",
 }
 
-# Prepended to every llm-rubric so the grader knows the output's structure and what to
-# trust: the ANSWER is judged against the criteria; the section after the marker is
-# harness-captured ground truth of what the agent actually ran (the provider strips any
-# imitation of the marker from the answer itself). Tool-call claims in the answer body
-# are just claims; evidence lives after the marker.
 _RUBRIC_PREAMBLE = (
     "The output is the agent's final answer, optionally followed by a section starting "
     f'with the line "{TOOLS_MARKER}". That section is appended by the test harness from '
@@ -80,7 +71,7 @@ class PfRun:
     trace: RunTrace
     correct: bool
     correctness: float
-    reason: str = ""  # the grader's stated reason — kept for failure debugging
+    reason: str = ""
 
 
 def build_config(
@@ -102,20 +93,11 @@ def build_config(
                 "config": {
                     "model": model,
                     "route": route or DEFAULT_AGENT_ROUTE,
-                    "timeout": worker_timeout_ms,  # promptfoo worker timeout (ms)
-                    "subject_timeout": subject_timeout,  # our subject timeout (s)
+                    "timeout": worker_timeout_ms,
+                    "subject_timeout": subject_timeout,
                 },
             }
         )
-    # followups is JSON-encoded, NOT a raw list: promptfoo expands an array-valued var into
-    # a test matrix (one case per element), which would split a multi-turn question into
-    # bogus single-followup runs. A string var is passed through untouched; the provider
-    # decodes it back into the turn list.
-    #
-    # Each variation (alternate phrasing) becomes its OWN test under the SAME qid + asserts,
-    # so they pool into the question's measurement (token_reference + the paired gate group
-    # by qid) — the harness is graded on intent across wordings, and memorizing one phrasing
-    # earns nothing.
     tests = [
         {
             "vars": {"question": phrasing, "followups": json.dumps(q.followups), "qid": q.id},
@@ -151,10 +133,6 @@ async def measure(
     timeout plus slack — it must always outlast the subject's own timeout, or promptfoo
     kills runs the subject would have finished (or cleanly timed out) itself."""
     if worker_timeout_ms is None:
-        # The worker hosts up to TWO subject attempts (provider.py retries once on a
-        # crash); sizing it for one attempt killed the worker mid-retry
-        # whenever the first attempt timed out — the retry mechanism was structurally
-        # dead for the exact failure class it exists for.
         worker_timeout_ms = (2 * subject_timeout + 180) * 1000
     rd = Path(run_dir)
     rd.mkdir(parents=True, exist_ok=True)
@@ -172,10 +150,6 @@ async def measure(
             indent=2,
         )
     )
-    # --no-table: promptfoo's end-of-eval results table is ~100 lines of border art per
-    # measure that duplicates our per-question breakdown — without it the stream is just
-    # the useful part (periodic "[CI Progress] ... ETA" liveness lines + the pass/fail
-    # summary + any provider errors).
     cmd = [
         "npx", _PROMPTFOO, "eval",
         "-c", str(cfg_path),
@@ -186,12 +160,7 @@ async def measure(
         "--repeat", str(k),
     ]
 
-    # Stream promptfoo's progress live (prefixed) instead of swallowing minutes of silence;
-    # keep a tail of the output for the error message if it produces no results.
     def run() -> tuple[int, str]:
-        # CI=true: promptfoo only emits its periodic "[CI Progress] ... ETA" liveness
-        # lines in CI mode — in a local pipe (no TTY, no CI) it goes silent for the
-        # whole eval. NO_COLOR/FORCE_COLOR keep the stream ANSI-free for our logger.
         env = {**os.environ, "NO_COLOR": "1", "FORCE_COLOR": "0", "CI": "true"}
         env.setdefault("REQUEST_TIMEOUT_MS", _JUDGE_REQUEST_TIMEOUT_MS)
         proc = subprocess.Popen(
@@ -211,8 +180,6 @@ async def measure(
     rc, tail = await asyncio.to_thread(run)
     if not results_path.exists():
         raise RuntimeError(f"promptfoo produced no results (exit {rc}):\n{tail[-1500:]}")
-    # promptfoo writes the raw results itself (full traces in metadata), so it bypasses
-    # the scrub the trace files get — scrub the file in place before anything ships it.
     results_path.write_text(scrub_secrets(results_path.read_text()))
     return _parse(results_path, rd)
 
@@ -322,8 +289,6 @@ def _parse(results_path: Path, run_dir: Path) -> list[PfRun]:
         subject = _subject_label(r.get("provider"))
         resp = r.get("response") or {}
         md = resp.get("metadata") or {}
-        # `answer` is the clean answer; `response.output` is answer + tool appendix (what the
-        # grader judged). Store the clean one for reporting; the tools live in tool_calls.
         trace = RunTrace(
             question=vars_.get("question", ""),
             subject=md.get("subject", subject),

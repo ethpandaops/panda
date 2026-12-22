@@ -14,6 +14,7 @@ import (
 	"github.com/sirupsen/logrus"
 
 	"github.com/ethpandaops/panda/pkg/attribution"
+	"github.com/ethpandaops/panda/pkg/operations"
 	"github.com/ethpandaops/panda/pkg/proxy"
 	"github.com/ethpandaops/panda/pkg/proxy/handlers"
 	"github.com/ethpandaops/panda/pkg/types"
@@ -43,7 +44,7 @@ func TestClickHouseQueryRoutesToDatasourceOwnerProxy(t *testing.T) {
 		},
 	})
 
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/operations/clickhouse.query", strings.NewReader(`{
+	req := httptest.NewRequest(http.MethodPost, "/api/v2/operations/clickhouse.query", strings.NewReader(`{
 		"args": {
 			"datasource": "local-kurtosis",
 			"sql": "SELECT 1"
@@ -51,7 +52,7 @@ func TestClickHouseQueryRoutesToDatasourceOwnerProxy(t *testing.T) {
 	}`))
 	rec := httptest.NewRecorder()
 
-	svc.handleClickHouseQuery(rec, req)
+	svc.serveOperation(operations.ClickHouseQuery.ID, rec, asOperatorRequest(req))
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, body = %q, want 200", rec.Code, rec.Body.String())
@@ -95,7 +96,7 @@ func TestDatasourceProxyRequestRoutesByTypeAndName(t *testing.T) {
 	})
 
 	_, status, _, err := svc.proxyDatasourceRequest(
-		context.Background(),
+		operatorContext(),
 		"benchmarkoor",
 		"bench",
 		http.MethodGet,
@@ -140,7 +141,7 @@ func TestPrimaryProxyRequestUsesFirstExternalProxy(t *testing.T) {
 	})
 
 	_, status, _, err := svc.proxyRequest(
-		context.Background(),
+		operatorContext(),
 		http.MethodPost,
 		"/github/actions/trigger",
 		strings.NewReader(`{}`),
@@ -175,7 +176,7 @@ func TestPrimaryProxyRequestWithoutExternalProxyIsUnavailable(t *testing.T) {
 		},
 	})
 
-	_, status, _, err := svc.proxyRequest(context.Background(), http.MethodGet, "/beacon/mainnet/node/eth/v1/node/version", nil, nil)
+	_, status, _, err := svc.proxyRequest(operatorContext(), http.MethodGet, "/beacon/mainnet/node/eth/v1/node/version", nil, nil)
 	if err == nil {
 		t.Fatalf("proxyRequest error = nil, want unavailable error")
 	}
@@ -269,9 +270,6 @@ func (c *routingProxyClient) listsDatasources() bool {
 	return c.clickhouse != nil || c.prometheus != nil || c.benchmarkoor != nil || c.devnet != nil || c.ethnode
 }
 
-// listingTransport answers GET /datasources for fake proxies that list
-// datasources, as those proxies would for any caller, and passes every other
-// request to next.
 type listingTransport struct {
 	next    http.RoundTripper
 	proxies map[string]*routingProxyClient
@@ -332,7 +330,7 @@ func TestProxyRequestForwardsAttribution(t *testing.T) {
 		},
 	})
 
-	ctx := attribution.WithValue(context.Background(), "discord:sam")
+	ctx := attribution.WithValue(operatorContext(), "discord:sam")
 
 	_, status, _, err := svc.proxyDatasourceRequest(
 		ctx,
@@ -363,7 +361,7 @@ func TestAttributionMiddlewareLiftsHeader(t *testing.T) {
 		seen = attribution.FromContext(r.Context())
 	}))
 
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/datasources", nil)
+	req := httptest.NewRequest(http.MethodPost, "/api/v2/operations/datasources.list", nil)
 	req.Header.Set(attribution.Header, "discord:sam")
 	handler.ServeHTTP(httptest.NewRecorder(), req)
 
@@ -372,10 +370,6 @@ func TestAttributionMiddlewareLiftsHeader(t *testing.T) {
 	}
 }
 
-// TestProxyRequestRetriesOnlyOnProxyRejection pins that, on the devnet relay,
-// an invalidate-and-retry happens for the proxy's own credential rejections,
-// not for upstream 401/403s relayed through it (a devnet refusing an
-// anonymous write, say). Other routes keep retrying on any 401/403.
 func TestProxyRequestRetriesOnlyOnProxyRejection(t *testing.T) {
 	tests := []struct {
 		name              string
@@ -401,7 +395,7 @@ func TestProxyRequestRetriesOnlyOnProxyRejection(t *testing.T) {
 			client := &routingProxyClient{url: "https://hosted.proxy", token: "hosted-token"}
 			svc := testRoutingService(t, transport, []proxy.ClientRoute{{Name: "hosted", Client: client}})
 
-			_, status, _, err := svc.proxyRequestWithService(context.Background(), client, http.MethodPost, tt.path, nil, nil)
+			_, status, _, err := svc.proxyRequestWithService(operatorContext(), client, http.MethodPost, tt.path, nil, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -414,8 +408,6 @@ func TestProxyRequestRetriesOnlyOnProxyRejection(t *testing.T) {
 	}
 }
 
-// infrastructureTransport answers GET /infrastructure per proxy host with a
-// status and body, and records the Authorization header each host received.
 type infrastructureTransport struct {
 	responses map[string]*recordingTransport
 	auth      map[string]string
@@ -450,7 +442,7 @@ func TestInfrastructureJoinsEveryProxyAsTheCaller(t *testing.T) {
 	}
 
 	rec := httptest.NewRecorder()
-	testRoutingService(t, transport, routes).handleAPIInfrastructure(rec, httptest.NewRequest(http.MethodGet, "/api/v1/infrastructure", nil))
+	testRoutingService(t, transport, routes).handleAPIInfrastructure(rec, asOperatorRequest(httptest.NewRequest(http.MethodGet, "/api/v1/infrastructure", nil)))
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, body = %q, want 200", rec.Code, rec.Body.String())
@@ -468,7 +460,7 @@ func TestInfrastructureJoinsEveryProxyAsTheCaller(t *testing.T) {
 	transport.responses["hosted.proxy"] = &recordingTransport{status: http.StatusUnauthorized, body: "unauthorized"}
 
 	rec = httptest.NewRecorder()
-	testRoutingService(t, transport, routes).handleAPIInfrastructure(rec, httptest.NewRequest(http.MethodGet, "/api/v1/infrastructure", nil))
+	testRoutingService(t, transport, routes).handleAPIInfrastructure(rec, asOperatorRequest(httptest.NewRequest(http.MethodGet, "/api/v1/infrastructure", nil)))
 
 	if rec.Code != http.StatusBadGateway || !strings.Contains(rec.Body.String(), `proxy \"hosted\"`) {
 		t.Fatalf("a proxy that refuses the caller must fail the request, got %d %s", rec.Code, rec.Body.String())
@@ -498,7 +490,7 @@ func TestInfrastructureLeavesOutInvalidListsAndEntriesSeveralProxiesList(t *test
 	}
 
 	rec := httptest.NewRecorder()
-	testRoutingService(t, transport, routes).handleAPIInfrastructure(rec, httptest.NewRequest(http.MethodGet, "/api/v1/infrastructure", nil))
+	testRoutingService(t, transport, routes).handleAPIInfrastructure(rec, asOperatorRequest(httptest.NewRequest(http.MethodGet, "/api/v1/infrastructure", nil)))
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, body = %q, want 200", rec.Code, rec.Body.String())

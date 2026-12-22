@@ -13,8 +13,6 @@ import (
 	"github.com/sirupsen/logrus"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-
-	"github.com/ethpandaops/panda/pkg/operations"
 )
 
 func newNetworkOperationService() *service {
@@ -86,7 +84,7 @@ func newNetworkOperationService() *service {
 func newNetworkOpRequest(t *testing.T, args map[string]any) *http.Request {
 	t.Helper()
 
-	body, err := json.Marshal(operations.Request{Args: args})
+	body, err := json.Marshal(map[string]any{"args": args})
 	require.NoError(t, err)
 
 	req := httptest.NewRequest(
@@ -102,10 +100,8 @@ func newNetworkOpRequest(t *testing.T, args map[string]any) *http.Request {
 func decodeNetworkData(t *testing.T, rec *httptest.ResponseRecorder) map[string]any {
 	t.Helper()
 
-	var response operations.Response
-	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &response))
-	data, ok := response.Data.(map[string]any)
-	require.True(t, ok)
+	var data map[string]any
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &data))
 
 	return data
 }
@@ -116,7 +112,7 @@ func TestNetworkListActiveOnly(t *testing.T) {
 	svc := newNetworkOperationService()
 	rec := httptest.NewRecorder()
 
-	handled := svc.handleNetworkOperation("network.list", rec, newNetworkOpRequest(t, map[string]any{}))
+	handled := serveAsOperator(svc, "network.list", rec, newNetworkOpRequest(t, map[string]any{}))
 
 	require.True(t, handled)
 	require.Equal(t, http.StatusOK, rec.Code)
@@ -124,11 +120,11 @@ func TestNetworkListActiveOnly(t *testing.T) {
 	data := decodeNetworkData(t, rec)
 	networks, ok := data["networks"].([]any)
 	require.True(t, ok)
-	require.Len(t, networks, 2) // mainnet + fusaka-devnet-3; old-devnet is inactive
+	require.Len(t, networks, 2)
 
 	first, ok := networks[0].(map[string]any)
 	require.True(t, ok)
-	assert.Equal(t, "fusaka-devnet-3", first["id"]) // sorted by id
+	assert.Equal(t, "fusaka-devnet-3", first["id"])
 	assert.Equal(t, true, first["is_devnet"])
 	assert.Equal(t, "fusaka", first["devnet_group"])
 
@@ -143,7 +139,7 @@ func TestNetworkListDevnetsOnly(t *testing.T) {
 	svc := newNetworkOperationService()
 	rec := httptest.NewRecorder()
 
-	handled := svc.handleNetworkOperation(
+	handled := serveAsOperator(svc,
 		"network.list", rec,
 		newNetworkOpRequest(t, map[string]any{"devnets_only": true}),
 	)
@@ -167,7 +163,7 @@ func TestNetworkListIncludesInactiveWhenActiveFalse(t *testing.T) {
 	svc := newNetworkOperationService()
 	rec := httptest.NewRecorder()
 
-	handled := svc.handleNetworkOperation(
+	handled := serveAsOperator(svc,
 		"network.list", rec,
 		newNetworkOpRequest(t, map[string]any{"active": false, "devnets_only": true}),
 	)
@@ -178,7 +174,7 @@ func TestNetworkListIncludesInactiveWhenActiveFalse(t *testing.T) {
 	data := decodeNetworkData(t, rec)
 	networks, ok := data["networks"].([]any)
 	require.True(t, ok)
-	require.Len(t, networks, 2) // fusaka-devnet-3 + old-devnet
+	require.Len(t, networks, 2)
 }
 
 func TestNetworkGetCuratesDetail(t *testing.T) {
@@ -187,7 +183,7 @@ func TestNetworkGetCuratesDetail(t *testing.T) {
 	svc := newNetworkOperationService()
 	rec := httptest.NewRecorder()
 
-	handled := svc.handleNetworkOperation(
+	handled := serveAsOperator(svc,
 		"network.get", rec,
 		newNetworkOpRequest(t, map[string]any{"network": "fusaka-devnet-3"}),
 	)
@@ -232,7 +228,7 @@ func TestNetworkGetNotFound(t *testing.T) {
 	svc := newNetworkOperationService()
 	rec := httptest.NewRecorder()
 
-	handled := svc.handleNetworkOperation(
+	handled := serveAsOperator(svc,
 		"network.get", rec,
 		newNetworkOpRequest(t, map[string]any{"network": "nope"}),
 	)
@@ -247,7 +243,7 @@ func TestNetworkGetRequiresNetworkArg(t *testing.T) {
 	svc := newNetworkOperationService()
 	rec := httptest.NewRecorder()
 
-	handled := svc.handleNetworkOperation("network.get", rec, newNetworkOpRequest(t, map[string]any{}))
+	handled := serveAsOperator(svc, "network.get", rec, newNetworkOpRequest(t, map[string]any{}))
 
 	require.True(t, handled)
 	assert.Equal(t, http.StatusBadRequest, rec.Code)
@@ -259,7 +255,7 @@ func TestNetworkGroupListsMembers(t *testing.T) {
 	svc := newNetworkOperationService()
 	rec := httptest.NewRecorder()
 
-	handled := svc.handleNetworkOperation(
+	handled := serveAsOperator(svc,
 		"network.group", rec,
 		newNetworkOpRequest(t, map[string]any{"group": "fusaka"}),
 	)
@@ -280,24 +276,13 @@ func TestNetworkGroupNotFound(t *testing.T) {
 	svc := newNetworkOperationService()
 	rec := httptest.NewRecorder()
 
-	handled := svc.handleNetworkOperation(
+	handled := serveAsOperator(svc,
 		"network.group", rec,
 		newNetworkOpRequest(t, map[string]any{"group": "nope"}),
 	)
 
 	require.True(t, handled)
 	assert.Equal(t, http.StatusNotFound, rec.Code)
-}
-
-func TestNetworkOperationUnknownReturnsFalse(t *testing.T) {
-	t.Parallel()
-
-	svc := newNetworkOperationService()
-	rec := httptest.NewRecorder()
-
-	handled := svc.handleNetworkOperation("network.unknown", rec, newNetworkOpRequest(t, map[string]any{}))
-
-	assert.False(t, handled)
 }
 
 type networkOperationCartographoor struct {

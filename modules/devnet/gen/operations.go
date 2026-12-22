@@ -178,6 +178,10 @@ func buildOperation(cfg serviceConfig, key, method, path string, item *openapi3.
 		return operation, err
 	}
 
+	if media := successContent(op, "application/json"); media != nil {
+		operation.Returns = outline(media.Schema, outlineDepth)
+	}
+
 	return operation, nil
 }
 
@@ -280,7 +284,6 @@ func toParam(wire, in string, ref *openapi3.SchemaRef, description string) servi
 	return param
 }
 
-// swag wraps a $ref that has its own description in a one-element allOf.
 func resolve(ref *openapi3.SchemaRef) *openapi3.Schema {
 	if ref == nil || ref.Value == nil {
 		return nil
@@ -379,6 +382,41 @@ func responseTable(op *openapi3.Operation, cfg tableConfig) (*serviceapi.Table, 
 	return &serviceapi.Table{Rows: rows, Columns: columns}, nil
 }
 
+const outlineDepth = 5
+
+func outline(ref *openapi3.SchemaRef, depth int) string {
+	schema := resolve(ref)
+
+	switch typ := schemaType(schema); {
+	case typ == openapi3.TypeArray:
+		return "[" + outline(schema.Items, depth) + "]"
+	case typ != openapi3.TypeObject:
+		return typ
+	case depth == 0:
+		return "{...}"
+	case len(schema.Properties) == 0:
+		if extra := schema.AdditionalProperties.Schema; extra != nil {
+			return "{[key]: " + outline(extra, depth-1) + "}"
+		}
+
+		return "{...}"
+	}
+
+	fields := make([]string, 0, len(schema.Properties))
+
+	for _, name := range slices.Sorted(maps.Keys(schema.Properties)) {
+		field := name + ": " + outline(schema.Properties[name], depth-1)
+
+		if value := resolve(schema.Properties[name]); value.Nullable || value.Type.Includes(openapi3.TypeNull) {
+			field += " | null"
+		}
+
+		fields = append(fields, field)
+	}
+
+	return "{" + strings.Join(fields, ", ") + "}"
+}
+
 func namedRows(schema *openapi3.Schema, keys []string) ([]string, *openapi3.Schema) {
 	for _, key := range keys {
 		if schema == nil {
@@ -472,8 +510,6 @@ func defaultColumns(scalars []string) []string {
 	return columns
 }
 
-// Content.Get falls back to wildcard media types, which would take any
-// response for an event stream.
 func successContent(op *openapi3.Operation, mediaType string) *openapi3.MediaType {
 	if op.Responses == nil {
 		return nil
@@ -488,7 +524,6 @@ func successContent(op *openapi3.Operation, mediaType string) *openapi3.MediaTyp
 	return nil
 }
 
-// swag writes "*/*" for an API that declares no consumes; those APIs take JSON.
 func jsonContent(content openapi3.Content) *openapi3.MediaType {
 	if media := content["application/json"]; media != nil {
 		return media

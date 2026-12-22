@@ -52,9 +52,9 @@ var accessCmd = &cobra.Command{
 given. A person approves each request in a browser.
 
 panda talks to the approvals service in your access list, with a token it
-exchanges for approvals.audience the way 'panda kube setup' does. It pins the
-service the first time it uses it, and refuses a served list that changes the
-service until you pass --accept-changes.`,
+exchanges for approvals.audience the way 'panda kube setup' does. A service
+that isn't in your own config needs --accept-changes the first time, and again
+when a served list changes it.`,
 }
 
 var accessRequestCmd = &cobra.Command{
@@ -101,7 +101,7 @@ func init() {
 	accessCmd.AddCommand(accessRequestCmd, accessListCmd, accessDeleteCmd, accessRevokeCmd)
 
 	accessCmd.PersistentFlags().StringVar(&accessURL, "url", "", "approvals service to use, when the access list has several")
-	accessCmd.PersistentFlags().BoolVar(&accessAcceptChanges, acceptChangesFlag, false, "accept a served approvals service that differs from the one panda pinned")
+	accessCmd.PersistentFlags().BoolVar(&accessAcceptChanges, acceptChangesFlag, false, "accept a served approvals service that is new or changed")
 
 	accessRequestCmd.Flags().DurationVar(&accessRequestFor, "for", time.Hour, "how long the access lasts, from now")
 	accessRequestCmd.Flags().BoolVar(&accessRequestFutureSessions, "future-sessions", false, "cover all your agent sessions, including ones that start later; only a person can ask for this")
@@ -304,7 +304,7 @@ func resolveApprovals(ctx context.Context, stderr io.Writer) (*approvalsService,
 		return nil, err
 	}
 
-	if err := pinApprovals([]access.Entry{entry}, localDestinationsOf(local), accessAcceptChanges, "panda access list --"+acceptChangesFlag); err != nil {
+	if err := pinApprovals(entries, entry.Approvals.URL, localDestinationsOf(local), accessAcceptChanges, stderr); err != nil {
 		return nil, err
 	}
 
@@ -355,7 +355,7 @@ func approvalsEntry(entries []access.Entry, wanted string) (access.Entry, error)
 }
 
 func (s *approvalsService) wait(ctx context.Context, id string, timeout time.Duration) (accessGrant, error) {
-	ctx, cancel := context.WithTimeoutCause(ctx, timeout, fmt.Errorf("%s wasn't approved within %s; the link still works until the request lapses", id, timeout))
+	ctx, cancel := context.WithTimeoutCause(ctx, timeout, fmt.Errorf("%s wasn't approved within %s; the link still works until the request lapses: %w", id, timeout, context.DeadlineExceeded))
 	defer cancel()
 
 	for {
@@ -367,7 +367,7 @@ func (s *approvalsService) wait(ctx context.Context, id string, timeout time.Dur
 
 		switch {
 		case errors.As(err, &refused) && refused.status == http.StatusNotFound:
-			return current, fmt.Errorf("%s was deleted or expired before anyone approved it", id)
+			return current, fmt.Errorf("%s was deleted or expired before anyone approved it: %w", id, err)
 		case errors.As(err, &refused) && refused.status < http.StatusInternalServerError:
 			return current, err
 		case err == nil && current.Status == grantApproved:

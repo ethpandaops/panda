@@ -5,27 +5,27 @@ block_archive_fetch:
     - name: List active networks
       description: Show which networks the archive is currently polling (mainnet/sepolia/hoodi plus rotating devnets)
       query: |
-        panda block-archive networks --json \
-          | jq -r '.data.networks[] | "\(.name)  status=\(.extra.status)  source=\(.extra.source)"'
+        panda block-archive list-networks --active --json \
+          | jq -r '.networks[] | "\(.name)  status=\(.status)  source=\(.source)"'
 
     - name: Include inactive devnets
-      description: Inactive devnets keep their archived history; pass --all to see them
+      description: Inactive devnets keep their archived history; --active narrows the list to what the archive is polling
       query: |
-        panda block-archive networks --all --json | jq '.data.networks | {
-          active_polling: map(select(.extra.polling)) | length,
-          archived_only: map(select(.extra.polling | not)) | length
+        panda block-archive list-networks --json | jq '.networks | {
+          active_polling: map(select(.polling)) | length,
+          archived_only: map(select(.polling | not)) | length
         }'
 
     - name: Download SSZ for a block
       description: Fetch the SSZ-encoded SignedBeaconBlock bytes for clients that need the canonical binary payload
       query: |
-        panda block-archive download mainnet 9000000 <0x-prefixed 32-byte block root> --out block.ssz
+        panda block-archive download-ssz mainnet 9000000 <0x-prefixed 32-byte block root> > block.ssz
         wc -c < block.ssz
 
     - name: Get decoded JSON for a block
-      description: Server-side decode of the SSZ into the canonical JSON SignedBeaconBlock (mainnet/sepolia/hoodi only; devnets need panda block-archive download + local decode)
+      description: Server-side decode of the SSZ into the canonical JSON SignedBeaconBlock (mainnet/sepolia/hoodi only; devnets need panda block-archive download-ssz + local decode)
       query: |
-        panda block-archive get mainnet 9000000 <block_root> | jq '.block.message | {proposer_index, slot}'
+        panda block-archive get-block-json mainnet 9000000 <block_root> --json | jq '.block.message | {proposer_index, slot}'
 
     - name: Look up the latest archived block from the xatu-raw dataset
       description: Combine the xatu-raw dataset with the block archive to fetch the most recent canonical block
@@ -38,8 +38,8 @@ block_archive_fetch:
           WHERE meta_network_name = 'mainnet'
             AND slot_start_date_time >= now() - INTERVAL 1 DAY
           ORDER BY slot DESC
-          LIMIT 1" --json | jq -r '.rows[0] | "\(.slot) \(.block_root)"')
-        panda block-archive get mainnet "$slot" "$root" | jq '.block.message | {slot, proposer_index}'
+          LIMIT 1" --json | jq -r '.data[0] | "\(.slot) \(.block_root)"')
+        panda block-archive get-block-json mainnet "$slot" "$root" --json | jq '.block.message | {slot, proposer_index}'
 
     - name: Browser link to a block
       description: Build a link to the block archive UI page

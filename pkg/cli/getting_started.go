@@ -14,8 +14,7 @@ var gettingStartedCmd = &cobra.Command{
 Per-dataset syntax rules live in 'panda datasets <name>'.
 
 Examples:
-  panda getting-started
-  panda getting-started -o json`,
+  panda getting-started`,
 	RunE: runGettingStarted,
 }
 
@@ -29,11 +28,5 @@ func runGettingStarted(cmd *cobra.Command, _ []string) error {
 		return fmt.Errorf("reading getting-started guide: %w", err)
 	}
 
-	if isJSON() {
-		return printJSON(response)
-	}
-
-	fmt.Print(response.Content)
-
-	return nil
+	return writeText([]byte(response))
 }

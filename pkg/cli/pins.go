@@ -32,6 +32,15 @@ type clusterPin struct {
 	IssuerURL string `json:"issuer_url"`
 	ClientID  string `json:"client_id"`
 	Server    string `json:"server"`
+	Audience  string `json:"audience,omitempty"`
+}
+
+func (p clusterPin) accepts(served clusterPin) bool {
+	if p.Audience == "" {
+		p.Audience = served.Audience
+	}
+
+	return p == served
 }
 
 type sshPin struct {
@@ -40,6 +49,15 @@ type sshPin struct {
 	CAURL       string `json:"ca_url"`
 	Jump        string `json:"jump,omitempty"`
 	JumpHostKey string `json:"jump_host_key,omitempty"`
+	Audience    string `json:"audience,omitempty"`
+}
+
+func (p sshPin) accepts(served sshPin) bool {
+	if p.Audience == "" {
+		p.Audience = served.Audience
+	}
+
+	return p == served
 }
 
 type approvalsPin struct {
@@ -87,13 +105,14 @@ func pinClusters(entries []access.Entry, local localDestinations, accept bool, r
 
 		for _, entry := range entries {
 			for _, cluster := range entry.Kubernetes {
-				pin := clusterPin{IssuerURL: trimURL(entry.IssuerURL), ClientID: entry.ClientID, Server: cluster.Server}
+				pin := clusterPin{IssuerURL: trimURL(entry.IssuerURL), ClientID: entry.ClientID, Server: cluster.Server, Audience: cluster.Audience}
 
 				old, ok := pins.Clusters[cluster.Name]
-				if ok && old != pin && !accept && !local.clusters[cluster.Name] {
+				if ok && !old.accepts(pin) && !accept && !local.clusters[cluster.Name] {
 					changed = append(changed, describeChanges("cluster "+cluster.Name, [][3]string{
 						{"issuer", old.IssuerURL + " (client " + old.ClientID + ")", pin.IssuerURL + " (client " + pin.ClientID + ")"},
 						{"server", old.Server, pin.Server},
+						{"audience", orUnpinned(old.Audience, pin.Audience), pin.Audience},
 					})...)
 
 					continue
@@ -128,12 +147,13 @@ func pinSSHDomains(entries []access.Entry, only string, local localDestinations,
 					CAURL:       entry.SSH.CAURL,
 					Jump:        entry.SSH.Jump,
 					JumpHostKey: jumpKeyFingerprint(entry.SSH.JumpHostKey),
+					Audience:    entry.SSH.Audience,
 				}
 
 				var differing []string
 
 				for _, pinned := range slices.Sorted(maps.Keys(pins.SSH)) {
-					if access.DomainsOverlap(pinned, domain) && pins.SSH[pinned] != pin {
+					if access.DomainsOverlap(pinned, domain) && !pins.SSH[pinned].accepts(pin) {
 						differing = append(differing, pinned)
 					}
 				}
@@ -150,6 +170,7 @@ func pinSSHDomains(entries []access.Entry, only string, local localDestinations,
 							{"CA", old.CAURL, pin.CAURL},
 							{"jump host", old.Jump, pin.Jump},
 							{"jump host key", old.JumpHostKey, pin.JumpHostKey},
+							{"audience", orUnpinned(old.Audience, pin.Audience), pin.Audience},
 						})...)
 					}
 
@@ -170,48 +191,101 @@ func pinSSHDomains(entries []access.Entry, only string, local localDestinations,
 	})
 }
 
-func pinApprovals(entries []access.Entry, local localDestinations, accept bool, rerun string) error {
-	return updatePins(rerun, func(pins *accessPins) []string {
-		var changed []string
+func pinApprovals(entries []access.Entry, service string, local localDestinations, accept bool, stderr io.Writer) error {
+	var (
+		listed []approvalsPin
+		used   approvalsPin
+		clash  string
+	)
 
-		first := len(pins.Approvals) == 0
-
-		for _, entry := range entries {
-			if entry.Approvals == nil {
-				continue
-			}
-
-			pin := approvalsPin{
-				IssuerURL: trimURL(entry.IssuerURL),
-				ClientID:  entry.ClientID,
-				URL:       trimURL(entry.Approvals.URL),
-				Audience:  entry.Approvals.Audience,
-			}
-
-			if slices.Contains(pins.Approvals, pin) {
-				continue
-			}
-
-			related := func(old approvalsPin) bool {
-				return old.URL == pin.URL || (old.IssuerURL == pin.IssuerURL && old.ClientID == pin.ClientID)
-			}
-
-			if !first && !accept && !local.approvals[pin.URL] {
-				old := pins.Approvals[max(0, slices.IndexFunc(pins.Approvals, related))]
-				changed = append(changed, describeChanges("approvals", [][3]string{
-					{"issuer", old.IssuerURL + " (client " + old.ClientID + ")", pin.IssuerURL + " (client " + pin.ClientID + ")"},
-					{"URL", old.URL, pin.URL},
-					{"audience", old.Audience, pin.Audience},
-				})...)
-
-				continue
-			}
-
-			pins.Approvals = append(slices.DeleteFunc(pins.Approvals, related), pin)
+	for _, entry := range entries {
+		if entry.Approvals == nil {
+			continue
 		}
 
-		return changed
+		pin := approvalsPin{
+			IssuerURL: trimURL(entry.IssuerURL),
+			ClientID:  entry.ClientID,
+			URL:       trimURL(entry.Approvals.URL),
+			Audience:  entry.Approvals.Audience,
+		}
+		listed = append(listed, pin)
+
+		if pin.URL == trimURL(service) {
+			used = pin
+		}
+	}
+
+	accepted := false
+
+	err := updatePins(fmt.Sprintf("panda access list --url %s --%s", used.URL, acceptChangesFlag), func(pins *accessPins) []string {
+		if clash = pinnedAudienceOwner(*pins, used.Audience); clash != "" || slices.Contains(pins.Approvals, used) {
+			return nil
+		}
+
+		sameService := func(old approvalsPin) bool {
+			return old.URL == used.URL || (old.IssuerURL == used.IssuerURL && old.ClientID == used.ClientID)
+		}
+
+		if !accept && !local.approvals[used.URL] {
+			if i := slices.IndexFunc(pins.Approvals, sameService); i >= 0 {
+				old := pins.Approvals[i]
+
+				return describeChanges("approvals", [][3]string{
+					{"issuer", old.IssuerURL + " (client " + old.ClientID + ")", used.IssuerURL + " (client " + used.ClientID + ")"},
+					{"URL", old.URL, used.URL},
+					{"audience", old.Audience, used.Audience},
+				})
+			}
+
+			return []string{"approvals: " + used.String() + " is new"}
+		}
+
+		pins.Approvals = slices.DeleteFunc(pins.Approvals, func(old approvalsPin) bool {
+			return sameService(old) || (accept && !slices.Contains(listed, old))
+		})
+		pins.Approvals = append(pins.Approvals, used)
+		accepted = accept
+
+		return nil
 	})
+	if clash != "" {
+		return &audienceClashError{audience: used.Audience, owner: clash, url: used.URL}
+	}
+
+	if err == nil && accepted {
+		_, _ = fmt.Fprintf(stderr, "Accepted the approvals service %s.\n", printable(used.String()))
+	}
+
+	return err
+}
+
+func (p approvalsPin) String() string {
+	return fmt.Sprintf("%s (audience %s, issuer %s, client %s)", p.URL, p.Audience, p.IssuerURL, p.ClientID)
+}
+
+func pinnedAudienceOwner(pins accessPins, audience string) string {
+	for _, name := range slices.Sorted(maps.Keys(pins.Clusters)) {
+		if access.SameAudience(pins.Clusters[name].Audience, audience) {
+			return "cluster " + name
+		}
+	}
+
+	for _, domain := range slices.Sorted(maps.Keys(pins.SSH)) {
+		if access.SameAudience(pins.SSH[domain].Audience, audience) {
+			return "ssh " + domain
+		}
+	}
+
+	return ""
+}
+
+type audienceClashError struct {
+	audience, owner, url string
+}
+
+func (e *audienceClashError) Error() string {
+	return fmt.Sprintf("the access list asks for a token for %s, audience %s, to send to the approvals service at %s; panda never sends it there", e.owner, e.audience, e.url)
 }
 
 func checkClusterServer(name, server string) error {
@@ -299,7 +373,7 @@ type pinsChangedError struct {
 }
 
 func (e *pinsChangedError) Error() string {
-	return "the access list changed destinations that panda pinned:\n  " + strings.Join(e.changed, "\n  ") +
+	return "the access list has destinations that you haven't accepted:\n  " + strings.Join(e.changed, "\n  ") +
 		"\ncheck them, then run '" + e.rerun + "' to accept them"
 }
 
@@ -313,6 +387,14 @@ func describeChanges(what string, fields [][3]string) []string {
 	}
 
 	return changed
+}
+
+func orUnpinned(pinned, served string) string {
+	if pinned == "" {
+		return served
+	}
+
+	return pinned
 }
 
 func orNone(value string) string {
@@ -351,10 +433,6 @@ func printDestinations(w io.Writer, entries []access.Entry) {
 
 		for _, cluster := range entry.Kubernetes {
 			_, _ = fmt.Fprintf(w, "  cluster %s: %s\n", cluster.Name, cluster.Server)
-		}
-
-		if entry.Approvals != nil {
-			_, _ = fmt.Fprintf(w, "  approvals: %s\n", entry.Approvals.URL)
 		}
 
 		if entry.SSH == nil || len(entry.SSH.Domains) == 0 {

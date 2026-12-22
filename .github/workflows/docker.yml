@@ -62,9 +62,6 @@ jobs:
         uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
           version: '~> v2'
-          # Skip sign/sbom in the dry-run: keyless signing needs OIDC (only on
-          # tag releases) and SBOMs need syft, neither of which this check job
-          # provides. The release workflow runs both for real.
           args: release --snapshot --skip=publish,sign,sbom --clean
         env:
           LATEST_TAG: latest
@@ -82,19 +79,16 @@ jobs:
         run: |
           cat > /tmp/smoke-config.yaml <<'CONFIG'
           server:
-            host: "0.0.0.0"
             port: 2480
           proxy:
             url: "http://localhost:19999"
           CONFIG
 
-          # The server keeps running when the proxy is unreachable (initial
-          # discovery is non-fatal), so poll /health instead of waiting for exit.
           CID=$(docker run -d \
             -p 127.0.0.1:2480:2480 \
             -v /tmp/smoke-config.yaml:/app/config.yaml:ro \
-            panda-server-smoke \
-            panda-server serve --config /app/config.yaml)
+            -e CONFIG_PATH=/app/config.yaml \
+            panda-server-smoke)
 
           ok=false
           for _ in $(seq 1 60); do
@@ -113,7 +107,7 @@ jobs:
           docker rm -f "$CID" >/dev/null 2>&1 || true
 
           if [ "$ok" = "true" ]; then
-            echo "Smoke test passed: server image started and served /health"
+            echo "Smoke test passed: the image's default command served /health on a published port with no server.host set"
           else
             echo "Smoke test failed: server image did not serve /health"
             exit 1

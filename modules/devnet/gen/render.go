@@ -29,7 +29,7 @@ func writeGoFiles(outDir, specsDir string, services []service) error {
 	var list strings.Builder
 
 	fmt.Fprintf(&list, "%s\n\npackage devnet\n\nimport \"github.com/ethpandaops/panda/modules/devnet/serviceapi\"\n\n", header(filepath.Join(specsDir, "services.yaml")))
-	list.WriteString("// Services are the devnet services panda generates commands and operations for.\nvar Services = []serviceapi.Service{")
+	list.WriteString("var Services = []serviceapi.Service{")
 
 	for _, svc := range services {
 		list.WriteString(varName(svc.Name) + ", ")
@@ -94,6 +94,8 @@ func serviceSource(svc service, specsDir string) string {
 		field(&b, "Description", op.Description)
 		field(&b, "Method", op.Method)
 		field(&b, "Path", op.Path)
+
+		field(&b, "Returns", op.Returns)
 
 		if op.BodyRequired {
 			b.WriteString("BodyRequired: true,\n")

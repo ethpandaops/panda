@@ -29,13 +29,8 @@ from agent.wrapper import ExecutionResult, ToolCallRecord
 if TYPE_CHECKING:
     from config.settings import EvalSettings
 
-# A stable per-run session id so every trace from this eval run groups into one
-# Langfuse session. In CI that's the GitHub run id; locally a per-process uuid.
 _LANGFUSE_SESSION_ID = os.environ.get("GITHUB_RUN_ID") or uuid.uuid4().hex
 
-# The model gets panda's conventions from the getting-started surface, not this prompt — so
-# point it there first (mirrors how a real panda agent is onboarded) instead of letting it
-# start cold and guess. Kept general: it names no datasets, tables, or libraries.
 SYSTEM_PROMPT_CLI = (
     "You are an ethpandaops agent with the panda CLI. Before answering, run "
     "`panda getting-started` to learn the workflow and conventions; don't guess "
@@ -63,14 +58,9 @@ def _free_port() -> int:
     return port
 
 
-# A single `opencode serve` is shared across all OpenCodeAgent instances with the
-# same config (keyed by the rendered opencode.json), so a pytest run with a
-# function-scoped agent fixture pays the server cold-start once, not per test.
 def _error_text(error: Any) -> str:
     """Render opencode's error payload (shape varies by provider) for a message."""
     if isinstance(error, dict):
-        # The human-readable text sits at the top level or one level down under
-        # "data", depending on which provider rejected the request.
         for scope in (error, error.get("data")):
             if not isinstance(scope, dict):
                 continue
@@ -109,7 +99,7 @@ def _raise_if_no_output(
 
 _SHARED_SERVERS: dict[str, subprocess.Popen[bytes]] = {}
 _SHARED_URLS: dict[str, str] = {}
-_SHARED_CONTAINERS: dict[str, str] = {}  # server key -> docker container name (sandbox mode)
+_SHARED_CONTAINERS: dict[str, str] = {}
 _ATEXIT_REGISTERED = False
 
 
@@ -149,7 +139,6 @@ class OpenCodeAgent:
         if self.route != "cli":
             raise ValueError(f"unsupported opencode route {self.route!r}; only 'cli' exists")
 
-        # settings.model is "<provider>/<model>", e.g. opencode-go/deepseek-v4-flash
         model = settings.model
         if "/" in model:
             self.provider_id, self.model_id = model.split("/", 1)
@@ -160,11 +149,8 @@ class OpenCodeAgent:
         self._proc: subprocess.Popen[bytes] | None = None
         self._base_url: str | None = None
         self._client: Any = None
-        # Serializes server spawn so concurrent first-runs on one agent don't race to
-        # start duplicate `opencode serve` processes.
         self._ensure_lock = asyncio.Lock()
 
-        # Langfuse trace export (optional; gated on langfuse_enabled + keys).
         self._langfuse: Any = None
         self._current_trace_id: str | None = None
         if settings.langfuse_enabled and settings.langfuse_public_key:
@@ -196,20 +182,13 @@ class OpenCodeAgent:
         if self._langfuse is not None:
             self._langfuse.flush()
 
-    # --- server lifecycle ---
     def _opencode_config(self) -> dict[str, Any]:
         cfg: dict[str, Any] = {
             "$schema": "https://opencode.ai/config.json",
             "model": f"{self.provider_id}/{self.model_id}",
-            # Headless auto-approve, set HERE so the eval doesn't depend on (or inherit) the
-            # user's global ~/.config/opencode permission. Combined with the isolated
-            # XDG_CONFIG_HOME below, opencode runs from this config alone.
             "permission": {"*": "allow"},
         }
         if self.provider_id == "litellm":
-            # opencode has no built-in entry for a private proxy, so declare it:
-            # the openai-compatible driver plus the one model under test. Without
-            # the models map opencode cannot resolve "litellm/<model>".
             root = os.environ.get("LITELLM_PROXY_URL", "").rstrip("/")
             if not root:
                 raise ValueError(
@@ -230,7 +209,6 @@ class OpenCodeAgent:
         return cfg
 
     async def _ensure_server(self) -> None:
-        # Fast path (lock-free): reuse a live shared server for this exact config.
         if self._client is not None and self._server_key:
             proc = _SHARED_SERVERS.get(self._server_key)
             if proc is not None and proc.poll() is None:
@@ -239,12 +217,11 @@ class OpenCodeAgent:
             await self._ensure_server_locked()
 
     async def _ensure_server_locked(self) -> None:
-        # Re-check under the lock: a concurrent run may have already spawned the server.
         if self._client is not None and self._server_key:
             proc = _SHARED_SERVERS.get(self._server_key)
             if proc is not None and proc.poll() is None:
                 return
-            self._client = None  # shared server died; respawn below
+            self._client = None
 
         if self.provider_id == "litellm" and not os.environ.get("LITELLM_PROXY_API_KEY"):
             raise ValueError(
@@ -256,8 +233,6 @@ class OpenCodeAgent:
             and not os.environ.get("OPENCODE_GO_API_KEY")
             and not os.environ.get("OPENCODE_API_KEY")
         ):
-            # Only the opencode-go provider needs the key; other providers (e.g.
-            # openai via ChatGPT OAuth) authenticate from the mounted auth.json.
             raise ValueError(
                 "OPENCODE_GO_API_KEY (or OPENCODE_API_KEY) must be set (and exported) "
                 f"for the {self.provider_id} provider."
@@ -319,11 +294,6 @@ class OpenCodeAgent:
         env = os.environ.copy()
         env["XDG_DATA_HOME"] = str(datadir)
         env["XDG_CONFIG_HOME"] = str(confdir)
-        # The XDG override also redirects the panda CLI's config lookup
-        # ($XDG_CONFIG_HOME/panda/config.yaml takes precedence over ~/.config), so
-        # `panda` commands run by the agent would see "no config found" even though
-        # the host has a config. PANDA_CONFIG is checked before the XDG path — pin
-        # the host's config through it so the opencode isolation can't hide it.
         if not env.get("PANDA_CONFIG"):
             host_config = _host_panda_config()
             if host_config is not None:
@@ -350,24 +320,18 @@ class OpenCodeAgent:
             "OPENCODE_SANDBOX_SERVER_URL", "http://host.docker.internal:2481"
         )
         image = os.environ.get("OPENCODE_SANDBOX_IMAGE", "panda-opencode-eval:latest")
-        # Seed the FULL host opencode auth (a COPY of its content — the host file is never
-        # mounted) so every configured provider works in the sandbox: the opencode-go api key
-        # AND the openai oauth used by gpt-5.4-mini, etc. Mounted WRITABLE so opencode can
-        # refresh an oauth token in-container; the copy is discarded with the workdir.
         src_base = Path(os.environ.get("XDG_DATA_HOME") or (Path.home() / ".local" / "share"))
         src_auth = src_base / "opencode" / "auth.json"
         (workdir / "auth.json").write_text(src_auth.read_text() if src_auth.exists() else "{}")
         (workdir / "panda-config.yaml").write_text(f'server:\n  base_url: "{server_url}"\n')
-        # Mount the binary's DIRECTORY (image symlinks /usr/local/bin/panda -> it) so a
-        # rebuilt panda is picked up live; the dir holds only `panda`.
         panda_dir = Path(panda_bin).resolve().parent
         name = f"panda-oc-eval-{port}"
-        _docker_rm(name)  # clear any stale container on this port
+        _docker_rm(name)
         cmd = [
             "docker", "run", "--rm", "--name", name,
             "-p", f"127.0.0.1:{port}:{port}",
             "--add-host=host.docker.internal:host-gateway",
-            "-e", "OPENCODE_GO_API_KEY",  # pass through (value stays out of the arg list)
+            "-e", "OPENCODE_GO_API_KEY",
             "-v", f"{panda_dir}:/opt/pandabin:ro",
             "-v", f"{workdir / 'opencode.json'}:/work/opencode.json:ro",
             "-v", f"{workdir / 'auth.json'}:/root/.local/share/opencode/auth.json",
@@ -432,7 +396,7 @@ class OpenCodeAgent:
                 target.wait(timeout=5)
             except Exception:  # noqa: BLE001
                 target.kill()
-        _docker_rm(container)  # no-op unless this was a sandboxed serve
+        _docker_rm(container)
         self._proc = None
         self._client = None
 
@@ -462,16 +426,11 @@ class OpenCodeAgent:
         test_id: str | None = None,
     ) -> ExecutionResult:
         """Run one question through opencode; return an ExecutionResult for this turn."""
-        # Clear first: if _ensure_server() raises, current_trace_id must not retain the
-        # PREVIOUS run's id (else a caller would attach this failed run's scores there).
         self._current_trace_id = None
         await self._ensure_server()
         start = time.time()
-        # Langfuse trace ids are 32 lowercase hex chars (not UUID-dashed).
         self._current_trace_id = uuid.uuid4().hex if self._langfuse else None
         result = ExecutionResult(output="", session_id=session_id)
-        # Stamp the identity onto the result NOW so callers don't read it back off the
-        # mutable agent property after later awaits (race-safe across runs).
         result.trace_id = self._current_trace_id
         client = self._client
 
@@ -481,8 +440,6 @@ class OpenCodeAgent:
                 sess = await client.session.create()
                 sid = sess.id
 
-            # Snapshot existing message ids so we attribute only THIS turn's output
-            # (matters when a session is reused across multi-step prompts).
             before = await client.session.messages(id=sid)
             seen = {m.get("id") for m in (self._as_dict(x).get("info", {}) for x in before)}
 
@@ -517,9 +474,6 @@ class OpenCodeAgent:
                 info = d.get("info", {}) or {}
                 if info.get("id") in seen:
                     continue
-                # opencode reports a provider/model failure on the message itself.
-                # Without this the turn is indistinguishable from a legitimately
-                # empty answer, and a provider outage grades as a wrong answer.
                 if info.get("error") and provider_error is None:
                     provider_error = info["error"]
                 if info.get("role") != "assistant":
@@ -591,7 +545,6 @@ class OpenCodeAgent:
         if self._langfuse is None:
             return
 
-        # A clickable link back to the CI run (GitHub-only env vars).
         ci_run_url = None
         server, repo, run_id = (
             os.environ.get("GITHUB_SERVER_URL"),
@@ -601,11 +554,9 @@ class OpenCodeAgent:
         if server and repo and run_id:
             ci_run_url = f"{server}/{repo}/actions/runs/{run_id}"
 
-        # Tracing is best-effort: a Langfuse hiccup must never fail the eval itself.
         try:
             from langfuse import propagate_attributes
 
-            # Group every trace from this eval run under one Langfuse session.
             with propagate_attributes(session_id=_LANGFUSE_SESSION_ID):
                 with self._langfuse.start_as_current_observation(
                     trace_context={"trace_id": trace_id},
@@ -625,8 +576,6 @@ class OpenCodeAgent:
                         "n_tool_errors": sum(1 for tc in result.tool_calls if tc.is_error),
                     },
                 ) as root_span:
-                    # One span per step with the FULL raw input + output — the reasoning
-                    # surface is the raw content of each step, not pre-digested fields.
                     for tc in result.tool_calls:
                         with self._langfuse.start_as_current_observation(
                             name=tc.name or "tool",
@@ -654,7 +603,6 @@ class OpenCodeAgent:
                     root_span.set_trace_io(
                         input={"prompt": prompt}, output={"response": result.output}
                     )
-            # Force the OTEL batch out now; the eval process is short-lived.
             self._langfuse.flush()
         except Exception as exc:  # noqa: BLE001 - tracing is best-effort
             print(f"  [langfuse] trace export failed: {type(exc).__name__}: {exc}")

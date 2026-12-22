@@ -37,7 +37,6 @@ func runServe(_ *cobra.Command, _ []string) error {
 
 	log.WithField("version", version.Version).Info("Starting panda server")
 
-	// Load configuration (base config merged with user overrides).
 	cfg, err := config.LoadWithUserOverrides(cfgFile)
 	if err != nil {
 		return fmt.Errorf("loading config: %w", err)
@@ -47,12 +46,10 @@ func runServe(_ *cobra.Command, _ []string) error {
 		log.WithField("keys", strings.Join(ignored, ", ")).Warn("Ignoring config keys that panda-server does not use; remove them from your config")
 	}
 
-	// Apply CLI overrides.
 	if port != 0 {
 		cfg.Server.Port = port
 	}
 
-	// Start observability service (metrics).
 	obsSvc := observability.NewService(log, cfg.Observability)
 	if err := obsSvc.Start(ctx); err != nil {
 		return fmt.Errorf("starting observability: %w", err)
@@ -64,10 +61,14 @@ func runServe(_ *cobra.Command, _ []string) error {
 		}
 	}()
 
-	// Build all dependencies.
-	builder := server.NewBuilder(log, cfg)
+	listeners, closeListeners, err := composeListeners(ctx, log, cfg)
+	if err != nil {
+		return err
+	}
 
-	svc, err := builder.Build(ctx)
+	defer closeListeners()
+
+	svc, err := server.NewBuilder(log, cfg).Build(ctx, listeners)
 	if err != nil {
 		return fmt.Errorf("building server: %w", err)
 	}
@@ -78,7 +79,6 @@ func runServe(_ *cobra.Command, _ []string) error {
 		}
 	}()
 
-	// Handle graceful shutdown.
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
 
@@ -89,7 +89,6 @@ func runServe(_ *cobra.Command, _ []string) error {
 		cancel()
 	}()
 
-	// Start the server.
 	if err := svc.Start(ctx); err != nil {
 		return fmt.Errorf("server error: %w", err)
 	}

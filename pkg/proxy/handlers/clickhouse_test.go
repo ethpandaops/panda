@@ -15,9 +15,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// TestClickHouseHandlerProxiesViaRewrite verifies the Rewrite-based reverse proxy
-// forwards to the target host, injects the default database, preserves the
-// original query, strips the /clickhouse prefix, and rewrites auth + X-Forwarded.
 func TestClickHouseHandlerProxiesViaRewrite(t *testing.T) {
 	var got struct {
 		host, path, rawQuery, auth, xff string
@@ -63,13 +60,13 @@ func TestClickHouseHandlerProxiesViaRewrite(t *testing.T) {
 	defer func() { _ = res.Body.Close() }()
 
 	require.Equal(t, http.StatusOK, res.StatusCode)
-	assert.Equal(t, u.Host, got.host)                    // Host rewritten to target
-	assert.Equal(t, "/", got.path)                       // /clickhouse prefix stripped
-	assert.Contains(t, got.rawQuery, "database=default") // default database injected
-	assert.Contains(t, got.rawQuery, "query=SELECT+1")   // original query preserved
-	assert.NotEqual(t, "Bearer sandbox-token", got.auth) // inbound bearer stripped
+	assert.Equal(t, u.Host, got.host)
+	assert.Equal(t, "/", got.path)
+	assert.Contains(t, got.rawQuery, "database=default")
+	assert.Contains(t, got.rawQuery, "query=SELECT+1")
+	assert.NotEqual(t, "Bearer sandbox-token", got.auth)
 	assert.True(t, strings.HasPrefix(got.auth, "Basic "), "expected basic auth, got %q", got.auth)
-	assert.Equal(t, "203.0.113.9", got.xff) // SetXForwarded
+	assert.Equal(t, "203.0.113.9", got.xff)
 }
 
 func TestClickHouseHandlerMutableClusters(t *testing.T) {

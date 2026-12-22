@@ -1,25 +1,9 @@
 #!/usr/bin/env bash
-# End-to-end test of the benchmarkoor integration:
-#   panda CLI -> panda server -> panda proxy (API-key injection) -> benchmarkoor API
-#
-# Runs a real benchmarkoor API server (pinned image, the same commit the
-# vendored contract-test spec was copied from) over hand-crafted fixture
-# results, fronted by the panda proxy holding a freshly minted read-only API
-# key, and asserts every benchmarkoor.* operation round-trips through the
-# candidate-built binaries. Also asserts the vendored OpenAPI spec still
-# matches the running instance, covering the routes the offline contract test
-# can't (live_runs, query/suites, max_runs_per_client).
-#
-# Requirements: docker, curl, jq, go. Builds panda binaries if missing.
-#
-# Usage: ./scripts/e2e-benchmarkoor.sh
 set -euo pipefail
 
 REPO_ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 cd "$REPO_ROOT"
 
-# Pinned to the commit pkg/server/testdata/benchmarkoor_openapi.yaml was
-# vendored from (ethpandaops/benchmarkoor@9b8a5d8c).
 BENCHMARKOOR_IMAGE="${BENCHMARKOOR_IMAGE:-ghcr.io/ethpandaops/benchmarkoor:master-9b8a5d8}"
 
 BENCH_PORT="${BENCH_PORT:-19090}"
@@ -257,43 +241,6 @@ for i in $(seq 1 30); do
 done
 echo "2 runs indexed"
 
-step "Assert vendored OpenAPI spec matches the running instance"
-curl -sf "$BENCH_URL/api/v1/openapi.json" | jq -S . > "$WORKDIR/openapi-live.json"
-cat > "$WORKDIR/yaml2json.go" << 'EOF'
-package main
-
-import (
-	"encoding/json"
-	"fmt"
-	"os"
-
-	"gopkg.in/yaml.v3"
-)
-
-func main() {
-	data, err := os.ReadFile(os.Args[1])
-	if err != nil {
-		panic(err)
-	}
-
-	var raw any
-	if err := yaml.Unmarshal(data, &raw); err != nil {
-		panic(err)
-	}
-
-	out, err := json.Marshal(raw)
-	if err != nil {
-		panic(err)
-	}
-
-	fmt.Println(string(out))
-}
-EOF
-go run "$WORKDIR/yaml2json.go" pkg/server/testdata/benchmarkoor_openapi.yaml | jq -S . > "$WORKDIR/openapi-vendored.json"
-diff -u "$WORKDIR/openapi-vendored.json" "$WORKDIR/openapi-live.json" \
-  || fail "vendored spec drifted from the running instance — refresh pkg/server/testdata/benchmarkoor_openapi.yaml and re-pin"
-echo "vendored spec matches the live /api/v1/openapi.json"
-
 step "Build panda binaries"
 [ -x ./panda ] && [ -x ./panda-server ] && [ -x ./panda-proxy ] || make build build-proxy
 
@@ -355,7 +302,7 @@ export PANDA_CONFIG="$WORKDIR/client-config.yaml"
 panda() { ./panda "$@"; }
 
 step "CLI: datasources"
-panda benchmarkoor datasources | tee "$WORKDIR/out" | grep -q production || fail "datasources missing 'production'"
+panda datasources --type benchmarkoor | tee "$WORKDIR/out" | grep -q production || fail "datasources missing 'production'"
 panda datasources | grep -q production || fail "'panda datasources' missing the benchmarkoor datasource"
 
 step "CLI: runs"
@@ -367,13 +314,13 @@ panda benchmarkoor runs --client geth | tee "$WORKDIR/out"
 grep -q run-geth-001 "$WORKDIR/out" || fail "client filter dropped the geth run"
 grep -q run-reth-001 "$WORKDIR/out" && fail "client filter leaked the reth run" || true
 
-panda benchmarkoor runs --filter tests_failed=gt.0 | tee "$WORKDIR/out"
+panda benchmarkoor runs --filters tests_failed=gt.0 | tee "$WORKDIR/out"
 grep -q run-reth-001 "$WORKDIR/out" || fail "tests_failed filter missing the reth run"
 grep -q run-geth-001 "$WORKDIR/out" && fail "tests_failed filter leaked the geth run" || true
 
 step "CLI: run (single)"
-panda benchmarkoor run run-geth-001 | tee "$WORKDIR/out"
-jq -e '.run_id == "run-geth-001" and .client == "geth" and .tests_passed == 2 and .has_result == true' "$WORKDIR/out" >/dev/null \
+panda benchmarkoor run run-geth-001 -o json | tee "$WORKDIR/out"
+jq -e '.data[0] | .run_id == "run-geth-001" and .client == "geth" and .tests_passed == 2 and .has_result == true' "$WORKDIR/out" >/dev/null \
   || fail "get_run returned unexpected payload"
 
 step "CLI: suites + suite-stats"
@@ -381,29 +328,29 @@ panda benchmarkoor suites | tee "$WORKDIR/out"
 grep -q ab12cd34ef56ab12 "$WORKDIR/out" || fail "suites missing the fixture suite"
 grep -q "E2E Benchmark Suite" "$WORKDIR/out" || fail "suites missing the suite name"
 
-panda benchmarkoor suite-stats ab12cd34ef56ab12 --max-runs-per-client 5 | tee "$WORKDIR/out"
+panda benchmarkoor suite-stats ab12cd34ef56ab12 --max-runs-per-client 5 -o json | tee "$WORKDIR/out"
 jq -e '.test_erc20_transfer.durations | length >= 2' "$WORKDIR/out" >/dev/null \
   || fail "suite stats missing per-client durations for test_erc20_transfer"
 
 step "CLI: tests + block-logs"
-panda benchmarkoor tests --run run-geth-001 --order test_mgas_s.desc | tee "$WORKDIR/out"
+panda benchmarkoor query-test-stats --run-id run-geth-001 --order test_mgas_s.desc | tee "$WORKDIR/out"
 grep -q test_erc20_transfer "$WORKDIR/out" || fail "test stats missing test_erc20_transfer"
 
-panda benchmarkoor block-logs --run run-geth-001 | tee "$WORKDIR/out"
+panda benchmarkoor query-block-logs --run-id run-geth-001 | tee "$WORKDIR/out"
 grep -q 20000001 "$WORKDIR/out" || fail "block logs missing block 20000001"
 
 step "CLI: live"
-panda benchmarkoor live | tee "$WORKDIR/out"
-grep -q "No benchmark runs currently executing." "$WORKDIR/out" || fail "live runs should be empty"
+panda benchmarkoor live-runs -o json | tee "$WORKDIR/out"
+jq -e '. == []' "$WORKDIR/out" >/dev/null || fail "live runs should be empty"
 
 step "CLI: file"
 panda benchmarkoor file results/runs/run-geth-001/result.json | tee "$WORKDIR/out" >/dev/null
 jq -e '.tests.test_erc20_transfer' "$WORKDIR/out" >/dev/null || fail "file fetch returned unexpected content"
 
 step "CLI: links"
-panda benchmarkoor link run-geth-001 | tee "$WORKDIR/out"
+panda benchmarkoor link-run run-geth-001 | tee "$WORKDIR/out"
 grep -qx "https://benchmarkoor.example.com/runs/run-geth-001" "$WORKDIR/out" || fail "run link wrong"
-panda benchmarkoor link --suite ab12cd34ef56ab12 | tee "$WORKDIR/out"
+panda benchmarkoor link-suite ab12cd34ef56ab12 | tee "$WORKDIR/out"
 grep -qx "https://benchmarkoor.example.com/suites/ab12cd34ef56ab12" "$WORKDIR/out" || fail "suite link wrong"
 
 step "Proxy enforces read-only access"

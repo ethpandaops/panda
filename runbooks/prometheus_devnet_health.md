@@ -1,6 +1,6 @@
 ---
 name: Check Devnet Health with Prometheus
-description: Read the metrics lane of devnet health — discover Prometheus datasources and metric names (panda prometheus list-datasources, label-values on __name__), scope every selector to the shared devnets datasource's network label (network="<devnet>"), inspect labels before filtering, then run bounded PromQL (query, query-range) for service liveness (up), peer counts, restarts, and CPU/memory/disk pressure. Use when a devnet question is about metrics — is a node scraped and up, how many peers, is a service resource-starved — rather than chain state or logs.
+description: Read the metrics lane of devnet health — discover Prometheus datasources and metric names (panda datasources --type prometheus, label-values on __name__), scope every selector to the shared devnets datasource's network label (network="<devnet>"), inspect labels before filtering, then run bounded PromQL (query, query-range) for service liveness (up), peer counts, restarts, and CPU/memory/disk pressure. Use when a devnet question is about metrics — is a node scraped and up, how many peers, is a service resource-starved — rather than chain state or logs.
 tags: [prometheus, promql, metrics, devnet, health, monitoring]
 triggers:
   - check devnet node metrics with prometheus
@@ -48,8 +48,8 @@ Add `--json` to any of them to pipe the result into `jq`.
    candidates.
 
    ```bash
-   panda prometheus list-datasources                       # pick the shared devnet datasource; stop if ambiguous
-   panda prometheus label-values devnets network --contains glamsterdam-devnet-6 --limit 20   # confirm the network label value exists
+   panda datasources --type prometheus                       # pick the shared devnet datasource; stop if ambiguous
+   panda prometheus label-values devnets network -o json | grep glamsterdam-devnet-6   # confirm the network label value exists
    ```
 
 2. **Discover metric names before writing PromQL.** Client metric names differ per
@@ -57,7 +57,7 @@ Add `--json` to any of them to pipe the result into `jq`.
    memory:
 
    ```bash
-   panda prometheus label-values devnets __name__ --contains peer --limit 50
+   panda prometheus label-values devnets __name__ -o json | jq -r '.data[]' | grep peer | head -50
    ```
 
 3. **Inspect labels before filtering** so selectors use labels that exist in this
@@ -78,7 +78,7 @@ Add `--json` to any of them to pipe the result into `jq`.
    missing series means the target isn't configured or the metric never existed.
    Counter resets on `process_*`/uptime-style metrics indicate restarts. `up` (and
    other universal metrics) are known signals — you don't need to rediscover them, and
-   a `--contains up` filter buries the exact `up` among many names that contain it.
+   a `grep up` filter buries the exact `up` among many names that contain it.
 
 ## Rules
 

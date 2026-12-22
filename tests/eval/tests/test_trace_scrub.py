@@ -30,8 +30,6 @@ def test_non_credential_env_untouched(monkeypatch):
 
 
 def test_longer_values_redacted_first(monkeypatch):
-    # An overlapping shorter credential must not shred the longer one into fragments
-    # that then survive redaction.
     monkeypatch.setenv("A_TOKEN", "secretpart")
     monkeypatch.setenv("B_TOKEN", "secretpart-extended")
 

@@ -108,9 +108,9 @@ Using the wrong view silently drops the very rows the question is about.
   `fct_block_canonical`. A `_head` read is not finalized truth.
 - **Coverage before absence.** Refined/CBT tables contain only what the pipeline has
   processed — an empty result can mean "not yet transformed", not "didn't happen".
-  Check `panda cbt coverage <network> <network>.<table>` before
+  Check `panda cbt transformation-coverage <network> --id <network>.<table>` before
   concluding data is missing, and explain an unprocessed position (dependency bounds,
-  gaps) with `panda cbt coverage <network> <id> --at <position>`. A 404 from the coverage
+  gaps) with `panda cbt debug-coverage <network> <id> <position>`. A 404 from the coverage
   calls means coverage is unavailable — the network may be unregistered with CBT, or
   listed by `cbt networks` yet not serving a coverage API. The 404 says nothing about
   whether refined tables exist: devnets with populated refined databases 404 too, so

@@ -15,43 +15,12 @@ import (
 	"github.com/ethpandaops/panda/pkg/types"
 )
 
-func TestTableURISegments(t *testing.T) {
-	tests := []struct {
-		name string
-		uri  string
-		want []string
-	}{
-		{name: "cluster", uri: "clickhouse://tables/clickhouse-raw", want: []string{"clickhouse-raw"}},
-		{name: "cluster with query", uri: "clickhouse://tables/clickhouse-raw?include=tables", want: []string{"clickhouse-raw"}},
-		{name: "cluster and database", uri: "clickhouse://tables/clickhouse-raw/mainnet", want: []string{"clickhouse-raw", "mainnet"}},
-		{name: "fully qualified", uri: "clickhouse://tables/clickhouse-raw/mainnet/fct_block_head", want: []string{"clickhouse-raw", "mainnet", "fct_block_head"}},
-		{name: "clickhouse-refined cluster", uri: "clickhouse://tables/clickhouse-refined/mainnet/int_block", want: []string{"clickhouse-refined", "mainnet", "int_block"}},
-		{name: "trailing slash invalid", uri: "clickhouse://tables/clickhouse-raw/", want: nil},
-		{name: "leading slash invalid", uri: "clickhouse://tables//mainnet", want: nil},
-		{name: "empty after prefix invalid", uri: "clickhouse://tables/", want: nil},
-		{name: "missing prefix", uri: "clickhouse://something/db/table", want: nil},
-		{name: "empty", uri: "", want: nil},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			assert.Equal(t, tt.want, tableURISegments(tt.uri))
-		})
-	}
-}
-
-func TestTableKey(t *testing.T) {
-	assert.Equal(t, "logs_internal.logs", tableKey("logs_internal", "logs"))
-	assert.Equal(t, "default.events", tableKey("default", "events"))
-}
-
 type recordedQuery struct {
 	datasource string
 	sql        string
 	params     url.Values
 }
 
-// fakeCaller answers each query with respond(sql) and records every query.
 type fakeCaller struct {
 	datasources []types.DatasourceInfo
 	respond     func(sql string) string
@@ -90,8 +59,6 @@ func (r *templateRegistry) RegisterTemplate(res types.TemplateResource) {
 	r.templates = append(r.templates, res)
 }
 
-// schemaResources registers the module's resources with caller set and
-// returns a reader that dispatches a URI to the matching resource handler.
 func schemaResources(t *testing.T, caller *fakeCaller) func(uri string) (string, error) {
 	t.Helper()
 

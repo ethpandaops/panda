@@ -1,4 +1,3 @@
-// Package main provides the standalone proxy server entrypoint.
 package main
 
 import (
@@ -44,9 +43,6 @@ after GitHub authentication.`,
 		}
 
 		log.SetLevel(level)
-		// The proxy runs as a long-lived deployed service whose logs are shipped
-		// to a log aggregator, so it emits structured JSON rather than the
-		// human-readable text format used by the interactive CLI binaries.
 		log.SetFormatter(&logrus.JSONFormatter{})
 
 		return nil
@@ -65,13 +61,11 @@ func runServe(_ *cobra.Command, _ []string) error {
 
 	log.WithField("version", version.Version).Info("Starting panda credential proxy")
 
-	// Load configuration.
 	cfg, err := proxy.LoadServerConfig(cfgFile)
 	if err != nil {
 		return fmt.Errorf("loading config: %w", err)
 	}
 
-	// Start observability service (metrics).
 	obsSvc := observability.NewService(log, config.ObservabilityConfig{
 		MetricsEnabled: cfg.Metrics.Enabled,
 		MetricsPort:    cfg.Metrics.Port,
@@ -81,13 +75,11 @@ func runServe(_ *cobra.Command, _ []string) error {
 		return fmt.Errorf("starting observability: %w", err)
 	}
 
-	// Create the proxy server.
 	svc, err := proxy.NewServer(log, *cfg)
 	if err != nil {
 		return fmt.Errorf("creating proxy: %w", err)
 	}
 
-	// Handle graceful shutdown.
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
 
@@ -97,15 +89,12 @@ func runServe(_ *cobra.Command, _ []string) error {
 		cancel()
 	}()
 
-	// Start the proxy.
 	if err := svc.Start(ctx); err != nil {
 		return fmt.Errorf("starting proxy: %w", err)
 	}
 
-	// Wait for context cancellation.
 	<-ctx.Done()
 
-	// Graceful shutdown.
 	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer shutdownCancel()
 

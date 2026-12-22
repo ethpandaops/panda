@@ -11,12 +11,9 @@ import (
 	"html/template"
 	"io"
 	"mime"
-	"net"
 	"net/http"
-	"net/http/httptest"
 	"net/url"
 	"path"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -24,21 +21,13 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
-	"github.com/ethpandaops/panda/pkg/hosted"
+	"github.com/ethpandaops/panda/pkg/operations"
 	"github.com/ethpandaops/panda/pkg/proxy"
 )
 
-// maxLocalUploadBytes caps a single upload held in memory.
-const maxLocalUploadBytes int64 = 1 << 30
-
-// Private uploads live only in memory for the server's lifetime ("just for the
-// session") — nothing touches disk or leaves the machine until the user
-// publishes. The oldest are evicted past either bound, so worst-case memory is
-// capped regardless of upload size, and previews unused for uploadTTL are freed
-// by a background sweeper so an idle server doesn't pin memory indefinitely.
 const (
 	uploadMaxItems            = 32
-	uploadMaxTotalBytes int64 = 256 << 20 // 256 MiB across all held previews
+	uploadMaxTotalBytes int64 = 256 << 20
 	uploadTTL                 = time.Hour
 	uploadSweepInterval       = 5 * time.Minute
 
@@ -102,7 +91,6 @@ func (s *uploadStore) putOwned(name, contentType string, data []byte, owner, gra
 	s.items[id] = &uploadItem{name: name, contentType: contentType, data: data, seq: s.seq, lastAccess: time.Now(), owner: owner, grantID: grantID}
 	s.totalBytes += int64(len(data))
 
-	// Evict oldest past either bound, but never the item we just added.
 	for len(s.items) > 1 && (len(s.items) > s.maxItems || s.totalBytes > s.maxTotalBytes) {
 		oldestID, oldestSeq := "", ^uint64(0)
 		for k, v := range s.items {
@@ -180,7 +168,6 @@ func (s *uploadStore) dropExpiredLinks(now time.Time) {
 	}
 }
 
-// sweep frees previews that have gone unused for the TTL.
 func (s *uploadStore) sweep(now time.Time) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -195,7 +182,6 @@ func (s *uploadStore) sweep(now time.Time) {
 	}
 }
 
-// sweeper periodically frees expired previews until done closes.
 func (s *uploadStore) sweeper(done <-chan struct{}) {
 	t := time.NewTicker(uploadSweepInterval)
 	defer t.Stop()
@@ -210,20 +196,14 @@ func (s *uploadStore) sweeper(done <-chan struct{}) {
 	}
 }
 
-// uploadStoredResponse is returned by POST /api/v1/uploads. The file is private
-// and in-memory at this point; PreviewPath points at the local preview page.
-type uploadStoredResponse struct {
-	ID          string `json:"id"`
-	Name        string `json:"name"`
-	ContentType string `json:"content_type"`
-	PreviewPath string `json:"preview_path"`
-	PreviewURL  string `json:"preview_url,omitempty"`
-	Next        string `json:"next,omitempty"`
-}
-
 func (s *service) ownedUpload(ctx context.Context, id string) (*uploadItem, bool) {
+	auth, ok := authorityFrom(ctx)
+	if !ok {
+		return nil, false
+	}
+
 	it, ok := s.uploads.get(id)
-	if !ok || it.owner != requestOwner(ctx) {
+	if !ok || it.owner != auth.owner() {
 		return nil, false
 	}
 
@@ -247,54 +227,23 @@ func uploadContentType(name string) string {
 	return "application/octet-stream"
 }
 
-// handleUploadsDisabled answers every /api/v1/uploads* route when the operator
-// has set server.uploads: false, so `panda upload` fails with the reason
-// instead of a bare 404.
+const uploadsDisabled = "uploads are disabled on this server (server.uploads: false in config.yaml)"
+
 func (s *service) handleUploadsDisabled(w http.ResponseWriter, _ *http.Request) {
-	writeAPIError(w, http.StatusForbidden, "uploads are disabled on this server (server.uploads: false in config.yaml)")
+	writeAPIError(w, http.StatusForbidden, uploadsDisabled)
 }
 
-// handleUpload buffers a file into the in-memory session store and returns a
-// private preview link. Nothing leaves the machine until the user publishes.
-func (s *service) handleUpload(w http.ResponseWriter, r *http.Request) {
-	name := uploadName(r.URL.Query().Get("name"))
-
-	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxLocalUploadBytes))
-	if err != nil {
-		var maxErr *http.MaxBytesError
-		if errors.As(err, &maxErr) {
-			writeAPIError(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("file exceeds %d bytes", maxLocalUploadBytes))
-			return
-		}
-
-		writeAPIError(w, http.StatusBadRequest, fmt.Sprintf("reading body: %v", err))
-
-		return
-	}
-
-	stored, status, err := s.storeUpload(name, data, "", "")
-	if err != nil {
-		writeAPIError(w, status, err.Error())
-		return
-	}
-
-	writeJSON(w, http.StatusOK, stored)
-}
-
-func (s *service) storeUpload(name string, data []byte, owner, grantID string) (uploadStoredResponse, int, error) {
+func (s *service) storeUpload(name string, data []byte, owner, grantID string) (operations.Upload, int, error) {
 	if len(data) == 0 {
-		return uploadStoredResponse{}, http.StatusBadRequest, errors.New("empty body")
+		return operations.Upload{}, http.StatusBadRequest, errors.New("empty body")
 	}
 
 	ct := uploadContentType(name)
 
-	// Markdown diagnostics are far easier to read rendered, so convert to a
-	// self-contained, sanitized HTML document up front. Everything downstream
-	// (preview, publish) then treats it as ordinary HTML.
 	if isMarkdown(name) {
 		htmlName, htmlData, err := renderMarkdown(name, data)
 		if err != nil {
-			return uploadStoredResponse{}, http.StatusBadRequest, fmt.Errorf("rendering markdown: %w", err)
+			return operations.Upload{}, http.StatusBadRequest, fmt.Errorf("rendering markdown: %w", err)
 		}
 
 		name, data, ct = htmlName, htmlData, "text/html; charset=utf-8"
@@ -302,7 +251,7 @@ func (s *service) storeUpload(name string, data []byte, owner, grantID string) (
 
 	id := s.uploads.putOwned(name, ct, data, owner, grantID)
 
-	return uploadStoredResponse{
+	return operations.Upload{
 		ID:          id,
 		Name:        name,
 		ContentType: ct,
@@ -310,98 +259,72 @@ func (s *service) storeUpload(name string, data []byte, owner, grantID string) (
 	}, http.StatusOK, nil
 }
 
-func runUploadCreate(s *service, r *http.Request, args map[string]any) (*httptest.ResponseRecorder, error) {
-	rec := httptest.NewRecorder()
+func (s *service) uploadBindings() []operations.Binding {
+	return []operations.Binding{
+		operations.Bind(operations.UploadsCreate, s.uploadsCreate),
+	}
+}
 
+func (s *service) uploadsCreate(ctx context.Context, args operations.UploadsCreateArgs) (operations.Upload, error) {
 	if !s.cfg.UploadsEnabled() {
-		s.handleUploadsDisabled(rec, r)
-		return rec, nil
+		return operations.Upload{}, operations.NewError(http.StatusForbidden, uploadsDisabled)
 	}
 
-	name := strings.TrimSpace(stringArg(args, "name"))
-	if name == "" {
-		writeAPIError(rec, http.StatusBadRequest, "name is required, e.g. report.html")
-		return rec, nil
+	if strings.TrimSpace(args.Name) == "" {
+		return operations.Upload{}, operations.NewError(http.StatusBadRequest, "name is required, e.g. report.html")
 	}
 
-	content, encoding := stringArg(args, "content"), stringArg(args, "encoding")
-	if content == "" && encoding == "" {
-		return s.createUploadLink(rec, r, uploadName(name))
+	name := uploadName(args.Name)
+
+	if args.Content == "" && args.Encoding == "" {
+		return s.createUploadLink(ctx, name)
 	}
 
-	data := []byte(content)
+	data := []byte(args.Content)
 
-	switch encoding {
-	case "":
-	case "base64":
-		decoded, err := base64.StdEncoding.DecodeString(string(data))
+	if args.Encoding == "base64" {
+		decoded, err := base64.StdEncoding.DecodeString(args.Content)
 		if err != nil {
-			writeAPIError(rec, http.StatusBadRequest, "content is not valid base64")
-			return rec, nil
+			return operations.Upload{}, operations.NewError(http.StatusBadRequest, "content is not valid base64")
 		}
 
 		data = decoded
-	default:
-		writeAPIError(rec, http.StatusBadRequest, fmt.Sprintf("unknown encoding %q; omit it for text or use base64", encoding))
-		return rec, nil
 	}
 
-	var grantID string
-	if conn, ok := hosted.CallerFrom(r.Context()); ok && conn != nil {
-		grantID = conn.GrantID
-	}
-
-	stored, status, err := s.storeUpload(uploadName(name), data, requestOwner(r.Context()), grantID)
+	stored, status, err := s.storeUpload(name, data, requestOwner(ctx), requestGrant(ctx))
 	if err != nil {
-		writeAPIError(rec, status, err.Error())
-		return rec, nil
+		return operations.Upload{}, operations.NewError(status, err.Error())
 	}
 
-	stored.PreviewURL = s.uploadPreviewURL(stored.ID)
+	stored.PreviewURL = s.linkURL(ctx, "/u/"+stored.ID)
 	stored.Next = uploadPreviewNext
-	writeJSON(rec, http.StatusOK, stored)
 
-	return rec, nil
+	return stored, nil
 }
 
-type uploadLinkResponse struct {
-	UploadURL string    `json:"upload_url"`
-	Method    string    `json:"method"`
-	MaxBytes  int64     `json:"max_bytes"`
-	ExpiresAt time.Time `json:"expires_at"`
-	Next      string    `json:"next"`
-}
-
-func (s *service) createUploadLink(rec *httptest.ResponseRecorder, r *http.Request, name string) (*httptest.ResponseRecorder, error) {
-	var grantID string
-	if conn, ok := hosted.CallerFrom(r.Context()); ok && conn != nil {
-		grantID = conn.GrantID
-	}
-
+func (s *service) createUploadLink(ctx context.Context, name string) (operations.Upload, error) {
 	expires := time.Now().Add(uploadLinkTTL)
 
-	token, err := s.uploads.addLink(uploadLink{name: name, owner: requestOwner(r.Context()), grantID: grantID, expires: expires})
+	token, err := s.uploads.addLink(uploadLink{name: name, owner: requestOwner(ctx), grantID: requestGrant(ctx), expires: expires})
 	if err != nil {
-		writeAPIError(rec, http.StatusTooManyRequests, err.Error())
-		return rec, nil
+		return operations.Upload{}, operations.NewError(http.StatusTooManyRequests, err.Error())
 	}
 
-	uploadURL := s.serverURL("/upload/" + token)
+	uploadURL := s.linkURL(ctx, "/upload/"+token)
 	if uploadURL == "" {
-		writeAPIError(rec, http.StatusServiceUnavailable, "this server has no public address for upload links; pass the file inline as content")
-		return rec, nil
+		return operations.Upload{}, operations.NewError(http.StatusServiceUnavailable, "this server has no public address for upload links; pass the file inline as content")
 	}
 
-	writeJSON(rec, http.StatusOK, uploadLinkResponse{
+	expiresAt := expires.UTC().Truncate(time.Second)
+
+	return operations.Upload{
 		UploadURL: uploadURL,
 		Method:    http.MethodPut,
 		MaxBytes:  uploadLinkMaxBytes,
-		ExpiresAt: expires.UTC().Truncate(time.Second),
+		ExpiresAt: &expiresAt,
 		Next: fmt.Sprintf("Send the file as the body of one HTTP PUT to upload_url before expires_at, e.g. curl -sS -T %s UPLOAD_URL. "+
 			"The link works once. Its response has preview_url: send that to your person, who makes the file public from it.", name),
-	})
-
-	return rec, nil
+	}, nil
 }
 
 func (s *service) handleUploadLink(w http.ResponseWriter, r *http.Request) {
@@ -425,25 +348,23 @@ func (s *service) handleUploadLink(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ctx := r.Context()
+	auth, err := s.uploadAuthority(r.Context(), link.owner, link.grantID)
+	if err != nil {
+		writeAPIError(w, http.StatusForbidden, "the connection that made this upload link is no longer active")
+		return
+	}
 
-	if s.hosted != nil {
-		var err error
-		if ctx, err = s.hosted.WithConnection(ctx, link.owner, link.grantID); err != nil {
-			writeAPIError(w, http.StatusForbidden, "the connection that made this upload link is no longer active")
-			return
-		}
+	ctx := withAuthority(r.Context(), auth)
 
-		if conn, _ := hosted.CallerFrom(ctx); !conn.Permissions.Feature(proxy.FeatureUploads) {
-			hosted.RecordUse(ctx, uploadLinkOperation, false, true)
-			writeAPIError(w, http.StatusForbidden, "the connection that made this upload link may no longer upload")
-			return
-		}
+	if !auth.hasFeature(proxy.FeatureUploads) {
+		auth.recordCall(ctx, uploadLinkOperation, http.StatusForbidden)
+		writeAPIError(w, http.StatusForbidden, "the connection that made this upload link may no longer upload")
+		return
 	}
 
 	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, uploadLinkMaxBytes))
 	if err != nil {
-		hosted.RecordUse(ctx, uploadLinkOperation, true, false)
+		auth.recordCall(ctx, uploadLinkOperation, http.StatusBadRequest)
 
 		var maxErr *http.MaxBytesError
 		if errors.As(err, &maxErr) {
@@ -456,14 +377,18 @@ func (s *service) handleUploadLink(w http.ResponseWriter, r *http.Request) {
 	}
 
 	stored, status, err := s.storeUpload(link.name, data, link.owner, link.grantID)
-	hosted.RecordUse(ctx, uploadLinkOperation, err != nil, false)
+	if err != nil {
+		auth.recordCall(ctx, uploadLinkOperation, http.StatusInternalServerError)
+	} else {
+		auth.recordCall(ctx, uploadLinkOperation, http.StatusOK)
+	}
 
 	if err != nil {
 		writeAPIError(w, status, err.Error())
 		return
 	}
 
-	stored.PreviewURL = s.uploadPreviewURL(stored.ID)
+	stored.PreviewURL = s.linkURL(ctx, "/u/"+stored.ID)
 	stored.Next = uploadPreviewNext
 	writeJSON(w, http.StatusOK, stored)
 }
@@ -473,33 +398,8 @@ const (
 	uploadPreviewNext   = "Send your person preview_url. The file stays private until they open it and click \"Make public\"."
 )
 
-func (s *service) uploadPreviewURL(id string) string {
-	return s.serverURL("/u/" + id)
-}
-
-func (s *service) serverURL(path string) string {
-	switch {
-	case s.hosted != nil:
-		return s.hosted.BaseURL() + path
-	case s.cfg.BaseURL != "":
-		return strings.TrimRight(s.cfg.BaseURL, "/") + path
-	case s.cfg.Port != 0:
-		host := s.cfg.Host
-		if host == "" || host == "0.0.0.0" || host == "::" {
-			host = "localhost"
-		}
-
-		return "http://" + net.JoinHostPort(host, strconv.Itoa(s.cfg.Port)) + path
-	default:
-		return ""
-	}
-}
-
-// previewCSP returns the policy for a private upload's raw bytes. They are
-// served from the server's own origin, so every type renders in a sandbox, and
-// HTML keeps scripts in an opaque origin that cannot reach the server's APIs.
-// PDF is exempt: some browsers show a sandboxed PDF blank in a frame, and PDF
-// viewers never run a document's script in the serving origin.
+// PDF is exempt from the sandbox: some browsers show a sandboxed PDF blank in a
+// frame, and PDF viewers never run a document's script in the serving origin.
 func previewCSP(contentType string) string {
 	ct := strings.ToLower(strings.TrimSpace(contentType))
 	if i := strings.IndexByte(ct, ';'); i >= 0 {
@@ -524,8 +424,6 @@ func previewsInFrame(contentType string) bool {
 	return strings.HasPrefix(contentType, "application/pdf") || strings.HasPrefix(contentType, "text/")
 }
 
-// handleUploadServeRaw serves a private upload's bytes for the preview page.
-// Types the page does not show inline are served as attachments.
 func (s *service) handleUploadServeRaw(w http.ResponseWriter, r *http.Request) {
 	it, ok := s.ownedUpload(r.Context(), chi.URLParam(r, "id"))
 	if !ok {
@@ -533,10 +431,7 @@ func (s *service) handleUploadServeRaw(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	csp := previewCSP(it.contentType)
-	if s.hosted != nil {
-		csp = strings.TrimPrefix(csp+"; frame-ancestors 'self'", "; ")
-	}
+	csp := strings.TrimPrefix(previewCSP(it.contentType)+"; frame-ancestors 'self'", "; ")
 
 	w.Header().Set("Content-Type", it.contentType)
 	if csp != "" {
@@ -549,14 +444,20 @@ func (s *service) handleUploadServeRaw(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(it.data)
 }
 
-// handleUploadPublish streams a stored private upload to the proxy's /uploads
-// route (which holds the R2 credentials), making it public.
 func (s *service) handleUploadPublish(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		ID         string `json:"id"`
-		Visibility string `json:"visibility,omitempty"` // "" | "public" | "team"
+		Visibility string `json:"visibility,omitempty"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || strings.TrimSpace(req.ID) == "" {
+	err := json.NewDecoder(r.Body).Decode(&req)
+
+	var tooLarge *http.MaxBytesError
+	if errors.As(err, &tooLarge) {
+		writeAPIError(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("request body is larger than %d bytes", tooLarge.Limit))
+		return
+	}
+
+	if err != nil || strings.TrimSpace(req.ID) == "" {
 		writeAPIError(w, http.StatusBadRequest, "id is required")
 		return
 	}
@@ -569,19 +470,16 @@ func (s *service) handleUploadPublish(w http.ResponseWriter, r *http.Request) {
 
 	ctx := r.Context()
 
-	if s.hosted != nil {
-		principal, _ := hosted.PersonFrom(ctx)
-
-		var err error
-		if ctx, err = s.hosted.WithConnection(ctx, principal, it.grantID); err != nil {
+	auth, _ := authorityFrom(ctx)
+	if it.grantID != "" || auth.kind != principalOperator {
+		if auth, err = s.uploadAuthority(ctx, auth.owner(), it.grantID); err != nil || auth.kind != principalConnection {
 			writeAPIError(w, http.StatusForbidden, "the agent connection that prepared this upload was revoked or has expired")
 			return
 		}
+
+		ctx = withAuthority(ctx, auth)
 	}
 
-	// Route through the shared proxy helper so publish gets the same treatment as
-	// every other proxy-bound request: s.httpClient (User-Agent), attribution
-	// forwarding, and the 401/403 invalidate-and-retry.
 	requestPath := "/uploads?name=" + url.QueryEscape(it.name)
 	if v := strings.TrimSpace(req.Visibility); v != "" {
 		requestPath += "&visibility=" + url.QueryEscape(v)
@@ -602,9 +500,6 @@ func (s *service) handleUploadPublish(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(data)
 }
 
-// handleUploadDeletePublished relays a published-upload delete (?key=) to the
-// proxy. There is no list counterpart: published URLs are capability URLs, so
-// deletion requires already knowing the URL.
 func (s *service) handleUploadDeletePublished(w http.ResponseWriter, r *http.Request) {
 	key := strings.TrimSpace(r.URL.Query().Get("key"))
 	if key == "" {
@@ -626,7 +521,6 @@ func (s *service) handleUploadDeletePublished(w http.ResponseWriter, r *http.Req
 	_, _ = w.Write(data)
 }
 
-// handleUploadPreviewPage renders the private preview page with a publish button.
 func (s *service) handleUploadPreviewPage(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 
@@ -647,12 +541,12 @@ func (s *service) handleUploadPreviewPage(w http.ResponseWriter, r *http.Request
 		Where:   "this machine",
 	}
 
-	if s.hosted != nil {
+	if auth, ok := authorityFrom(r.Context()); ok && auth.kind == principalPerson {
 		data.Where = "panda, visible only to you"
-
-		w.Header().Set("Content-Security-Policy", "frame-ancestors 'none'")
-		w.Header().Set("X-Frame-Options", "DENY")
 	}
+
+	w.Header().Set("Content-Security-Policy", "frame-ancestors 'none'")
+	w.Header().Set("X-Frame-Options", "DENY")
 
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if err := uploadPreviewTmpl.Execute(w, data); err != nil {
@@ -669,9 +563,6 @@ type uploadPreviewData struct {
 	Where   string
 }
 
-// The preview page is the published page plus an injected header bar: the
-// content fills the viewport and renders under the same policy the Worker will
-// apply, so what the user sees is exactly what "Make public" will publish.
 var uploadPreviewTmpl = template.Must(template.New("preview").Parse(`<!doctype html>
 <html lang="en">
 <head>

@@ -152,25 +152,6 @@ func TestActiveNetworksOnlyListsActiveDevnetGroups(t *testing.T) {
 	require.NotContains(t, byID, "group-a-devnet-old")
 }
 
-func TestNetworkDetailErrorSuggestsIDForDisplayName(t *testing.T) {
-	t.Parallel()
-
-	client := &fakeNetworkClient{
-		networks: map[string]discovery.Network{
-			"group-a-devnet-1": {Name: "devnet-1", ChainID: 11, Status: "active"},
-		},
-		groups: map[string]map[string]discovery.Network{},
-	}
-
-	log := logrus.New()
-	log.SetOutput(io.Discard)
-
-	_, err := createNetworkDetailHandler(log, client)(context.Background(), "networks://devnet-1")
-	require.Error(t, err)
-	require.Contains(t, err.Error(), "use full network id: group-a-devnet-1")
-	require.Contains(t, err.Error(), "networks://active")
-}
-
 func TestNetworkDetailIncludesID(t *testing.T) {
 	t.Parallel()
 

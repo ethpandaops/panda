@@ -12,10 +12,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// TestBenchmarkoorHandlerProxiesViaRewrite verifies the reverse proxy forwards
-// requests to the upstream correctly: the /benchmarkoor path prefix is
-// stripped, the inbound Authorization and Cookie headers are replaced with the
-// configured API key, and the target Host is set.
 func TestBenchmarkoorHandlerProxiesViaRewrite(t *testing.T) {
 	var got struct {
 		host, path, rawQuery, auth, cookie string
@@ -58,20 +54,15 @@ func TestBenchmarkoorHandlerProxiesViaRewrite(t *testing.T) {
 	require.Equal(t, http.StatusOK, res.StatusCode, "proxy should return the backend status")
 	assert.Equal(t, "backend-ok", string(body))
 
-	// /benchmarkoor prefix stripped, rest of the path and the query preserved.
 	assert.Equal(t, "/api/v1/index/query/runs", got.path)
 	assert.Equal(t, "limit=1", got.rawQuery)
 
-	// Host rewritten to the upstream target.
 	assert.Equal(t, backendURL.Host, got.host)
 
-	// Inbound bearer token replaced with the configured API key; cookies dropped.
 	assert.Equal(t, "Bearer bmk_test_key", got.auth)
 	assert.Empty(t, got.cookie)
 }
 
-// TestBenchmarkoorHandlerIsReadOnly verifies non-GET/HEAD methods are rejected
-// before reaching the upstream.
 func TestBenchmarkoorHandlerIsReadOnly(t *testing.T) {
 	backendHits := 0
 
@@ -99,8 +90,6 @@ func TestBenchmarkoorHandlerIsReadOnly(t *testing.T) {
 	assert.Zero(t, backendHits, "write methods must never reach the upstream")
 }
 
-// TestBenchmarkoorHandlerUnknownDatasource verifies routing by the
-// X-Datasource header.
 func TestBenchmarkoorHandlerUnknownDatasource(t *testing.T) {
 	h := NewBenchmarkoorHandler(logrus.New(), []BenchmarkoorConfig{{
 		Name: "production",

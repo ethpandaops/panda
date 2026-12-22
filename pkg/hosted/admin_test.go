@@ -19,9 +19,9 @@ func TestAdminDrillsIntoPeopleAgentsAndTheirAuditTrail(t *testing.T) {
 	t.Parallel()
 
 	env := newTestEnv(t)
-	env.idp.addUser("root", adminGroup)
-	env.idp.addUser("alice")
-	env.idp.addUser("bob")
+	env.idp.AddUser("root", adminGroup)
+	env.idp.AddUser("alice")
+	env.idp.AddUser("bob")
 	admin := env.login("root")
 	alice := env.login("alice")
 	bob := env.login("bob")
@@ -103,7 +103,7 @@ func TestAdminDrillsIntoPeopleAgentsAndTheirAuditTrail(t *testing.T) {
 	require.Len(t, aliceConns.Connections, 1)
 	assert.Equal(t, "revoked_by_user", aliceConns.Connections[0].RevokedReason)
 	assert.Equal(t, statusRevoked, aliceConns.Connections[0].Status)
-	assert.Equal(t, narrowed.normalized(), aliceConns.Connections[0].Permissions)
+	assert.Equal(t, narrowed.Normalized(), aliceConns.Connections[0].Permissions)
 
 	expired := decodeJSON[connectionPage](t, env.web(http.MethodGet, "/admin/connections?status=expired", admin, nil))
 	require.Len(t, expired.Connections, 1)
@@ -189,8 +189,9 @@ func TestAgentCallsAreLimitedPerPerson(t *testing.T) {
 	t.Parallel()
 
 	env := newTestEnv(t)
-	env.idp.addUser("alice")
-	env.idp.addUser("bob")
+	env.svc.limits.calls = newRateLimiter(0, callsBurst)
+	env.idp.AddUser("alice")
+	env.idp.AddUser("bob")
 	alice := env.deviceTokens(env.login("alice"), allData).AccessToken
 	bob := env.deviceTokens(env.login("bob"), allData).AccessToken
 

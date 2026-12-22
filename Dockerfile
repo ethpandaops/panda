@@ -1,14 +1,3 @@
-# ethpandaops Panda Server Dockerfile
-#
-# Build:
-#   docker build -t panda:latest .
-#
-# Run:
-#   docker run -p 2480:2480 panda:latest
-
-# =============================================================================
-# Stage 1: Web app
-# =============================================================================
 FROM node:24-bookworm-slim@sha256:f3690d9da7fcdea20facb2f14f08cbd0f6e442164d8b4bae44f11e850597b48f AS web
 
 RUN corepack enable
@@ -21,9 +10,6 @@ RUN pnpm install --frozen-lockfile
 COPY web/ ./
 RUN pnpm build
 
-# =============================================================================
-# Stage 2: Go builder
-# =============================================================================
 FROM golang:1.26.12-bookworm@sha256:3b99e9aac875be108f84977411858dff8155b1ee26f154a4c025139f7b3353ff AS builder
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -32,11 +18,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 WORKDIR /app
 
-# Copy go mod files first for layer caching
 COPY go.mod go.sum ./
 RUN go mod download
 
-# Copy source code
 COPY cmd/ cmd/
 COPY pkg/ pkg/
 COPY modules/ modules/
@@ -46,7 +30,6 @@ COPY datasets/ datasets/
 COPY web/embed.go web/
 COPY --from=web /web/dist/ web/dist/
 
-# Build with version info
 ARG VERSION=dev
 ARG GIT_COMMIT=unknown
 ARG BUILD_TIME=unknown
@@ -57,16 +40,12 @@ RUN CGO_ENABLED=0 GOOS=linux go build \
     -X github.com/ethpandaops/panda/internal/version.BuildTime=${BUILD_TIME}" \
     -o panda-server ./cmd/server
 
-# Build proxy binary
 RUN CGO_ENABLED=0 GOOS=linux go build \
     -ldflags="-s -w -X github.com/ethpandaops/panda/internal/version.Version=${VERSION} \
     -X github.com/ethpandaops/panda/internal/version.GitCommit=${GIT_COMMIT} \
     -X github.com/ethpandaops/panda/internal/version.BuildTime=${BUILD_TIME}" \
     -o panda-proxy ./cmd/proxy
 
-# =============================================================================
-# Stage 3: Runtime
-# =============================================================================
 FROM debian:bookworm-slim@sha256:3783cc01769c7b2b1b83a5c5ad96c815348e28ed7da68e2e3687004faa906251
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -83,9 +62,10 @@ COPY --from=builder /app/panda-proxy /app/panda-proxy
 RUN mkdir -p /config /data/cache && \
     chown -R panda:panda /app /config /data/cache
 
-# Entrypoint runs as root to fix volume ownership, then drops to panda.
 COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 RUN chmod +x /usr/local/bin/docker-entrypoint.sh
+
+ENV PANDA_SERVER_DEFAULT_HOST=0.0.0.0
 
 EXPOSE 2480 2490
 

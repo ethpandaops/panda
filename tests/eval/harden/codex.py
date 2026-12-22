@@ -19,25 +19,17 @@ from rich.markup import escape
 
 _ANSI = re.compile(r"\x1b\[[0-9;]*m")
 _MARKERS = {"exec", "codex", "user", "thinking"}
-# A diff/patch body line — suppressed wherever it appears. codex repeats whole patches in
-# its messages, which is the real firehose when the proposer edits many files.
 _DIFF_BODY = re.compile(r"^(diff --git |index [0-9a-f]|--- |\+\+\+ |@@ |[+\- ]|/)")
-# Git diff metadata lines: part of a patch, but not matched by _DIFF_BODY — leaving any
-# of them unrecognized used to end in_diff mid-patch and pour the rest into the log.
 _DIFF_META = re.compile(
     r"^(new file mode |deleted file mode |old mode |new mode |similarity index "
     r"|rename (from|to) |copy (from|to) |Binary files |GIT binary patch|\\ No newline)"
 )
-# Unambiguous patch openers: any of these starts diff suppression even when the
-# "diff --git" header was never seen (assistant messages often quote partial patches).
 _DIFF_ENTER = re.compile(
     r"^(diff --git |\*\*\* (Begin|End) Patch|\*\*\* (Add|Update|Delete) File: "
     r"|index [0-9a-f]+\.\.[0-9a-f]+|(new|deleted) file mode \d"
     r"|--- (a/|/dev/null)|\+\+\+ (b/|/dev/null)|@@ -\d)"
 )
-# A shell wrapper prefix codex puts around most commands (`bash -lc '<cmd>'`).
 _SHELL_WRAP = re.compile(r"""^(?:/\S+/)?(?:ba|z|da)?sh\s+-l?c\s+['"]?""")
-# codex's token-usage meta lines ("tokens used" + a bare number) — not chat, not a tool.
 _TOKENS_META = re.compile(r"^(tokens used:?|[\d,]+)$")
 
 
@@ -62,8 +54,7 @@ def _summarize(line: str, state: dict) -> str | None:
     bare = clean.strip()
     if bare in _MARKERS:
         state.update(mode=bare, await_cmd=(bare == "exec"), in_diff=False)
-        return None  # the marker itself isn't shown
-    # File-edit blocks: announce one "edited <file>" (deduped) and swallow the diff body.
+        return None
     if bare == "apply patch" or clean.startswith("patch:"):
         state["in_diff"] = True
         return None
@@ -80,25 +71,23 @@ def _summarize(line: str, state: dict) -> str | None:
         return None
     if state.get("in_diff"):
         if not bare or _DIFF_BODY.match(clean) or _DIFF_META.match(clean):
-            return None  # still inside the diff (body, header, or metadata line)
-        state["in_diff"] = False  # diff ended — fall through to normal handling
+            return None
+        state["in_diff"] = False
     if state.get("mode") == "exec":
         if state.get("await_cmd") and bare:
             state["await_cmd"] = False
-            return f"ran: {_cmd_name(bare)}"  # the tool's name only, no arguments
-        return None  # suppress the command's output (the firehose)
+            return f"ran: {_cmd_name(bare)}"
+        return None
     if state.get("mode") == "codex" and bare:
         if _TOKENS_META.match(bare):
-            return None  # usage meta, not a chat message
-        # codex repeats its final message (e.g. a structured verdict) as the run's
-        # output — suppress exact repeats of long lines we already showed.
+            return None
         if len(bare) > 60:
             seen = state.setdefault("shown_msgs", set())
             if bare in seen:
                 return None
             seen.add(bare)
-        return clean  # the assistant message — the summary we want
-    return None  # header / prompt echo / pre-first-marker noise
+        return clean
+    return None
 
 
 def assistant_prose(raw: str) -> str:
@@ -145,9 +134,6 @@ def run_codex(
     state: dict = {"mode": None, "await_cmd": False}
     raw: list[str] = []
 
-    # Drain stdout on a thread so the timeout below applies to the WHOLE run. Reading
-    # inline would block until codex closes stdout — a hung codex with an open pipe
-    # would make any timeout unreachable.
     def _drain() -> None:
         for line in proc.stdout:
             raw.append(line.rstrip("\n"))

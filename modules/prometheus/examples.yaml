@@ -6,8 +6,8 @@ prometheus_basics:
       description: List metric names for an unfamiliar Prometheus datasource, filtering by the concept you need before writing PromQL.
       target: prometheus
       query: |
-        panda prometheus list-datasources
-        panda prometheus label-values <datasource> __name__ --contains '<term>' --limit 50
+        panda datasources --type prometheus
+        panda prometheus label-values <datasource> __name__ --json | jq -r '.data[]' | grep -i '<term>' | head -50
     - name: Inspect labels before filtering
       description: Inspect available labels for a datasource so PromQL filters use labels that actually exist in that deployment.
       target: prometheus

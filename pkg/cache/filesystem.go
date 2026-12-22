@@ -8,17 +8,12 @@ import (
 	"path/filepath"
 )
 
-// FilesystemCache is a key-value cache backed by files in a directory.
-// Keys are SHA256-hashed to produce safe filenames.
 type FilesystemCache struct {
 	dir string
 }
 
-// Compile-time interface check.
 var _ Cache = (*FilesystemCache)(nil)
 
-// NewFilesystem creates a new filesystem-backed cache in the given directory.
-// The directory is created if it does not exist.
 func NewFilesystem(dir string) (*FilesystemCache, error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, fmt.Errorf("creating cache directory: %w", err)
@@ -27,7 +22,6 @@ func NewFilesystem(dir string) (*FilesystemCache, error) {
 	return &FilesystemCache{dir: dir}, nil
 }
 
-// Get retrieves a value by key.
 func (c *FilesystemCache) Get(_ context.Context, key string) ([]byte, bool, error) {
 	data, err := os.ReadFile(c.path(key))
 	if err != nil {
@@ -41,7 +35,6 @@ func (c *FilesystemCache) Get(_ context.Context, key string) ([]byte, bool, erro
 	return data, true, nil
 }
 
-// Set stores a value by key using atomic write (temp file + rename).
 func (c *FilesystemCache) Set(_ context.Context, key string, value []byte) error {
 	target := c.path(key)
 
@@ -59,7 +52,6 @@ func (c *FilesystemCache) Set(_ context.Context, key string, value []byte) error
 	return nil
 }
 
-// GetMulti retrieves multiple values by keys.
 func (c *FilesystemCache) GetMulti(ctx context.Context, keys []string) (map[string][]byte, error) {
 	result := make(map[string][]byte, len(keys))
 
@@ -77,7 +69,6 @@ func (c *FilesystemCache) GetMulti(ctx context.Context, keys []string) (map[stri
 	return result, nil
 }
 
-// SetMulti stores multiple key-value pairs.
 func (c *FilesystemCache) SetMulti(ctx context.Context, entries map[string][]byte) error {
 	for key, value := range entries {
 		if err := c.Set(ctx, key, value); err != nil {
@@ -88,7 +79,6 @@ func (c *FilesystemCache) SetMulti(ctx context.Context, entries map[string][]byt
 	return nil
 }
 
-// Close is a no-op for the filesystem cache.
 func (c *FilesystemCache) Close() error {
 	return nil
 }

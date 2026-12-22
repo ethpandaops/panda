@@ -10,9 +10,6 @@ import (
 	"github.com/ethpandaops/panda/pkg/types"
 )
 
-// TestClusterTablesMergeDefaultAndPerDatabaseTables guards against the
-// default-database short-circuit: a non-empty default database must not hide
-// tables living in other databases of the same cluster.
 func TestClusterTablesMergeDefaultAndPerDatabaseTables(t *testing.T) {
 	caller := &fakeCaller{
 		datasources: []types.DatasourceInfo{{Type: "clickhouse", Name: "clickhouse-raw"}},

@@ -1,25 +1,8 @@
 name: Eval Smoke
 
-# Fast smoke eval: a couple of real questions that verify the whole pipeline end to
-# end — the agent drives the panda CLI, reaches the data, queries, and returns a
-# plausible answer. Runs as the external-scoped `panda-ci` service account against
-# the hosted production proxy.
-#
-# Every run also builds the interactive eval report (the same page a release
-# qualification gets) anchored to this branch's previous runs, the latest master
-# run, and the most recent release record. Published runs land under eval/ci/ on
-# gh-pages, where a single shared viewer page fetches per-commit payload JSONs —
-# walking commits never re-downloads the UI.
-#
-# Triggers: `pull_request` covers PR branches (checks + the results comment);
-# `push` is master-only so we don't double-run every PR commit (a push to
-# a PR branch already fires pull_request) — the master run also populates the embedding
-# cache that PR runs restore.
 on:
   push:
     branches: [master]
-  # `labeled` lets a maintainer trigger the gated run on a Dependabot PR (see the
-  # smoke job's `if`).
   pull_request:
     types: [opened, synchronize, reopened, labeled]
   workflow_dispatch:
@@ -29,39 +12,25 @@ concurrency:
   cancel-in-progress: true
 
 permissions:
-  contents: write        # push the smoke report payload to the gh-pages branch
-  pages: write           # ...and deploy the site from this run (workflow-driven Pages)
-  id-token: write        # deploy-pages authenticates the deployment via OIDC
-  checks: write          # publish-unit-test-result-action creates a check run
-  pull-requests: write   # ...and posts the smoke results comment on PRs
+  contents: write
+  pages: write
+  id-token: write
+  checks: write
+  pull-requests: write
 
 env:
-  # Hosted proxy, and the OIDC issuer the CI service account signs in to it with.
   PANDA_PROXY_URL: ${{ vars.PANDA_PROXY_URL || 'https://panda-proxy.ethpandaops.io' }}
   PANDA_PROXY_OIDC_ISSUER: ${{ vars.PANDA_PROXY_OIDC_ISSUER }}
-  # Where the gh-pages CI report viewer is served from (eval/ci/ on the gh-pages
-  # branch — one shared page that fetches per-commit payload JSONs).
   EVAL_PAGES_URL: ${{ vars.EVAL_PAGES_URL || 'https://ethpandaops.github.io/panda/eval/ci/' }}
 
 jobs:
   smoke:
-    # The smoke test needs the proxy + model secrets, but a Dependabot PR runs
-    # the freshly-bumped (untrusted) dependency code — and GitHub correctly
-    # withholds Actions secrets from Dependabot-triggered runs. So gate it: a
-    # Dependabot PR only runs smoke once a maintainer who has eyeballed the bump
-    # adds the `run-smoke` label. That `labeled` event runs with the maintainer
-    # as actor, so it gets the real secrets. Non-Dependabot PRs, master pushes,
-    # and manual dispatches run unconditionally. The actor guard skips the
-    # secret-less re-run when Dependabot then force-pushes the labelled branch.
     if: >-
       github.event_name != 'pull_request' ||
       github.event.pull_request.user.login != 'dependabot[bot]' ||
       (github.actor != 'dependabot[bot]' &&
       contains(github.event.pull_request.labels.*.name, 'run-smoke'))
     runs-on: ubuntu-latest
-    # Ceiling must fit the worst case the inner timeouts allow: one slow question
-    # at --subject-timeout 600s plus its in-worker retry (~21m total), on top of
-    # setup and a cold server start.
     timeout-minutes: 60
     steps:
       - name: Checkout
@@ -69,8 +38,6 @@ jobs:
 
       - name: Resolve report identity (branch / commit / publish target)
         id: ident
-        # Env indirection, not ${{ }} inside run: branch names are attacker-chosen
-        # on fork PRs and must not be interpolated into shell source.
         env:
           EVENT: ${{ github.event_name }}
           HEAD_REF: ${{ github.head_ref }}
@@ -84,16 +51,10 @@ jobs:
           else
             BRANCH="$GITHUB_REF_NAME"; SHA="$GITHUB_SHA"; PR=""
           fi
-          # Fork PRs run with a read-only token and can't push gh-pages; their
-          # report stays in the run artifact only.
           PUBLISH=true
           if [ "$EVENT" = "pull_request" ] && [ "$HEAD_REPO" != "$GITHUB_REPOSITORY" ]; then
             PUBLISH=false
           fi
-          # Subject line of the measured commit. The depth-1 PR checkout holds only
-          # the merge commit, not the head it points at — fetch the sha itself.
-          # Heredoc output: subjects are attacker-chosen text and must not be able
-          # to inject further outputs.
           git cat-file -e "$SHA" 2>/dev/null || git fetch --depth 1 origin "$SHA" 2>/dev/null || true
           MSG=$(git log -1 --format=%s "$SHA" 2>/dev/null | head -c 200 || true)
           echo "commit subject: ${MSG:-<unavailable>}"
@@ -117,7 +78,7 @@ jobs:
       - name: Build binaries (server + panda CLI)
         run: |
           make build
-          echo "$GITHUB_WORKSPACE" >> "$GITHUB_PATH"   # put `panda` on PATH for the CLI route
+          echo "$GITHUB_WORKSPACE" >> "$GITHUB_PATH"
 
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -140,8 +101,6 @@ jobs:
         with:
           node-version: '22'
 
-      # npm ci against the committed lockfile: transitive deps and the platform
-      # binary are integrity-hashed, so nothing resolves live from the registry.
       - name: Install opencode (locked)
         working-directory: .github/opencode
         run: |
@@ -165,9 +124,6 @@ jobs:
           proxy:
             url: "${PANDA_PROXY_URL}"
             auth:
-              # oidc mode = externally-minted token (ci_auth), empty resource. Without
-              # this the server defaults resource to the proxy URL, changing the
-              # credential-store digest so it never finds the token ci_auth wrote.
               mode: "oidc"
               issuer_url: "${PANDA_PROXY_OIDC_ISSUER}"
               client_id: "panda-proxy"
@@ -182,12 +138,6 @@ jobs:
           EOF
 
       - name: Cache embedding vectors (server's local vector cache)
-        # The server pulls ~9k embedding vectors from the proxy at startup to build
-        # its search indexes (~140s on a cold runner). The vectors are content-addressed
-        # ({model}:{sha256(text)}), so persisting this dir across runs lets the server
-        # read them off disk instead — server start drops to seconds. Rolling snapshot:
-        # run_id key always saves; restore-keys pulls the latest (incl. master's, which
-        # every branch can read), so only genuinely-new chunks re-fetch.
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.panda/data/cache
@@ -197,9 +147,6 @@ jobs:
       - name: Start server
         run: |
           ./panda-server serve --config config.ci.yaml > server.log 2>&1 &
-          # Cold runners (no embedding cache) build the semantic-search indexes via
-          # the proxy at startup (~2-3 min) before /health is ready, so wait up to 4m
-          # and fail fast (don't let the eval run against a not-ready server).
           for i in $(seq 1 120); do
             if curl -sf http://localhost:2480/health >/dev/null 2>&1; then echo "server ready after $((i*2))s"; break; fi
             echo "waiting for server... ($i/120)"; sleep 2
@@ -211,39 +158,18 @@ jobs:
       - name: Run smoke evals (litellm subject, panda CLI route)
         working-directory: tests/eval
         env:
-          # The subject rides the LiteLLM proxy: zen's deepseek-v4-flash went opt-in
-          # provider-side and returns nothing.
           LITELLM_PROXY_URL: ${{ vars.LITELLM_PROXY_URL }}
           EVAL_SUBJECT: ${{ vars.EVAL_SUBJECT }}
           LITELLM_PROXY_API_KEY: ${{ secrets.LITELLM_PROXY_API_KEY }}
-          # promptfoo grades each case's llm-rubric asserts via the judge model on EF
-          # inference: a separate gateway from the subject, and a family-distinct (DeepSeek)
-          # judge for a Claude subject.
           EF_INFERENCE_API_KEY: ${{ secrets.EF_INFERENCE_API_KEY }}
           MCP_EVAL_REASONING_EFFORT: high
           MCP_EVAL_OPENCODE_TIMEOUT: "120"
           MCP_EVAL_RUN_LABEL: smoke
-          # Ship traces to Langfuse when the LANGFUSE_HOST repo var + keys are set.
-          # GitHub auto-sets the GITHUB_*
-          # vars the agent turns into the trace's ci_run_url link.
           MCP_EVAL_LANGFUSE_ENABLED: ${{ vars.LANGFUSE_HOST != '' && 'true' || 'false' }}
           MCP_EVAL_LANGFUSE_HOST: ${{ vars.LANGFUSE_HOST }}
           MCP_EVAL_LANGFUSE_PUBLIC_KEY: ${{ secrets.LANGFUSE_PUBLIC_KEY }}
           MCP_EVAL_LANGFUSE_SECRET_KEY: ${{ secrets.LANGFUSE_SECRET_KEY }}
         run: |
-          # Minimal smoke: one subject, canonical phrasings, k=1 — enough runs to prove
-          # the pipeline works end to end. The multi-subject / paraphrase / repeat sweeps
-          # belong to the harden loop, not per-commit CI. --concurrency 1: the agent
-          # sessions run one at a time, so the gateway sees a single request in
-          # flight and the 4-vCPU runner is not fighting itself.
-          # --min-pass 0.7: this job proves the pipeline works end to end, so it goes red
-          # when the harness breaks — no tokens, provider errors, crashes — not when a
-          # rubric-graded agent flubs one question at k=1. Grading quality is
-          # the harden loop's job. --subject-timeout 600: the 300s
-          # default times out healthy-but-slow runs on this runner; slow is measured
-          # (and bounded by the job timeout), not crashed. --save-dir reports/run puts
-          # the per-run trace files inside the uploaded artifact, so a failing agent's
-          # actual commands are diagnosable from CI without Langfuse access.
           uv run python -m scripts.eval \
             --tags smoke --no-variations --concurrency 1 \
             --min-pass 0.7 \
@@ -257,17 +183,9 @@ jobs:
         run: |
           echo "===== panda-server log (last 150 lines) ====="
           tail -150 server.log 2>/dev/null || echo "(no server.log)"
-          # Full log into the uploaded artifact: agents intermittently hit
-          # connection-refused against the server mid-eval, and diagnosing that
-          # needs the server's own view of the run.
           mkdir -p tests/eval/reports
           if [ -f server.log ]; then cp server.log tests/eval/reports/server.log; fi
 
-      # ── interactive report ──────────────────────────────────────────────
-      # The same page a release qualification gets, built for this commit and
-      # anchored to this branch's previous smoke runs, the latest master run,
-      # and the most recent release record. always(): a red smoke run is exactly
-      # the one worth inspecting, and eval.json is written before the gate exits.
 
       - name: Collect report baselines (gh-pages history + latest release record)
         if: always() && hashFiles('tests/eval/reports/eval.json') != ''
@@ -278,13 +196,10 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p report-history report-baselines
-          # Most recent release's qualification record. Absent when no release has
-          # been qualified yet — the report just loses that reference point.
           gh release download --pattern eval-qualification.json \
               --output report-baselines/release.json 2>/dev/null \
             && echo "fetched latest release qualification record" \
             || echo "no release qualification record available"
-          # This branch's previous payloads + the latest master payload, from gh-pages.
           if git fetch --depth 1 origin gh-pages 2>/dev/null; then
             git worktree add --detach /tmp/pages-read FETCH_HEAD
             (cd tests/eval && uv run python -m scripts.ci_pages collect \
@@ -307,10 +222,6 @@ jobs:
           COMMIT_MSG: ${{ steps.ident.outputs.msg }}
           EVENT: ${{ github.event_name }}
         run: |
-          # data.json is what gh-pages serves; eval-report.html is the same payload
-          # baked into a self-contained page for the run artifact (fork PRs never
-          # publish, so the artifact is their only copy). --pages-url only when this
-          # run will publish, so the PR comment never links a page that won't exist.
           ARGS=(--eval-json reports/eval.json
                 --branch "$BRANCH" --sha "$SHA" --pr "$PR" --event "$EVENT"
                 --commit-message "$COMMIT_MSG"
@@ -333,12 +244,6 @@ jobs:
           set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          # gh-pages holds generated artifacts only, so each publish pushes a single
-          # parentless snapshot commit of the whole tree — the branch never accumulates
-          # git history (per-commit payloads would otherwise pile up in pack files
-          # forever, long after pruning removed them from the tree). Concurrent
-          # publishers race on the push: the lease detects it; rebuild from a fresh
-          # fetch and retry instead of failing.
           for attempt in 1 2 3; do
             git worktree remove --force /tmp/pages 2>/dev/null || true
             rm -rf /tmp/pages
@@ -363,8 +268,6 @@ jobs:
             fi
             if git -C /tmp/pages push "${LEASE[@]}" origin "${SNAP}:refs/heads/gh-pages"; then
               echo "report published: ${EVAL_PAGES_URL}"
-              # Export the exact tree we just made the branch tip; the deploy steps
-              # below serve it (Pages is workflow-driven — no legacy branch builder).
               rm -rf /tmp/pages-site
               cp -R /tmp/pages /tmp/pages-site
               rm -f /tmp/pages-site/.git
@@ -375,10 +278,6 @@ jobs:
           done
           git worktree remove --force /tmp/pages 2>/dev/null || true
 
-      # Deploys carry only the UI shell: the viewer reads data straight off the
-      # gh-pages branch via raw.githubusercontent, so a deploy race can at worst
-      # briefly serve an older shell, never stale data. Self-gating: deploys are
-      # skipped until the repo's Pages config is build_type=workflow.
       - name: Check Pages deploy mode
         id: pagesmode
         if: always() && steps.publish.outcome == 'success'
@@ -387,8 +286,6 @@ jobs:
         run: |
           echo "workflow=$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq '.build_type == "workflow"' 2>/dev/null || echo false)" >> "$GITHUB_OUTPUT"
 
-      # The artifact name carries the run attempt: artifacts survive job reruns, and
-      # deploy-pages fails when two artifacts share its name.
       - name: Upload site artifact
         if: always() && steps.pagesmode.outputs.workflow == 'true'
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
@@ -411,8 +308,6 @@ jobs:
           retention-days: 14
 
       - name: Publish smoke results check
-        # Check run only — the PR comment below carries the results and the report
-        # link in one place.
         uses: EnricoMi/publish-unit-test-result-action@7622c5bf3d112a72ab4fa3951c2aa5723d8ab92d # v2.25.0
         if: always()
         with:

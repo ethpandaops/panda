@@ -1,5 +1,3 @@
-// Package app provides the shared application core used by both the MCP server and the CLI.
-// It handles module initialization, proxy connection, and semantic search indices.
 package app
 
 import (
@@ -33,13 +31,8 @@ import (
 
 const embeddedLocalProxyName = "local"
 
-// localProxyDiscoveryInterval is how often the server re-discovers datasources
-// from the in-process local proxy. It is short (vs the 60s default for external
-// proxies) because the local proxy is loopback and cheap to poll, so
-// autodiscovered local datasources surface within a few seconds.
 const localProxyDiscoveryInterval = 5 * time.Second
 
-// App contains the shared core components used by both the MCP server and CLI.
 type App struct {
 	log logrus.FieldLogger
 	cfg *config.Config
@@ -49,14 +42,10 @@ type App struct {
 	LocalProxy     proxy.Server
 	Cartographoor  cartographoor.CartographoorClient
 
-	observersMu sync.Mutex
-	// discoveryObservers are notified after each successful proxy discovery.
-	// The server builder registers the search runtime here so it can activate
-	// semantic search once the proxy advertises embedding.
+	observersMu        sync.Mutex
 	discoveryObservers []func()
 }
 
-// New creates a new App.
 func New(log logrus.FieldLogger, cfg *config.Config) *App {
 	return &App{
 		log: log.WithField("component", "app"),
@@ -64,23 +53,16 @@ func New(log logrus.FieldLogger, cfg *config.Config) *App {
 	}
 }
 
-// Config returns the application configuration.
 func (a *App) Config() *config.Config {
 	return a.cfg
 }
 
-// Build initializes all shared components in dependency order:
-// register modules -> proxy -> init modules -> module startup -> cartographoor.
 func (a *App) Build(ctx context.Context) error {
 	a.log.Info("Building application dependencies")
 
-	// 1. Register all compiled-in modules (no initialization yet).
 	moduleReg := a.registerModules()
 	a.ModuleRegistry = moduleReg
 
-	// 2. Create and start the proxy clients. Their own discovery only learns
-	// whether each proxy is reachable and serves embeddings; datasources are
-	// always looked up as the caller of a request.
 	proxyClient, err := a.buildProxyClient(ctx, a.notifyDiscoveryObservers)
 	if err != nil {
 		_ = a.stop(ctx)
@@ -97,14 +79,12 @@ func (a *App) Build(ctx context.Context) error {
 	a.ProxyClient = proxyClient
 	a.log.WithField("url", proxyClient.URL()).Info("Proxy client connected")
 
-	// 3. Initialize modules.
 	if err := a.initModules(); err != nil {
 		_ = a.stop(ctx)
 
 		return fmt.Errorf("initializing modules: %w", err)
 	}
 
-	// 4. Start all modules.
 	if err := a.ModuleRegistry.StartAll(ctx); err != nil {
 		_ = a.stop(ctx)
 
@@ -113,7 +93,6 @@ func (a *App) Build(ctx context.Context) error {
 
 	a.log.Info("All modules started")
 
-	// 5. Create and start cartographoor client.
 	cartographoorClient := cartographoor.NewCartographoorClient(a.log, cartographoor.CartographoorConfig{
 		URL:      cartographoor.DefaultCartographoorURL,
 		CacheTTL: cartographoor.DefaultCacheTTL,
@@ -129,14 +108,11 @@ func (a *App) Build(ctx context.Context) error {
 	a.Cartographoor = cartographoorClient
 	a.log.Info("Cartographoor client started")
 
-	// 6. Inject cartographoor client into modules.
 	a.injectCartographoorClient()
 
 	return nil
 }
 
-// Stop cleans up all started components in reverse order, joining any
-// component shutdown errors.
 func (a *App) Stop(ctx context.Context) error {
 	return a.stop(ctx)
 }
@@ -167,8 +143,6 @@ func (a *App) stop(ctx context.Context) error {
 	return errors.Join(errs...)
 }
 
-// registerModules creates a module registry and registers all compiled-in
-// modules without initializing them.
 func (a *App) registerModules() *module.Registry {
 	reg := module.NewRegistry(a.log)
 
@@ -188,8 +162,6 @@ func (a *App) registerModules() *module.Registry {
 	return reg
 }
 
-// initModules initializes every compiled-in module. None depends on the
-// server's own view of the proxies: modules read datasources as the caller.
 func (a *App) initModules() error {
 	reg := a.ModuleRegistry
 
@@ -247,9 +219,6 @@ func (a *App) proxyClientConfig(proxyCfg config.ProxyConfig, onDiscover func()) 
 		return cfg
 	}
 
-	// Resolve issuer and resource through the shared helpers so the proxy token
-	// source and the server's credential controller key on the same credential
-	// file (the resource is part of the credential path hash).
 	cfg.IssuerURL = proxyCfg.ResolvedAuthIssuerURL()
 	cfg.ClientID = proxyCfg.Auth.ClientID
 	cfg.Resource = proxyCfg.ResolvedAuthResource()
@@ -262,7 +231,7 @@ func (a *App) proxyClientConfig(proxyCfg config.ProxyConfig, onDiscover func()) 
 }
 
 func (a *App) startLocalProxyRoute(ctx context.Context, onDiscover func()) (*proxy.ClientRoute, error) {
-	if a.cfg.Hosted != nil || !a.cfg.LocalProxy.IsEnabled() {
+	if !a.cfg.LocalProxy.IsEnabled() {
 		a.log.Debug("Embedded local proxy disabled")
 
 		return nil, nil
@@ -343,9 +312,6 @@ func (a *App) notifyDiscoveryObservers() {
 	}
 }
 
-// AddDiscoveryObserver registers a callback invoked after each successful proxy
-// discovery. Used by the server builder to let the
-// search runtime activate once the proxy advertises an embedding model.
 func (a *App) AddDiscoveryObserver(observe func()) {
 	if observe == nil {
 		return

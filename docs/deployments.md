@@ -56,6 +56,10 @@ This is the recommended external-user shape when you do not want to run servers 
 - `panda` config:
   - `server.url` or `server.base_url`
 - `server` config:
+  - `server.host` defaults to `127.0.0.1`. Docker images set
+    `PANDA_SERVER_DEFAULT_HOST=0.0.0.0`. An explicit `server.host` wins.
+  - Metrics use the same host and `observability.metrics_port` (default `2490`)
+    unless you set `observability.metrics_addr` to a separate `host:port`.
   - `proxies:` entries (`name`, `url`)
   - optional `proxies[].auth` (`mode`, `issuer_url`, `client_id`; for
     `mode: client_credentials` also `username` + `password` — service
@@ -175,7 +179,7 @@ issuers that set it share one identity namespace.
 
 ### Workflow dispatch
 
-`github.workflows` lists the only workflows `panda workflow` can dispatch (see
+`github.workflows` lists the only workflows `panda workflows` can dispatch (see
 `proxy-config.example.yaml`). Each entry pins the repository, workflow file
 and ref, and declares the inputs a caller may pass; anything undeclared is
 rejected before GitHub is called. No `allowed_orgs` applies: a workflow is
@@ -311,6 +315,14 @@ proxies:
       username: "panda-server"
       password: "${PANDA_SERVER_PASSWORD}"
 
+local_proxy:
+  enabled: false   # required: agents reach data only through delegated proxies
+
+server:
+  host: 0.0.0.0
+  port: 2480
+  # operator_address: "127.0.0.1:2481"   # optional loopback listener for the operator
+
 hosted:
   base_url: "https://panda.example.com"
   database_url: "${HOSTED_DATABASE_URL}"        # Postgres
@@ -328,6 +340,14 @@ hosted:
 
 - `base_url` must be https; plain http is only accepted when the host is
   exactly `localhost`, `127.0.0.1` or `[::1]`.
+- `panda-server` validates `hosted:` at startup. `panda config` does not
+  check hosted keys or listener requirements.
+- With `hosted:`, `server.host` and `server.port` serve public requests.
+  To run operator commands on the same machine, set `server.operator_address`
+  to a loopback IP and port such as `127.0.0.1:2481` or `[::1]:2481`.
+  This listener grants operator access without credentials. Only it accepts
+  operator upload links. The server rejects host names such as `localhost`,
+  non-loopback addresses and `operator_address` without `hosted:`.
 - Hosted panda revalidates each person's upstream identity every
   `upstream_refresh_interval`, so the identity provider must return an
   `id_token` on refresh or expose a userinfo endpoint. When it can't
@@ -385,9 +405,8 @@ hosted:
   `delegation_audience`: each gets the person's token with an assertion for
   its own audience, so give every proxy a distinct `delegation.audience`.
   The first proxy must set it; people's access is read from it. A datasource
-  that more than one proxy lists is unavailable until only one does. The
-  embedded local proxy is off in hosted mode, and setting
-  `local_proxy.enabled: true` alongside `hosted:` is a config error.
+  that more than one proxy lists is unavailable until only one does.
+  Hosted servers require an explicit `local_proxy.enabled: false`.
 - Agent request bodies are limited to 1 MiB. Proxy responses over 4 MiB fail
   with "result too large".
 - The web app is embedded from `web/dist`; build it with `make build-web`

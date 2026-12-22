@@ -5,22 +5,22 @@ evm_opcode_trial:
     - name: Trace a new opcode across clients
       description: Execute raw bytecode against multiple clients with debug_traceCall and compare opcode-level traces to detect divergence
       query: |
-        network=$(panda devnets --json | jq -r '[.networks[] | select(.devnet_group == "glamsterdam" and .status == "active")][0].id')
+        network=$(panda networks --devnets-only --json | jq -r '[.networks[] | select(.devnet_group == "glamsterdam" and .status == "active")][0].id')
         CODE=0x5f5f0100   # PUSH0 PUSH0 ADD STOP — EIP-3855 + arithmetic
         for instance in geth-1 reth-1 nethermind-1 besu-1; do
-          panda ethnode exec-rpc "$network" "$instance" debug_traceCall \
-            "[{\"data\":\"$CODE\",\"gas\":\"0x100000\",\"value\":\"0x0\"},\"latest\",{\"enableStack\":true}]" --json \
+          panda ethnode execution-rpc "$network" "$instance" debug_traceCall \
+            --params "[{\"data\":\"$CODE\",\"gas\":\"0x100000\",\"value\":\"0x0\"},\"latest\",{\"enableStack\":true}]" --json \
             | jq -c --arg instance "$instance" '{instance: $instance, steps: (.result.structLogs | length), gas: ([.result.structLogs[].gasCost] | add)}'
         done
 
     - name: Detect gas cost divergence
       description: Run the same bytecode on all clients and flag any that report different total gas
       query: |
-        network=$(panda devnets --json | jq -r '[.networks[] | select(.devnet_group == "glamsterdam" and .status == "active")][0].id')
+        network=$(panda networks --devnets-only --json | jq -r '[.networks[] | select(.devnet_group == "glamsterdam" and .status == "active")][0].id')
         CODE=0x6000515000   # PUSH1 0x00 MLOAD POP STOP
         for instance in geth-1 reth-1 nethermind-1; do
-          panda ethnode exec-rpc "$network" "$instance" debug_traceCall \
-            "[{\"data\":\"$CODE\",\"gas\":\"0x100000\",\"value\":\"0x0\"},\"latest\",{}]" --json \
+          panda ethnode execution-rpc "$network" "$instance" debug_traceCall \
+            --params "[{\"data\":\"$CODE\",\"gas\":\"0x100000\",\"value\":\"0x0\"},\"latest\",{}]" --json \
             | jq -c --arg instance "$instance" '{instance: $instance, gas: ([.result.structLogs[].gasCost] | add)}'
         done
 
@@ -31,10 +31,10 @@ evm_fuzz_triage:
     - name: Triage a diverging fuzz transaction
       description: Given a tx hash from spamoor evm-fuzz, trace it against each client with debug_traceTransaction to locate the first diverging opcode
       query: |
-        network=$(panda devnets --json | jq -r '[.networks[] | select(.devnet_group == "glamsterdam" and .status == "active")][0].id')
+        network=$(panda networks --devnets-only --json | jq -r '[.networks[] | select(.devnet_group == "glamsterdam" and .status == "active")][0].id')
         TX=0xabc123...   # from the spamoor divergence report
         for instance in geth-1 reth-1; do
-          panda ethnode exec-rpc "$network" "$instance" debug_traceTransaction "[\"$TX\",{\"enableStack\":true}]" --json \
+          panda ethnode execution-rpc "$network" "$instance" debug_traceTransaction --params "[\"$TX\",{\"enableStack\":true}]" --json \
             | jq '.result.structLogs' > "trace-$instance.json"
         done
         jq -n --slurpfile a trace-geth-1.json --slurpfile b trace-reth-1.json '
@@ -46,11 +46,11 @@ evm_fuzz_triage:
     - name: Re-run fuzz bytecode from a tx input
       description: Fetch the init code from a deployment tx and re-trace it with debug_traceCall for inspection
       query: |
-        network=$(panda devnets --json | jq -r '[.networks[] | select(.devnet_group == "glamsterdam" and .status == "active")][0].id')
+        network=$(panda networks --devnets-only --json | jq -r '[.networks[] | select(.devnet_group == "glamsterdam" and .status == "active")][0].id')
         TX=0xabc123...
-        CODE=$(panda ethnode exec-rpc "$network" lb eth_getTransactionByHash "[\"$TX\"]" --json | jq -r '.result.input')
-        panda ethnode exec-rpc "$network" lb debug_traceCall \
-          "[{\"data\":\"$CODE\",\"gas\":\"0x100000\",\"value\":\"0x0\"},\"latest\",{}]" --json \
+        CODE=$(panda ethnode execution-rpc "$network" lb eth_getTransactionByHash --params "[\"$TX\"]" --json | jq -r '.result.input')
+        panda ethnode execution-rpc "$network" lb debug_traceCall \
+          --params "[{\"data\":\"$CODE\",\"gas\":\"0x100000\",\"value\":\"0x0\"},\"latest\",{}]" --json \
           | jq '{steps: (.result.structLogs | length), first_ops: [.result.structLogs[:10][].op]}'
 
 evm_system_contracts:
@@ -60,9 +60,9 @@ evm_system_contracts:
     - name: Call the SHA256 precompile
       description: Send input to the SHA256 precompile (0x02) with eth_call and verify the result
       query: |
-        network=$(panda devnets --json | jq -r '[.networks[] | select(.devnet_group == "glamsterdam" and .status == "active")][0].id')
-        panda ethnode exec-rpc "$network" lb eth_call \
-          '[{"to":"0x0000000000000000000000000000000000000002","data":"0xdeadbeef"},"latest"]'
+        network=$(panda networks --devnets-only --json | jq -r '[.networks[] | select(.devnet_group == "glamsterdam" and .status == "active")][0].id')
+        panda ethnode execution-rpc "$network" lb eth_call \
+          --params '[{"to":"0x0000000000000000000000000000000000000002","data":"0xdeadbeef"},"latest"]'
 
 evm_deploy_and_fuzz:
   name: Faucet Funding
@@ -72,18 +72,17 @@ evm_deploy_and_fuzz:
       description: Create and save a wallet locally with panda evm wallet --output-file wallet.json first; send only its address to the faucet
       query: |
         panda evm wallet --output-file wallet.json
-        network=$(panda devnets --json | jq -r '[.networks[] | select(.devnet_group == "glamsterdam" and .status == "active")][0].id')
+        network=$(panda networks --devnets-only --json | jq -r '[.networks[] | select(.devnet_group == "glamsterdam" and .status == "active")][0].id')
         panda evm faucet "$network" 0xYourSavedWalletAddress
 
     - name: Start an exact claim without waiting for mining
       description: Use an address from a previously saved wallet; save the returned job_id and poll it later. Never generate a new wallet when recovering a timed-out claim; repeating the same network/address/amount recovers the existing job.
       query: |
-        network=$(panda devnets --json | jq -r '[.networks[] | select(.devnet_group == "glamsterdam" and .status == "active")][0].id')
+        network=$(panda networks --devnets-only --json | jq -r '[.networks[] | select(.devnet_group == "glamsterdam" and .status == "active")][0].id')
         panda evm faucet "$network" 0xYourSavedWalletAddress --amount-wei 100000000000000000000 --no-wait
 
     - name: Recover and check a long faucet claim
       description: Poll a saved job_id; confirmed requires a successful receipt, while submitted can still be pending. Check the original address balance and any claim_hash receipt before retrying.
       query: |
         panda evm faucet-status your-saved-job-id
-        panda evm faucet-status your-saved-job-id --wait
-        panda ethnode exec-rpc <network> lb eth_getBalance '["0xYourSavedWalletAddress", "latest"]'
+        panda ethnode execution-rpc <network> lb eth_getBalance --params '["0xYourSavedWalletAddress", "latest"]'

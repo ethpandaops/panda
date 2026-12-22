@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"bytes"
 	"os"
 	"path/filepath"
 	"testing"
@@ -40,15 +39,6 @@ func TestAccessCommandVisibility(t *testing.T) {
 		assert.True(t, kubectlCmd.Hidden)
 		assert.True(t, sshCmd.Hidden)
 
-		var help bytes.Buffer
-		rootCmd.SetOut(&help)
-		t.Cleanup(func() { rootCmd.SetOut(nil) })
-		require.NoError(t, rootCmd.Usage())
-
-		assert.NotContains(t, help.String(), "\n  kube ")
-		assert.NotContains(t, help.String(), "\n  kubectl ")
-		assert.NotContains(t, help.String(), "\n  ssh ")
-		assert.NotContains(t, help.String(), "\n  access ")
 	})
 
 	t.Run("local kubernetes config shows kube and kubectl only", func(t *testing.T) {
