@@ -124,8 +124,14 @@ func TestOneServerRunsATrustedAndAPublicListenerSideBySide(t *testing.T) {
 	trusted.ServeHTTP(foreign, rebound)
 	assert.Equal(t, http.StatusForbidden, foreign.Code, "the trusted listener answered a foreign Host: %s", foreign.Body.String())
 
-	assert.Equal(t, http.StatusOK, send(trusted, http.MethodPost, "/api/v2/operations/network.list", `{}`, nil).Code,
-		"the trusted listener refused its operator")
+	for name, rec := range map[string]*httptest.ResponseRecorder{
+		"trusted": send(trusted, http.MethodPost, "/api/v2/operations/network.list", `{}`, nil),
+		"public":  send(public, http.MethodPost, "/api/v2/operations/network.list", `{}`, map[string]string{"X-Test-Agent": "yes"}),
+	} {
+		assert.Equal(t, http.StatusOK, rec.Code, "the %s listener refused its caller", name)
+		assert.Equal(t, "nosniff", rec.Header().Get("X-Content-Type-Options"), name)
+		assert.Equal(t, "sandbox", rec.Header().Get("Content-Security-Policy"), name)
+	}
 }
 
 func TestUploadLinksRedeemOnlyAsTheAuthorityThatMadeThem(t *testing.T) {
