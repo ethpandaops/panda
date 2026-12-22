@@ -344,10 +344,11 @@ const searchDescription = `Find operations for a task, plus example queries, run
 Set query to one or more operation ids, separated by spaces, to get their full arguments and what they return; run them with the tool each names (query or trigger). Leave query empty to list every operation you can use. Long documents come back as refs; read one with the resources.read operation.
 Set type to search one kind of knowledge and to use its filters: category and dataset for examples, tag for runbooks, status for eips, fork for consensus-specs.`
 
-func (s *service) newAgentMCPServer(opts ...mcpserver.ServerOption) *mcpserver.MCPServer {
-	srv := mcpserver.NewMCPServer("panda", version.Version, append([]mcpserver.ServerOption{
+func (s *service) newAgentMCPServer() *mcpserver.MCPServer {
+	srv := mcpserver.NewMCPServer("panda", version.Version,
 		mcpserver.WithToolCapabilities(false),
 		mcpserver.WithResourceCapabilities(false, false),
+		mcpserver.WithHooks(s.resourceHooks()),
 		mcpserver.WithExtensions(map[string]any{skillsExtension: map[string]any{}}),
 		mcpserver.WithInstructions(agentInstructions),
 		mcpserver.WithToolFilter(func(ctx context.Context, tools []mcp.Tool) []mcp.Tool {
@@ -357,7 +358,7 @@ func (s *service) newAgentMCPServer(opts ...mcpserver.ServerOption) *mcpserver.M
 
 			return slices.DeleteFunc(tools, func(t mcp.Tool) bool { return t.Name == "trigger" })
 		}),
-	}, opts...)...)
+	)
 
 	srv.AddTool(mcp.NewTool("search",
 		mcp.WithTitleAnnotation("Search panda"),
@@ -438,6 +439,7 @@ func (s *service) newAgentMCPServer(opts ...mcpserver.ServerOption) *mcpserver.M
 	operationTool("query", "Run a read operation", "Run a read-only panda operation found with search. A result over 60,000 bytes is cut after a whole row or item, and a second text says how much of it is shown.", false)
 	operationTool("trigger", "Run an action", "Run a panda operation with side effects, such as starting a workflow, claiming from a faucet or preparing an upload.", true)
 
+	s.addResources(srv)
 	addSkillResources(srv, agentSkills)
 
 	return srv

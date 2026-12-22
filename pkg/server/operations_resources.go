@@ -18,15 +18,20 @@ func (s *service) resourceBindings() []operations.Binding {
 	}
 }
 
-func (s *service) resourcesList(context.Context, struct{}) (operations.Resources, error) {
+func (s *service) resourcesList(ctx context.Context, _ struct{}) (operations.Resources, error) {
 	if s.resourceRegistry == nil {
 		return operations.Resources{}, operations.NewError(http.StatusServiceUnavailable, resourcesUnavailable)
 	}
 
+	caller, _ := authorityFrom(ctx)
 	static := s.resourceRegistry.ListStatic()
 	list := operations.Resources{Resources: make([]operations.Resource, 0, len(static))}
 
 	for _, res := range static {
+		if !caller.mayListResource(res.URI) {
+			continue
+		}
+
 		list.Resources = append(list.Resources, operations.Resource{
 			URI:         res.URI,
 			Name:        res.Name,
@@ -42,6 +47,10 @@ func (s *service) resourcesList(context.Context, struct{}) (operations.Resources
 		uriTemplate := ""
 		if tmpl.URITemplate != nil {
 			uriTemplate = tmpl.URITemplate.Raw()
+		}
+
+		if !caller.mayListResource(uriTemplate) {
+			continue
 		}
 
 		list.Templates = append(list.Templates, operations.ResourceTemplate{

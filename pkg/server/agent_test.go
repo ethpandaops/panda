@@ -16,6 +16,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/mark3labs/mcp-go/client"
+	"github.com/mark3labs/mcp-go/client/transport"
 	"github.com/mark3labs/mcp-go/mcp"
 	"github.com/sirupsen/logrus"
 	"github.com/stretchr/testify/assert"
@@ -60,7 +61,7 @@ func localMCPHandler(svc *service) http.Handler {
 }
 
 func trustedRouter(svc *service, guards ...func(http.Handler) http.Handler) http.Handler {
-	svc.buildLocalMCP()
+	svc.mcpServer = svc.newAgentMCPServer()
 	svc.buildMCPTransports(testTrustedListener(svc))
 
 	return svc.trustedHandler(guards...)
@@ -90,6 +91,11 @@ func publicTestHandlerFor(svc *service, identity testIdentity) http.Handler {
 	}
 
 	svc.listeners.Public.Identity = identity
+
+	if svc.mcpServer == nil {
+		svc.mcpServer = svc.newAgentMCPServer()
+	}
+
 	svc.connectionMCP = svc.buildConnectionMCP()
 
 	return svc.publicHandler(identity)
@@ -144,7 +150,13 @@ func connectMCP(t *testing.T, handler http.Handler) (*client.Client, *mcp.Initia
 	srv := httptest.NewServer(handler)
 	t.Cleanup(srv.Close)
 
-	c, err := client.NewStreamableHttpClient(srv.URL + "/mcp")
+	return connectMCPVersion(t, srv.URL+"/mcp", mcp.LATEST_PROTOCOL_VERSION)
+}
+
+func connectMCPVersion(t *testing.T, endpoint, version string) (*client.Client, *mcp.InitializeResult) {
+	t.Helper()
+
+	c, err := client.NewStreamableHttpClient(endpoint)
 	if err != nil {
 		t.Fatalf("creating MCP client: %v", err)
 	}
@@ -156,7 +168,7 @@ func connectMCP(t *testing.T, handler http.Handler) (*client.Client, *mcp.Initia
 	}
 
 	init, err := c.Initialize(context.Background(), mcp.InitializeRequest{Params: mcp.InitializeParams{
-		ProtocolVersion: mcp.LATEST_PROTOCOL_VERSION,
+		ProtocolVersion: version,
 		ClientInfo:      mcp.Implementation{Name: "test", Version: "1"},
 	}})
 	if err != nil {
@@ -546,6 +558,25 @@ func TestAgentMCPServesThePandaSkill(t *testing.T) {
 		c, init := connectMCP(t, handler)
 		if _, ok := init.Capabilities.Extensions[skillsExtension]; !ok || init.Capabilities.Resources == nil {
 			t.Fatalf("%s capabilities = %+v, want resources and the skills extension", name, init.Capabilities)
+		}
+
+		if res := init.Capabilities.Resources; res.Subscribe || res.ListChanged || init.Capabilities.Logging != nil {
+			t.Errorf("%s advertises resource subscriptions, list changes or logging, which it never sends: %+v", name, init.Capabilities)
+		}
+
+		legacy, negotiated := connectMCPVersion(t, srv.URL+"/mcp", mcp.ProtocolVersion20250618)
+		require.Equal(t, mcp.ProtocolVersion20250618, negotiated.ProtocolVersion)
+
+		for method, params := range map[string]map[string]string{
+			"logging/setLevel":    {"level": "info"},
+			"resources/subscribe": {"uri": "skill://panda/SKILL.md"},
+		} {
+			answer, err := legacy.GetTransport().SendRequest(t.Context(), transport.JSONRPCRequest{
+				JSONRPC: mcp.JSONRPC_VERSION, ID: mcp.NewRequestId(7), Method: method, Params: params,
+			})
+			require.NoError(t, err, method)
+			require.NotNil(t, answer.Error, method)
+			require.Equal(t, mcp.METHOD_NOT_FOUND, answer.Error.Code, method)
 		}
 
 		read, err := c.ReadResource(context.Background(), mcp.ReadResourceRequest{Params: mcp.ReadResourceParams{URI: "skill://panda/SKILL.md"}})
