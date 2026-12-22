@@ -151,6 +151,8 @@ Add operations instead of MCP tools:
 
 An operation is an `Operation[A, R]`. The tags of `A` (`json`, `required`, `description`, `enum`, `pattern`, `flag`) are its arguments everywhere: validation, `search`, and the CLI's positional arguments and flags. `R` is `Media` when an upstream service answers, and the bytes go to the caller unchanged; never decode an upstream's answer into a Go struct on its way through, because the struct drops the fields it does not name. Use a Go type for `R` only when panda creates the answer, such as a link or a faucet job.
 
+`pkg/operations/formats.txt` locks every declared operation's name, arguments and, where panda creates the answer, its fields. A change that breaks it needs a maintainer's explicit approval; additions pass as they are and are locked once `go test ./pkg/operations -run Formats -update` writes them to the file.
+
 Agents learn what an operation returns from `Returns` in `search`, which panda derives from `R` or, for devnet services, from the API spec. For an upstream's answer it says only that; agents run the call and read the answer. Do not write field lists by hand.
 
 Operations are served at `/api/v2/operations/{id}`; a trigger takes only POST. On the trusted listener the v1 routes answer 426 and tell an older CLI to run `panda upgrade`. Devnet service operations (`spamoor.*`, `assertoor.*`, `upgradoor.*`) are generated from `specs/` (see `specs/README.md`). Deleting published uploads stays in the `panda` CLI, where it is confirmed interactively.

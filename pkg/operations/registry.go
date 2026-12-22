@@ -69,6 +69,8 @@ type Definition struct {
 	Args      []Arg
 	// Returns outlines the result. New derives it from the result type.
 	Returns string
+
+	result reflect.Type
 }
 
 // UpstreamAnswer is the Returns of an operation that passes on what an
@@ -85,11 +87,12 @@ var declared []Definition
 // New declares an operation that the server must bind exactly once.
 func New[A, R any](d Definition) *Operation[A, R] {
 	d.Args = argsOf(reflect.TypeFor[A]())
+	d.result = reflect.TypeFor[R]()
 
 	if d.Returns == "" {
 		d.Returns = UpstreamAnswer
-		if result := reflect.TypeFor[R](); result != reflect.TypeFor[Media]() {
-			d.Returns = outlineType(result)
+		if d.result != reflect.TypeFor[Media]() {
+			d.Returns = outlineType(d.result)
 		}
 	}
 
