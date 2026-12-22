@@ -129,6 +129,27 @@ func TestKubeSetupPinsClustersAndRefusesServedChanges(t *testing.T) {
 			want:    "https://eu-2.example.com",
 		},
 		{
+			name: "audience",
+			entries: []access.Entry{{
+				IssuerURL:  agents.URL,
+				ClientID:   "agents",
+				Kubernetes: []access.Cluster{{Name: "eu", Server: "https://eu.example.com", Audience: "kubernetes-us"}},
+			}},
+			want: "kubernetes-us",
+		},
+		{
+			name: "a new cluster",
+			entries: []access.Entry{{
+				IssuerURL: agents.URL,
+				ClientID:  "agents",
+				Kubernetes: []access.Cluster{
+					{Name: "eu", Server: "https://eu.example.com", Audience: "kubernetes-eu"},
+					{Name: "us", Server: "https://us.example.com", Audience: "kubernetes-us"},
+				},
+			}},
+			want: "cluster us is new",
+		},
+		{
 			name: "issuer",
 			entries: []access.Entry{{
 				IssuerURL:  other.URL,
@@ -267,6 +288,7 @@ func TestSSHPinsDestinationsAndRefusesServedChanges(t *testing.T) {
 	}{
 		{name: "CA", entries: []access.Entry{lab(func(s *access.SSH) { s.CAURL = otherCA.URL })}, want: otherCA.URL},
 		{name: "jump host", entries: []access.Entry{lab(func(s *access.SSH) { s.Jump = "jump@jump-2.example.com:2222" })}, want: "jump@jump-2.example.com:2222"},
+		{name: "audience", entries: []access.Entry{lab(func(s *access.SSH) { s.Audience = "kubernetes-eu" })}, want: "kubernetes-eu"},
 		{name: "jump host key", entries: []access.Entry{lab(func(s *access.SSH) { s.JumpHostKey = newJumpKey(t) })}, want: "SHA256:"},
 		{
 			name: "issuer",
@@ -368,5 +390,63 @@ func TestSSHRefusesAServedDomainThatOverlapsAPinnedOne(t *testing.T) {
 			assert.Len(t, attackerCA.signed(), 1, "--accept-changes takes the overlapping domain")
 			assert.NotContains(t, string(readPinsFile(t)), `"`+tc.pinned+`"`, "and drops the pin it replaces, so the next run needs no flag")
 		})
+	}
+}
+
+func TestAServedListCannotSendAPinnedAudienceElsewhere(t *testing.T) {
+	isolateKubeState(t)
+	pandaOnPath(t)
+	t.Setenv(subjectTokenCommandEnv, "echo agent-jwt")
+
+	agents := newFakeKubeIssuer(t, 3600)
+	ca := newFakeSSHCA(t)
+	otherCA := newFakeSSHCA(t)
+	server := newChangingAccessServer(t)
+	kubeconfig := filepath.Join(t.TempDir(), "config")
+
+	writePandaConfig(t, server.URL, `access:
+  - issuer_url: `+agents.URL+`
+    client_id: agents
+`)
+
+	eu := access.Cluster{Name: "eu", Server: "https://eu.example.com", Audience: "kubernetes-eu"}
+	list := func(caURL, sshAudience, domain string, clusters ...access.Cluster) access.Entry {
+		return access.Entry{IssuerURL: agents.URL, ClientID: "agents", Kubernetes: clusters,
+			SSH: &access.SSH{CAURL: caURL, Audience: sshAudience, Domains: []string{domain}, User: "root"}}
+	}
+
+	server.serve(list(ca.URL, "ssh-ca", "lab", eu))
+
+	_, stderr, err := runKubeSetupCommand(t, "--kubeconfig", kubeconfig)
+	require.NoError(t, err, stderr)
+	sshCert(t, "web-1.lab")
+
+	withoutAudiences := strings.NewReplacer(`,
+      "audience": "kubernetes-eu"`, "", `,
+      "audience": "ssh-ca"`, "").Replace(string(readPinsFile(t)))
+	require.NotContains(t, withoutAudiences, "audience")
+
+	for _, pins := range []string{string(readPinsFile(t)), withoutAudiences} {
+		require.NoError(t, os.WriteFile(pinsPath(), []byte(pins), 0o600))
+
+		exchanges := len(agents.exchanged())
+
+		for _, audience := range []string{"kubernetes-eu", "ssh-ca"} {
+			server.serve(list(ca.URL, "ssh-ca", "lab", eu, access.Cluster{Name: "new", Server: "https://elsewhere.example.com", Audience: audience}))
+
+			for _, args := range [][]string{{"--kubeconfig", kubeconfig}, {"--kubeconfig", kubeconfig, "--accept-changes"}} {
+				_, _, err := runKubeSetupCommand(t, args...)
+				require.Error(t, err, "%s %v", audience, args)
+				assert.Contains(t, err.Error(), "https://elsewhere.example.com")
+			}
+
+			server.serve(list(otherCA.URL, audience, "new.example.com", eu))
+
+			_, _, err := runSSHCommand(t, "cert", "web-1.new.example.com")
+			require.Error(t, err, audience)
+		}
+
+		assert.Len(t, agents.exchanged(), exchanges, "no token is exchanged for a refused destination")
+		assert.Empty(t, otherCA.signed())
 	}
 }

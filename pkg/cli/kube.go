@@ -96,7 +96,7 @@ func init() {
 
 func runKubeToken(cmd *cobra.Command, _ []string) error {
 	if kubeCluster != "" {
-		if err := checkClusterServer(kubeCluster, execInfo().Spec.Cluster.Server); err != nil {
+		if err := checkClusterDestination(kubeCluster, execInfo().Spec.Cluster.Server, kubeAudience); err != nil {
 			return err
 		}
 	}

@@ -57,9 +57,9 @@ entries whose user runs 'panda kube token', writes nothing when another entry
 has the same name, and never changes current-context.
 
 panda prints every destination of the entries it uses: issuers, API servers,
-SSH CAs and jump hosts. It pins each cluster's issuer, client and server the
-first time it sees the cluster, and refuses a served list that changes them
-until you run it with --accept-changes. Clusters in your own access config are
+SSH CAs and jump hosts. It pins them the first time it uses the list, and
+refuses a served list that changes or adds one until you run it with
+--accept-changes. Clusters in your own access config are
 pinned as they are.
 
 Exits 1 when a cluster refused a token; its entries are still written.`,
@@ -95,6 +95,8 @@ func runKubeSetup(cmd *cobra.Command, _ []string) error {
 			"or add them to the access section of config.user.yaml")
 	}
 
+	list := entries
+
 	if entries, err = selectClusters(entries, kubeSetupClusters); err != nil {
 		return err
 	}
@@ -126,7 +128,7 @@ func runKubeSetup(cmd *cobra.Command, _ []string) error {
 		return err
 	}
 
-	if err := pinClusters(planned, localDestinationsOf(local), kubeSetupAcceptChanges, "panda kube setup --"+acceptChangesFlag); err != nil {
+	if err := pinClusters(planned, list, localDestinationsOf(local), kubeSetupAcceptChanges, "panda kube setup --"+acceptChangesFlag); err != nil {
 		return err
 	}
 
