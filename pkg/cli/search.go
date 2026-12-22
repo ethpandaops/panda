@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"net/url"
@@ -207,10 +208,6 @@ func runSearchAll(cmd *cobra.Command, args []string) error {
 
 	wg.Wait()
 
-	if opsErr != nil && examplesErr != nil && runbooksErr != nil && eipsErr != nil && specsErr != nil {
-		return opsErr
-	}
-
 	if isJSON() {
 		if examplesErr != nil {
 			return fmt.Errorf("searching examples: %w", examplesErr)
@@ -294,6 +291,10 @@ func runSearchAll(cmd *cobra.Command, args []string) error {
 	}
 
 	if sections == 0 {
+		if err := cmp.Or(opsErr, examplesErr, runbooksErr, eipsErr, specsErr); err != nil {
+			return err
+		}
+
 		fmt.Println("No results found.")
 	}
 
