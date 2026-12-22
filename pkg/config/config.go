@@ -5,12 +5,15 @@ import (
 	"github.com/ethpandaops/panda/pkg/hosted"
 
 	"bytes"
+	"cmp"
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -311,9 +314,12 @@ func substituteEnvVars(content string) (string, error) {
 	return strings.Join(lines, "\n"), nil
 }
 
+// DefaultServerHostEnv supplies the listen host when server.host is unset.
+const DefaultServerHostEnv = "PANDA_SERVER_DEFAULT_HOST"
+
 func applyDefaults(cfg *Config) {
 	if cfg.Server.Host == "" {
-		cfg.Server.Host = "0.0.0.0"
+		cfg.Server.Host = cmp.Or(strings.TrimSpace(os.Getenv(DefaultServerHostEnv)), "127.0.0.1")
 	}
 
 	if cfg.Server.Port == 0 {
@@ -322,6 +328,10 @@ func applyDefaults(cfg *Config) {
 
 	if cfg.Observability.MetricsPort == 0 {
 		cfg.Observability.MetricsPort = 2490
+	}
+
+	if cfg.Observability.MetricsAddr == "" {
+		cfg.Observability.MetricsAddr = net.JoinHostPort(cfg.Server.Host, strconv.Itoa(cfg.Observability.MetricsPort))
 	}
 
 	normalizeProxyConfigs(&cfg.Proxy, &cfg.Proxies, defaultProxyURL)

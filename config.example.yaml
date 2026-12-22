@@ -3,7 +3,7 @@
 # Environment variables can be substituted using ${VAR_NAME} or ${VAR_NAME:-default} syntax.
 
 server:
-  host: "0.0.0.0"
+  # host: "0.0.0.0"  # listen on every interface; the default is 127.0.0.1 (0.0.0.0 in the Docker images)
   port: 2480
   base_url: "http://localhost:2480"  # ep clients should point at this URL
   # The server answers requests for localhost, IP addresses and base_url's host,

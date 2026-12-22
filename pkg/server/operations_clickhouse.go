@@ -136,7 +136,7 @@ func formatClickHouseParamValue(value any) string {
 
 	switch v := value.(type) {
 	case nil:
-		return ""
+		return `\N`
 	case bool:
 		if v {
 			return "1"
