@@ -11,23 +11,18 @@ import (
 	"github.com/ethpandaops/panda/pkg/operations"
 )
 
-func (s *service) handlePrometheusOperation(operationID string, w http.ResponseWriter, r *http.Request) bool {
-	switch operationID {
-	case "prometheus.list_datasources":
-		s.handlePrometheusListDatasources(w, r)
-	case "prometheus.query":
-		s.handlePrometheusQuery(w, r, false)
-	case "prometheus.query_range":
-		s.handlePrometheusQuery(w, r, true)
-	case "prometheus.get_labels":
-		s.handlePrometheusLabels(w, r)
-	case "prometheus.get_label_values":
-		s.handlePrometheusLabelValues(w, r)
-	default:
-		return false
+func (s *service) prometheusBindings() []operations.Binding {
+	return []operations.Binding{
+		bindHandler(operations.PrometheusListDatasources, s.handlePrometheusListDatasources),
+		bindHandler(operations.PrometheusQuery, func(w http.ResponseWriter, r *http.Request) {
+			s.handlePrometheusQuery(w, r, false)
+		}),
+		bindHandler(operations.PrometheusQueryRange, func(w http.ResponseWriter, r *http.Request) {
+			s.handlePrometheusQuery(w, r, true)
+		}),
+		bindHandler(operations.PrometheusGetLabels, s.handlePrometheusLabels),
+		bindHandler(operations.PrometheusGetLabelValues, s.handlePrometheusLabelValues),
 	}
-
-	return true
 }
 
 func (s *service) handlePrometheusListDatasources(w http.ResponseWriter, r *http.Request) {

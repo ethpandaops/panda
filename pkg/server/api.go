@@ -339,7 +339,7 @@ func (s *service) handleAPIOperation(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	if !s.dispatchOperation(operationID, w, r) {
+	if !s.serveOperation(operationID, w, r) {
 		writeAPIError(w, http.StatusNotFound, fmt.Sprintf("unknown operation %q", operationID))
 		return
 	}

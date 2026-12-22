@@ -7,23 +7,12 @@ import (
 	"github.com/ethpandaops/panda/pkg/operations"
 )
 
-func (s *service) handleSpecsOperation(
-	operationID string,
-	w http.ResponseWriter,
-	r *http.Request,
-) bool {
-	switch operationID {
-	case "specs.get_constant":
-		s.handleSpecsGetConstant(w, r)
-	case "specs.list_constants":
-		s.handleSpecsListConstants(w, r)
-	case "specs.get_spec":
-		s.handleSpecsGetSpec(w, r)
-	default:
-		return false
+func (s *service) specsBindings() []operations.Binding {
+	return []operations.Binding{
+		bindHandler(operations.SpecsGetConstant, s.handleSpecsGetConstant),
+		bindHandler(operations.SpecsListConstants, s.handleSpecsListConstants),
+		bindHandler(operations.SpecsGetSpec, s.handleSpecsGetSpec),
 	}
-
-	return true
 }
 
 func (s *service) handleSpecsGetConstant(w http.ResponseWriter, r *http.Request) {

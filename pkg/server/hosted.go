@@ -90,7 +90,7 @@ func (s *service) handleHostedOperation(w http.ResponseWriter, r *http.Request) 
 
 	op, found := catalogOperationByID(id)
 
-	status, body, err := s.callOperation(r.Context(), caller, id, req.Args, found && op.Trigger)
+	status, body, err := s.callOperation(r.Context(), caller, id, req.Args, found && op.trigger())
 	if err != nil {
 		if status == http.StatusForbidden {
 			w.Header().Set("WWW-Authenticate", `Bearer error="insufficient_scope"`)

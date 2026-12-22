@@ -78,29 +78,19 @@ var tracoorArtifacts = map[string]tracoorArtifact{
 	},
 }
 
-func (s *service) handleTracoorOperation(operationID string, w http.ResponseWriter, r *http.Request) bool {
-	switch operationID {
-	case "tracoor.list_networks":
-		s.handleTracoorListNetworks(w)
-	case "tracoor.get_base_url":
-		s.handleTracoorBaseURL(w, r)
-	case "tracoor.get_config":
-		s.handleTracoorGetConfig(w, r)
-	case "tracoor.list_artifacts":
-		s.handleTracoorListArtifacts(w, r)
-	case "tracoor.count_artifacts":
-		s.handleTracoorCountArtifacts(w, r)
-	case "tracoor.list_unique_values":
-		s.handleTracoorListUniqueValues(w, r)
-	case "tracoor.download_url":
-		s.handleTracoorDownloadURL(w, r)
-	case "tracoor.link_artifact":
-		s.handleTracoorLinkArtifact(w, r)
-	default:
-		return false
+func (s *service) tracoorBindings() []operations.Binding {
+	return []operations.Binding{
+		bindHandler(operations.TracoorListNetworks, func(w http.ResponseWriter, _ *http.Request) {
+			s.handleTracoorListNetworks(w)
+		}),
+		bindHandler(operations.TracoorGetBaseURL, s.handleTracoorBaseURL),
+		bindHandler(operations.TracoorGetConfig, s.handleTracoorGetConfig),
+		bindHandler(operations.TracoorListArtifacts, s.handleTracoorListArtifacts),
+		bindHandler(operations.TracoorCountArtifacts, s.handleTracoorCountArtifacts),
+		bindHandler(operations.TracoorListUniqueValues, s.handleTracoorListUniqueValues),
+		bindHandler(operations.TracoorDownloadURL, s.handleTracoorDownloadURL),
+		bindHandler(operations.TracoorLinkArtifact, s.handleTracoorLinkArtifact),
 	}
-
-	return true
 }
 
 func (s *service) handleTracoorListNetworks(w http.ResponseWriter) {

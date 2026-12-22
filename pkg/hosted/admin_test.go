@@ -19,9 +19,9 @@ func TestAdminDrillsIntoPeopleAgentsAndTheirAuditTrail(t *testing.T) {
 	t.Parallel()
 
 	env := newTestEnv(t)
-	env.idp.addUser("root", adminGroup)
-	env.idp.addUser("alice")
-	env.idp.addUser("bob")
+	env.idp.AddUser("root", adminGroup)
+	env.idp.AddUser("alice")
+	env.idp.AddUser("bob")
 	admin := env.login("root")
 	alice := env.login("alice")
 	bob := env.login("bob")
@@ -190,8 +190,8 @@ func TestAgentCallsAreLimitedPerPerson(t *testing.T) {
 
 	env := newTestEnv(t)
 	env.svc.limits.calls = newRateLimiter(0, callsBurst)
-	env.idp.addUser("alice")
-	env.idp.addUser("bob")
+	env.idp.AddUser("alice")
+	env.idp.AddUser("bob")
 	alice := env.deviceTokens(env.login("alice"), allData).AccessToken
 	bob := env.deviceTokens(env.login("bob"), allData).AccessToken
 

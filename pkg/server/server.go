@@ -24,6 +24,7 @@ import (
 	"github.com/ethpandaops/panda/pkg/hosted"
 	"github.com/ethpandaops/panda/pkg/module"
 	"github.com/ethpandaops/panda/pkg/observability"
+	"github.com/ethpandaops/panda/pkg/operations"
 	"github.com/ethpandaops/panda/pkg/proxy"
 	"github.com/ethpandaops/panda/pkg/resource"
 	"github.com/ethpandaops/panda/pkg/searchsvc"
@@ -72,6 +73,10 @@ type service struct {
 	views callerViews
 
 	operationIndex operationSimilarity
+
+	registryOnce sync.Once
+	registry     *operations.Registry
+	registryErr  error
 }
 
 func NewService(
@@ -322,6 +327,10 @@ func (s *service) runHTTP(ctx context.Context) error {
 }
 
 func (s *service) buildLocalHandler() http.Handler {
+	return s.refuseWebPages(s.buildLocalRouter())
+}
+
+func (s *service) buildLocalRouter() http.Handler {
 	sseOpts := []mcpserver.SSEOption{
 		mcpserver.WithKeepAlive(true),
 	}
@@ -336,14 +345,14 @@ func (s *service) buildLocalHandler() http.Handler {
 
 	streamable := serveSkills(agentSkills, s.streamableHTTPServer)
 
-	return s.refuseWebPages(s.buildHTTPHandler(map[string]http.Handler{
+	return s.buildHTTPHandler(map[string]http.Handler{
 		"/sse":       s.sseServer,
 		"/sse/*":     s.sseServer,
 		"/message":   s.sseServer,
 		"/message/*": s.sseServer,
 		"/mcp":       streamable,
 		"/mcp/*":     streamable,
-	}))
+	})
 }
 
 // refuseWebPages refuses what a web page can make the person's browser send

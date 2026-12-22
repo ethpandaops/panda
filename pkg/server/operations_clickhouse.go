@@ -14,17 +14,12 @@ import (
 	"github.com/ethpandaops/panda/pkg/proxy/handlers"
 )
 
-func (s *service) handleClickHouseOperation(operationID string, w http.ResponseWriter, r *http.Request) bool {
-	switch operationID {
-	case "clickhouse.list_datasources":
-		s.handleClickHouseListDatasources(w, r)
-	case "clickhouse.query", "clickhouse.query_raw":
-		s.handleClickHouseQuery(w, r)
-	default:
-		return false
+func (s *service) clickHouseBindings() []operations.Binding {
+	return []operations.Binding{
+		bindHandler(operations.ClickHouseListDatasources, s.handleClickHouseListDatasources),
+		bindHandler(operations.ClickHouseQuery, s.handleClickHouseQuery),
+		bindHandler(operations.ClickHouseQueryRaw, s.handleClickHouseQuery),
 	}
-
-	return true
 }
 
 func (s *service) handleClickHouseListDatasources(w http.ResponseWriter, r *http.Request) {
