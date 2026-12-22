@@ -33,7 +33,7 @@ var (
 var uploadCmd = &cobra.Command{
 	GroupID: groupDirect,
 	Use:     "upload <file>...",
-	Short:   "Upload file(s); private preview by default, publish with a click",
+	Short:   "Upload files to share; private until you publish them",
 	Long: `Upload one or more files. Each is kept private in the local server (in memory,
 for this session only) and opens a preview page where you can click "Make public"
 to get a durable, shareable URL. Nothing leaves your machine until you publish.

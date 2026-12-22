@@ -32,9 +32,8 @@ if TYPE_CHECKING:
 _LANGFUSE_SESSION_ID = os.environ.get("GITHUB_RUN_ID") or uuid.uuid4().hex
 
 SYSTEM_PROMPT_CLI = (
-    "You are an ethpandaops agent with the panda CLI. Before answering, run "
-    "`panda getting-started` to learn the workflow and conventions; don't guess "
-    "command, table, or column names — discover them."
+    "You are an ethpandaops agent with the panda CLI. Answer with what it returns. "
+    "`panda --help` shows how to use it."
 )
 
 

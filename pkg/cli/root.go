@@ -30,24 +30,13 @@ var (
 	log      = logrus.New()
 )
 
-const rootLong = `Ethereum network analytics CLI.
+const rootLong = `Query Ethereum networks, nodes, metrics, specs and devnet tooling.
 
-For data questions, follow the discovery workflow instead of guessing commands,
-tables, columns, or query syntax:
+  panda search "<what you need>"   find a command, example query, runbook, EIP or spec
+  panda <command> --help           see its arguments and what it returns
+  -o json                          print output a script can parse
 
-  1. Find available data: panda datasets, panda datasources, panda schema
-  2. Search prior art: panda search examples "<topic>"
-  3. Search procedures when the task is multi-step: panda search runbooks "<topic>"
-  4. Search protocol constants/specs: panda search consensus-specs "<topic>"
-  5. Read dataset rules when a search result names one: panda datasets <name>
-  6. Run the narrowest command that fits
-
-Most topic words are search terms, not subcommands. Full guide:
-
-  panda getting-started
-
-Most commands reach data through the ethPandaOps proxy and need a one-time
-GitHub sign-in: panda auth login`
+Search instead of guessing a command, a name or a query.`
 
 var updateResult = make(chan *string, 1)
 
@@ -162,7 +151,7 @@ func unknownCommandHint(err error) string {
 		return ""
 	}
 
-	return `Tip: panda has fixed workflow, discovery, and datasource commands; most topic words are search terms, not commands. Run 'panda getting-started' for the workflow.`
+	return `Tip: find the command for a task with 'panda search "<what you need>"', or list them all with 'panda --help'.`
 }
 
 func init() {

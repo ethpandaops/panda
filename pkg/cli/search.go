@@ -34,22 +34,16 @@ var (
 var searchCmd = &cobra.Command{
 	GroupID: groupWorkflow,
 	Use:     "search [query]",
-	Short:   "Search all indices; use 'search examples' for query patterns",
-	Long: `Semantic search over query examples, investigation runbooks, EIPs, and consensus specs.
-
-For data queries, start with 'panda search examples "<topic>"' to get SQL/API
-patterns without unrelated protocol results. When called with a query and no
-subcommand, this command searches all indices at once and prints compact
-summaries for non-example results.
-
-Operations, the calls panda runs, are searched the same way an agent searches
-them over MCP: 'panda search operations "<topic>"'.
+	Short:   "Find commands, example queries, runbooks, EIPs and consensus specs",
+	Long: `Search everything panda has: operations (the calls its commands run), example
+queries, investigation runbooks, EIPs and consensus specs. A subcommand searches
+one of them and shows more of each result.
 
 Examples:
+  panda search "validator balance"
+  panda search operations "peer count"
   panda search examples "attestation participation"
-  panda search operations "validator balance"
   panda search runbooks "finality delay"
-  panda search "eip-4844"
   panda search eips "account abstraction"
   panda search consensus-specs "MAX_EFFECTIVE_BALANCE"`,
 	Args: cobra.ArbitraryArgs,
@@ -212,6 +206,10 @@ func runSearchAll(cmd *cobra.Command, args []string) error {
 	}()
 
 	wg.Wait()
+
+	if opsErr != nil && examplesErr != nil && runbooksErr != nil && eipsErr != nil && specsErr != nil {
+		return opsErr
+	}
 
 	if isJSON() {
 		if examplesErr != nil {

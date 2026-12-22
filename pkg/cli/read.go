@@ -10,7 +10,7 @@ import (
 var readCmd = &cobra.Command{
 	GroupID: groupWorkflow,
 	Use:     "read <ref>",
-	Short:   "Read the full content of a search result by its ref URI",
+	Short:   "Print a search result in full, given its ref",
 	Long: `Read the full content of a search result by its ref URI.
 
 Refs are returned by 'panda search' as "Read full content: panda read <ref>".
