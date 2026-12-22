@@ -207,8 +207,6 @@ func (b *Builder) buildResourceRegistry(
 
 	resource.RegisterNetworksResources(b.log, reg, cartographoorClient)
 
-	resource.RegisterGettingStartedResources(b.log, reg)
-
 	for _, ext := range moduleReg.Initialized() {
 		provider, ok := ext.(module.ResourceProvider)
 		if !ok {

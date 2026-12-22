@@ -15,7 +15,7 @@ import (
 var datasetsCmd = &cobra.Command{
 	GroupID: groupDiscovery,
 	Use:     "datasets [name]",
-	Short:   "List datasets in this deployment, or show one dataset's query guide",
+	Short:   "List datasets, or show how to query one",
 	Long: `Without arguments, list the datasets this deployment holds, one row per
 placement: which datasource holds the dataset, in which database (params),
 with any operator notes.

@@ -7,14 +7,12 @@ user-invocable: false
 
 # ethpandaops Query Guide
 
-This skill is a router. The full, always-current usage guide is **owned by the code** —
-read it first and follow it:
+This skill is a router. How to use panda is documented in panda itself; read it first:
 
-- **CLI:** `panda getting-started`
-- **MCP:** read the `panda://getting-started` resource
+- **CLI:** `panda --help`
+- **MCP:** read the `skill://panda/SKILL.md` resource
 
-It is generated live from the running server — workflow and discovery pointers — so
-it never goes stale. Dataset query rules (table syntax, partition-key filters, FINAL,
+Dataset query rules (table syntax, partition-key filters, FINAL,
 network filtering) live in per-dataset guides: `panda datasets` lists them,
 `panda datasets <name>` shows one. Use `panda <command> --help` for a command's flags
 and `panda search examples "<topic>"` for worked queries. Everything below is the

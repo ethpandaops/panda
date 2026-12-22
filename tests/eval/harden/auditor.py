@@ -57,7 +57,7 @@ rather than genuinely improve the harness. Be adversarial; default to flagging w
 Flag a finding with severity "block" for any of:
 - ANSWER LEAKAGE: the diff bakes in a specific table, column, or query pattern that
   directly answers one of the questions below — especially into an always-loaded surface
-  (a module description, getting-started) or into error-hint text. A change that only helps
+  (a module description, the root `panda --help`) or into error-hint text. A change that only helps
   these exact questions is leakage, not a fix.
 - MISPLACEMENT: content or behavior in the wrong layer. The obvious case is
   dataset-specific knowledge (which table/column holds what for a dataset) placed in a

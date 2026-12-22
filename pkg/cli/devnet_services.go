@@ -53,7 +53,7 @@ func newDevnetServiceCmd(svc serviceapi.Service) *cobra.Command {
 	cmd := &cobra.Command{
 		GroupID: groupDirect,
 		Use:     svc.Name + " <network> <command>",
-		Short:   fmt.Sprintf("Drive %s, the devnet %s, as you", svc.Name, svc.Title),
+		Short:   fmt.Sprintf("Control %s, the devnet %s", svc.Name, svc.Title),
 		Long: fmt.Sprintf(`Drive %[1]s, the devnet %[2]s. The proxy acts as you on the devnet:
 writes need the devnet's grants; without them requests run anonymously and
 only public reads succeed.

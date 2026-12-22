@@ -39,11 +39,12 @@ uv run python -m scripts.repl
 
 Required environment:
 - `EVAL_SUBJECT` — the subject to run when no `--subject` is given, as
-  `<provider>/<model>:<route>` (for example `litellm/<model>:cli`). There is no built-in
+  `<provider>/<model>:<route>` (for example `ef/<model>:cli`). There is no built-in
   default; without either, `scripts.eval` and `scripts.harden` stop and name this variable.
 - `LITELLM_PROXY_URL` + `LITELLM_PROXY_API_KEY` — any `litellm/<model>` subject or judge,
   which ride an OpenAI-compatible LiteLLM proxy instead of the zen gateway.
-- `EF_INFERENCE_API_KEY` — the default judge (`ef/deepseek-v4.1-flash`).
+- `EF_INFERENCE_API_KEY` — any `ef/<model>` subject or judge, including the default judge
+  (`ef/deepseek-v4.1-flash`).
 - `OPENCODE_GO_API_KEY` — only for `opencode-go/<model>` subjects or bare-name judges.
 - The promptfoo grader (`--judge-model`):
   - an `ef/<model>` prefix (default `ef/deepseek-v4.1-flash`) grades through EF inference

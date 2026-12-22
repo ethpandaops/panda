@@ -32,7 +32,7 @@ This handles Docker checks, image pulls, config, auth, and starting the server.
 
 ## Getting started
 
-Once installed, point the user to the built-in getting-started guide for next steps:
+Once installed, point the user to the built-in guides for next steps:
 
-- **CLI:** `panda getting-started`
-- **MCP:** read the `panda://getting-started` resource
+- **CLI:** `panda --help`
+- **MCP:** read the `skill://panda/SKILL.md` resource

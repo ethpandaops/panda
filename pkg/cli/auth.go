@@ -23,7 +23,7 @@ const authHintTimeout = 3 * time.Second
 var authCmd = &cobra.Command{
 	GroupID: groupSetup,
 	Use:     "auth",
-	Short:   "Manage proxy authentication",
+	Short:   "Sign in and out, and check your session",
 	Long: `Manage the server's proxy authentication.
 
 The server owns the proxy credentials: it performs the login, holds the tokens,
