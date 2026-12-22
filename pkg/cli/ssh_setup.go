@@ -31,10 +31,10 @@ file the first line of --ssh-config, because ssh keeps the first value it
 reads for each option. Nothing else in that file changes. Run setup again
 after the access list changes.
 
-panda prints every destination of the entries with SSH settings, and pins each
-SSH domain's issuer, client, CA and jump host the first time it sees the
-domain. It refuses a served list that changes them, and so do 'panda ssh' and
-'panda ssh cert', until you run setup with --accept-changes.`,
+panda prints every destination of the entries with SSH settings. It pins them
+the first time it uses the access list, and refuses a served list that changes
+or adds one until you run this command with --accept-changes. Domains in your
+own access config are pinned as they are.`,
 	Args: noArgs,
 	RunE: runSSHSetup,
 }
@@ -74,7 +74,7 @@ func runSSHSetup(cmd *cobra.Command, _ []string) error {
 
 	printDestinations(stdout, withSSH)
 
-	if err := pinSSHDomains(withSSH, "", localDestinationsOf(local), sshSetupAcceptChanges, "panda ssh setup --"+acceptChangesFlag); err != nil {
+	if err := pinSSHDomains(withSSH, entries, "", localDestinationsOf(local), sshSetupAcceptChanges, "panda ssh setup --"+acceptChangesFlag); err != nil {
 		return err
 	}
 

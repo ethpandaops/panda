@@ -188,7 +188,7 @@ func resolveSSHTarget(ctx context.Context, prompt io.Writer, destination string)
 		return nil, err
 	}
 
-	if err := pinSSHDomains([]access.Entry{entry}, domain, localDestinationsOf(local), false, "panda ssh setup --"+acceptChangesFlag); err != nil {
+	if err := pinSSHDomains([]access.Entry{entry}, entries, domain, localDestinationsOf(local), false, "panda ssh setup --"+acceptChangesFlag); err != nil {
 		return nil, err
 	}
 
