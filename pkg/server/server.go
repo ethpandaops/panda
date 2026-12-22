@@ -12,7 +12,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/go-chi/chi/v5"
 	"github.com/mark3labs/mcp-go/mcp"
 	mcpserver "github.com/mark3labs/mcp-go/server"
 	"github.com/sirupsen/logrus"
@@ -66,9 +65,8 @@ type service struct {
 	blockArchiveCacheOnce         sync.Once
 	blockArchiveNetworksCacheInst *blockArchiveNetworksCache
 
-	hosted              *hosted.Service
-	delegatedHeaders    func(ctx context.Context, audience string) (http.Header, error)
-	delegationAudiences map[string]string
+	hosted          *hosted.Service
+	connectionProxy proxyAccess
 
 	views callerViews
 
@@ -183,7 +181,7 @@ func (s *service) Stop() error {
 }
 
 func (s *service) buildLocalMCP() {
-	s.mcpServer = s.newAgentMCPServer(localAgentCaller,
+	s.mcpServer = s.newAgentMCPServer(
 		mcpserver.WithResourceCapabilities(true, true),
 		mcpserver.WithLogging(),
 	)
@@ -280,17 +278,22 @@ func (s *service) resourceReadError(uri string, readErr error) error {
 	return fmt.Errorf("%w; did you mean: %s", readErr, strings.Join(suggestions, ", "))
 }
 
+func (s *service) listener() (http.Handler, error) {
+	if s.hosted != nil {
+		return s.publicHandler(s.hostedAuth())
+	}
+
+	return s.trustedHandler(s.refuseWebPages)
+}
+
 func (s *service) runHTTP(ctx context.Context) error {
 	addr := net.JoinHostPort(s.cfg.Host, strconv.Itoa(s.cfg.Port))
 
 	s.log.WithField("address", addr).Info("Running MCP server with HTTP transport (SSE + streamable-http)")
 
-	var handler http.Handler
-
-	if s.hosted != nil {
-		handler = s.buildHostedHandler()
-	} else {
-		handler = s.buildLocalHandler()
+	handler, err := s.listener()
+	if err != nil {
+		return err
 	}
 
 	s.httpServer = &http.Server{
@@ -324,35 +327,6 @@ func (s *service) runHTTP(ctx context.Context) error {
 
 		return nil
 	}
-}
-
-func (s *service) buildLocalHandler() http.Handler {
-	return s.refuseWebPages(s.buildLocalRouter())
-}
-
-func (s *service) buildLocalRouter() http.Handler {
-	sseOpts := []mcpserver.SSEOption{
-		mcpserver.WithKeepAlive(true),
-	}
-
-	if s.cfg.BaseURL != "" {
-		sseOpts = append(sseOpts, mcpserver.WithBaseURL(s.cfg.BaseURL))
-	}
-
-	s.sseServer = mcpserver.NewSSEServer(s.mcpServer, sseOpts...)
-
-	s.streamableHTTPServer = mcpserver.NewStreamableHTTPServer(s.mcpServer)
-
-	streamable := serveSkills(agentSkills, s.streamableHTTPServer)
-
-	return s.buildHTTPHandler(map[string]http.Handler{
-		"/sse":       s.sseServer,
-		"/sse/*":     s.sseServer,
-		"/message":   s.sseServer,
-		"/message/*": s.sseServer,
-		"/mcp":       streamable,
-		"/mcp/*":     streamable,
-	})
 }
 
 // refuseWebPages refuses what a web page can make the person's browser send
@@ -390,42 +364,6 @@ func (s *service) refuseWebPages(next http.Handler) http.Handler {
 
 		sameOrigin.ServeHTTP(w, r)
 	})
-}
-
-func (s *service) buildHTTPHandler(routes map[string]http.Handler) http.Handler {
-	r := chi.NewRouter()
-
-	r.Use(attributionMiddleware)
-
-	r.Get("/health", func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte("ok"))
-	})
-	r.Get("/ready", func(w http.ResponseWriter, _ *http.Request) {
-		if s.proxyService == nil || !s.proxyService.Ready() {
-			w.WriteHeader(http.StatusServiceUnavailable)
-			_, _ = w.Write([]byte("not ready"))
-
-			return
-		}
-
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte("ready"))
-	})
-
-	if s.cfg.UploadsEnabled() {
-		r.Get("/u/{id}", s.handleUploadPreviewPage)
-		r.Get("/u/{id}/raw", s.handleUploadServeRaw)
-		r.Put("/upload/{token}", s.handleUploadLink)
-	}
-
-	s.mountAPIRoutes(r)
-
-	for pattern, handler := range routes {
-		r.Handle(pattern, handler)
-	}
-
-	return r
 }
 
 var _ Service = (*service)(nil)

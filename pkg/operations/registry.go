@@ -107,6 +107,12 @@ type Error struct {
 	Body        []byte
 }
 
+// NewError returns an operation failure with status and a JSON body that
+// carries message.
+func NewError(status int, message string) *Error {
+	return &Error{Status: status, ContentType: "application/json", Body: errorBody(message)}
+}
+
 func (e *Error) Error() string {
 	var message struct {
 		Error string `json:"error"`
@@ -170,7 +176,7 @@ func decodeArgs[A any](body Body) (A, error) {
 	decoder.UseNumber()
 
 	if err := decoder.Decode(&request); err != nil {
-		return args, &Error{Status: http.StatusBadRequest, ContentType: "application/json", Body: errorBody("invalid request body: " + err.Error())}
+		return args, NewError(http.StatusBadRequest, "invalid request body: "+err.Error())
 	}
 
 	return args, nil

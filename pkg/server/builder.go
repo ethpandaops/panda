@@ -185,12 +185,11 @@ func (b *Builder) Build(ctx context.Context) (Service, error) {
 
 	if hostedSvc != nil {
 		built.hosted = hostedSvc
-		built.delegatedHeaders = hosted.ProxyHeaders
-		built.delegationAudiences = make(map[string]string, len(b.cfg.Proxies))
+		built.connectionProxy = proxyAccess{delegate: hosted.ProxyHeaders, audiences: make(map[string]string, len(b.cfg.Proxies))}
 
 		for _, p := range b.cfg.Proxies {
 			if aud := strings.TrimSpace(p.DelegationAudience); aud != "" {
-				built.delegationAudiences[strings.TrimRight(p.URL, "/")] = aud
+				built.connectionProxy.audiences[strings.TrimRight(p.URL, "/")] = aud
 			}
 		}
 	}

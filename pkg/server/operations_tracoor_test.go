@@ -24,7 +24,7 @@ func TestTracoorListArtifactsBuildsRequest(t *testing.T) {
 	svc := newTracoorOperationService(transport)
 	rec := httptest.NewRecorder()
 
-	handled := svc.serveOperation("tracoor.list_artifacts", rec, newTracoorOpRequest(t, map[string]any{
+	handled := serveAsOperator(svc, "tracoor.list_artifacts", rec, newTracoorOpRequest(t, map[string]any{
 		"network":               "testnet",
 		"artifact":              "beacon_state",
 		"node":                  "node-1",
@@ -56,7 +56,7 @@ func TestTracoorListArtifactsRejectsUnknownArtifact(t *testing.T) {
 	svc := newTracoorOperationService(transport)
 	rec := httptest.NewRecorder()
 
-	handled := svc.serveOperation("tracoor.list_artifacts", rec, newTracoorOpRequest(t, map[string]any{
+	handled := serveAsOperator(svc, "tracoor.list_artifacts", rec, newTracoorOpRequest(t, map[string]any{
 		"network":  "testnet",
 		"artifact": "beacon_cake",
 	}))
@@ -73,7 +73,7 @@ func TestTracoorListArtifactsIgnoresUndeclaredFilters(t *testing.T) {
 	svc := newTracoorOperationService(transport)
 	rec := httptest.NewRecorder()
 
-	handled := svc.serveOperation("tracoor.list_artifacts", rec, newTracoorOpRequest(t, map[string]any{
+	handled := serveAsOperator(svc, "tracoor.list_artifacts", rec, newTracoorOpRequest(t, map[string]any{
 		"network":    "testnet",
 		"artifact":   "execution_block_trace",
 		"state_root": "0xabc",
@@ -97,7 +97,7 @@ func TestTracoorCountArtifactsParsesStringCount(t *testing.T) {
 	svc := newTracoorOperationService(transport)
 	rec := httptest.NewRecorder()
 
-	handled := svc.serveOperation("tracoor.count_artifacts", rec, newTracoorOpRequest(t, map[string]any{
+	handled := serveAsOperator(svc, "tracoor.count_artifacts", rec, newTracoorOpRequest(t, map[string]any{
 		"network":  "testnet",
 		"artifact": "beacon_block",
 	}))
@@ -126,7 +126,7 @@ func TestTracoorListUniqueValuesValidatesFields(t *testing.T) {
 	svc := newTracoorOperationService(transport)
 	rec := httptest.NewRecorder()
 
-	handled := svc.serveOperation("tracoor.list_unique_values", rec, newTracoorOpRequest(t, map[string]any{
+	handled := serveAsOperator(svc, "tracoor.list_unique_values", rec, newTracoorOpRequest(t, map[string]any{
 		"network":  "testnet",
 		"artifact": "beacon_state",
 		"fields":   []any{"node", "block_extra_data"},
@@ -144,7 +144,7 @@ func TestTracoorListUniqueValuesForwardsFields(t *testing.T) {
 	svc := newTracoorOperationService(transport)
 	rec := httptest.NewRecorder()
 
-	handled := svc.serveOperation("tracoor.list_unique_values", rec, newTracoorOpRequest(t, map[string]any{
+	handled := serveAsOperator(svc, "tracoor.list_unique_values", rec, newTracoorOpRequest(t, map[string]any{
 		"network":  "testnet",
 		"artifact": "execution_bad_block",
 		"fields":   []any{"node", "block_extra_data"},
@@ -165,7 +165,7 @@ func TestTracoorDownloadURLEscapesID(t *testing.T) {
 	svc := newTracoorOperationService(nil)
 	rec := httptest.NewRecorder()
 
-	handled := svc.serveOperation("tracoor.download_url", rec, newTracoorOpRequest(t, map[string]any{
+	handled := serveAsOperator(svc, "tracoor.download_url", rec, newTracoorOpRequest(t, map[string]any{
 		"network":  "testnet",
 		"artifact": "beacon_state",
 		"id":       "abc/def?x=1",
@@ -203,7 +203,7 @@ func TestTracoorLinkArtifact(t *testing.T) {
 			t.Parallel()
 
 			rec := httptest.NewRecorder()
-			handled := svc.serveOperation("tracoor.link_artifact", rec, newTracoorOpRequest(t, testCase.args))
+			handled := serveAsOperator(svc, "tracoor.link_artifact", rec, newTracoorOpRequest(t, testCase.args))
 
 			require.True(t, handled)
 			require.Equal(t, http.StatusOK, rec.Code)
@@ -223,7 +223,7 @@ func TestTracoorUnknownNetwork(t *testing.T) {
 	svc := newTracoorOperationService(nil)
 	rec := httptest.NewRecorder()
 
-	handled := svc.serveOperation("tracoor.get_config", rec, newTracoorOpRequest(t, map[string]any{
+	handled := serveAsOperator(svc, "tracoor.get_config", rec, newTracoorOpRequest(t, map[string]any{
 		"network": "nope",
 	}))
 
@@ -255,7 +255,7 @@ func TestTracoorListNetworksSkipsNetworksWithoutTracoor(t *testing.T) {
 	}
 
 	rec := httptest.NewRecorder()
-	handled := svc.serveOperation("tracoor.list_networks", rec, httptest.NewRequest(http.MethodPost, "/api/v1/operations/tracoor.list_networks", nil))
+	handled := serveAsOperator(svc, "tracoor.list_networks", rec, httptest.NewRequest(http.MethodPost, "/api/v1/operations/tracoor.list_networks", nil))
 
 	require.True(t, handled)
 	require.Equal(t, http.StatusOK, rec.Code)

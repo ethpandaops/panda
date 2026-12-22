@@ -280,6 +280,11 @@ func (s *service) handleBenchmarkoorLink(w http.ResponseWriter, r *http.Request,
 		return
 	}
 
+	if _, status, err := s.proxyServiceForDatasource(r.Context(), "benchmarkoor", datasource); err != nil {
+		writeAPIError(w, status, err.Error())
+		return
+	}
+
 	info, ok := s.benchmarkoorDatasourceInfo(r.Context(), datasource)
 	if !ok {
 		writeAPIError(w, http.StatusNotFound, fmt.Sprintf("benchmarkoor datasource %q not found", datasource))

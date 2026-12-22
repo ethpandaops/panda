@@ -158,7 +158,7 @@ func TestFaucetStatusRecoversReceiptAfterBackgroundDeadline(t *testing.T) {
 			s := newEthNodeOperationService(t, true, transport)
 			s.credentials = authedService(t).credentials
 			result := &faucet.Result{Session: "session", Target: "0x1111111111111111111111111111111111111111", ClaimHash: "0xdelayed", AmountWei: "1"}
-			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+			ctx, cancel := context.WithTimeout(operatorContext(), 20*time.Millisecond)
 			defer cancel()
 			require.NoError(t, s.awaitFaucetReceipt(ctx, "fusaka-devnet-3", result))
 			require.False(t, result.Confirmed)
@@ -174,7 +174,7 @@ func TestFaucetStatusRecoversReceiptAfterBackgroundDeadline(t *testing.T) {
 			require.Eventually(t, func() bool { v, _ := j.get(job.ID); return v.Terminal }, time.Second, time.Millisecond)
 			transport.body = `{"jsonrpc":"2.0","id":1,"result":` + tc.receipt + `}`
 			rec := httptest.NewRecorder()
-			s.handleEVMFaucetStatus(rec, newNetworkOpRequest(t, map[string]any{"job_id": job.ID}))
+			s.handleEVMFaucetStatus(rec, asOperatorRequest(newNetworkOpRequest(t, map[string]any{"job_id": job.ID})))
 			require.Equal(t, http.StatusOK, rec.Code)
 			var response operations.Response
 			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &response))

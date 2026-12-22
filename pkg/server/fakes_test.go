@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -12,9 +13,11 @@ import (
 	"testing"
 
 	"github.com/ethpandaops/cartographoor/pkg/discovery"
+	"github.com/mark3labs/mcp-go/client"
 	"github.com/sirupsen/logrus"
 
 	blockarchive "github.com/ethpandaops/panda/modules/block_archive"
+	"github.com/ethpandaops/panda/pkg/hosted"
 	"github.com/ethpandaops/panda/pkg/module"
 	"github.com/ethpandaops/panda/pkg/operations"
 	"github.com/ethpandaops/panda/pkg/proxy"
@@ -246,4 +249,34 @@ func TestOnlyPOSTRunsATriggerOnTheLocalRoute(t *testing.T) {
 			}
 		}
 	}
+}
+
+type usageCapture struct {
+	mu   sync.Mutex
+	uses []string
+}
+
+func (u *usageCapture) record(_ context.Context, operation string, failed, denied bool) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+
+	u.uses = append(u.uses, fmt.Sprintf("%s failed=%v denied=%v", operation, failed, denied))
+}
+
+func (u *usageCapture) take() []string {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+
+	uses := u.uses
+	u.uses = nil
+
+	return uses
+}
+
+func connectionClient(t *testing.T, svc *service, perms hosted.Permissions, usage *usageCapture) *client.Client {
+	t.Helper()
+
+	c, _ := connectMCP(t, publicTestHandler(svc, asTestConnection(testConnection(svc, perms, usage.record))))
+
+	return c
 }

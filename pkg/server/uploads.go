@@ -327,10 +327,7 @@ func runUploadCreate(s *service, r *http.Request, args map[string]any) (*httptes
 		return rec, nil
 	}
 
-	var grantID string
-	if conn, ok := hosted.CallerFrom(r.Context()); ok && conn != nil {
-		grantID = conn.GrantID
-	}
+	grantID := requestGrant(r.Context())
 
 	stored, status, err := s.storeUpload(uploadName(name), data, requestOwner(r.Context()), grantID)
 	if err != nil {
@@ -354,10 +351,7 @@ type uploadLinkResponse struct {
 }
 
 func (s *service) createUploadLink(rec *httptest.ResponseRecorder, r *http.Request, name string) (*httptest.ResponseRecorder, error) {
-	var grantID string
-	if conn, ok := hosted.CallerFrom(r.Context()); ok && conn != nil {
-		grantID = conn.GrantID
-	}
+	grantID := requestGrant(r.Context())
 
 	expires := time.Now().Add(uploadLinkTTL)
 
@@ -407,6 +401,7 @@ func (s *service) handleUploadLink(w http.ResponseWriter, r *http.Request) {
 	}
 
 	ctx := r.Context()
+	auth := &authority{}
 
 	if s.hosted != nil {
 		var err error
@@ -415,8 +410,11 @@ func (s *service) handleUploadLink(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
-		if conn, _ := hosted.CallerFrom(ctx); !conn.Permissions.Feature(proxy.FeatureUploads) {
-			hosted.RecordUse(ctx, uploadLinkOperation, false, true)
+		conn, _ := hosted.CallerFrom(ctx)
+		auth = s.connectionAuthority(conn)
+
+		if !auth.grant.Feature(proxy.FeatureUploads) {
+			auth.recordCall(ctx, uploadLinkOperation, http.StatusForbidden)
 			writeAPIError(w, http.StatusForbidden, "the connection that made this upload link may no longer upload")
 			return
 		}
@@ -424,7 +422,7 @@ func (s *service) handleUploadLink(w http.ResponseWriter, r *http.Request) {
 
 	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, uploadLinkMaxBytes))
 	if err != nil {
-		hosted.RecordUse(ctx, uploadLinkOperation, true, false)
+		auth.recordCall(ctx, uploadLinkOperation, http.StatusBadRequest)
 
 		var maxErr *http.MaxBytesError
 		if errors.As(err, &maxErr) {
@@ -437,7 +435,11 @@ func (s *service) handleUploadLink(w http.ResponseWriter, r *http.Request) {
 	}
 
 	stored, status, err := s.storeUpload(link.name, data, link.owner, link.grantID)
-	hosted.RecordUse(ctx, uploadLinkOperation, err != nil, false)
+	if err != nil {
+		auth.recordCall(ctx, uploadLinkOperation, http.StatusInternalServerError)
+	} else {
+		auth.recordCall(ctx, uploadLinkOperation, http.StatusOK)
+	}
 
 	if err != nil {
 		writeAPIError(w, status, err.Error())
@@ -530,7 +532,15 @@ func (s *service) handleUploadPublish(w http.ResponseWriter, r *http.Request) {
 		ID         string `json:"id"`
 		Visibility string `json:"visibility,omitempty"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || strings.TrimSpace(req.ID) == "" {
+	err := json.NewDecoder(r.Body).Decode(&req)
+
+	var tooLarge *http.MaxBytesError
+	if errors.As(err, &tooLarge) {
+		writeAPIError(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("request body is larger than %d bytes", tooLarge.Limit))
+		return
+	}
+
+	if err != nil || strings.TrimSpace(req.ID) == "" {
 		writeAPIError(w, http.StatusBadRequest, "id is required")
 		return
 	}
@@ -544,13 +554,14 @@ func (s *service) handleUploadPublish(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 
 	if s.hosted != nil {
-		principal, _ := hosted.PersonFrom(ctx)
-
 		var err error
-		if ctx, err = s.hosted.WithConnection(ctx, principal, it.grantID); err != nil {
+		if ctx, err = s.hosted.WithConnection(ctx, requestOwner(ctx), it.grantID); err != nil {
 			writeAPIError(w, http.StatusForbidden, "the agent connection that prepared this upload was revoked or has expired")
 			return
 		}
+
+		conn, _ := hosted.CallerFrom(ctx)
+		ctx = withAuthority(ctx, s.connectionAuthority(conn))
 	}
 
 	requestPath := "/uploads?name=" + url.QueryEscape(it.name)

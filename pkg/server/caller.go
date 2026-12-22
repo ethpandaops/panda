@@ -14,7 +14,6 @@ import (
 	"github.com/sirupsen/logrus"
 	"golang.org/x/sync/singleflight"
 
-	"github.com/ethpandaops/panda/pkg/hosted"
 	"github.com/ethpandaops/panda/pkg/proxy"
 	"github.com/ethpandaops/panda/pkg/proxy/handlers"
 	"github.com/ethpandaops/panda/pkg/types"
@@ -59,18 +58,13 @@ type callerViews struct {
 	fetches singleflight.Group
 }
 
-func callerKey(ctx context.Context) string {
-	if c, ok := hosted.CallerFrom(ctx); ok && c != nil {
-		perm, _ := json.Marshal(c.Permissions)
-
-		return "grant:" + c.GrantID + ":" + string(perm)
+func (s *service) view(ctx context.Context) (*callerView, error) {
+	auth, ok := authorityFrom(ctx)
+	if !ok {
+		return nil, errNoAuthority
 	}
 
-	return "local"
-}
-
-func (s *service) view(ctx context.Context) (*callerView, error) {
-	key := callerKey(ctx)
+	key := auth.viewKey()
 	now := time.Now()
 
 	s.views.mu.Lock()
@@ -82,7 +76,7 @@ func (s *service) view(ctx context.Context) (*callerView, error) {
 	}
 
 	result, err, _ := s.views.fetches.Do(key, func() (any, error) {
-		view, err := s.fetchView(context.WithoutCancel(ctx))
+		view, err := s.fetchView(context.WithoutCancel(ctx), auth)
 		if err != nil {
 			return nil, err
 		}
@@ -105,7 +99,7 @@ func (s *service) view(ctx context.Context) (*callerView, error) {
 	return result.(*callerView), nil
 }
 
-func (s *service) fetchView(ctx context.Context) (*callerView, error) {
+func (s *service) fetchView(ctx context.Context, auth *authority) (*callerView, error) {
 	listed := make(map[string][]proxy.Service)
 	infos := make(map[string]types.DatasourceInfo)
 
@@ -115,7 +109,7 @@ func (s *service) fetchView(ctx context.Context) (*callerView, error) {
 	)
 
 	for _, route := range s.proxyRoutes() {
-		if s.delegatedHeaders != nil && s.delegationAudiences[strings.TrimRight(route.Client.URL(), "/")] == "" {
+		if !auth.reaches(route.Client.URL()) {
 			continue
 		}
 

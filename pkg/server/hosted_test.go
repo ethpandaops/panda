@@ -13,10 +13,10 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/go-chi/chi/v5"
 	"github.com/sirupsen/logrus"
 
 	"github.com/ethpandaops/panda/modules/clickhouse"
+	"github.com/ethpandaops/panda/pkg/hosted"
 	"github.com/ethpandaops/panda/pkg/module"
 	"github.com/ethpandaops/panda/pkg/proxy"
 	"github.com/ethpandaops/panda/pkg/proxy/handlers"
@@ -60,21 +60,27 @@ func hostedTestService(t *testing.T, transport http.RoundTripper, routes []proxy
 	t.Helper()
 
 	svc := testRoutingService(t, transport, routes)
-	svc.delegatedHeaders = func(_ context.Context, audience string) (http.Header, error) {
-		return http.Header{
-			"Authorization":        []string{"Bearer " + personToken},
-			proxy.DelegationHeader: []string{"assertion-for-" + audience},
-		}, nil
+	svc.connectionProxy = proxyAccess{
+		delegate: func(_ context.Context, audience string) (http.Header, error) {
+			return http.Header{
+				"Authorization":        []string{"Bearer " + personToken},
+				proxy.DelegationHeader: []string{"assertion-for-" + audience},
+			}, nil
+		},
+		audiences: make(map[string]string, len(routes)),
 	}
 
-	svc.delegationAudiences = make(map[string]string, len(routes))
 	for _, route := range routes {
 		if !route.Local {
-			svc.delegationAudiences[route.Client.URL()] = route.Name
+			svc.connectionProxy.audiences[route.Client.URL()] = route.Name
 		}
 	}
 
 	return svc
+}
+
+func connectionContext(svc *service) context.Context {
+	return withAuthority(context.Background(), testConnection(svc, hosted.Permissions{AllData: true}, nil))
 }
 
 func showCreateTableResponse() []byte {
@@ -147,7 +153,7 @@ func schemaTestService(t *testing.T, transport http.RoundTripper) *service {
 func readHostedResource(t *testing.T, svc *service, uri string) *httptest.ResponseRecorder {
 	t.Helper()
 
-	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req := httptest.NewRequest(http.MethodGet, "/", nil).WithContext(connectionContext(svc))
 
 	rec, err := runResourceRead(svc, req, map[string]any{"uri": uri})
 	if err != nil {
@@ -240,7 +246,7 @@ func TestHostedRequestsGoToTheProxyListingTheDatasource(t *testing.T) {
 	})
 
 	request := func(datasource string) (int, error) {
-		_, status, _, err := svc.proxyDatasourceRequest(context.Background(), "clickhouse", datasource,
+		_, status, _, err := svc.proxyDatasourceRequest(connectionContext(svc), "clickhouse", datasource,
 			http.MethodPost, "/clickhouse/", strings.NewReader("SELECT 1"),
 			http.Header{handlers.DatasourceHeader: []string{datasource}})
 
@@ -283,14 +289,14 @@ func TestHostedCredentialsOnlyGoToProxiesThatAcceptAgents(t *testing.T) {
 		{Name: "hosted", Client: &routingProxyClient{url: "https://hosted.proxy"}},
 		{Name: "third-party", Client: &routingProxyClient{url: "https://third.proxy"}},
 	})
-	delete(svc.delegationAudiences, "https://third.proxy")
+	delete(svc.connectionProxy.audiences, "https://third.proxy")
 
-	datasources, err := svc.callerDatasources(context.Background())
+	datasources, err := svc.callerDatasources(connectionContext(svc))
 	if err != nil || len(datasources) != 1 || datasources[0].ProxyName != "hosted" {
 		t.Fatalf("datasources = %+v, err = %v, want only hosted's xatu", datasources, err)
 	}
 
-	_, status, _, err := svc.proxyRequestWithService(context.Background(), svc.proxyRoutes()[1].Client, http.MethodGet, "/datasources", nil, nil)
+	_, status, _, err := svc.proxyRequestWithService(connectionContext(svc), svc.proxyRoutes()[1].Client, http.MethodGet, "/datasources", nil, nil)
 	if err == nil || status != http.StatusForbidden {
 		t.Fatalf("direct request to third-party proxy: status = %d, err = %v, want 403", status, err)
 	}
@@ -320,12 +326,13 @@ func TestProxyRequestDoesNotFollowRedirects(t *testing.T) {
 			Client: &routingProxyClient{url: "https://hosted.proxy", token: "discovery-token", clickhouse: []types.DatasourceInfo{{Name: "xatu"}}},
 		}}
 
-		svc := testRoutingService(t, transport, routes)
+		svc, ctx := testRoutingService(t, transport, routes), operatorContext()
 		if delegated {
 			svc = hostedTestService(t, transport, routes)
+			ctx = connectionContext(svc)
 		}
 
-		data, _, _, err := svc.proxyDatasourceRequest(context.Background(), "clickhouse", "xatu",
+		data, _, _, err := svc.proxyDatasourceRequest(ctx, "clickhouse", "xatu",
 			http.MethodPost, "/clickhouse/", strings.NewReader("SELECT 1"),
 			http.Header{handlers.DatasourceHeader: []string{"xatu"}})
 		if err == nil || !strings.Contains(err.Error(), "redirect") {
@@ -347,7 +354,7 @@ func TestHostedProxyResponseIsCapped(t *testing.T) {
 		Client: &routingProxyClient{url: "https://hosted.proxy", clickhouse: []types.DatasourceInfo{{Name: "xatu"}}},
 	}})
 
-	data, _, _, err := svc.proxyDatasourceRequest(context.Background(), "clickhouse", "xatu",
+	data, _, _, err := svc.proxyDatasourceRequest(connectionContext(svc), "clickhouse", "xatu",
 		http.MethodPost, "/clickhouse/", strings.NewReader("SELECT * FROM blocks"),
 		http.Header{handlers.DatasourceHeader: []string{"xatu"}})
 	if err == nil || !strings.Contains(err.Error(), "result too large") {
@@ -376,7 +383,7 @@ func TestHostedClickHouseQueryForwardsParametersOnlyAsQueryParameters(t *testing
 	}})
 
 	rec := httptest.NewRecorder()
-	svc.handleClickHouseQuery(rec, httptest.NewRequest(http.MethodPost, "/api/v1/operations/clickhouse.query", bytes.NewReader(body)))
+	svc.handleClickHouseQuery(rec, httptest.NewRequest(http.MethodPost, "/api/v1/operations/clickhouse.query", bytes.NewReader(body)).WithContext(connectionContext(svc)))
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, body = %q", rec.Code, rec.Body.String())
@@ -405,8 +412,7 @@ func TestHostedAgentRoutesLimitRequestBodies(t *testing.T) {
 
 	svc := hostedTestService(t, &recordingTransport{}, nil)
 
-	r := chi.NewRouter()
-	svc.mountHostedAgentRoutes(r, func(next http.Handler) http.Handler { return next })
+	r := hostedMCPHandler(svc)
 
 	huge := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"search","arguments":{"query":"` +
 		strings.Repeat("a", hostedRequestBodyLimit) + `"}}}`
@@ -433,5 +439,72 @@ func TestHostedAgentRoutesLimitRequestBodies(t *testing.T) {
 
 	if rec.Code != http.StatusRequestEntityTooLarge {
 		t.Fatalf("chunked POST status = %d, want 413", rec.Code)
+	}
+}
+
+type grantListingProxy struct{}
+
+func (grantListingProxy) RoundTrip(req *http.Request) (*http.Response, error) {
+	body, err := json.Marshal(proxy.DatasourcesResponse{
+		ClickHouseInfo: []types.DatasourceInfo{{Type: "clickhouse", Name: req.Header.Get("X-Test-Lists")}},
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return &http.Response{
+		StatusCode: http.StatusOK,
+		Header:     http.Header{"Content-Type": []string{"application/json"}},
+		Body:       io.NopCloser(bytes.NewReader(body)),
+	}, nil
+}
+
+func TestEachGrantSeesItsOwnDatasources(t *testing.T) {
+	t.Parallel()
+
+	svc := hostedTestService(t, grantListingProxy{}, []proxy.ClientRoute{{Name: "hosted", Client: &routingProxyClient{url: "https://hosted.proxy"}}})
+
+	listAs := func(grantID string, perms hosted.Permissions, datasource string) string {
+		auth := testConnection(svc, perms, nil)
+		auth.grantID = grantID
+		auth.proxy.delegate = func(context.Context, string) (http.Header, error) {
+			return http.Header{"Authorization": {"Bearer " + personToken}, "X-Test-Lists": {datasource}}, nil
+		}
+
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/operations/datasources.list", strings.NewReader(`{}`))
+		req.Header.Set("Content-Type", "application/json")
+
+		rec := httptest.NewRecorder()
+		publicTestHandler(svc, asTestConnection(auth)).ServeHTTP(rec, req)
+
+		if rec.Code != http.StatusOK {
+			t.Fatalf("datasources.list as %s: status %d, body %s", grantID, rec.Code, rec.Body.String())
+		}
+
+		return rec.Body.String()
+	}
+
+	list := func(grantID, datasource string) string {
+		return listAs(grantID, hosted.Permissions{Datasources: []string{"clickhouse/" + datasource}}, datasource)
+	}
+
+	for _, tc := range []struct{ grant, datasource, other string }{
+		{"grt_a", "xatu", "other"},
+		{"grt_b", "other", "xatu"},
+		{"grt_a", "other", "xatu"},
+	} {
+		body := list(tc.grant, tc.datasource)
+		if !strings.Contains(body, `"`+tc.datasource+`"`) || strings.Contains(body, `"`+tc.other+`"`) {
+			t.Errorf("%s granted %s sees %s", tc.grant, tc.datasource, body)
+		}
+	}
+
+	everything := hosted.Permissions{AllData: true}
+	if body := listAs("grt_c", everything, "xatu"); !strings.Contains(body, `"xatu"`) {
+		t.Errorf("grt_c sees %s", body)
+	}
+
+	if body := listAs("grt_d", everything, "other"); !strings.Contains(body, `"other"`) || strings.Contains(body, `"xatu"`) {
+		t.Errorf("grt_d, with the same permissions as grt_c, sees %s", body)
 	}
 }

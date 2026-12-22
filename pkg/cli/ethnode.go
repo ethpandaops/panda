@@ -354,8 +354,10 @@ Examples:
 
 var ethNodeExecRPCCmd = &cobra.Command{
 	Use:   "exec-rpc <network> <instance> <method> [params-json]",
-	Short: "Call any JSON-RPC method on an execution node",
-	Long: `Make a JSON-RPC call to any execution node method.
+	Short: "Call a read-only JSON-RPC method on an execution node",
+	Long: `Make a read-only JSON-RPC call to an execution node, such as eth_call,
+eth_getLogs or debug_traceTransaction. Methods that change node state, such as
+eth_sendRawTransaction, are refused.
 Params should be a JSON array string.
 
 Examples:
