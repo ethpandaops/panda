@@ -310,7 +310,7 @@ func interactiveTerminal() bool {
 // shouldCheckLogin reports whether a command run should check the proxy login
 // first. 'panda server update' checks during the update itself.
 func shouldCheckLogin(cmd *cobra.Command) bool {
-	return !skipUpdateCheckCommands[cmd.Name()] &&
+	return !skipsStartupChecks(cmd) &&
 		!strings.HasPrefix(cmd.Name(), cobra.ShellCompRequestCmd) &&
 		cmd != serverUpdateCmd
 }

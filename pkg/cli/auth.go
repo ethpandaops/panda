@@ -101,6 +101,7 @@ func signInForInfrastructure(ctx context.Context, openBrowser bool, stdout, stde
 		clusters, domains []string
 		signIns           []access.Entry
 		envCommand        = os.Getenv(subjectTokenCommandEnv)
+		hasApprovals      bool
 	)
 
 	for _, entry := range entries {
@@ -112,13 +113,15 @@ func signInForInfrastructure(ctx context.Context, openBrowser bool, stdout, stde
 			domains = append(domains, entry.SSH.Domains...)
 		}
 
-		hasTargets := len(entry.Kubernetes) > 0 || (entry.SSH != nil && len(entry.SSH.Domains) > 0)
+		hasApprovals = hasApprovals || entry.Approvals != nil
+
+		hasTargets := len(entry.Kubernetes) > 0 || (entry.SSH != nil && len(entry.SSH.Domains) > 0) || entry.Approvals != nil
 		if hasTargets && entrySession(entry, envCommand, stderr, openBrowser).subjectCommand == "" {
 			signIns = append(signIns, entry)
 		}
 	}
 
-	if len(clusters) == 0 && len(domains) == 0 {
+	if len(clusters) == 0 && len(domains) == 0 && !hasApprovals {
 		return nil
 	}
 
@@ -144,6 +147,12 @@ func signInForInfrastructure(ctx context.Context, openBrowser bool, stdout, stde
 		}
 
 		if err := pinSSHDomains([]access.Entry{entry}, "", localDestinations, false, "panda ssh setup --"+acceptChangesFlag); err != nil {
+			errs = append(errs, err)
+
+			continue
+		}
+
+		if err := pinApprovals([]access.Entry{entry}, localDestinations, false, "panda access list --"+acceptChangesFlag); err != nil {
 			errs = append(errs, err)
 
 			continue

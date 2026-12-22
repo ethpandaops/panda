@@ -392,6 +392,9 @@ prometheus:
 #       jump: "jump@ssh.example.com:2222"
 #       jump_host_key: "ssh-ed25519 AAAA..."
 #       domains: ["prod-eu"]
+#     approvals:
+#       url: "https://approvals.example.com"
+#       audience: "approvals"
 
 # Rate limiting
 rate_limiting:

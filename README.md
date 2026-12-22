@@ -182,6 +182,12 @@ sign-in. It has its own SSH client, so it needs no OpenSSH. `panda ssh setup`
 lets plain ssh, scp and rsync do the same. See
 [docs/ssh.md](docs/ssh.md).
 
+### Time-limited access
+
+When the proxy lists an approvals service, `panda access request` asks for
+access you don't have, for a limited time, and prints the link a person opens
+to approve it. See [docs/access.md](docs/access.md).
+
 ## Server Management
 
 ```bash

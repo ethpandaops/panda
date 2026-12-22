@@ -39,8 +39,9 @@ type Entry struct {
 	// a served list.
 	SubjectTokenCommand string `yaml:"subject_token_command,omitempty" json:"-"`
 
-	Kubernetes []Cluster `yaml:"kubernetes,omitempty" json:"kubernetes,omitempty"`
-	SSH        *SSH      `yaml:"ssh,omitempty" json:"ssh,omitempty"`
+	Kubernetes []Cluster  `yaml:"kubernetes,omitempty" json:"kubernetes,omitempty"`
+	SSH        *SSH       `yaml:"ssh,omitempty" json:"ssh,omitempty"`
+	Approvals  *Approvals `yaml:"approvals,omitempty" json:"approvals,omitempty"`
 
 	// Local is set by Merge on entries that local config names. A subject
 	// token command runs only for these entries, since their issuer and
@@ -68,6 +69,13 @@ type SSH struct {
 	Domains     []string `yaml:"domains,omitempty" json:"domains,omitempty"`
 	User        string   `yaml:"user,omitempty" json:"user,omitempty"`
 	Lifetime    string   `yaml:"lifetime,omitempty" json:"lifetime,omitempty"`
+}
+
+// Approvals is a service that takes requests for time-limited access, with a
+// token exchanged for Audience, and has a person approve them in a browser.
+type Approvals struct {
+	URL      string `yaml:"url" json:"url"`
+	Audience string `yaml:"audience" json:"audience"`
 }
 
 // ExchangeClient returns the issuer and client that exchange this entry's
@@ -114,17 +122,19 @@ func DomainsOverlap(a, b string) bool {
 // Merge applies local entries on top of served ones. Entries match on issuer
 // URL (ignoring a trailing slash) and client ID. A local entry's non-empty
 // fields replace the matching served entry's, its clusters replace served
-// clusters with the same name and add the rest, and its ssh block replaces the
-// served one. A local cluster also removes a served cluster of the same name
+// clusters with the same name and add the rest, and its ssh and approvals
+// blocks replace the served ones. A local cluster also removes a served cluster of the same name
 // from every other entry, and a local SSH domain removes every domain that
 // overlaps it, the same domain, one under it or one above it, from every other
-// entry's ssh block. Local entries that match no served entry are added after
+// entry's ssh block, and a local approvals URL removes the same one from every
+// other entry. Local entries that match no served entry are added after
 // the served ones. Served subject token commands, issuers and clients are
 // dropped, and entries that local config names are marked Local.
 func Merge(served, local []Entry) []Entry {
 	localByKey := make(map[string]Entry, len(local))
 	localCluster := make(map[string]string)
 	localDomain := make(map[string]string)
+	localApprovals := make(map[string]string)
 
 	for _, entry := range local {
 		localByKey[entry.key()] = entry
@@ -137,6 +147,10 @@ func Merge(served, local []Entry) []Entry {
 			for _, domain := range entry.SSH.Domains {
 				localDomain[domain] = entry.key()
 			}
+		}
+
+		if entry.Approvals != nil {
+			localApprovals[entry.Approvals.key()] = entry.key()
 		}
 	}
 
@@ -180,6 +194,12 @@ func Merge(served, local []Entry) []Entry {
 			entry.SSH = &ssh
 		}
 
+		if entry.Approvals != nil {
+			if owner, ok := localApprovals[entry.Approvals.key()]; ok && owner != key {
+				entry.Approvals = nil
+			}
+		}
+
 		merged = append(merged, entry)
 	}
 
@@ -204,8 +224,8 @@ func claimedElsewhere(owners map[string]string, domain, key string) bool {
 }
 
 // Join concatenates lists from separate sources, such as proxies. It drops
-// every entry that shares its issuer and client or a cluster name with an
-// entry of another list, or has an SSH domain that overlaps one of another
+// every entry that shares its issuer and client, a cluster name or an
+// approvals URL with an entry of another list, or has an SSH domain that overlaps one of another
 // list's, so no source can shadow another's entries or make the joined list
 // invalid.
 func Join(lists ...[]Entry) []Entry {
@@ -246,11 +266,19 @@ func Join(lists ...[]Entry) []Entry {
 	return joined
 }
 
+func (a Approvals) key() string {
+	return strings.ToLower(strings.TrimRight(strings.TrimSpace(a.URL), "/"))
+}
+
 func (e Entry) names() []string {
 	names := []string{"client\n" + e.key()}
 
 	for _, cluster := range e.Kubernetes {
 		names = append(names, "cluster\n"+cluster.Name)
+	}
+
+	if e.Approvals != nil {
+		names = append(names, "approvals\n"+e.Approvals.key())
 	}
 
 	return names
@@ -297,6 +325,10 @@ func overlay(base, override Entry) Entry {
 		base.SSH = override.SSH
 	}
 
+	if override.Approvals != nil {
+		base.Approvals = override.Approvals
+	}
+
 	for _, cluster := range override.Kubernetes {
 		replaced := false
 
@@ -331,6 +363,7 @@ func Validate(entries []Entry) error {
 
 	keys := make(map[string]bool, len(entries))
 	names := make(map[string]bool)
+	approvals := make(map[string]bool)
 
 	var domains, domainFields []string
 
@@ -381,6 +414,26 @@ func Validate(entries []Entry) error {
 					errs = append(errs, fmt.Errorf("%s.certificate_authority_data is not base64: %w", cat, err))
 				}
 			}
+		}
+
+		if entry.Approvals != nil {
+			field := at + ".approvals"
+
+			errs = append(errs, checkURL(field+".url", entry.Approvals.URL, true), checkText(field+".audience", entry.Approvals.Audience))
+
+			if strings.TrimSpace(entry.Approvals.Audience) == "" {
+				errs = append(errs, fmt.Errorf("%s.audience is required", field))
+			}
+
+			if u, err := url.Parse(entry.Approvals.URL); err == nil && (u.RawQuery != "" || u.Fragment != "" || u.User != nil) {
+				errs = append(errs, fmt.Errorf("%s.url must have no user, query or fragment, got %q", field, entry.Approvals.URL))
+			}
+
+			if approvals[entry.Approvals.key()] {
+				errs = append(errs, fmt.Errorf("%s.url %q is used by another entry", field, entry.Approvals.URL))
+			}
+
+			approvals[entry.Approvals.key()] = true
 		}
 
 		if entry.SSH != nil {

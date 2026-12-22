@@ -24,6 +24,8 @@ const acceptChangesFlag = "accept-changes"
 type accessPins struct {
 	Clusters map[string]clusterPin `json:"clusters,omitempty"`
 	SSH      map[string]sshPin     `json:"ssh,omitempty"`
+
+	Approvals []approvalsPin `json:"approvals,omitempty"`
 }
 
 type clusterPin struct {
@@ -40,13 +42,21 @@ type sshPin struct {
 	JumpHostKey string `json:"jump_host_key,omitempty"`
 }
 
+type approvalsPin struct {
+	IssuerURL string `json:"issuer_url"`
+	ClientID  string `json:"client_id"`
+	URL       string `json:"url"`
+	Audience  string `json:"audience"`
+}
+
 type localDestinations struct {
-	clusters map[string]bool
-	domains  map[string]bool
+	clusters  map[string]bool
+	domains   map[string]bool
+	approvals map[string]bool
 }
 
 func localDestinationsOf(local []access.Entry) localDestinations {
-	dest := localDestinations{clusters: map[string]bool{}, domains: map[string]bool{}}
+	dest := localDestinations{clusters: map[string]bool{}, domains: map[string]bool{}, approvals: map[string]bool{}}
 
 	for _, entry := range local {
 		for _, cluster := range entry.Kubernetes {
@@ -57,6 +67,10 @@ func localDestinationsOf(local []access.Entry) localDestinations {
 			for _, domain := range entry.SSH.Domains {
 				dest.domains[strings.ToLower(domain)] = true
 			}
+		}
+
+		if entry.Approvals != nil {
+			dest.approvals[trimURL(entry.Approvals.URL)] = true
 		}
 	}
 
@@ -73,7 +87,7 @@ func pinClusters(entries []access.Entry, local localDestinations, accept bool, r
 
 		for _, entry := range entries {
 			for _, cluster := range entry.Kubernetes {
-				pin := clusterPin{IssuerURL: pinnedIssuer(entry.IssuerURL), ClientID: entry.ClientID, Server: cluster.Server}
+				pin := clusterPin{IssuerURL: trimURL(entry.IssuerURL), ClientID: entry.ClientID, Server: cluster.Server}
 
 				old, ok := pins.Clusters[cluster.Name]
 				if ok && old != pin && !accept && !local.clusters[cluster.Name] {
@@ -109,7 +123,7 @@ func pinSSHDomains(entries []access.Entry, only string, local localDestinations,
 				}
 
 				pin := sshPin{
-					IssuerURL:   pinnedIssuer(entry.IssuerURL),
+					IssuerURL:   trimURL(entry.IssuerURL),
 					ClientID:    entry.ClientID,
 					CAURL:       entry.SSH.CAURL,
 					Jump:        entry.SSH.Jump,
@@ -150,6 +164,50 @@ func pinSSHDomains(entries []access.Entry, only string, local localDestinations,
 
 				pins.SSH[domain] = pin
 			}
+		}
+
+		return changed
+	})
+}
+
+func pinApprovals(entries []access.Entry, local localDestinations, accept bool, rerun string) error {
+	return updatePins(rerun, func(pins *accessPins) []string {
+		var changed []string
+
+		first := len(pins.Approvals) == 0
+
+		for _, entry := range entries {
+			if entry.Approvals == nil {
+				continue
+			}
+
+			pin := approvalsPin{
+				IssuerURL: trimURL(entry.IssuerURL),
+				ClientID:  entry.ClientID,
+				URL:       trimURL(entry.Approvals.URL),
+				Audience:  entry.Approvals.Audience,
+			}
+
+			if slices.Contains(pins.Approvals, pin) {
+				continue
+			}
+
+			related := func(old approvalsPin) bool {
+				return old.URL == pin.URL || (old.IssuerURL == pin.IssuerURL && old.ClientID == pin.ClientID)
+			}
+
+			if !first && !accept && !local.approvals[pin.URL] {
+				old := pins.Approvals[max(0, slices.IndexFunc(pins.Approvals, related))]
+				changed = append(changed, describeChanges("approvals", [][3]string{
+					{"issuer", old.IssuerURL + " (client " + old.ClientID + ")", pin.IssuerURL + " (client " + pin.ClientID + ")"},
+					{"URL", old.URL, pin.URL},
+					{"audience", old.Audience, pin.Audience},
+				})...)
+
+				continue
+			}
+
+			pins.Approvals = append(slices.DeleteFunc(pins.Approvals, related), pin)
 		}
 
 		return changed
@@ -265,8 +323,8 @@ func orNone(value string) string {
 	return value
 }
 
-func pinnedIssuer(issuerURL string) string {
-	return strings.TrimRight(strings.TrimSpace(issuerURL), "/")
+func trimURL(value string) string {
+	return strings.TrimRight(strings.TrimSpace(value), "/")
 }
 
 func jumpKeyFingerprint(authorizedKey string) string {
@@ -293,6 +351,10 @@ func printDestinations(w io.Writer, entries []access.Entry) {
 
 		for _, cluster := range entry.Kubernetes {
 			_, _ = fmt.Fprintf(w, "  cluster %s: %s\n", cluster.Name, cluster.Server)
+		}
+
+		if entry.Approvals != nil {
+			_, _ = fmt.Fprintf(w, "  approvals: %s\n", entry.Approvals.URL)
 		}
 
 		if entry.SSH == nil || len(entry.SSH.Domains) == 0 {

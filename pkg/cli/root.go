@@ -208,11 +208,15 @@ func init() {
 		})
 }
 
+func skipsStartupChecks(cmd *cobra.Command) bool {
+	return skipUpdateCheckCommands[cmd.Name()] || (cmd.HasParent() && cmd.Parent().Name() == accessCommandName)
+}
+
 // shouldCheckForUpdate reports whether a command run should trigger the
 // background update check and notification. Dev builds have no release
 // to compare against, so they never check.
 func shouldCheckForUpdate(cmd *cobra.Command) bool {
-	return version.Version != "dev" && !skipUpdateCheckCommands[cmd.Name()]
+	return version.Version != "dev" && !skipsStartupChecks(cmd)
 }
 
 // backgroundUpdateCheck returns a cached version if fresh, otherwise

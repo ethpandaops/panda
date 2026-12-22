@@ -212,6 +212,13 @@ func TestValidate(t *testing.T) {
 		{name: "bad CA data", entries: []Entry{{IssuerURL: "https://id.example.com/", ClientID: "c", Kubernetes: []Cluster{{Name: "eu", Server: "https://eu.example.com", Audience: "a", CertificateAuthorityData: "not base64!"}}}}, want: "certificate_authority_data is not base64"},
 		{name: "ssh without audience", entries: []Entry{{IssuerURL: "https://id.example.com/", ClientID: "c", SSH: &SSH{CAURL: "https://ca.example.com", Lifetime: "1h"}}}, want: "access[0].ssh.audience is required"},
 		{name: "ssh bad lifetime", entries: []Entry{{IssuerURL: "https://id.example.com/", ClientID: "c", SSH: &SSH{CAURL: "https://ca.example.com", Audience: "ssh", Lifetime: "an hour"}}}, want: "access[0].ssh.lifetime"},
+		{name: "plain http approvals", entries: []Entry{{IssuerURL: "https://id.example.com/", ClientID: "c", Approvals: &Approvals{URL: "http://approvals.example.com", Audience: "a"}}}, want: "access[0].approvals.url must be an https URL"},
+		{name: "approvals without audience", entries: []Entry{{IssuerURL: "https://id.example.com/", ClientID: "c", Approvals: &Approvals{URL: "https://approvals.example.com"}}}, want: "access[0].approvals.audience is required"},
+		{name: "approvals with a query", entries: []Entry{{IssuerURL: "https://id.example.com/", ClientID: "c", Approvals: &Approvals{URL: "https://approvals.example.com?x=", Audience: "a"}}}, want: "access[0].approvals.url must have no user, query or fragment"},
+		{name: "approvals service in two entries", entries: []Entry{
+			{IssuerURL: "https://id.example.com/", ClientID: "c", Approvals: &Approvals{URL: "https://approvals.example.com", Audience: "a"}},
+			{IssuerURL: "https://other.example.com/", ClientID: "o", Approvals: &Approvals{URL: "https://approvals.example.com/", Audience: "a"}},
+		}, want: `access[1].approvals.url "https://approvals.example.com/" is used by another entry`},
 		{name: "ssh jump host key from a keyscan comment", entries: []Entry{{IssuerURL: "https://id.example.com/", ClientID: "c", SSH: &SSH{CAURL: "https://ca.example.com", Audience: "ssh", JumpHostKey: "# ssh.example.com:2222 SSH-2.0-OpenSSH_9.9"}}}, want: "access[0].ssh.jump_host_key is not an SSH public key"},
 	}
 
@@ -265,12 +272,14 @@ func TestJoinDropsEntriesThatSeveralListsShare(t *testing.T) {
 			{IssuerURL: "https://a.example.com/", ClientID: "a", Kubernetes: []Cluster{cluster("shared", "https://a.example.com")}},
 			{IssuerURL: "https://s1.example.com/", ClientID: "s1", SSH: sshFor("lab")},
 			{IssuerURL: "https://p1.example.com/", ClientID: "p1", SSH: sshFor("example.com")},
+			{IssuerURL: "https://g1.example.com/", ClientID: "g1", Approvals: &Approvals{URL: "https://approvals.example.com", Audience: "a"}},
 		},
 		[]Entry{
 			{IssuerURL: "https://b.example.com/", ClientID: "b", Kubernetes: []Cluster{cluster("shared", "https://b.example.com")}},
 			{IssuerURL: "https://id.example.com", ClientID: "people", Kubernetes: []Cluster{cluster("us", "https://us.example.com")}},
 			{IssuerURL: "https://s2.example.com/", ClientID: "s2", SSH: sshFor("Lab")},
 			{IssuerURL: "https://p2.example.com/", ClientID: "p2", SSH: sshFor("hosts.example.com")},
+			{IssuerURL: "https://g2.example.com/", ClientID: "g2", Approvals: &Approvals{URL: "https://Approvals.example.com/", Audience: "a"}},
 			unique,
 		},
 		otherList,
@@ -278,7 +287,7 @@ func TestJoinDropsEntriesThatSeveralListsShare(t *testing.T) {
 	)
 
 	assert.Equal(t, append([]Entry{unique}, otherList...), joined,
-		"entries sharing an issuer and client or a cluster with another list, or with an SSH domain overlapping another list's, are dropped from both")
+		"entries sharing an issuer and client, a cluster or an approvals service with another list, or with an SSH domain overlapping another list's, are dropped from both")
 	require.NoError(t, Validate(joined))
 	assert.Equal(t, []Entry{}, Join())
 }

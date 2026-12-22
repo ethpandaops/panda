@@ -6,27 +6,29 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// configureAccessCommandVisibility hides the Kubernetes and SSH commands from
-// help and shell completions unless access is configured locally or pinned from
+// configureAccessCommandVisibility hides the Kubernetes, SSH and approvals
+// commands from help and shell completions unless access is configured locally or pinned from
 // a proxy sign-in. Direct invocations ('panda kube setup', 'panda kube token',
-// 'panda kubectl', 'panda ssh') keep working either way.
+// 'panda kubectl', 'panda ssh', 'panda access') keep working either way.
 func configureAccessCommandVisibility(args []string) {
 	configPath := configFlagFromArgs(args)
 	if configPath == "" {
 		configPath = cfgFile
 	}
 
-	showKube, showSSH := configuredAccessTargets(configPath)
+	showKube, showSSH, showApprovals := configuredAccessTargets(configPath)
 	kubeCmd.Hidden = !showKube
 	kubectlCmd.Hidden = !showKube
 	sshCmd.Hidden = !showSSH
+	accessCmd.Hidden = !showApprovals
 }
 
-func configuredAccessTargets(configPath string) (showKube, showSSH bool) {
+func configuredAccessTargets(configPath string) (showKube, showSSH, showApprovals bool) {
 	if entries, err := localAccessAt(configPath); err == nil {
 		for _, entry := range entries {
 			hasKube := len(entry.Kubernetes) > 0
 			hasSSH := entry.SSH != nil
+			hasApprovals := entry.Approvals != nil
 
 			if hasKube {
 				showKube = true
@@ -36,9 +38,13 @@ func configuredAccessTargets(configPath string) (showKube, showSSH bool) {
 				showSSH = true
 			}
 
+			if hasApprovals {
+				showApprovals = true
+			}
+
 			// A bare local access entry (for example an issuer + subject token
 			// command whose targets come from the proxy) enables both surfaces.
-			if !hasKube && !hasSSH {
+			if !hasKube && !hasSSH && !hasApprovals {
 				showKube = true
 				showSSH = true
 			}
@@ -53,9 +59,13 @@ func configuredAccessTargets(configPath string) (showKube, showSSH bool) {
 		if len(pins.SSH) > 0 {
 			showSSH = true
 		}
+
+		if len(pins.Approvals) > 0 {
+			showApprovals = true
+		}
 	}
 
-	return showKube, showSSH
+	return showKube, showSSH, showApprovals
 }
 
 func configFlagFromArgs(args []string) string {
