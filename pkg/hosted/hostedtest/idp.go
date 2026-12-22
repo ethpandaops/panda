@@ -1,0 +1,277 @@
+// Package hostedtest runs the parts of a hosted panda server that tests in
+// other packages need: a PostgreSQL schema per test, a fake upstream OIDC
+// provider, and the browser and device sign-in flows.
+package hostedtest
+
+import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"encoding/base64"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	jose "github.com/go-jose/go-jose/v4"
+	"github.com/golang-jwt/jwt/v5"
+	"github.com/stretchr/testify/require"
+)
+
+type user struct {
+	groups  []string
+	revoked bool
+}
+
+// IdP is a fake upstream OIDC provider. Its exported fields change how it
+// answers token requests; set them through Configure.
+type IdP struct {
+	OpaqueAccess      bool
+	RefreshOmitsID    bool
+	RotateRefresh     bool
+	RefreshDelay      time.Duration
+	BeforeRefreshFail func()
+
+	t        testing.TB
+	server   *httptest.Server
+	key      *ecdsa.PrivateKey
+	clientID string
+
+	mu           sync.Mutex
+	users        map[string]*user
+	codes        map[string][2]string
+	refresh      map[string]string
+	access       map[string]string
+	refreshCalls int
+}
+
+// NewIdP starts a provider that issues ID tokens for clientID.
+func NewIdP(t testing.TB, clientID string) *IdP {
+	t.Helper()
+
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	require.NoError(t, err)
+
+	idp := &IdP{
+		t: t, key: key, clientID: clientID, users: map[string]*user{}, codes: map[string][2]string{},
+		refresh: map[string]string{}, access: map[string]string{},
+	}
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("/.well-known/openid-configuration", func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"issuer":                                idp.server.URL,
+			"authorization_endpoint":                idp.server.URL + "/authorize",
+			"token_endpoint":                        idp.server.URL + "/token",
+			"jwks_uri":                              idp.server.URL + "/jwks",
+			"userinfo_endpoint":                     idp.server.URL + "/userinfo",
+			"id_token_signing_alg_values_supported": []string{"ES256"},
+		})
+	})
+	mux.HandleFunc("/jwks", func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(jose.JSONWebKeySet{Keys: []jose.JSONWebKey{
+			{Key: &key.PublicKey, KeyID: "idp", Algorithm: "ES256", Use: "sig"},
+		}})
+	})
+	mux.HandleFunc("/token", idp.handleToken)
+	mux.HandleFunc("/userinfo", idp.handleUserinfo)
+
+	idp.server = httptest.NewServer(mux)
+	t.Cleanup(idp.server.Close)
+
+	return idp
+}
+
+// URL is the provider's issuer URL.
+func (f *IdP) URL() string { return f.server.URL }
+
+// AddUser lets sub sign in, as a member of groups.
+func (f *IdP) AddUser(sub string, groups ...string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.users[sub] = &user{groups: groups}
+}
+
+// SetGroups replaces the groups of a user added with AddUser.
+func (f *IdP) SetGroups(sub string, groups ...string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.users[sub].groups = groups
+}
+
+// SetRevoked makes the provider refuse or accept sub's tokens.
+func (f *IdP) SetRevoked(sub string, revoked bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.users[sub].revoked = revoked
+}
+
+// Configure changes the provider's behavior while no request reads it.
+func (f *IdP) Configure(fn func(*IdP)) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	fn(f)
+}
+
+// ForgetRefreshTokens makes every refresh token issued so far invalid.
+func (f *IdP) ForgetRefreshTokens() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.refresh = map[string]string{}
+}
+
+// Refreshes counts the refresh-token grants the provider has answered.
+func (f *IdP) Refreshes() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	return f.refreshCalls
+}
+
+// NewCode issues an authorization code that signs sub in with nonce.
+func (f *IdP) NewCode(sub, nonce string) string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	code := randomToken(12)
+	f.codes[code] = [2]string{sub, nonce}
+
+	return code
+}
+
+func (f *IdP) handleUserinfo(w http.ResponseWriter, r *http.Request) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	sub, ok := f.access[strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")]
+	if !ok {
+		w.WriteHeader(http.StatusUnauthorized)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"sub": sub, "preferred_username": sub, "name": strings.ToUpper(sub), "groups": f.users[sub].groups,
+		"principal_type": "user", "principal_id": sub,
+	})
+}
+
+func (f *IdP) sign(claims jwt.MapClaims) string {
+	tok := jwt.NewWithClaims(jwt.SigningMethodES256, claims)
+	tok.Header["kid"] = "idp"
+
+	s, err := tok.SignedString(f.key)
+	require.NoError(f.t, err)
+
+	return s
+}
+
+func (f *IdP) handleToken(w http.ResponseWriter, r *http.Request) {
+	_ = r.ParseForm()
+
+	f.mu.Lock()
+	isRefresh := r.PostForm.Get("grant_type") == "refresh_token"
+	delay := f.RefreshDelay
+
+	if isRefresh {
+		f.refreshCalls++
+	}
+
+	_, known := f.refresh[r.PostForm.Get("refresh_token")]
+	hook := f.BeforeRefreshFail
+	f.mu.Unlock()
+
+	if isRefresh {
+		time.Sleep(delay)
+
+		if !known && hook != nil {
+			hook()
+		}
+	}
+
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	var sub, nonce, refresh string
+
+	switch r.PostForm.Get("grant_type") {
+	case "authorization_code":
+		c, ok := f.codes[r.PostForm.Get("code")]
+		if !ok {
+			w.WriteHeader(http.StatusBadRequest)
+			_ = json.NewEncoder(w).Encode(map[string]string{"error": "invalid_grant"})
+
+			return
+		}
+
+		delete(f.codes, r.PostForm.Get("code"))
+		sub, nonce = c[0], c[1]
+		refresh = "rt-" + randomToken(12)
+		f.refresh[refresh] = sub
+	case "refresh_token":
+		refresh = r.PostForm.Get("refresh_token")
+		sub = f.refresh[refresh]
+
+		if _, ok := f.refresh[refresh]; ok && f.RotateRefresh {
+			delete(f.refresh, refresh)
+			refresh = "rt-" + randomToken(12)
+			f.refresh[refresh] = sub
+		}
+	}
+
+	u, ok := f.users[sub]
+	if !ok || u.revoked {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": "invalid_grant"})
+
+		return
+	}
+
+	now := time.Now()
+	idClaims := jwt.MapClaims{
+		"iss": f.server.URL, "aud": f.clientID, "sub": sub, "iat": now.Unix(), "exp": now.Add(time.Hour).Unix(),
+		"preferred_username": sub, "name": strings.ToUpper(sub), "groups": u.groups,
+		"principal_type": "user", "principal_id": sub,
+	}
+
+	if nonce != "" {
+		idClaims["nonce"] = nonce
+	}
+
+	access := f.sign(jwt.MapClaims{"iss": f.server.URL, "sub": sub, "iat": now.Unix(), "exp": now.Add(time.Hour).Unix()})
+	if f.OpaqueAccess {
+		access = "opaque-" + randomToken(16)
+	}
+
+	f.access[access] = sub
+
+	resp := map[string]any{
+		"access_token":  access,
+		"token_type":    "Bearer",
+		"expires_in":    3600,
+		"refresh_token": refresh,
+	}
+
+	if !isRefresh || !f.RefreshOmitsID {
+		resp["id_token"] = f.sign(idClaims)
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(resp)
+}
+
+func randomToken(n int) string {
+	b := make([]byte, n)
+	_, _ = rand.Read(b)
+
+	return base64.RawURLEncoding.EncodeToString(b)
+}

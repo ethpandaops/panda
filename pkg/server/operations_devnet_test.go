@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ethpandaops/panda/pkg/hosted"
+	"github.com/ethpandaops/panda/pkg/operations"
 	"github.com/ethpandaops/panda/pkg/proxy"
 	"github.com/ethpandaops/panda/pkg/proxy/handlers"
 	"github.com/ethpandaops/panda/pkg/resource"
@@ -52,7 +53,7 @@ func devnetTestService(t *testing.T, transport http.RoundTripper, relayed ...typ
 func postDevnetOperation(svc *service, operation, args string) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/operations/"+operation, strings.NewReader(`{"args":`+args+`}`))
 	rec := httptest.NewRecorder()
-	svc.handleDevnetOperation(operation, rec, req)
+	svc.serveOperation(operation, rec, req)
 
 	return rec
 }
@@ -275,15 +276,14 @@ func TestGeneratedDevnetOperationsRejectBadArgumentsBeforeTheProxy(t *testing.T)
 func TestGeneratedDevnetOperationsNeedTheServiceFeature(t *testing.T) {
 	read, ok := catalogOperationByID("upgradoor.list_rollouts")
 	require.True(t, ok)
-	assert.False(t, read.Trigger)
+	assert.Equal(t, operations.Read, read.def.Effect)
 
 	write, ok := catalogOperationByID("upgradoor.resume")
 	require.True(t, ok)
-	assert.True(t, write.Trigger, "writes run with the trigger tool")
+	assert.Equal(t, operations.Trigger, write.def.Effect, "writes run with the trigger tool")
 
 	for _, op := range []catalogOperation{read, write} {
-		assert.Equal(t, resourceFeature, op.resource)
-		assert.Equal(t, "upgradoor", op.resourceName)
+		assert.Equal(t, operations.NeedsFeature("upgradoor"), op.def.Needs)
 	}
 }
 
@@ -365,9 +365,13 @@ func TestDevnetTokenFailsFast(t *testing.T) {
 
 			req := httptest.NewRequest(tt.method, "/api/v1/operations/devnet.token", strings.NewReader(`{"args":`+tt.args+`}`))
 			rec := httptest.NewRecorder()
-			svc.handleDevnetOperation("devnet.token", rec, req)
+			svc.serveOperation("devnet.token", rec, req)
 
 			assert.Equal(t, tt.status, rec.Code)
+
+			if tt.status == http.StatusMethodNotAllowed {
+				assert.Equal(t, http.MethodPost, rec.Header().Get("Allow"))
+			}
 			assert.Nil(t, transport.last, "nothing is proxied")
 		})
 	}
