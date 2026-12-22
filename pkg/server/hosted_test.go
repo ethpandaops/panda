@@ -16,7 +16,7 @@ import (
 	"github.com/sirupsen/logrus"
 
 	"github.com/ethpandaops/panda/modules/clickhouse"
-	"github.com/ethpandaops/panda/pkg/hosted"
+	"github.com/ethpandaops/panda/pkg/grant"
 	"github.com/ethpandaops/panda/pkg/module"
 	"github.com/ethpandaops/panda/pkg/operations"
 	"github.com/ethpandaops/panda/pkg/proxy"
@@ -61,19 +61,11 @@ func hostedTestService(t *testing.T, transport http.RoundTripper, routes []proxy
 	t.Helper()
 
 	svc := testRoutingService(t, transport, routes)
-	svc.connectionProxy = proxyAccess{
-		delegate: func(_ context.Context, audience string) (http.Header, error) {
-			return http.Header{
-				"Authorization":        []string{"Bearer " + personToken},
-				proxy.DelegationHeader: []string{"assertion-for-" + audience},
-			}, nil
-		},
-		audiences: make(map[string]string, len(routes)),
-	}
+	svc.delegationAudiences = make(map[string]string, len(routes))
 
 	for _, route := range routes {
 		if !route.Local {
-			svc.connectionProxy.audiences[route.Client.URL()] = route.Name
+			svc.delegationAudiences[route.Client.URL()] = route.Name
 		}
 	}
 
@@ -81,7 +73,7 @@ func hostedTestService(t *testing.T, transport http.RoundTripper, routes []proxy
 }
 
 func connectionContext(svc *service) context.Context {
-	return withAuthority(context.Background(), testConnection(svc, hosted.Permissions{AllData: true}, nil))
+	return withAuthority(context.Background(), testConnection(svc, grant.Permissions{AllData: true}, nil))
 }
 
 func showCreateTableResponse() []byte {
@@ -288,7 +280,7 @@ func TestHostedCredentialsOnlyGoToProxiesThatAcceptAgents(t *testing.T) {
 		{Name: "hosted", Client: &routingProxyClient{url: "https://hosted.proxy"}},
 		{Name: "third-party", Client: &routingProxyClient{url: "https://third.proxy"}},
 	})
-	delete(svc.connectionProxy.audiences, "https://third.proxy")
+	delete(svc.delegationAudiences, "https://third.proxy")
 
 	datasources, err := svc.callerDatasources(connectionContext(svc))
 	if err != nil || len(datasources) != 1 || datasources[0].ProxyName != "hosted" {
@@ -347,7 +339,7 @@ func TestProxyRequestDoesNotFollowRedirects(t *testing.T) {
 func TestHostedProxyResponseIsCapped(t *testing.T) {
 	t.Parallel()
 
-	transport := &recordingTransport{body: strings.Repeat("x", hostedProxyResponseLimit+1), contentType: "text/plain"}
+	transport := &recordingTransport{body: strings.Repeat("x", delegatedResponseLimit+1), contentType: "text/plain"}
 	svc := hostedTestService(t, transport, []proxy.ClientRoute{{
 		Name:   "hosted",
 		Client: &routingProxyClient{url: "https://hosted.proxy", clickhouse: []types.DatasourceInfo{{Name: "xatu"}}},
@@ -415,7 +407,7 @@ func TestHostedAgentRoutesLimitRequestBodies(t *testing.T) {
 	r := hostedMCPHandler(svc)
 
 	huge := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"search","arguments":{"query":"` +
-		strings.Repeat("a", hostedRequestBodyLimit) + `"}}}`
+		strings.Repeat("a", publicRequestBodyLimit) + `"}}}`
 
 	for _, target := range []string{"/mcp", "/api/v2/operations/network.list"} {
 		req := httptest.NewRequest(http.MethodPost, target, strings.NewReader(huge))
@@ -431,7 +423,7 @@ func TestHostedAgentRoutesLimitRequestBodies(t *testing.T) {
 	}
 
 	req := httptest.NewRequest(http.MethodPost, "/api/v2/operations/network.list",
-		io.MultiReader(strings.NewReader(`{"args":{"pad":"`), strings.NewReader(strings.Repeat("a", hostedRequestBodyLimit)), strings.NewReader(`"}}`)))
+		io.MultiReader(strings.NewReader(`{"args":{"pad":"`), strings.NewReader(strings.Repeat("a", publicRequestBodyLimit)), strings.NewReader(`"}}`)))
 	req.ContentLength = -1
 
 	rec := httptest.NewRecorder()
@@ -464,7 +456,7 @@ func TestEachGrantSeesItsOwnDatasources(t *testing.T) {
 
 	svc := hostedTestService(t, grantListingProxy{}, []proxy.ClientRoute{{Name: "hosted", Client: &routingProxyClient{url: "https://hosted.proxy"}}})
 
-	listAs := func(grantID string, perms hosted.Permissions, datasource string) string {
+	listAs := func(grantID string, perms grant.Permissions, datasource string) string {
 		auth := testConnection(svc, perms, nil)
 		auth.grantID = grantID
 		auth.proxy.delegate = func(context.Context, string) (http.Header, error) {
@@ -485,7 +477,7 @@ func TestEachGrantSeesItsOwnDatasources(t *testing.T) {
 	}
 
 	list := func(grantID, datasource string) string {
-		return listAs(grantID, hosted.Permissions{Datasources: []string{"clickhouse/" + datasource}}, datasource)
+		return listAs(grantID, grant.Permissions{Datasources: []string{"clickhouse/" + datasource}}, datasource)
 	}
 
 	for _, tc := range []struct{ grant, datasource, other string }{
@@ -499,7 +491,7 @@ func TestEachGrantSeesItsOwnDatasources(t *testing.T) {
 		}
 	}
 
-	everything := hosted.Permissions{AllData: true}
+	everything := grant.Permissions{AllData: true}
 	if body := listAs("grt_c", everything, "xatu"); !strings.Contains(body, `"xatu"`) {
 		t.Errorf("grt_c sees %s", body)
 	}

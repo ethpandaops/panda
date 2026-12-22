@@ -20,6 +20,7 @@ import (
 	"github.com/sirupsen/logrus"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ethpandaops/panda/pkg/grant"
 	"github.com/ethpandaops/panda/pkg/hosted/hostedtest"
 	"github.com/ethpandaops/panda/pkg/proxy"
 )
@@ -145,11 +146,13 @@ func newTestEnv(t *testing.T, configure ...func(*Config)) *testEnv {
 	r := chi.NewRouter()
 	svc.Routes(r)
 	r.With(svc.AgentMiddleware).Get("/test/whoami", func(w http.ResponseWriter, r *http.Request) {
-		caller, _ := CallerFrom(r.Context())
-		writeJSON(w, http.StatusOK, caller)
+		conn, _ := grant.ConnectionFrom(r.Context())
+		writeJSON(w, http.StatusOK, conn)
 	})
 	r.With(svc.AgentMiddleware).Get("/test/proxy", func(w http.ResponseWriter, r *http.Request) {
-		headers, err := ProxyHeaders(r.Context(), testProxyAudience)
+		conn, _ := grant.ConnectionFrom(r.Context())
+
+		headers, err := conn.ProxyHeaders(r.Context(), testProxyAudience)
 		if err != nil {
 			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": err.Error()})
 			return
@@ -162,20 +165,21 @@ func newTestEnv(t *testing.T, configure ...func(*Config)) *testEnv {
 	})
 
 	r.With(svc.AgentMiddleware).Post("/test/use/{operation}", func(w http.ResponseWriter, r *http.Request) {
-		RecordUse(r.Context(), chi.URLParam(r, "operation"), r.URL.Query().Has("failed"), r.URL.Query().Has("denied"))
+		conn, _ := grant.ConnectionFrom(r.Context())
+		conn.Record(r.Context(), chi.URLParam(r, "operation"), r.URL.Query().Has("failed"), r.URL.Query().Has("denied"))
 		w.WriteHeader(http.StatusNoContent)
 	})
 
 	r.With(svc.PersonMiddleware).Get("/test/person/{grant}", func(w http.ResponseWriter, r *http.Request) {
-		principal, _ := PersonFrom(r.Context())
+		principal, _ := grant.PersonFrom(r.Context())
 
-		ctx, err := svc.WithConnection(r.Context(), principal, chi.URLParam(r, "grant"))
+		conn, err := svc.Connection(r.Context(), principal, chi.URLParam(r, "grant"))
 		if err != nil {
 			writeJSON(w, http.StatusForbidden, map[string]string{"error": err.Error()})
 			return
 		}
 
-		headers, err := ProxyHeaders(ctx, testProxyAudience)
+		headers, err := conn.ProxyHeaders(r.Context(), testProxyAudience)
 		if err != nil {
 			writeJSON(w, http.StatusForbidden, map[string]string{"error": err.Error()})
 			return

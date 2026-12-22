@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -16,7 +17,7 @@ import (
 
 	blockarchive "github.com/ethpandaops/panda/modules/block_archive"
 	"github.com/ethpandaops/panda/pkg/cartographoor"
-	"github.com/ethpandaops/panda/pkg/hosted"
+	"github.com/ethpandaops/panda/pkg/grant"
 	"github.com/ethpandaops/panda/pkg/module"
 	"github.com/ethpandaops/panda/pkg/operations"
 	"github.com/ethpandaops/panda/pkg/proxy"
@@ -121,7 +122,7 @@ func fakeService(t *testing.T, upstream http.RoundTripper, delegated bool) *serv
 
 	svc.resourceRegistry = resource.NewRegistry(log)
 	svc.uploads = newUploadStore()
-	svc.cfg.BaseURL = "https://panda.test"
+	testTrustedListener(svc).BaseURL = "https://panda.test"
 	svc.cartographoorClient = fakeCartographoor{networks: map[string]discovery.Network{
 		"testnet": {Status: "active", ServiceURLs: &discovery.ServiceURLs{
 			Dora:    "https://dora.testnet.example",
@@ -216,10 +217,20 @@ func (u *usageCapture) take() []string {
 	return uses
 }
 
-func connectionClient(t *testing.T, svc *service, perms hosted.Permissions, usage *usageCapture) *client.Client {
+func connectionClient(t *testing.T, svc *service, perms grant.Permissions, usage *usageCapture) *client.Client {
 	t.Helper()
 
 	c, _ := connectMCP(t, publicTestHandler(svc, asTestConnection(testConnection(svc, perms, usage.record))))
 
 	return c
+}
+
+func servedBy(routes []route, auth listenerAuth) []route {
+	return slices.DeleteFunc(routes, func(rt route) bool { return auth[rt.credential] == nil })
+}
+
+func (s *service) trustedRoutes() []route { return servedBy(s.routes(), s.trustedCredentials()) }
+
+func (s *service) publicRoutes() []route {
+	return servedBy(s.routes(), s.publicCredentials(testIdentity{agent: passThrough, person: passThrough}))
 }

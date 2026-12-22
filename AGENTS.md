@@ -128,6 +128,8 @@ Every compiled-in module is initialized. Datasource identity is owned by the pro
 
 ### Server Startup Order
 
+Keep listener selection and hosted validation in `cmd/server/cmd/listeners.go`. Without `hosted:`, run one trusted listener. With it, run a public listener and optionally a trusted one on a loopback `server.operator_address`. Require `local_proxy.enabled: false` and `proxies[0].delegation_audience` for hosted servers.
+
 1. Module registry (register all compiled-in modules, no init yet)
 2. Proxy client/router (reachability and embedding discovery with the server's own credentials, refreshed every 60s by default; embedded local proxy every 5s)
 3. Module initialization (every compiled-in module) and start
@@ -157,9 +159,9 @@ Agents learn what an operation returns from `Returns` in `search`, which panda d
 
 Operations are served at `/api/v2/operations/{id}`; a trigger takes only POST. On the trusted listener the v1 routes answer 426 and tell an older CLI to run `panda upgrade`. Devnet service operations (`spamoor.*`, `assertoor.*`, `upgradoor.*`) are generated from `specs/` (see `specs/README.md`). Deleting published uploads stays in the `panda` CLI, where it is confirmed interactively.
 
-Who an agent acts for depends on the mode:
-- local (no `hosted:` config): the person running the server. Read and trigger are allowed, `trigger` is always listed, nothing is recorded, and operations run with the server's own proxy credentials. The local server also serves MCP resources.
-- hosted (`hosted:` config): the agent's connection. Operations run as the person, capped by the permissions the person granted the connection (all data or chosen datasources, workflows, and the `ethnode`, `faucet` and `uploads` features); `search` offers only operations the connection can use, calls outside them fail with 403 before reaching the proxy, and `trigger` is listed only for connections with a workflow, `faucet` or `uploads`; every call is recorded on the connection; requests without a connection fail. The same operations are on `/api/v2/search` and `/api/v2/operations/{id}`; `/api/v1/search` and `/api/v1/operations/{id}` stay as aliases with the same results, checks and usage records, for agents that kept older instructions.
+Declare each route's credential in `pkg/server/routes.go`. Use request authority instead of checking which listeners run. `scripts/lint-structure.sh` bars `pkg/server`, `pkg/app` and `pkg/config` from depending on `pkg/hosted` and limits direct imports of `pkg/grant` to `pkg/server`, `pkg/hosted` and `cmd/...`.
+- trusted listener (local, or a hosted server's `server.operator_address`): the person running the server. Read and trigger are allowed, `trigger` is always listed, nothing is recorded, and operations run with the server's own proxy credentials. The local server also serves MCP resources.
+- public listener (`hosted:` config): the agent's connection. Operations run as the person, capped by the permissions the person granted the connection (all data or chosen datasources, workflows, and the `ethnode`, `faucet` and `uploads` features); `search` offers only operations the connection can use, calls outside them fail with 403 before reaching the proxy, and `trigger` is listed only for connections with a workflow, `faucet` or `uploads`; every call is recorded on the connection; requests without a connection fail. The same operations are on `/api/v2/search` and `/api/v2/operations/{id}`; `/api/v1/search` and `/api/v1/operations/{id}` stay as aliases with the same results, checks and usage records, for agents that kept older instructions.
 
 Module behavior is exposed through server operations, CLI commands, examples, resources, and search, and rendered content tells the reader which `panda` command to run. There are no per-module MCP tools.
 

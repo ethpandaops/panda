@@ -18,6 +18,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ethpandaops/panda/pkg/grant"
 	"github.com/ethpandaops/panda/pkg/hosted"
 	"github.com/ethpandaops/panda/pkg/hosted/hostedtest"
 	"github.com/ethpandaops/panda/pkg/operations"
@@ -69,11 +70,10 @@ func newHostedListener(t *testing.T) *hostedListener {
 
 	upstream := &fakeUpstream{}
 	svc := fakeService(t, upstream, true)
-	svc.hosted = h
-	svc.connectionProxy = proxyAccess{delegate: hosted.ProxyHeaders, audiences: map[string]string{"https://hosted.proxy": hostedAudience}}
-
-	handler, err := svc.listener()
-	require.NoError(t, err)
+	svc.delegationAudiences = map[string]string{"https://hosted.proxy": hostedAudience}
+	svc.listeners.Public = &PublicListener{URL: h.BaseURL(), Identity: h}
+	svc.connectionMCP = svc.buildConnectionMCP()
+	handler := svc.publicHandler(h)
 
 	db, err := pgx.Connect(context.Background(), dbURL)
 	require.NoError(t, err)
@@ -90,7 +90,7 @@ func (l *hostedListener) person(sub string) *http.Cookie {
 	return hostedtest.Login(l.t, l.handler, l.idp, sub)
 }
 
-func (l *hostedListener) connect(session *http.Cookie, perms hosted.Permissions) string {
+func (l *hostedListener) connect(session *http.Cookie, perms grant.Permissions) string {
 	l.t.Helper()
 
 	return hostedtest.DeviceTokens(l.t, l.handler, session, perms).AccessToken
@@ -172,7 +172,7 @@ func TestThePublicListenerAcceptsEachRouteOnlyWithItsCredential(t *testing.T) {
 
 	l := newHostedListener(t)
 	alice := l.person("alice")
-	bearer := l.connect(alice, hosted.Permissions{AllData: true, Features: []string{proxy.FeatureUploads}})
+	bearer := l.connect(alice, grant.Permissions{AllData: true, Features: []string{proxy.FeatureUploads}})
 
 	link := func() string {
 		rec := l.operation(bearer, "uploads.create", map[string]any{"name": "probe.txt"})
@@ -181,7 +181,7 @@ func TestThePublicListenerAcceptsEachRouteOnlyWithItsCredential(t *testing.T) {
 		var created operations.Upload
 		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &created))
 
-		return strings.TrimPrefix(created.UploadURL, l.svc.cfg.BaseURL)
+		return strings.TrimPrefix(created.UploadURL, l.svc.listeners.Public.URL)
 	}
 
 	refused := func(code int) bool {
@@ -261,7 +261,7 @@ func TestTheRequestLogNamesRoutesWithoutTheirValues(t *testing.T) {
 	log, entries := logtest.NewNullLogger()
 	l.svc.log = log
 
-	hostedtest.DeviceTokens(t, l.handler, l.person("alice"), hosted.Permissions{AllData: true})
+	hostedtest.DeviceTokens(t, l.handler, l.person("alice"), grant.Permissions{AllData: true})
 	l.serve(httptest.NewRequest(http.MethodPut, "/upload/one-time-token", strings.NewReader("x")))
 	l.serve(httptest.NewRequest(http.MethodGet, "/device/ABCD-EFGH/extra", nil))
 	l.serve(httptest.NewRequest(http.MethodGet, "/health", nil))
@@ -287,7 +287,7 @@ func TestConnectionsActWithTheirOwnGrantThroughThePublicListener(t *testing.T) {
 	t.Parallel()
 
 	l := newHostedListener(t)
-	token := l.connect(l.person("alice"), hosted.Permissions{Datasources: []string{"clickhouse/xatu"}})
+	token := l.connect(l.person("alice"), grant.Permissions{Datasources: []string{"clickhouse/xatu"}})
 	l.upstream.take()
 
 	allowed := l.operation(token, "clickhouse.query", map[string]any{"datasource": "xatu", "sql": "SELECT 1"})
@@ -345,7 +345,7 @@ func TestUploadsActForTheConnectionThatMadeThem(t *testing.T) {
 
 	l := newHostedListener(t)
 	alice, bob := l.person("alice"), l.person("bob")
-	token := l.connect(alice, hosted.Permissions{Features: []string{proxy.FeatureUploads}})
+	token := l.connect(alice, grant.Permissions{Features: []string{proxy.FeatureUploads}})
 
 	created := l.operation(token, "uploads.create", map[string]any{"name": "report.txt", "content": "hello"})
 	require.Equal(t, http.StatusOK, created.Code, created.Body.String())
@@ -374,12 +374,12 @@ func TestUploadsActForTheConnectionThatMadeThem(t *testing.T) {
 	assert.Empty(t, l.upstream.take())
 
 	oversized := hostedtest.Web(t, l.handler, http.MethodPost, "/api/v1/uploads/publish", alice,
-		map[string]string{"id": stored.ID, "visibility": strings.Repeat("x", hostedRequestBodyLimit)})
+		map[string]string{"id": stored.ID, "visibility": strings.Repeat("x", publicRequestBodyLimit)})
 	assert.Equal(t, http.StatusRequestEntityTooLarge, oversized.Code, "a session request over the body limit was read")
 	assert.Empty(t, l.upstream.take(), "an oversized publish reached the proxy")
 
 	chunked := httptest.NewRequest(http.MethodPost, "/api/v1/uploads/publish",
-		strings.NewReader(`{"id":"`+stored.ID+`","visibility":"`+strings.Repeat("x", hostedRequestBodyLimit)+`"}`))
+		strings.NewReader(`{"id":"`+stored.ID+`","visibility":"`+strings.Repeat("x", publicRequestBodyLimit)+`"}`))
 	chunked.ContentLength = -1
 	chunked.Header.Set("Content-Type", "application/json")
 	chunked.Header.Set(hostedtest.CSRFHeader, "1")
@@ -415,7 +415,7 @@ func TestUploadsActForTheConnectionThatMadeThem(t *testing.T) {
 	l.calls()
 
 	changed := hostedtest.Web(t, l.handler, http.MethodPatch, "/api/hosted/v1/connections/"+l.connectionID(alice), alice,
-		map[string]any{"permissions": hosted.Permissions{Datasources: []string{"clickhouse/xatu"}}})
+		map[string]any{"permissions": grant.Permissions{Datasources: []string{"clickhouse/xatu"}}})
 	require.Equal(t, http.StatusOK, changed.Code, changed.Body.String())
 
 	assert.Equal(t, http.StatusForbidden, put(second), "an upload link worked after its connection lost uploads")
@@ -423,7 +423,7 @@ func TestUploadsActForTheConnectionThatMadeThem(t *testing.T) {
 
 	connection := "/api/hosted/v1/connections/" + l.connectionID(alice)
 	restored := hostedtest.Web(t, l.handler, http.MethodPatch, connection, alice,
-		map[string]any{"permissions": hosted.Permissions{Features: []string{proxy.FeatureUploads}}})
+		map[string]any{"permissions": grant.Permissions{Features: []string{proxy.FeatureUploads}}})
 	require.Equal(t, http.StatusOK, restored.Code, restored.Body.String())
 
 	waiting := newLink()
@@ -441,7 +441,7 @@ func TestHostedV1AnswersExactlyLikeV2(t *testing.T) {
 	t.Parallel()
 
 	l := newHostedListener(t)
-	token := l.connect(l.person("alice"), hosted.Permissions{Datasources: []string{"clickhouse/xatu"}})
+	token := l.connect(l.person("alice"), grant.Permissions{Datasources: []string{"clickhouse/xatu"}})
 	l.upstream.take()
 	l.calls()
 

@@ -2,14 +2,13 @@ package server
 
 import (
 	"cmp"
-	"fmt"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
 	mcpserver "github.com/mark3labs/mcp-go/server"
 	"github.com/sirupsen/logrus"
 
-	"github.com/ethpandaops/panda/pkg/hosted"
+	"github.com/ethpandaops/panda/pkg/grant"
 )
 
 type credential string
@@ -31,13 +30,15 @@ type route struct {
 	handler    http.Handler
 }
 
-func (s *service) trustedRoutes() []route {
+func (s *service) routes() []route {
 	sse := s.sseServer
-	mcp := serveSkills(agentSkills, s.streamableHTTPServer)
+	operatorMCP := serveSkills(agentSkills, s.streamableHTTPServer)
 
 	routes := []route{
 		{http.MethodGet, "/health", credAnyone, http.HandlerFunc(handleHealth)},
 		{http.MethodGet, "/ready", credAnyone, http.HandlerFunc(s.handleReady)},
+		{http.MethodGet, "/skills/*", credAnyone, http.HandlerFunc(handleSkillFile)},
+
 		{http.MethodGet, "/api/v1/proxy/auth", credOperator, http.HandlerFunc(s.handleAPIProxyAuthMetadata)},
 		{http.MethodGet, "/api/v1/infrastructure", credOperator, http.HandlerFunc(s.handleAPIInfrastructure)},
 		{http.MethodGet, "/api/v1/auth/status", credOperator, http.HandlerFunc(s.handleAuthStatus)},
@@ -64,8 +65,14 @@ func (s *service) trustedRoutes() []route {
 		{anyMethod, "/sse/*", credOperator, sse},
 		{anyMethod, "/message", credOperator, sse},
 		{anyMethod, "/message/*", credOperator, sse},
-		{anyMethod, "/mcp", credOperator, mcp},
-		{anyMethod, "/mcp/*", credOperator, mcp},
+		{anyMethod, "/mcp", credOperator, operatorMCP},
+		{anyMethod, "/mcp/*", credOperator, operatorMCP},
+
+		{anyMethod, "/mcp", credConnection, s.connectionMCP},
+		{http.MethodGet, "/api/v2/search", credConnection, http.HandlerFunc(s.handleConnectionSearch)},
+		{http.MethodPost, "/api/v2/operations/{operationID}", credConnection, http.HandlerFunc(s.handleConnectionOperation)},
+		{http.MethodGet, "/api/v1/search", credConnection, http.HandlerFunc(s.handleConnectionSearch)},
+		{http.MethodPost, "/api/v1/operations/{operationID}", credConnection, http.HandlerFunc(s.handleConnectionOperation)},
 	}
 
 	if !s.cfg.UploadsEnabled() {
@@ -79,27 +86,6 @@ func (s *service) trustedRoutes() []route {
 		route{http.MethodDelete, "/api/v1/uploads/published", credOperator, http.HandlerFunc(s.handleUploadDeletePublished)},
 		route{http.MethodGet, "/u/{id}", credOperator, http.HandlerFunc(s.handleUploadPreviewPage)},
 		route{http.MethodGet, "/u/{id}/raw", credOperator, http.HandlerFunc(s.handleUploadServeRaw)},
-		route{http.MethodPut, "/upload/{token}", credUploadLink, http.HandlerFunc(s.handleUploadLink)},
-	)
-}
-
-func (s *service) publicRoutes() []route {
-	routes := []route{
-		{http.MethodGet, "/health", credAnyone, http.HandlerFunc(handleHealth)},
-		{http.MethodGet, "/ready", credAnyone, http.HandlerFunc(s.handleReady)},
-		{http.MethodGet, "/skills/*", credAnyone, http.HandlerFunc(handleSkillFile)},
-		{anyMethod, "/mcp", credConnection, s.buildHostedMCP()},
-		{http.MethodGet, "/api/v2/search", credConnection, http.HandlerFunc(s.handleHostedSearch)},
-		{http.MethodPost, "/api/v2/operations/{operationID}", credConnection, http.HandlerFunc(s.handleHostedOperation)},
-		{http.MethodGet, "/api/v1/search", credConnection, http.HandlerFunc(s.handleHostedSearch)},
-		{http.MethodPost, "/api/v1/operations/{operationID}", credConnection, http.HandlerFunc(s.handleHostedOperation)},
-	}
-
-	if !s.cfg.UploadsEnabled() {
-		return routes
-	}
-
-	return append(routes,
 		route{http.MethodGet, "/u/{id}", credSession, http.HandlerFunc(s.handleUploadPreviewPage)},
 		route{http.MethodGet, "/u/{id}/raw", credSession, http.HandlerFunc(s.handleUploadServeRaw)},
 		route{http.MethodPost, "/api/v1/uploads/publish", credSession, http.HandlerFunc(s.handleUploadPublish)},
@@ -128,11 +114,11 @@ type listenerAuth map[credential]func(http.Handler) http.Handler
 
 func passThrough(next http.Handler) http.Handler { return next }
 
-func mountRoutes(r chi.Router, routes []route, auth listenerAuth) error {
+func mountRoutes(r chi.Router, routes []route, auth listenerAuth) {
 	for _, rt := range routes {
 		authenticate, ok := auth[rt.credential]
 		if !ok {
-			return fmt.Errorf("%s %s needs a %s credential, which this listener does not accept", rt.method, rt.pattern, rt.credential)
+			continue
 		}
 
 		if rt.method == anyMethod {
@@ -141,85 +127,71 @@ func mountRoutes(r chi.Router, routes []route, auth listenerAuth) error {
 			r.With(authenticate).Method(rt.method, rt.pattern, rt.handler)
 		}
 	}
-
-	return nil
 }
 
-func (s *service) trustedHandler(guards ...func(http.Handler) http.Handler) (http.Handler, error) {
+func (s *service) buildMCPTransports(trusted *TrustedListener) {
 	sseOpts := []mcpserver.SSEOption{mcpserver.WithKeepAlive(true)}
-	if s.cfg.BaseURL != "" {
-		sseOpts = append(sseOpts, mcpserver.WithBaseURL(s.cfg.BaseURL))
+	if trusted != nil && trusted.BaseURL != "" {
+		sseOpts = append(sseOpts, mcpserver.WithBaseURL(trusted.BaseURL))
 	}
 
 	s.sseServer = mcpserver.NewSSEServer(s.mcpServer, sseOpts...)
 	s.streamableHTTPServer = mcpserver.NewStreamableHTTPServer(s.mcpServer)
+	s.connectionMCP = s.buildConnectionMCP()
+}
 
+func (s *service) trustedHandler(guards ...func(http.Handler) http.Handler) http.Handler {
 	r := chi.NewRouter()
 	r.Use(s.logRequest, attributionMiddleware)
 
-	if err := mountRoutes(r, s.trustedRoutes(), trustedCredentials()); err != nil {
-		return nil, err
-	}
+	mountRoutes(r, s.routes(), s.trustedCredentials())
 
 	var handler http.Handler = r
 	for _, guard := range guards {
 		handler = guard(handler)
 	}
 
-	return handler, nil
+	return handler
 }
 
-func trustedCredentials() listenerAuth {
+func (s *service) trustedCredentials() listenerAuth {
 	return listenerAuth{
 		credAnyone:     passThrough,
-		credOperator:   asOperator,
-		credUploadLink: passThrough,
+		credOperator:   s.asOperator,
+		credUploadLink: s.asOperator,
 	}
 }
 
-type publicAuth struct {
-	agent     func(http.Handler) http.Handler
-	person    func(http.Handler) http.Handler
-	ownRoutes func(chi.Router)
-}
-
-func (s *service) hostedAuth() publicAuth {
-	return publicAuth{agent: s.hosted.AgentMiddleware, person: s.hosted.PersonMiddleware, ownRoutes: s.hosted.Routes}
-}
-
-func (s *service) publicHandler(auth publicAuth) (http.Handler, error) {
+func (s *service) publicHandler(identity Identity) http.Handler {
 	r := chi.NewRouter()
 	r.Use(s.logRequest)
 
-	if err := mountRoutes(r, s.publicRoutes(), s.publicCredentials(auth)); err != nil {
-		return nil, err
-	}
+	mountRoutes(r, s.routes(), s.publicCredentials(identity))
+	identity.Routes(r)
 
-	auth.ownRoutes(r)
-
-	return r, nil
+	return r
 }
 
-func (s *service) publicCredentials(auth publicAuth) listenerAuth {
-	limit := limitRequestBody(hostedRequestBodyLimit)
+func (s *service) publicCredentials(identity Identity) listenerAuth {
+	limit := limitRequestBody(publicRequestBodyLimit)
 
 	return listenerAuth{
 		credAnyone:     passThrough,
-		credConnection: chi.Chain(limit, auth.agent, s.asConnection).Handler,
-		credSession:    chi.Chain(limit, auth.person, asPerson).Handler,
+		credConnection: chi.Chain(limit, identity.AgentMiddleware, s.asConnection).Handler,
+		credSession:    chi.Chain(limit, identity.PersonMiddleware, asPerson).Handler,
 		credUploadLink: passThrough,
 	}
 }
 
-func asOperator(next http.Handler) http.Handler {
+func (s *service) asOperator(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		next.ServeHTTP(w, r.WithContext(withAuthority(r.Context(), operatorAuthority())))
+		next.ServeHTTP(w, r.WithContext(withAuthority(r.Context(), s.operatorAuthority())))
 	})
 }
 
 func (s *service) asConnection(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if conn, ok := hosted.CallerFrom(r.Context()); ok && conn != nil {
+		if conn, ok := grant.ConnectionFrom(r.Context()); ok {
 			r = r.WithContext(withAuthority(r.Context(), s.connectionAuthority(conn)))
 		}
 
@@ -229,7 +201,7 @@ func (s *service) asConnection(next http.Handler) http.Handler {
 
 func asPerson(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if principal, ok := hosted.PersonFrom(r.Context()); ok && principal != "" {
+		if principal, ok := grant.PersonFrom(r.Context()); ok {
 			r = r.WithContext(withAuthority(r.Context(), personAuthority(principal)))
 		}
 

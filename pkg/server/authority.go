@@ -9,7 +9,7 @@ import (
 	"strings"
 
 	"github.com/ethpandaops/panda/modules/clickhouse"
-	"github.com/ethpandaops/panda/pkg/hosted"
+	"github.com/ethpandaops/panda/pkg/grant"
 	"github.com/ethpandaops/panda/pkg/operations"
 	"github.com/ethpandaops/panda/pkg/proxy/handlers"
 )
@@ -26,7 +26,7 @@ type authority struct {
 	kind      principalKind
 	principal string
 	grantID   string
-	grant     hosted.Permissions
+	grant     grant.Permissions
 	proxy     proxyAccess
 	record    func(ctx context.Context, operation string, failed, denied bool)
 }
@@ -35,6 +35,11 @@ type proxyAccess struct {
 	ownCredentials bool
 	delegate       func(ctx context.Context, audience string) (http.Header, error)
 	audiences      map[string]string
+	signedIn       func() bool
+}
+
+func (p proxyAccess) ready() bool {
+	return p.signedIn != nil && p.signedIn()
 }
 
 type authorityKey struct{}
@@ -63,18 +68,22 @@ func carryAuthority(dst, src context.Context) context.Context {
 	return dst
 }
 
-func operatorAuthority() *authority {
-	return &authority{kind: principalOperator, proxy: proxyAccess{ownCredentials: true}}
+func (s *service) operatorAuthority() *authority {
+	return &authority{kind: principalOperator, proxy: proxyAccess{ownCredentials: true, signedIn: s.credentialsSignedIn}}
 }
 
-func (s *service) connectionAuthority(conn *hosted.Caller) *authority {
+func (s *service) credentialsSignedIn() bool {
+	return s.credentials != nil && s.credentials.Status().Authenticated
+}
+
+func (s *service) connectionAuthority(conn *grant.Connection) *authority {
 	return &authority{
 		kind:      principalConnection,
 		principal: conn.Principal,
 		grantID:   conn.GrantID,
 		grant:     conn.Permissions,
-		proxy:     s.connectionProxy,
-		record:    hosted.RecordUse,
+		proxy:     proxyAccess{delegate: conn.ProxyHeaders, audiences: s.delegationAudiences, signedIn: func() bool { return true }},
+		record:    conn.Record,
 	}
 }
 
@@ -101,6 +110,10 @@ func (a *authority) viewKey() string {
 	default:
 		return fmt.Sprintf("principal:%d:%s", a.kind, a.principal)
 	}
+}
+
+func (a *authority) hasFeature(name string) bool {
+	return a.kind == principalOperator || (a.kind == principalConnection && a.grant.Feature(name))
 }
 
 func (a *authority) canTrigger() bool {
