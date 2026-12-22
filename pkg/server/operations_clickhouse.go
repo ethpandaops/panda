@@ -1,11 +1,14 @@
 package server
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/url"
 	"reflect"
 	"strings"
+
+	"github.com/shopspring/decimal"
 
 	"github.com/ethpandaops/panda/pkg/operations"
 	"github.com/ethpandaops/panda/pkg/proxy/handlers"
@@ -141,6 +144,8 @@ func formatClickHouseParamValue(value any) string {
 			return "1"
 		}
 		return "0"
+	case json.Number:
+		return formatClickHouseNumber(v.String())
 	default:
 		return fmt.Sprint(v)
 	}
@@ -156,23 +161,32 @@ func formatClickHouseArrayParamValue(values reflect.Value) string {
 }
 
 func formatClickHouseArrayLiteral(value any) string {
-	if rv := reflect.ValueOf(value); rv.IsValid() && (rv.Kind() == reflect.Slice || rv.Kind() == reflect.Array) {
-		return formatClickHouseArrayParamValue(rv)
-	}
-
 	switch v := value.(type) {
 	case nil:
 		return "NULL"
-	case bool:
-		if v {
-			return "1"
-		}
-		return "0"
 	case string:
 		return quoteClickHouseStringLiteral(v)
 	default:
-		return fmt.Sprint(v)
+		return formatClickHouseParamValue(value)
 	}
+}
+
+func formatClickHouseNumber(s string) string {
+	if !strings.ContainsAny(s, ".eE") {
+		return s
+	}
+
+	const maxZeroPadding = 324
+	d, err := decimal.NewFromString(s)
+	if err != nil || d.Exponent() > maxZeroPadding || int(d.Exponent()) < -len(s)-maxZeroPadding {
+		return s
+	}
+
+	if d.IsZero() && strings.HasPrefix(s, "-") {
+		return "-0"
+	}
+
+	return d.String()
 }
 
 func quoteClickHouseStringLiteral(value string) string {
