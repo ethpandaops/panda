@@ -56,6 +56,13 @@ def test_subject_declares_the_provider(monkeypatch):
         agent._opencode_config()
 
 
+def test_ef_subject_uses_the_judge_endpoint_and_key(monkeypatch):
+    agent = _agent(monkeypatch, "ef/deepseek-v4.1-flash", EF_INFERENCE_API_KEY="k")
+    options = agent._opencode_config()["provider"]["ef"]["options"]
+
+    assert options == {"baseURL": "https://inference.ethereum.foundation/v1", "apiKey": "k"}
+
+
 def test_zen_subject_declares_no_provider(monkeypatch):
     monkeypatch.setenv("LITELLM_PROXY_URL", "https://ai.example.com")
     agent = _agent(monkeypatch, "opencode-go/mimo-v2.5")
