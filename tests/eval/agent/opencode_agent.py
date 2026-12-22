@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from agent.wrapper import ExecutionResult, ToolCallRecord
+from config.settings import EF_INFERENCE_BASE_URL, EF_KEY_ENVAR
 
 if TYPE_CHECKING:
     from config.settings import EvalSettings
@@ -206,6 +207,18 @@ class OpenCodeAgent:
                     "models": {self.model_id: {"name": self.model_id}},
                 }
             }
+        if self.provider_id == "ef":
+            cfg["provider"] = {
+                "ef": {
+                    "npm": "@ai-sdk/openai-compatible",
+                    "name": "EF inference",
+                    "options": {
+                        "baseURL": EF_INFERENCE_BASE_URL,
+                        "apiKey": os.environ.get(EF_KEY_ENVAR, ""),
+                    },
+                    "models": {self.model_id: {"name": self.model_id}},
+                }
+            }
         return cfg
 
     async def _ensure_server(self) -> None:
@@ -227,6 +240,9 @@ class OpenCodeAgent:
             raise ValueError(
                 "LITELLM_PROXY_API_KEY must be set (and exported) for the litellm provider."
             )
+
+        if self.provider_id == "ef" and not os.environ.get(EF_KEY_ENVAR):
+            raise ValueError(f"{EF_KEY_ENVAR} must be set (and exported) for the ef provider.")
 
         if (
             self.provider_id in ("opencode-go", "opencode")
