@@ -161,7 +161,9 @@ Operations are served at `/api/v2/operations/{id}`; a trigger takes only POST. O
 
 Declare each route's credential in `pkg/server/routes.go`. Use request authority instead of checking which listeners run. `scripts/lint-structure.sh` bars `pkg/server`, `pkg/app` and `pkg/config` from depending on `pkg/hosted` and limits direct imports of `pkg/grant` to `pkg/server`, `pkg/hosted` and `cmd/...`.
 - trusted listener (local, or a hosted server's `server.operator_address`): the person running the server. Read and trigger are allowed, `trigger` is always listed, nothing is recorded, and operations run with the server's own proxy credentials.
-- public listener (`hosted:` config): the agent's connection. Operations run as the person, capped by the permissions the person granted the connection (all data or chosen datasources, workflows, and the `ethnode`, `faucet` and `uploads` features); `search` offers only operations the connection can use, calls outside them fail with 403 before reaching the proxy, and `trigger` is listed only for connections with a workflow, `faucet` or `uploads`; every call is recorded on the connection; requests without a connection fail. The same operations are on `/api/v2/search` and `/api/v2/operations/{id}`; `/api/v1/search` and `/api/v1/operations/{id}` stay as aliases with the same results, checks and usage records, for agents that kept older instructions.
+- public listener (`hosted:` config): the agent's connection. Operations run as the person, capped by the permissions the person granted the connection (all data or chosen datasources, workflows, the `ethnode`, `faucet` and `uploads` features, and `clusters`); `search` offers only operations the connection can use, calls outside them fail with 403 before reaching the proxy, and `trigger` is listed only for connections with a workflow, `faucet`, `uploads` or `clusters`; every call is recorded on the connection; requests without a connection fail. The same operations are on `/api/v2/search` and `/api/v2/operations/{id}`; `/api/v1/search` and `/api/v1/operations/{id}` stay as aliases with the same results, checks and usage records, for agents that kept older instructions.
+
+Operations that need `clusters` (`kubectl.read`, `kubectl.run`, `ssh.run`) run only for connections, with `hosted.clusters` configured and for people in its groups. To every other caller they are unknown operations: `search` leaves them out and a call answers 404, so look operations up with `authority.knows` before telling a caller anything about one. `pkg/clusters` runs the commands with credentials made for each one, and never takes a cluster or host from a proxy.
 
 All listeners share one MCP server. Filter resource and template lists through `resources.list` and check reads through `resources.read` with the caller's grant. Record both operations like `query`. Always list `skill://` resources.
 
@@ -257,10 +259,13 @@ pkg/
   app/             # Shared server-side application kernel
   attribution/     # Caller attribution (on-behalf-of) carried CLI -> server -> proxy
   cli/             # CLI command definitions
+  clusters/        # kubectl and SSH commands a hosted server runs for connections
+  kubectl/         # Pinned kubectl, and the kubectl commands that are safe to run for others
   module/          # Module interface and registry
   server/          # Server builder, HTTP API, MCP transport
   proxy/           # Proxy client/server, auth, handlers
   resource/        # MCP resource definitions
+  sshaccess/       # SSH certificates and login through a jump host
   auth/            # OAuth/JWT client and storage
   embedding/       # Remote embedding client for semantic search
   config/          # Configuration loading and validation

@@ -11,6 +11,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/ethpandaops/panda/pkg/grant"
 )
 
 var (
@@ -162,7 +164,16 @@ const schemaV5 = `
 UPDATE hosted_clients SET auth_method = 'none' WHERE kind = 'client_metadata';
 `
 
-var schemaMigrations = []string{schemaV1, schemaV2, schemaV3, schemaV4, schemaV5}
+const schemaV6 = `
+CREATE TABLE hosted_cluster_sign_ins (
+	grant_id TEXT PRIMARY KEY REFERENCES hosted_grants(id) ON DELETE CASCADE,
+	sealed BYTEA NOT NULL,
+	ended BOOLEAN NOT NULL DEFAULT false,
+	approved_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+`
+
+var schemaMigrations = []string{schemaV1, schemaV2, schemaV3, schemaV4, schemaV5, schemaV6}
 
 const (
 	eventConnected   = "connected"
@@ -438,6 +449,9 @@ type grantRecord struct {
 	CurrentEpoch  bool
 	Client        clientRecord
 	Calls7d       int64
+	Username      string
+	Groups        []string
+	ClustersSince *time.Time
 }
 
 func (g grantRecord) active(now time.Time, idleExpiry time.Duration) bool {
@@ -460,7 +474,9 @@ const grantSelect = `
 	SELECT g.id, g.principal, g.client_id, g.agent_name, g.product, g.permissions, g.created_at, g.last_used_at,
 		g.revoked_at, g.revoked_reason, g.epoch = u.epoch,
 		c.id, c.kind, c.name, c.host, c.redirect_uris, c.auth_method, c.secret_hash, c.fetched_at,
-		COALESCE((SELECT SUM(us.calls) FROM hosted_usage us WHERE us.grant_id = g.id AND us.day > current_date - 7), 0)
+		COALESCE((SELECT SUM(us.calls) FROM hosted_usage us WHERE us.grant_id = g.id AND us.day > current_date - 7), 0),
+		u.username, u.groups,
+		(SELECT cs.approved_at FROM hosted_cluster_sign_ins cs WHERE cs.grant_id = g.id AND NOT cs.ended)
 	FROM hosted_grants g
 	JOIN hosted_clients c ON c.id = g.client_id
 	JOIN hosted_users u ON u.principal = g.principal`
@@ -473,7 +489,7 @@ func scanGrant(row pgx.Row) (grantRecord, error) {
 	err := row.Scan(&g.ID, &g.Principal, &g.ClientID, &g.AgentName, &g.Product, &g.Permissions, &g.CreatedAt, &g.LastUsedAt,
 		&g.RevokedAt, &g.RevokedReason, &g.CurrentEpoch,
 		&c.ID, &c.Kind, &c.Name, &c.Host, &c.RedirectURIs, &c.AuthMethod, &c.SecretHash, &c.FetchedAt,
-		&g.Calls7d)
+		&g.Calls7d, &g.Username, &g.Groups, &g.ClustersSince)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return g, errNotFound
 	}
@@ -526,10 +542,11 @@ func (s *store) listGrants(ctx context.Context, principal string) ([]grantRecord
 func (s *store) updateGrantPermissions(ctx context.Context, principal, id string, perms Permissions) error {
 	tag, err := s.db.Exec(ctx, `
 		WITH g AS (
-			UPDATE hosted_grants SET permissions = $3 WHERE id = $2 AND principal = $1 AND revoked_at IS NULL RETURNING *)
+			UPDATE hosted_grants SET permissions = $3 WHERE id = $2 AND principal = $1 AND revoked_at IS NULL RETURNING *),
+		ended AS (UPDATE hosted_cluster_sign_ins SET ended = true WHERE NOT $4 AND grant_id IN (SELECT id FROM g))
 		INSERT INTO hosted_events (kind, principal, grant_id, product, agent_name, detail)
 		SELECT '`+eventPermissions+`', principal, id, product, agent_name, jsonb_build_object('permissions', permissions) FROM g`,
-		principal, id, perms.Normalized())
+		principal, id, perms.Normalized(), perms.Feature(grant.FeatureClusters))
 	if err == nil && tag.RowsAffected() == 0 {
 		return errNotFound
 	}
@@ -565,6 +582,75 @@ func (s *store) revokeGrantByID(ctx context.Context, id, reason string) error {
 			WHERE id = $1 AND revoked_at IS NULL RETURNING *)`+logRevoked, id, reason)
 
 	return err
+}
+
+// withClusterSignIn runs fn with a connection's sealed cluster sign-in locked.
+func (s *store) withClusterSignIn(ctx context.Context, grantID string, fn func(tx pgx.Tx, sealed []byte, ended bool) error) error {
+	return pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		var (
+			sealed []byte
+			ended  bool
+		)
+
+		err := tx.QueryRow(ctx, `SELECT sealed, ended FROM hosted_cluster_sign_ins WHERE grant_id = $1 FOR UPDATE`, grantID).Scan(&sealed, &ended)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return errNotFound
+		}
+
+		if err != nil {
+			return err
+		}
+
+		return fn(tx, sealed, ended)
+	})
+}
+
+func (s *store) hasClusterSignIn(ctx context.Context, grantID string) (bool, error) {
+	var live bool
+
+	err := s.db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM hosted_cluster_sign_ins WHERE grant_id = $1 AND NOT ended)`, grantID).Scan(&live)
+
+	return live, err
+}
+
+// endClusterSignIns makes a person's cluster sign-ins unusable until they are
+// revoked at the issuer and deleted.
+func endClusterSignIns(ctx context.Context, db execer, principal string) error {
+	_, err := db.Exec(ctx, `
+		UPDATE hosted_cluster_sign_ins SET ended = true
+		WHERE NOT ended AND grant_id IN (SELECT id FROM hosted_grants WHERE principal = $1)`, principal)
+
+	return err
+}
+
+func putClusterSignIn(ctx context.Context, db execer, grantID string, sealed []byte) error {
+	_, err := db.Exec(ctx, `
+		INSERT INTO hosted_cluster_sign_ins (grant_id, sealed) VALUES ($1, $2)
+		ON CONFLICT (grant_id) DO UPDATE SET sealed = EXCLUDED.sealed`, grantID, sealed)
+
+	return err
+}
+
+func deleteClusterSignIn(ctx context.Context, db execer, grantID string) error {
+	_, err := db.Exec(ctx, `DELETE FROM hosted_cluster_sign_ins WHERE grant_id = $1`, grantID)
+
+	return err
+}
+
+type clusterSignInHolder struct {
+	GrantID   string
+	Principal string
+	Ended     bool
+}
+
+func (s *store) clusterSignInHolders(ctx context.Context) ([]clusterSignInHolder, error) {
+	rows, err := s.db.Query(ctx, `
+		SELECT c.grant_id, g.principal, c.ended FROM hosted_cluster_sign_ins c JOIN hosted_grants g ON g.id = c.grant_id`)
+	if err != nil {
+		return nil, err
+	}
+
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[clusterSignInHolder])
 }
 
 func (s *store) recordUse(ctx context.Context, grantID, operation, userAgent string, failed, denied bool) error {

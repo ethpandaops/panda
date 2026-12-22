@@ -214,6 +214,9 @@ type connectionView struct {
 	LastUsedAt  *time.Time  `json:"last_used_at"`
 	ExpiresAt   time.Time   `json:"expires_at"`
 	Calls7d     int64       `json:"calls_7d"`
+	// ClustersApprovedAt is when the person approved the cluster access the
+	// connection has now.
+	ClustersApprovedAt *time.Time `json:"clusters_approved_at,omitempty"`
 }
 
 func (s *Service) connectionView(g grantRecord) connectionView {
@@ -228,6 +231,8 @@ func (s *Service) connectionView(g grantRecord) connectionView {
 		LastUsedAt:  g.LastUsedAt,
 		ExpiresAt:   g.lastActivity().Add(s.cfg.IdleExpiry),
 		Calls7d:     g.Calls7d,
+
+		ClustersApprovedAt: g.ClustersSince,
 	}
 }
 
@@ -265,6 +270,10 @@ func (s *Service) personAccess(w http.ResponseWriter, r *http.Request) (proxy.Ac
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "unavailable", "message": "Could not read what you can access. Try again shortly."})
 
 		return access, false
+	}
+
+	if s.cfg.Clusters.Admits(currentUser(r).Groups) {
+		access.Features = append(access.Features, grant.FeatureClusters)
 	}
 
 	return access, true
@@ -309,6 +318,8 @@ func (s *Service) handleUpdateConnection(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
+	s.dropEndedClusterSignIns(r.Context())
+
 	grant, err := s.store.getGrant(r.Context(), id)
 	if err != nil {
 		s.serverError(w, err)
@@ -324,6 +335,7 @@ func (s *Service) handleRevokeConnection(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
+	s.dropEndedClusterSignIns(r.Context())
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -332,6 +344,8 @@ func (s *Service) handleRevokeAll(w http.ResponseWriter, r *http.Request) {
 		s.serverError(w, err)
 		return
 	}
+
+	s.dropEndedClusterSignIns(r.Context())
 
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -681,6 +695,8 @@ func (s *Service) handleLogout(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Service) mountWebApp(r chi.Router) {
+	s.unknownPath = http.NotFound
+
 	if s.web == nil {
 		r.Get("/", func(w http.ResponseWriter, _ *http.Request) {
 			setFrameHeaders(w.Header())
@@ -710,7 +726,7 @@ func (s *Service) mountWebApp(r chi.Router) {
 		files.ServeHTTP(w, req)
 	})
 
-	r.NotFound(func(w http.ResponseWriter, req *http.Request) {
+	s.unknownPath = func(w http.ResponseWriter, req *http.Request) {
 		if req.Method != http.MethodGet {
 			http.NotFound(w, req)
 			return
@@ -725,5 +741,7 @@ func (s *Service) mountWebApp(r chi.Router) {
 		}
 
 		index(w, req)
-	})
+	}
+
+	r.NotFound(s.unknownPath)
 }

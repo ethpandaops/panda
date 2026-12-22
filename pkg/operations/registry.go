@@ -31,10 +31,13 @@ const (
 	RequiresNodes
 	RequiresWorkflow
 	RequiresFeature
+	RequiresClusters
 )
 
 // Requirement is what a caller must hold to run an operation: nothing, a
-// datasource of type Name, Ethereum node reads, a workflow, or the feature Name.
+// datasource of type Name, Ethereum node reads, a workflow, the feature Name, or
+// cluster access. A caller without cluster access is told that an operation that
+// needs it doesn't exist.
 type Requirement struct {
 	Kind RequirementKind
 	Name string
@@ -44,6 +47,7 @@ var (
 	NeedsNothing  = Requirement{Kind: RequiresNothing}
 	NeedsNodes    = Requirement{Kind: RequiresNodes}
 	NeedsWorkflow = Requirement{Kind: RequiresWorkflow}
+	NeedsClusters = Requirement{Kind: RequiresClusters}
 )
 
 func NeedsDatasource(datasourceType string) Requirement {

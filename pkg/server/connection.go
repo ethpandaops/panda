@@ -68,7 +68,7 @@ func (s *service) handleConnectionOperation(w http.ResponseWriter, r *http.Reque
 	id := chi.URLParam(r, "operationID")
 	caller, ok := connectionFrom(r.Context())
 
-	def, found := catalogOperation(id)
+	def, found := caller.knows(id)
 
 	var args json.RawMessage
 

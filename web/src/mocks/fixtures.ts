@@ -67,12 +67,13 @@ export function connections(): Connection[] {
         all_data: false,
         datasources: ["clickhouse/xatu", "prometheus/metrics"],
         workflows: ["hive-tests"],
-        features: ["ethnode", "faucet"],
+        features: ["ethnode", "faucet", "clusters"],
       },
       created_at: days(3),
       last_used_at: minutes(4),
       expires_at: inMinutes(60 * 24 * 30),
       calls_7d: 1288,
+      clusters_approved_at: days(3),
     },
     {
       id: "conn_01JE5R8T2N",
@@ -133,7 +134,7 @@ export const access: Access = {
       description: "Syncs a client pair from scratch on a chosen network",
     },
   ],
-  features: ["ethnode", "faucet", "uploads"],
+  features: ["ethnode", "faucet", "uploads", "clusters"],
 };
 
 const unverifiedAccess: Access = { ...access, workflows: [], features: ["ethnode"] };

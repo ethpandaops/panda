@@ -371,6 +371,26 @@ forky.list_slots argument network string required
 forky.list_slots argument node string
 forky.list_slots argument offset integer
 forky.list_slots argument slot integer
+kubectl.read
+kubectl.read answer .exit_code integer
+kubectl.read answer .ran_as string
+kubectl.read answer .stderr string
+kubectl.read answer .stdout string
+kubectl.read answer .timed_out boolean
+kubectl.read answer .truncated boolean
+kubectl.read argument cluster string required
+kubectl.read argument command array of string required
+kubectl.read argument timeout_seconds integer
+kubectl.run
+kubectl.run answer .exit_code integer
+kubectl.run answer .ran_as string
+kubectl.run answer .stderr string
+kubectl.run answer .stdout string
+kubectl.run answer .timed_out boolean
+kubectl.run answer .truncated boolean
+kubectl.run argument cluster string required
+kubectl.run argument command array of string required
+kubectl.run argument timeout_seconds integer
 network.get
 network.get answer .blob_schedule[].epoch integer
 network.get answer .blob_schedule[].maxBlobsPerBlock integer
@@ -471,6 +491,17 @@ specs.list_constants answer .constants[].value string
 specs.list_constants answer .count integer
 specs.list_constants argument fork string
 specs.list_constants argument prefix string
+ssh.run
+ssh.run answer .exit_code integer
+ssh.run answer .ran_as string
+ssh.run answer .stderr string
+ssh.run answer .stdout string
+ssh.run answer .timed_out boolean
+ssh.run answer .truncated boolean
+ssh.run argument cluster string required
+ssh.run argument command string required
+ssh.run argument host string required
+ssh.run argument timeout_seconds integer
 tracoor.count_artifacts
 tracoor.count_artifacts argument after string
 tracoor.count_artifacts argument artifact string required

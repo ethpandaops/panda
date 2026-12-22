@@ -13,6 +13,7 @@ import (
 
 	"github.com/ethpandaops/panda/internal/version"
 	"github.com/ethpandaops/panda/pkg/cartographoor"
+	"github.com/ethpandaops/panda/pkg/clusters"
 	"github.com/ethpandaops/panda/pkg/config"
 	"github.com/ethpandaops/panda/pkg/consensusspecs"
 	"github.com/ethpandaops/panda/pkg/module"
@@ -62,6 +63,8 @@ type service struct {
 	blockArchiveNetworksCacheInst *blockArchiveNetworksCache
 
 	delegationAudiences map[string]string
+
+	clusters *clusters.Runner
 
 	views callerViews
 

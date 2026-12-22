@@ -13,9 +13,14 @@ import (
 	"github.com/ethpandaops/panda/pkg/proxy"
 )
 
+// FeatureClusters is running kubectl and SSH commands as the person's agent. The
+// server's identity provider grants it, not a proxy.
+const FeatureClusters = "clusters"
+
 // Permissions are what a person granted a connection. Datasources are
 // "<type>/<name>" ids, Workflows are workflow ids and Features are
-// proxy.FeatureEthNode, proxy.FeatureFaucet and proxy.FeatureUploads.
+// proxy.FeatureEthNode, proxy.FeatureFaucet, proxy.FeatureUploads and
+// FeatureClusters.
 // AllData covers every datasource and read-only node requests.
 type Permissions struct {
 	AllData     bool     `json:"all_data"`
@@ -67,9 +72,9 @@ func (p Permissions) NodeRead() bool {
 }
 
 // Actions reports whether the connection may do anything with side effects:
-// start a workflow, use the faucet or publish uploads.
+// start a workflow, use the faucet, publish uploads or reach clusters.
 func (p Permissions) Actions() bool {
-	return len(p.Workflows) > 0 || p.Feature(proxy.FeatureFaucet) || p.Feature(proxy.FeatureUploads)
+	return len(p.Workflows) > 0 || p.Feature(proxy.FeatureFaucet) || p.Feature(proxy.FeatureUploads) || p.Feature(FeatureClusters)
 }
 
 // Empty reports whether the permissions grant nothing.
@@ -98,6 +103,7 @@ func nonNil(values []string) []string {
 // it for one request.
 type Connection struct {
 	Principal   string      `json:"principal"`
+	Username    string      `json:"username"`
 	GrantID     string      `json:"grant_id"`
 	Permissions Permissions `json:"permissions"`
 
@@ -105,6 +111,10 @@ type Connection struct {
 	// as the person, delegated to this connection. They fail once the
 	// connection is revoked or expired.
 	ProxyHeaders func(ctx context.Context, audience string) (http.Header, error) `json:"-"`
+	// ClusterToken returns a new token for audience, a cluster or an SSH CA, that
+	// names the person's agent on this connection. It fails with a
+	// clusters.SignInRequired when the person needs to approve cluster access.
+	ClusterToken func(ctx context.Context, audience string) (string, error) `json:"-"`
 	// Record counts one call of operation on this connection.
 	Record func(ctx context.Context, operation string, failed, denied bool) `json:"-"`
 }
