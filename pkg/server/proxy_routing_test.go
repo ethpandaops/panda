@@ -51,7 +51,7 @@ func TestClickHouseQueryRoutesToDatasourceOwnerProxy(t *testing.T) {
 	}`))
 	rec := httptest.NewRecorder()
 
-	svc.handleClickHouseQuery(rec, req)
+	svc.handleClickHouseQuery(rec, asOperatorRequest(req))
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, body = %q, want 200", rec.Code, rec.Body.String())
@@ -95,7 +95,7 @@ func TestDatasourceProxyRequestRoutesByTypeAndName(t *testing.T) {
 	})
 
 	_, status, _, err := svc.proxyDatasourceRequest(
-		context.Background(),
+		operatorContext(),
 		"benchmarkoor",
 		"bench",
 		http.MethodGet,
@@ -140,7 +140,7 @@ func TestPrimaryProxyRequestUsesFirstExternalProxy(t *testing.T) {
 	})
 
 	_, status, _, err := svc.proxyRequest(
-		context.Background(),
+		operatorContext(),
 		http.MethodPost,
 		"/github/actions/trigger",
 		strings.NewReader(`{}`),
@@ -175,7 +175,7 @@ func TestPrimaryProxyRequestWithoutExternalProxyIsUnavailable(t *testing.T) {
 		},
 	})
 
-	_, status, _, err := svc.proxyRequest(context.Background(), http.MethodGet, "/beacon/mainnet/node/eth/v1/node/version", nil, nil)
+	_, status, _, err := svc.proxyRequest(operatorContext(), http.MethodGet, "/beacon/mainnet/node/eth/v1/node/version", nil, nil)
 	if err == nil {
 		t.Fatalf("proxyRequest error = nil, want unavailable error")
 	}
@@ -329,7 +329,7 @@ func TestProxyRequestForwardsAttribution(t *testing.T) {
 		},
 	})
 
-	ctx := attribution.WithValue(context.Background(), "discord:sam")
+	ctx := attribution.WithValue(operatorContext(), "discord:sam")
 
 	_, status, _, err := svc.proxyDatasourceRequest(
 		ctx,
@@ -394,7 +394,7 @@ func TestProxyRequestRetriesOnlyOnProxyRejection(t *testing.T) {
 			client := &routingProxyClient{url: "https://hosted.proxy", token: "hosted-token"}
 			svc := testRoutingService(t, transport, []proxy.ClientRoute{{Name: "hosted", Client: client}})
 
-			_, status, _, err := svc.proxyRequestWithService(context.Background(), client, http.MethodPost, tt.path, nil, nil)
+			_, status, _, err := svc.proxyRequestWithService(operatorContext(), client, http.MethodPost, tt.path, nil, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -441,7 +441,7 @@ func TestInfrastructureJoinsEveryProxyAsTheCaller(t *testing.T) {
 	}
 
 	rec := httptest.NewRecorder()
-	testRoutingService(t, transport, routes).handleAPIInfrastructure(rec, httptest.NewRequest(http.MethodGet, "/api/v1/infrastructure", nil))
+	testRoutingService(t, transport, routes).handleAPIInfrastructure(rec, asOperatorRequest(httptest.NewRequest(http.MethodGet, "/api/v1/infrastructure", nil)))
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, body = %q, want 200", rec.Code, rec.Body.String())
@@ -459,7 +459,7 @@ func TestInfrastructureJoinsEveryProxyAsTheCaller(t *testing.T) {
 	transport.responses["hosted.proxy"] = &recordingTransport{status: http.StatusUnauthorized, body: "unauthorized"}
 
 	rec = httptest.NewRecorder()
-	testRoutingService(t, transport, routes).handleAPIInfrastructure(rec, httptest.NewRequest(http.MethodGet, "/api/v1/infrastructure", nil))
+	testRoutingService(t, transport, routes).handleAPIInfrastructure(rec, asOperatorRequest(httptest.NewRequest(http.MethodGet, "/api/v1/infrastructure", nil)))
 
 	if rec.Code != http.StatusBadGateway || !strings.Contains(rec.Body.String(), `proxy \"hosted\"`) {
 		t.Fatalf("a proxy that refuses the caller must fail the request, got %d %s", rec.Code, rec.Body.String())
@@ -489,7 +489,7 @@ func TestInfrastructureLeavesOutInvalidListsAndEntriesSeveralProxiesList(t *test
 	}
 
 	rec := httptest.NewRecorder()
-	testRoutingService(t, transport, routes).handleAPIInfrastructure(rec, httptest.NewRequest(http.MethodGet, "/api/v1/infrastructure", nil))
+	testRoutingService(t, transport, routes).handleAPIInfrastructure(rec, asOperatorRequest(httptest.NewRequest(http.MethodGet, "/api/v1/infrastructure", nil)))
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, body = %q, want 200", rec.Code, rec.Body.String())

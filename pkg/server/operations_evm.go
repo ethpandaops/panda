@@ -77,7 +77,7 @@ func (s *service) handleEVMFaucet(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *service) decodeFaucetRequest(w http.ResponseWriter, r *http.Request) (string, string, *big.Int, map[string]any, bool) {
-	if !s.faucetAuthenticated() {
+	if !s.faucetAuthenticated(r.Context()) {
 		writeAPIError(w, http.StatusUnauthorized,
 			"panda auth required to use the faucet: run 'panda auth login' first")
 
@@ -139,8 +139,17 @@ func (s *service) decodeFaucetRequest(w http.ResponseWriter, r *http.Request) (s
 	return network, address, amountWei, req.Args, true
 }
 
-func (s *service) faucetAuthenticated() bool {
-	return s.delegatedHeaders != nil || (s.credentials != nil && s.credentials.Status().Authenticated)
+func (s *service) faucetAuthenticated(ctx context.Context) bool {
+	auth, ok := authorityFrom(ctx)
+
+	switch {
+	case !ok:
+		return false
+	case auth.proxy.ownCredentials:
+		return s.credentials != nil && s.credentials.Status().Authenticated
+	default:
+		return auth.kind == principalConnection
+	}
 }
 
 func (s *service) awaitFaucetReceipt(ctx context.Context, network string, result *faucet.Result) error {

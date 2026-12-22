@@ -53,7 +53,7 @@ func devnetTestService(t *testing.T, transport http.RoundTripper, relayed ...typ
 func postDevnetOperation(svc *service, operation, args string) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/operations/"+operation, strings.NewReader(`{"args":`+args+`}`))
 	rec := httptest.NewRecorder()
-	svc.serveOperation(operation, rec, req)
+	serveAsOperator(svc, operation, rec, req)
 
 	return rec
 }
@@ -365,7 +365,7 @@ func TestDevnetTokenFailsFast(t *testing.T) {
 
 			req := httptest.NewRequest(tt.method, "/api/v1/operations/devnet.token", strings.NewReader(`{"args":`+tt.args+`}`))
 			rec := httptest.NewRecorder()
-			svc.serveOperation("devnet.token", rec, req)
+			serveAsOperator(svc, "devnet.token", rec, req)
 
 			assert.Equal(t, tt.status, rec.Code)
 
@@ -431,7 +431,7 @@ func TestDevnetTokenIsNotAnAgentOperation(t *testing.T) {
 		AllData: true, Workflows: []string{"deploy"}, Features: []string{"devnet-token", "upgradoor", "ethnode", "faucet", "uploads"},
 	}}
 
-	for name, caller := range map[string]agentCaller{"local": {}, "hosted": {conn: everything}} {
+	for name, caller := range map[string]*authority{"local": operatorAuthority(), "hosted": svc.connectionAuthority(everything)} {
 		for _, trigger := range []bool{false, true} {
 			status, body, err := svc.callOperation(context.Background(), caller, "devnet.token", args, trigger)
 			assert.Equal(t, http.StatusNotFound, status, name)

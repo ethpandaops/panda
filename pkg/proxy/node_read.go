@@ -155,6 +155,12 @@ func readOnlyExecutionCall(call map[string]json.RawMessage) bool {
 		return false
 	}
 
+	return ReadOnlyExecutionMethod(method)
+}
+
+// ReadOnlyExecutionMethod reports whether an execution JSON-RPC method only
+// reads node state.
+func ReadOnlyExecutionMethod(method string) bool {
 	_, ok := readOnlyExecutionMethods[method]
 
 	return ok

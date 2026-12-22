@@ -38,7 +38,7 @@ func callBenchmarkoorOp(t *testing.T, svc *service, operationID string, args map
 	req.Header.Set("Content-Type", "application/json")
 
 	rec := httptest.NewRecorder()
-	handled := svc.serveOperation(operationID, rec, req)
+	handled := serveAsOperator(svc, operationID, rec, req)
 	require.True(t, handled, "operation %s not handled", operationID)
 
 	return rec

@@ -566,16 +566,6 @@ func CallerFrom(ctx context.Context) (*Caller, bool) {
 	return c.caller, true
 }
 
-// CarryCaller copies the agent connection from src onto dst, for libraries
-// that build a fresh context per request.
-func CarryCaller(dst, src context.Context) context.Context {
-	if c, ok := src.Value(callerKey{}).(*callerContext); ok {
-		return context.WithValue(dst, callerKey{}, c)
-	}
-
-	return dst
-}
-
 // ProxyHeaders returns the headers that authenticate a proxy request as the
 // person, delegated to the agent: their current upstream token and a short
 // assertion, for the proxy that expects audience, that binds the connection
