@@ -403,3 +403,23 @@ func TestAClusterSignInLastsUntilTheIssuerEndsIt(t *testing.T) {
 	l.idp.EndClusterSignIns()
 	l.signInPath(first)
 }
+
+func TestAClusterSignInTheIssuerCouldNotRevokeIsRevokedLater(t *testing.T) {
+	l := newClusterListener(t)
+	alice := l.member("alice")
+	token := l.connect(alice, clusterPermission)
+	l.signIn(token, alice, "alice")
+
+	revokeAll := func() {
+		require.Equal(t, http.StatusNoContent, hostedtest.Web(t, l.handler, http.MethodDelete, "/api/hosted/v1/connections", alice, nil).Code)
+	}
+
+	l.idp.Configure(func(f *hostedtest.IdP) { f.RefuseRevocations = true })
+	revokeAll()
+	require.Equal(t, http.StatusUnauthorized, l.operation(token, "kubectl.read", getPods).Code)
+	require.Equal(t, 1, l.idp.ClusterSignIns())
+
+	l.idp.Configure(func(f *hostedtest.IdP) { f.RefuseRevocations = false })
+	revokeAll()
+	assert.Zero(t, l.idp.ClusterSignIns())
+}

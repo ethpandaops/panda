@@ -359,28 +359,25 @@ func (s *Service) dropEndedClusterSignIns(ctx context.Context) {
 	}
 }
 
+// drop revokes a sign-in and then deletes it. When the issuer can't be reached
+// the sign-in stays stored, so that the next sweep revokes it.
 func (c *clusterSignIns) drop(ctx context.Context, principal, grantID string) error {
-	var ended clusterSignIn
-
 	err := c.store.withClusterSignIn(ctx, grantID, func(tx pgx.Tx, sealed []byte) error {
 		c.uncache(grantID)
 
-		var err error
-		if ended, err = c.open(principal, grantID, sealed); err != nil {
+		if signIn, err := c.open(principal, grantID, sealed); err != nil {
 			c.log.WithError(err).WithField("connection", grantID).Warn("Deleting a cluster sign-in that can't be read")
+		} else if err := c.revoke(ctx, signIn.Refresh); err != nil {
+			return err
 		}
 
 		return deleteClusterSignIn(ctx, tx, grantID)
 	})
-	if errors.Is(err, errNotFound) || err == nil && ended.Refresh == "" {
+	if errors.Is(err, errNotFound) {
 		return nil
 	}
 
-	if err != nil {
-		return err
-	}
-
-	return c.revoke(ctx, ended.Refresh)
+	return err
 }
 
 type clusterLoginState struct {
@@ -505,7 +502,7 @@ func (s *Service) finishClusterSignIn(ctx context.Context, u user, st clusterLog
 	}
 
 	if err := s.clusters.drop(ctx, u.Principal, st.GrantID); err != nil {
-		s.log.WithError(err).WithField("connection", st.GrantID).Warn("Could not revoke a replaced cluster sign-in at the issuer")
+		return fmt.Errorf("revoking the sign-in this one replaces: %w", err)
 	}
 
 	return s.clusters.save(ctx, clusterSignIn{Principal: u.Principal, GrantID: st.GrantID}, tok)

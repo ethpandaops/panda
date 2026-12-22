@@ -35,6 +35,7 @@ type IdP struct {
 	RotateRefresh     bool
 	RefreshDelay      time.Duration
 	BeforeRefreshFail func()
+	RefuseRevocations bool
 
 	t        testing.TB
 	server   *httptest.Server
@@ -239,6 +240,11 @@ func (f *IdP) handleRevoke(w http.ResponseWriter, r *http.Request) {
 
 	if r.PostFormValue("client_id") != ClusterClient || r.PostFormValue("client_secret") != ClusterSecret {
 		w.WriteHeader(http.StatusUnauthorized)
+		return
+	}
+
+	if f.RefuseRevocations {
+		w.WriteHeader(http.StatusServiceUnavailable)
 		return
 	}
 
