@@ -24,4 +24,18 @@ if grep -qx testing <<<"$deps"; then
   fail=1
 fi
 
+if matches=$(go list -deps ./pkg/server ./pkg/app ./pkg/config | grep -E '^github.com/ethpandaops/panda/pkg/hosted(/|$)'); then
+  echo "pkg/server, pkg/app and pkg/config depend on hosted panda; cmd/server/cmd composes it and injects what they need:"
+  echo "$matches" | sed 's/^/  /'
+  fail=1
+fi
+
+if matches=$(go list -f '{{.ImportPath}} {{join .Imports " "}}' ./... |
+  awk '/ github.com\/ethpandaops\/panda\/pkg\/grant( |$)/ {print $1}' |
+  grep -vE '^github.com/ethpandaops/panda/(pkg/server|pkg/hosted(/.*)?|cmd/.*)$'); then
+  echo "only pkg/server and pkg/hosted may read who a request acts for from pkg/grant; modules get it through module.Caller:"
+  echo "$matches" | sed 's/^/  /'
+  fail=1
+fi
+
 exit "$fail"

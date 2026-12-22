@@ -136,15 +136,15 @@ func TestServeRawHeaders(t *testing.T) {
 	cases := []struct {
 		name, contentType, wantCSP, wantDisposition string
 	}{
-		{"page.html", "text/html; charset=utf-8", htmlCSP, ""},
-		{"pic.svg", "image/svg+xml", "sandbox", "attachment; filename=pic.svg"},
-		{"report.rdf", "application/rdf+xml", "sandbox", "attachment; filename=report.rdf"},
-		{"data.xml", "text/xml; charset=utf-8", "sandbox", ""},
-		{"data.xml", "application/xml", "sandbox", "attachment; filename=data.xml"},
-		{"blob.xyz", uploadContentType("blob.xyz"), "sandbox", "attachment; filename=blob.xyz"},
-		{"chart.png", "image/png", "sandbox", ""},
-		{"notes.txt", "text/plain", "sandbox", ""},
-		{"doc.pdf", "application/pdf", "", ""},
+		{"page.html", "text/html; charset=utf-8", htmlCSP + "; frame-ancestors 'self'", ""},
+		{"pic.svg", "image/svg+xml", "sandbox; frame-ancestors 'self'", "attachment; filename=pic.svg"},
+		{"report.rdf", "application/rdf+xml", "sandbox; frame-ancestors 'self'", "attachment; filename=report.rdf"},
+		{"data.xml", "text/xml; charset=utf-8", "sandbox; frame-ancestors 'self'", ""},
+		{"data.xml", "application/xml", "sandbox; frame-ancestors 'self'", "attachment; filename=data.xml"},
+		{"blob.xyz", uploadContentType("blob.xyz"), "sandbox; frame-ancestors 'self'", "attachment; filename=blob.xyz"},
+		{"chart.png", "image/png", "sandbox; frame-ancestors 'self'", ""},
+		{"notes.txt", "text/plain", "sandbox; frame-ancestors 'self'", ""},
+		{"doc.pdf", "application/pdf", "frame-ancestors 'self'", ""},
 	}
 
 	svc := testUploadService()
@@ -155,7 +155,7 @@ func TestServeRawHeaders(t *testing.T) {
 		id := svc.uploads.put(tc.name, tc.contentType, []byte("<script>alert(1)</script>"))
 
 		rec := httptest.NewRecorder()
-		r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/u/"+id+"/raw", nil))
+		r.ServeHTTP(rec, asOperatorRequest(httptest.NewRequest(http.MethodGet, "/u/"+id+"/raw", nil)))
 
 		if rec.Code != http.StatusOK {
 			t.Fatalf("%s (%s): status = %d, want 200", tc.name, tc.contentType, rec.Code)
@@ -208,10 +208,7 @@ func TestDisableUploadsGatesAllRoutes(t *testing.T) {
 
 	svc.mcpServer = svc.newAgentMCPServer()
 
-	r, err := svc.trustedHandler()
-	if err != nil {
-		t.Fatal(err)
-	}
+	r := svc.trustedHandler()
 
 	for _, req := range []*http.Request{
 		httptest.NewRequest(http.MethodPost, "/api/v1/uploads/publish", strings.NewReader(`{"id":"x"}`)),
@@ -229,7 +226,7 @@ func TestDisableUploadsGatesAllRoutes(t *testing.T) {
 		}
 	}
 
-	_, err = svc.uploadsCreate(operatorContext(), operations.UploadsCreateArgs{Name: "x.txt", Content: "hi"})
+	_, err := svc.uploadsCreate(operatorContext(), operations.UploadsCreateArgs{Name: "x.txt", Content: "hi"})
 
 	var failed *operations.Error
 	if !errors.As(err, &failed) || failed.Status != http.StatusForbidden || !strings.Contains(failed.Error(), "server.uploads") {
