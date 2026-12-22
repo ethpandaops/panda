@@ -93,15 +93,6 @@ func uploadOne(cmd *cobra.Command, arg string, single bool) error {
 		return err
 	}
 
-	if uploadPublic || uploadTeam {
-		visibility := "public"
-		if uploadTeam {
-			visibility = "team"
-		}
-
-		return publishUpload(cmd, stored.ID, visibility)
-	}
-
 	base, err := serverBaseURL()
 	if err != nil {
 		return err
@@ -110,6 +101,20 @@ func uploadOne(cmd *cobra.Command, arg string, single bool) error {
 	previewURL, err := previewOn(base, stored.PreviewPath)
 	if err != nil {
 		return err
+	}
+
+	if uploadPublic || uploadTeam {
+		visibility := "public"
+		if uploadTeam {
+			visibility = "team"
+		}
+
+		if err := publishUpload(cmd, stored.ID, visibility); err != nil {
+			return fmt.Errorf("%s was not published: %w\n\n%s is still a private preview at %s\nShare that link and say it is not public; do not send the file to another service without its owner's agreement",
+				stored.Name, err, stored.Name, previewURL)
+		}
+
+		return nil
 	}
 
 	if isJSON() {
