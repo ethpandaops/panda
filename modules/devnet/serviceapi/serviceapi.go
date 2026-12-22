@@ -10,6 +10,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/ethpandaops/panda/pkg/operations"
 )
 
 // NetworkArg is the argument every operation takes to name the devnet; it is
@@ -258,7 +260,7 @@ func toInteger(raw any) (int64, error) {
 			return int64(v), nil
 		}
 	case json.Number:
-		return v.Int64()
+		return operations.ParseInteger(v)
 	case string:
 		if n, err := strconv.ParseInt(strings.TrimSpace(v), 10, 64); err == nil {
 			return n, nil
