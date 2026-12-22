@@ -96,7 +96,7 @@ Put an `access` section in `config.user.yaml` next to your panda config, so it s
 
 The panda server ignores the section.
 
-### panda pins each destination the first time it sees it
+### panda pins the destinations of the first list it sees
 
 The access list decides where panda sends tokens, so panda shows what it says and remembers it. `panda kube setup`, `panda ssh setup` and `panda auth login` print every destination of the entries they use, before they pin or sign in: the issuer, the subject token issuer when your config sets one, each cluster's API server, and the SSH CA and jump host with its key's fingerprint.
 
@@ -106,17 +106,19 @@ https://id.example.com/o/people/ (client people)
   ssh prod-eu: CA https://ca.example.com, jump host jump@ssh.example.com:2222 (SHA256:...)
 ```
 
-The first time panda sees a cluster or an SSH domain, it pins it in `access_pins.json` in panda's config directory, written atomically with mode 0600. A cluster's pin is its entry's issuer and client, its server and its audience. An SSH domain's pin is its entry's issuer and client, the CA URL, the audience, the jump host and the jump host key. First use needs no confirmation, so a new machine or sandbox works straight away.
+The first time panda uses the access list, it pins every cluster and SSH domain on it in `access_pins.json` in panda's config directory, written atomically with mode 0600. A cluster's pin is its entry's issuer and client, its server and its audience. An SSH domain's pin is its entry's issuer and client, the CA URL, the jump host, the jump host key and the audience. First use needs no confirmation, so a new machine or sandbox works straight away.
 
-After that, panda refuses a served list that changes a pinned destination, including one that moves a cluster or domain to another issuer, and changes nothing. An SSH domain counts as changed when any pinned domain that it equals, is under or is above has another pin, since hosts under both would go to its destination:
+After that, panda refuses a served list that changes a pinned destination or adds a new one, including one that moves a cluster or domain to another issuer, and changes nothing. An SSH domain counts as changed when any pinned domain that it equals, is under or is above has another pin, since hosts under both would go to its destination:
 
 ```text
-the access list has destinations that you haven't accepted:
+the access list has destinations that differ from the ones panda pinned:
   cluster prod-eu: server was https://prod-eu.kube.example.com, now https://other.kube.example.com
+  cluster prod-us is new: server https://prod-us.kube.example.com, audience kubernetes-prod-us, issuer https://id.example.com/o/people (client people)
 check them, then run 'panda kube setup --accept-changes' to accept them
 ```
 
-- `panda kube setup --accept-changes` and `panda ssh setup --accept-changes` accept the changes, after printing the new destinations, and pin them. No other command accepts a change.
+- `panda kube setup --accept-changes` and `panda ssh setup --accept-changes` accept the changes and additions, after printing the destinations, and pin them. No other command accepts them.
+- An audience that is pinned to one destination can't move to another cluster or SSH CA at the same identity provider, even with `--accept-changes`. If a destination really moved, remove its old pin from `access_pins.json`, or put the new one in your own `access` section.
 - `panda auth login`, `panda kube token`, `panda ssh` and `panda ssh cert` check the pins too, and `panda auth login` signs in at no issuer that a refused change names. kube setup writes `--cluster NAME` and `provideClusterInfo: true` into each user it owns, so kube token refuses when kubectl would send the token to a server other than the pinned one. `panda ssh cert`, which plain ssh runs from its `Match exec` hook, refuses with the command to run instead of asking.
 - Destinations in your own `access` section are yours: panda pins them as they are, without the flag, so editing them needs no confirmation. Once a cluster or domain is pinned from your config, a served list that later gives it another destination is refused like any other change.
 - Delete `access_pins.json` to forget every pin; the next run pins what the list says then.

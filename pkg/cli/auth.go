@@ -132,13 +132,13 @@ func signInForInfrastructure(ctx context.Context, openBrowser bool, stdout, stde
 	for _, entry := range signIns {
 		s := entrySession(entry, envCommand, stderr, openBrowser)
 
-		if err := pinClusters([]access.Entry{entry}, localDestinations, false, "panda kube setup --"+acceptChangesFlag); err != nil {
+		if err := pinClusters([]access.Entry{entry}, entries, localDestinations, false, "panda kube setup --"+acceptChangesFlag); err != nil {
 			errs = append(errs, err)
 
 			continue
 		}
 
-		if err := pinSSHDomains([]access.Entry{entry}, "", localDestinations, false, "panda ssh setup --"+acceptChangesFlag); err != nil {
+		if err := pinSSHDomains([]access.Entry{entry}, entries, "", localDestinations, false, "panda ssh setup --"+acceptChangesFlag); err != nil {
 			errs = append(errs, err)
 
 			continue

@@ -304,7 +304,7 @@ func resolveApprovals(ctx context.Context, stderr io.Writer) (*approvalsService,
 		return nil, err
 	}
 
-	if err := pinApprovals(entries, entry.Approvals.URL, localDestinationsOf(local), accessAcceptChanges, stderr); err != nil {
+	if err := pinApprovals(entry, entries, localDestinationsOf(local), accessAcceptChanges, stderr); err != nil {
 		return nil, err
 	}
 

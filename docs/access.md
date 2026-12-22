@@ -41,7 +41,7 @@ panda access list --url https://approvals.example.com --accept-changes
 
 Check the URL and the audience before you run it, because panda will send that service tokens in your name. Accepting pins the service and forgets pinned services the list no longer has. `panda auth login` doesn't sign you in for an approvals service; its first use does.
 
-`audience` must not be one that a cluster or an `ssh` block uses, in the list or among the destinations panda has pinned. panda refuses such a service even with `--accept-changes`, because its tokens would open that cluster.
+`audience` must not be one that a cluster or an `ssh` block uses, in the list or among the destinations panda has pinned. panda refuses such a service even with `--accept-changes`, because its tokens would open that cluster. Nor may another approvals service, cluster or SSH CA at the same identity provider take over the audience of one that's pinned. If a service really moved to another entry, remove its old pin from `access_pins.json`, or put the new one in your own `access` section.
 
 ## What the service answers
 

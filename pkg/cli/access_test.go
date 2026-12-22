@@ -235,6 +235,7 @@ func TestAccessPinsServicesAndRefusesServedChanges(t *testing.T) {
 	}
 
 	firstEntry, secondEntry := approvalsEntryFor(issuers[0], first.URL), approvalsEntryFor(issuers[1], second.URL)
+	secondEntry.Approvals.Audience = "approvals-2"
 
 	server.serve(firstEntry, secondEntry)
 	refused("the first service", first)
@@ -253,8 +254,11 @@ func TestAccessPinsServicesAndRefusesServedChanges(t *testing.T) {
 	refused("audience", first)
 	server.serve(approvalsEntryFor(issuers[2], first.URL), secondEntry)
 	refused("issuer", first)
-	server.serve(approvalsEntryFor(issuers[2], other.URL), secondEntry)
-	refused("issuer and URL", other)
+
+	otherEntry := approvalsEntryFor(issuers[2], other.URL)
+	otherEntry.Approvals.Audience = "approvals-3"
+	server.serve(otherEntry, secondEntry)
+	refused("another service in its place", other)
 	require.NoError(t, use(second), "a change to one service leaves the other working")
 
 	require.NoError(t, use(other, "--accept-changes"))
@@ -297,7 +301,7 @@ func TestAccessNeverAsksForAClusterOrSSHToken(t *testing.T) {
 		entry.Approvals.Audience = audience
 		server.serve(entry)
 
-		var clash *audienceClashError
+		var clash *pinsMovedError
 
 		_, _, err := runAccessCommand(t, "delete", "g-1", "--accept-changes")
 		require.ErrorAs(t, err, &clash, audience)
@@ -313,6 +317,29 @@ func TestAccessNeverAsksForAClusterOrSSHToken(t *testing.T) {
 
 	assert.Len(t, issuer.exchanged(), tokens)
 	assert.Empty(t, service.called())
+
+	server.serve(approvalsEntryFor(issuer, service.URL))
+	_, _, err = runAccessCommand(t, "delete", "g-1", "--accept-changes")
+	require.NoError(t, err)
+
+	tokens = len(issuer.exchanged())
+
+	var moved *pinsMovedError
+
+	server.serve(access.Entry{IssuerURL: issuer.URL, ClientID: "agents", Kubernetes: []access.Cluster{{Name: "new", Server: "https://new.example.com", Audience: "approvals"}}})
+	_, _, err = runKubeSetupCommand(t, "--accept-changes")
+	require.ErrorAs(t, err, &moved, "a cluster can't take the approvals service's tokens")
+
+	other := newFakeApprovals(t)
+	entry = approvalsEntryFor(issuer, other.URL)
+	entry.ClientID = "others"
+	server.serve(entry)
+	writePandaConfig(t, server.URL, "access:\n  - issuer_url: "+issuer.URL+"\n    client_id: others\n")
+	_, _, err = runAccessCommand(t, "delete", "g-1", "--accept-changes")
+	require.ErrorAs(t, err, &moved, "nor can another approvals service")
+
+	assert.Len(t, issuer.exchanged(), tokens)
+	assert.Empty(t, other.called())
 }
 
 func TestAccessShowsWhatItAccepts(t *testing.T) {
