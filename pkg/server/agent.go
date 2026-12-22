@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -90,40 +89,6 @@ func runResourceRead(s *service, r *http.Request, args map[string]any) (*httptes
 	return rec, nil
 }
 
-func (s *service) runCatalogOperation(ctx context.Context, op catalogOperation, args map[string]any) (int, []byte, error) {
-	if args == nil {
-		args = map[string]any{}
-	}
-
-	body, err := json.Marshal(operations.Request{Args: args})
-	if err != nil {
-		return 0, nil, err
-	}
-
-	media, err := s.execute(ctx, op.ID, body)
-
-	var failed *operations.Error
-	if errors.As(err, &failed) {
-		return failed.Status, failed.Body, nil
-	}
-
-	if err != nil {
-		return 0, nil, err
-	}
-
-	data, err := io.ReadAll(media.Body)
-	if err != nil {
-		return 0, nil, err
-	}
-
-	status := media.Status
-	if status == 0 {
-		status = http.StatusOK
-	}
-
-	return status, data, nil
-}
-
 func (a *authority) narrowed(op catalogOperation) catalogOperation {
 	if a.kind != principalConnection {
 		return op
@@ -178,43 +143,50 @@ func recordedOperation(id string) string {
 	return unknownOperation
 }
 
-func (s *service) callOperation(ctx context.Context, auth *authority, id string, args map[string]any, trigger bool) (status int, result string, err error) {
+func (s *service) callOperation(ctx context.Context, id string, args map[string]any, trigger bool) (operations.Media, error) {
 	op, found := catalogOperationByID(id)
-
-	defer func() { auth.recordCall(ctx, recordedOperation(id), status) }()
 
 	switch {
 	case !found:
-		return http.StatusNotFound, "", fmt.Errorf("unknown operation %q; use search to find operations", id)
+		return operations.Media{}, operations.NewError(http.StatusNotFound, fmt.Sprintf("unknown operation %q; use search to find operations", id))
 	case op.trigger() != trigger && trigger:
-		return http.StatusBadRequest, "", fmt.Errorf("%s has no side effects; use the query tool", id)
+		return operations.Media{}, operations.NewError(http.StatusBadRequest, id+" has no side effects; use the query tool")
 	case op.trigger() != trigger:
-		return http.StatusBadRequest, "", fmt.Errorf("%s has side effects; use the trigger tool", id)
+		return operations.Media{}, operations.NewError(http.StatusBadRequest, id+" has side effects; use the trigger tool")
 	}
 
-	code, data, err := s.runCatalogOperation(ctx, op, args)
+	if args == nil {
+		args = map[string]any{}
+	}
+
+	body, err := json.Marshal(operations.Request{Args: args})
 	if err != nil {
-		return http.StatusBadGateway, "", err
+		return operations.Media{}, err
 	}
 
-	body := string(data)
-	if len(body) > agentResultLimit {
-		body = body[:agentResultLimit] + fmt.Sprintf("\n\n[truncated: the result was %d bytes; narrow the query or add LIMIT]", len(data))
+	media, err := s.execute(ctx, id, body)
+
+	var failed *operations.Error
+	if err != nil && !errors.As(err, &failed) {
+		return operations.Media{}, operations.NewError(http.StatusBadGateway, err.Error())
 	}
 
-	if code >= 400 {
-		var apiErr struct {
-			Error string `json:"error"`
-		}
+	return media, err
+}
 
-		if json.Unmarshal(data, &apiErr) == nil && apiErr.Error != "" {
-			body = apiErr.Error
-		}
+func resultStatus(media operations.Media, err error) int {
+	var failed *operations.Error
 
-		return code, "", fmt.Errorf("%s", strings.TrimSpace(body))
+	switch {
+	case errors.As(err, &failed):
+		return failed.Status
+	case err != nil:
+		return http.StatusInternalServerError
+	case media.Status == 0:
+		return http.StatusOK
+	default:
+		return media.Status
 	}
-
-	return code, body, nil
 }
 
 type agentSearchRequest struct {
@@ -423,6 +395,7 @@ Call search first: it returns operation ids with summaries, plus example queries
 Search an operation id to get its arguments before you run it. Search with an empty query lists every operation you can use.
 Run read operations with query and, when allowed, operations with side effects with trigger.
 Before writing SQL, read the table schema with resources.read.
+A result over 60,000 bytes is cut after a whole row, and a second text says how much of it you got. Read large results in parts, such as a key range at a time, or aggregate.
 How to use panda well: skill://panda/SKILL.md`
 
 const searchDescription = `Find operations for a task, plus example queries, runbooks, EIPs and consensus specs. Operations come back as id and summary.
@@ -510,16 +483,16 @@ func (s *service) newAgentMCPServer(opts ...mcpserver.ServerOption) *mcpserver.M
 				return mcp.NewToolResultError(err.Error()), nil
 			}
 
-			_, body, err := s.callOperation(ctx, caller, req.GetString("operation", ""), args, trigger)
-			if err != nil {
-				return mcp.NewToolResultError(err.Error()), nil
-			}
+			id := req.GetString("operation", "")
+			media, err := s.callOperation(ctx, id, args, trigger)
+			result, status := agentResult(id, trigger, media, err)
+			caller.recordCall(ctx, recordedOperation(id), status)
 
-			return mcp.NewToolResultText(body), nil
+			return result, nil
 		}))
 	}
 
-	operationTool("query", "Run a read operation", "Run a read-only panda operation found with search.", false)
+	operationTool("query", "Run a read operation", "Run a read-only panda operation found with search. A result over 60,000 bytes is cut after a whole row or item, and a second text says how much of it is shown.", false)
 	operationTool("trigger", "Run an action", "Run a panda operation with side effects, such as starting a workflow, claiming from a faucet or preparing an upload.", true)
 
 	addSkillResources(srv, agentSkills)

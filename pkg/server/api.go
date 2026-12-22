@@ -605,7 +605,7 @@ func (s *service) proxyRequestWithService(
 		}
 
 		if delegated && len(data) > hostedProxyResponseLimit {
-			return nil, http.StatusBadGateway, nil, fmt.Errorf("result too large: more than %d bytes; narrow the query or add LIMIT", hostedProxyResponseLimit)
+			return nil, http.StatusRequestEntityTooLarge, nil, fmt.Errorf("result too large: more than %d bytes; narrow the query or add LIMIT", hostedProxyResponseLimit)
 		}
 
 		return data, resp.StatusCode, resp.Header.Clone(), nil

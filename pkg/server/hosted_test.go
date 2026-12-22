@@ -354,11 +354,11 @@ func TestHostedProxyResponseIsCapped(t *testing.T) {
 		Client: &routingProxyClient{url: "https://hosted.proxy", clickhouse: []types.DatasourceInfo{{Name: "xatu"}}},
 	}})
 
-	data, _, _, err := svc.proxyDatasourceRequest(connectionContext(svc), "clickhouse", "xatu",
+	data, status, _, err := svc.proxyDatasourceRequest(connectionContext(svc), "clickhouse", "xatu",
 		http.MethodPost, "/clickhouse/", strings.NewReader("SELECT * FROM blocks"),
 		http.Header{handlers.DatasourceHeader: []string{"xatu"}})
-	if err == nil || !strings.Contains(err.Error(), "result too large") {
-		t.Fatalf("err = %v, want a result too large error", err)
+	if status != http.StatusRequestEntityTooLarge || err == nil || !strings.Contains(err.Error(), "result too large") {
+		t.Fatalf("status = %d, err = %v, want a result too large error", status, err)
 	}
 
 	if data != nil {

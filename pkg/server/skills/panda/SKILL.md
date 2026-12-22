@@ -22,6 +22,7 @@ To see everything you can do, call `search` with an empty query. It lists every 
 - Read a table's schema before writing SQL: `resources.read` with `clickhouse://tables/<datasource>` lists tables, and `clickhouse://tables/<datasource>/<database>/<table>` describes one.
 - Filter on the table's partition key and on the network, and add `LIMIT`. Unfiltered scans of event tables are slow and can time out.
 - Aggregate in SQL. Return counts, percentiles and top-N rows, not raw events.
+- A result over 60,000 bytes is cut after a whole row, and a second text says how many rows you got. Read more rows a key range at a time.
 
 ## Prometheus
 
