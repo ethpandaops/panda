@@ -170,6 +170,15 @@ func (a *authority) queryRefusal(typ, name string) string {
 		typ, name, orNone(a.grant.DatasourcesOfType(typ)), askYourPerson)
 }
 
+func (a *authority) mayListResource(uri string) bool {
+	if !strings.HasPrefix(uri, "clickhouse://") {
+		return true
+	}
+
+	return a != nil && (a.kind == principalOperator ||
+		a.kind == principalConnection && a.grant.DatasourceOfType("clickhouse"))
+}
+
 func requestedWorkflow(args map[string]any) string {
 	var req struct {
 		Workflow string `json:"workflow"`

@@ -72,6 +72,7 @@ func newHostedListener(t *testing.T) *hostedListener {
 	svc := fakeService(t, upstream, true)
 	svc.delegationAudiences = map[string]string{"https://hosted.proxy": hostedAudience}
 	svc.listeners.Public = &PublicListener{URL: h.BaseURL(), Identity: h}
+	svc.mcpServer = svc.newAgentMCPServer()
 	svc.connectionMCP = svc.buildConnectionMCP()
 	handler := svc.publicHandler(h)
 
