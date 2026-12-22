@@ -2,13 +2,14 @@ package operations
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"maps"
 	"net/http"
+	"reflect"
 	"slices"
 	"strings"
 )
@@ -53,38 +54,57 @@ func NeedsFeature(feature string) Requirement {
 	return Requirement{Kind: RequiresFeature, Name: feature}
 }
 
-// Definition describes an operation independently of its argument and result
-// types. Agent decides whether search offers it to agents, Operator whether
-// only the trusted operator may run it; both are independent of Effect.
+// Definition describes an operation to every surface. Agent decides whether
+// search offers it to agents, Operator whether only the trusted operator may
+// run it; both are independent of Effect. The CLI generates a command for every
+// operation unless NoCommand says why it has none.
 type Definition struct {
-	ID       string
-	Summary  string
-	Effect   Effect
-	Needs    Requirement
-	Agent    bool
-	Operator bool
+	ID        string
+	Summary   string
+	Effect    Effect
+	Needs     Requirement
+	Agent     bool
+	Operator  bool
+	NoCommand string
+	Args      []Arg
+	// Returns outlines the result. New derives it from the result type.
+	Returns string
+
+	result reflect.Type
 }
 
-// Operation is a Definition with its argument type A and result type R.
+// UpstreamAnswer is the Returns of an operation that passes on what an
+// upstream service answered.
+const UpstreamAnswer = "the upstream service's own answer, unchanged"
+
+// Operation is a Definition with its argument type A and result type R. R is
+// Media when the bytes are an upstream's answer, passed on unchanged, and a Go
+// type only when panda creates the answer itself.
 type Operation[A, R any] struct{ Definition }
 
 var declared []Definition
 
 // New declares an operation that the server must bind exactly once.
 func New[A, R any](d Definition) *Operation[A, R] {
+	d.Args = argsOf(reflect.TypeFor[A]())
+	d.result = reflect.TypeFor[R]()
+
+	if d.Returns == "" {
+		d.Returns = UpstreamAnswer
+		if d.result != reflect.TypeFor[Media]() {
+			d.Returns = outlineType(d.result)
+		}
+	}
+
 	declared = append(declared, d)
 
 	return &Operation[A, R]{Definition: d}
 }
 
-// Declared returns every operation declared with New, sorted by id.
+// Declared returns every operation declared with New, in declaration order.
 func Declared() []Definition {
-	return sortedDefinitions(declared)
+	return slices.Clone(declared)
 }
-
-// Body is an operation request exactly as the caller sent it, JSON of the form
-// {"args": {...}}. An operation whose argument type is Body decodes it itself.
-type Body []byte
 
 // Media is a result that carries bytes in the content type the upstream used.
 // Status is the HTTP status the result is served with; zero means 200. Header
@@ -97,33 +117,25 @@ type Media struct {
 	Body        io.Reader
 }
 
-// Error is a failed operation as transports return it: an HTTP status and the
-// body describing the failure. Header holds the other response headers the
-// operation set, which HTTP transports write with the error.
+// JSON is a result that passes on JSON bytes unchanged.
+func JSON(body []byte) Media {
+	return Media{ContentType: "application/json", Body: bytes.NewReader(body)}
+}
+
+// Error is a failed operation as transports return it: an HTTP status and a
+// message. Header holds the other response headers the operation set, which
+// HTTP transports write with the error.
 type Error struct {
-	Status      int
-	ContentType string
-	Header      http.Header
-	Body        []byte
+	Status  int
+	Message string
+	Header  http.Header
 }
 
-// NewError returns an operation failure with status and a JSON body that
-// carries message.
 func NewError(status int, message string) *Error {
-	return &Error{Status: status, ContentType: "application/json", Body: errorBody(message)}
+	return &Error{Status: status, Message: message}
 }
 
-func (e *Error) Error() string {
-	var message struct {
-		Error string `json:"error"`
-	}
-
-	if json.Unmarshal(e.Body, &message) == nil && message.Error != "" {
-		return message.Error
-	}
-
-	return strings.TrimSpace(string(e.Body))
-}
+func (e *Error) Error() string { return e.Message }
 
 var (
 	ErrUnknownOperation  = errors.New("unknown operation")
@@ -133,19 +145,19 @@ var (
 	ErrOrphanBinding     = errors.New("binding names no declared operation")
 )
 
-// Binding attaches an executor to an operation's definition.
+// Binding attaches an executor to an operation.
 type Binding struct {
-	Definition
-
-	run func(ctx context.Context, body Body) (Media, error)
+	id  string
+	run func(ctx context.Context, args json.RawMessage) (Media, error)
 }
 
-// Bind attaches exec to op. The binding decodes A from the request body and
-// encodes R as JSON unless R is Media.
+// Bind attaches exec to op. The binding checks a request against the arguments
+// of A, decodes A from it, and encodes R as JSON unless R is Media.
 func Bind[A, R any](op *Operation[A, R], exec func(context.Context, A) (R, error)) Binding {
-	return Binding{Definition: op.Definition, run: func(ctx context.Context, body Body) (Media, error) {
-		args, err := decodeArgs[A](body)
-		if err != nil {
+	return BindArgs(op.Definition, func(ctx context.Context, sent json.RawMessage) (Media, error) {
+		var args A
+
+		if err := decodeArgs(op.Args, sent, &args); err != nil {
 			return Media{}, err
 		}
 
@@ -155,32 +167,18 @@ func Bind[A, R any](op *Operation[A, R], exec func(context.Context, A) (R, error
 		}
 
 		return encodeResult(result)
-	}}
+	})
 }
 
-func decodeArgs[A any](body Body) (A, error) {
-	var args A
-
-	if raw, ok := any(&args).(*Body); ok {
-		*raw = body
-
-		return args, nil
-	}
-
-	request := struct {
-		Args *A `json:"args"`
-	}{Args: &args}
-
-	decoder := json.NewDecoder(bytes.NewReader(body))
-	decoder.DisallowUnknownFields()
-	decoder.UseNumber()
-
-	if err := decoder.Decode(&request); err != nil {
-		return args, NewError(http.StatusBadRequest, "invalid request body: "+err.Error())
-	}
-
-	return args, nil
+// BindArgs attaches exec to the operation d, which reads its own arguments
+// from a JSON object.
+func BindArgs(d Definition, exec func(ctx context.Context, args json.RawMessage) (Media, error)) Binding {
+	return Binding{id: d.ID, run: exec}
 }
+
+// Credential is a result that carries a credential, such as a bearer token.
+// Transports tell caches not to store it.
+type Credential interface{ Credential() }
 
 func encodeResult[R any](result R) (Media, error) {
 	if media, ok := any(result).(Media); ok {
@@ -192,62 +190,59 @@ func encodeResult[R any](result R) (Media, error) {
 		return Media{}, fmt.Errorf("encoding result: %w", err)
 	}
 
-	return Media{ContentType: "application/json", Body: bytes.NewReader(data)}, nil
-}
+	media := JSON(data)
+	if _, ok := any(result).(Credential); ok {
+		media.Header = http.Header{"Cache-Control": []string{"no-store"}}
+	}
 
-func errorBody(message string) []byte {
-	data, _ := json.Marshal(map[string]string{"error": message})
-
-	return append(data, '\n')
+	return media, nil
 }
 
 // Registry holds exactly one binding for each declared operation.
 type Registry struct {
-	bindings map[string]Binding
+	definitions []Definition
+	byID        map[string]Definition
+	run         map[string]func(ctx context.Context, args json.RawMessage) (Media, error)
 }
 
 // NewRegistry checks that every declared operation is bound exactly once and
-// that every binding names a declared operation with the same definition.
+// that every binding names a declared operation.
 func NewRegistry(declared []Definition, bindings []Binding) (*Registry, error) {
+	r := &Registry{
+		definitions: declared,
+		byID:        make(map[string]Definition, len(declared)),
+		run:         make(map[string]func(context.Context, json.RawMessage) (Media, error), len(bindings)),
+	}
+
 	var errs []error
 
-	defs := make(map[string]Definition, len(declared))
-
 	for _, d := range declared {
-		switch _, dup := defs[d.ID]; {
-		case d.ID == "":
-			errs = append(errs, fmt.Errorf("%w: no id", ErrInvalidDefinition))
+		switch _, dup := r.byID[d.ID]; {
 		case dup:
 			errs = append(errs, fmt.Errorf("%w: %s is declared more than once", ErrInvalidDefinition, d.ID))
-		case d.Effect != Read && d.Effect != Trigger:
-			errs = append(errs, fmt.Errorf("%w: %s declares no effect", ErrInvalidDefinition, d.ID))
+		case !strings.Contains(d.ID, "."), d.Summary == "", d.Effect != Read && d.Effect != Trigger:
+			errs = append(errs, fmt.Errorf("%w: %q needs a group.name id, a summary and an effect", ErrInvalidDefinition, d.ID))
 		}
 
-		defs[d.ID] = d
+		r.byID[d.ID] = d
 	}
-
-	bound := make(map[string]Binding, len(bindings))
 
 	for _, b := range bindings {
-		def, ok := defs[b.ID]
+		_, known := r.byID[b.id]
 
-		switch _, dup := bound[b.ID]; {
-		case !ok:
-			errs = append(errs, fmt.Errorf("%w: %s", ErrOrphanBinding, b.ID))
+		switch _, dup := r.run[b.id]; {
+		case !known:
+			errs = append(errs, fmt.Errorf("%w: %s", ErrOrphanBinding, b.id))
 		case dup:
-			errs = append(errs, fmt.Errorf("%w: %s", ErrDuplicateBinding, b.ID))
-		case b.Definition != def:
-			errs = append(errs, fmt.Errorf("%w: %s is bound with a different definition than the declared one", ErrOrphanBinding, b.ID))
-		case b.run == nil:
-			errs = append(errs, fmt.Errorf("%w: %s has no executor", ErrMissingBinding, b.ID))
+			errs = append(errs, fmt.Errorf("%w: %s", ErrDuplicateBinding, b.id))
 		}
 
-		bound[b.ID] = b
+		r.run[b.id] = b.run
 	}
 
-	for _, id := range slices.Sorted(maps.Keys(defs)) {
-		if _, ok := bound[id]; !ok {
-			errs = append(errs, fmt.Errorf("%w: %s", ErrMissingBinding, id))
+	for _, d := range declared {
+		if r.run[d.ID] == nil {
+			errs = append(errs, fmt.Errorf("%w: %s", ErrMissingBinding, d.ID))
 		}
 	}
 
@@ -255,39 +250,30 @@ func NewRegistry(declared []Definition, bindings []Binding) (*Registry, error) {
 		return nil, err
 	}
 
-	return &Registry{bindings: bound}, nil
+	return r, nil
 }
 
-// Definitions returns every registered operation, sorted by id.
-func (r *Registry) Definitions() []Definition {
-	defs := make([]Definition, 0, len(r.bindings))
-	for _, b := range r.bindings {
-		defs = append(defs, b.Definition)
-	}
-
-	return sortedDefinitions(defs)
-}
+// Definitions returns every registered operation in declaration order.
+func (r *Registry) Definitions() []Definition { return r.definitions }
 
 // Definition returns the operation registered under id.
 func (r *Registry) Definition(id string) (Definition, bool) {
-	b, ok := r.bindings[id]
+	d, ok := r.byID[id]
 
-	return b.Definition, ok
+	return d, ok
 }
 
-// Execute runs the operation registered under id with the request body.
-func (r *Registry) Execute(ctx context.Context, id string, body Body) (Media, error) {
-	b, ok := r.bindings[id]
+// Execute runs the operation registered under id with args, a JSON object.
+// Empty or null args mean no arguments.
+func (r *Registry) Execute(ctx context.Context, id string, args json.RawMessage) (Media, error) {
+	run, ok := r.run[id]
 	if !ok {
 		return Media{}, fmt.Errorf("%w %q", ErrUnknownOperation, id)
 	}
 
-	return b.run(ctx, body)
-}
+	if string(args) == "null" {
+		args = nil
+	}
 
-func sortedDefinitions(defs []Definition) []Definition {
-	sorted := slices.Clone(defs)
-	slices.SortFunc(sorted, func(a, b Definition) int { return strings.Compare(a.ID, b.ID) })
-
-	return sorted
+	return run(ctx, json.RawMessage(cmp.Or(string(args), "{}")))
 }

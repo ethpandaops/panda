@@ -13,8 +13,6 @@ import (
 	"github.com/sirupsen/logrus"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-
-	"github.com/ethpandaops/panda/pkg/operations"
 )
 
 func newNetworkOperationService() *service {
@@ -86,7 +84,7 @@ func newNetworkOperationService() *service {
 func newNetworkOpRequest(t *testing.T, args map[string]any) *http.Request {
 	t.Helper()
 
-	body, err := json.Marshal(operations.Request{Args: args})
+	body, err := json.Marshal(map[string]any{"args": args})
 	require.NoError(t, err)
 
 	req := httptest.NewRequest(
@@ -102,10 +100,8 @@ func newNetworkOpRequest(t *testing.T, args map[string]any) *http.Request {
 func decodeNetworkData(t *testing.T, rec *httptest.ResponseRecorder) map[string]any {
 	t.Helper()
 
-	var response operations.Response
-	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &response))
-	data, ok := response.Data.(map[string]any)
-	require.True(t, ok)
+	var data map[string]any
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &data))
 
 	return data
 }

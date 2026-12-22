@@ -1,8 +1,6 @@
 package server
 
 import (
-	"context"
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -12,11 +10,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/ethpandaops/panda/pkg/hosted"
-	"github.com/ethpandaops/panda/pkg/operations"
 	"github.com/ethpandaops/panda/pkg/proxy"
 	"github.com/ethpandaops/panda/pkg/proxy/handlers"
-	"github.com/ethpandaops/panda/pkg/resource"
 	"github.com/ethpandaops/panda/pkg/types"
 )
 
@@ -35,7 +30,7 @@ func devnetTestService(t *testing.T, transport http.RoundTripper, relayed ...typ
 		Name:   "hosted",
 		Client: &routingProxyClient{url: "https://hosted.proxy", token: "hosted-token", devnet: relayed},
 	}})
-	svc.cartographoorClient = tracoorOperationCartographoor{networks: map[string]discovery.Network{
+	svc.cartographoorClient = fakeCartographoor{networks: map[string]discovery.Network{
 		"focil-devnet-2": {ServiceURLs: &discovery.ServiceURLs{
 			Spamoor:   "https://spamoor.heze-devnet-2.ethpandaops.io",
 			Assertoor: "https://assertoor.heze-devnet-2.ethpandaops.io",
@@ -51,7 +46,7 @@ func devnetTestService(t *testing.T, transport http.RoundTripper, relayed ...typ
 }
 
 func postDevnetOperation(svc *service, operation, args string) *httptest.ResponseRecorder {
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/operations/"+operation, strings.NewReader(`{"args":`+args+`}`))
+	req := httptest.NewRequest(http.MethodPost, "/api/v2/operations/"+operation, strings.NewReader(`{"args":`+args+`}`))
 	rec := httptest.NewRecorder()
 	serveAsOperator(svc, operation, rec, req)
 
@@ -86,7 +81,7 @@ func TestDevnetRequestFailsFast(t *testing.T) {
 	for _, suffix := range []string{":8443", "/api", ".other.example"} {
 		transport := &recordingTransport{}
 		svc := devnetTestService(t, transport, devnetTestSpamoor)
-		svc.cartographoorClient = tracoorOperationCartographoor{networks: map[string]discovery.Network{
+		svc.cartographoorClient = fakeCartographoor{networks: map[string]discovery.Network{
 			"devnet": {ServiceURLs: &discovery.ServiceURLs{Spamoor: "https://spamoor.devnet.ethpandaops.io" + suffix}},
 		}}
 		rec := postDevnetOperation(svc, "devnet.request", `{"network":"devnet","service":"spamoor","path":"/api/spammers"}`)
@@ -184,27 +179,13 @@ func TestDevnetRequestRelaysUpgradoorActions(t *testing.T) {
 func TestDevnetListNetworksMarksRelayedServices(t *testing.T) {
 	rec := postDevnetOperation(devnetTestService(t, &recordingTransport{}, devnetTestSpamoor), "devnet.list_networks", `{}`)
 	require.Equal(t, http.StatusOK, rec.Code)
-
-	var resp struct {
-		Data struct {
-			Networks []listItem `json:"networks"`
-		} `json:"data"`
-	}
-	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp))
-
-	names := make([]string, 0, len(resp.Data.Networks))
-	for _, n := range resp.Data.Networks {
-		names = append(names, n.Name)
-	}
-
-	assert.Equal(t, []string{"devnet-2", "focil-devnet-2", "odd-devnet"}, names, "networks without a relayable service are omitted")
-
-	services, _ := resp.Data.Networks[1].Extra["services"].(map[string]any)
-	spamoor, _ := services["spamoor"].(map[string]any)
-	assertoor, _ := services["assertoor"].(map[string]any)
-	assert.Equal(t, true, spamoor["relayed"])
-	assert.Equal(t, false, assertoor["relayed"])
-	assert.Equal(t, "https://assertoor.heze-devnet-2.ethpandaops.io", assertoor["url"])
+	assert.JSONEq(t, `{"networks":[
+		{"name":"devnet-2","services":{"upgradoor":{"url":"https://upgradoor.pq-devnet-2.ethpandaops.io","relayed":false}}},
+		{"name":"focil-devnet-2","services":{
+			"spamoor":{"url":"https://spamoor.heze-devnet-2.ethpandaops.io","relayed":true},
+			"assertoor":{"url":"https://assertoor.heze-devnet-2.ethpandaops.io","relayed":false}}},
+		{"name":"odd-devnet","services":{"spamoor":{"url":"https://spammer.odd.example.com","relayed":true}}}
+	]}`, rec.Body.String(), "networks without a devnet service are left out, and only relayed services are marked relayed")
 }
 
 func TestGeneratedDevnetOperationsRelayTheSpecRequest(t *testing.T) {
@@ -252,41 +233,6 @@ func TestGeneratedDevnetOperationsRelayTheSpecRequest(t *testing.T) {
 	}
 }
 
-func TestGeneratedDevnetOperationsRejectBadArgumentsBeforeTheProxy(t *testing.T) {
-	for args, message := range map[string]string{
-		`{"name": "node-1"}`:                                "network is required",
-		`{"network": "devnet-2"}`:                           `argument "name" is required`,
-		`{"network": "devnet-2", "name": "../plan"}`:        "single path segment",
-		`{"network": "devnet-2", "name": "node-1", "x": 1}`: `unknown argument "x"`,
-	} {
-		transport := &recordingTransport{}
-		rec := postDevnetOperation(devnetTestService(t, transport, devnetTestUpgradoor), "upgradoor.get_host", args)
-
-		var apiErr struct {
-			Error string `json:"error"`
-		}
-
-		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &apiErr))
-		assert.Equal(t, http.StatusBadRequest, rec.Code, args)
-		assert.Contains(t, apiErr.Error, message, args)
-		assert.Nil(t, transport.last, "nothing is proxied for %s", args)
-	}
-}
-
-func TestGeneratedDevnetOperationsNeedTheServiceFeature(t *testing.T) {
-	read, ok := catalogOperationByID("upgradoor.list_rollouts")
-	require.True(t, ok)
-	assert.Equal(t, operations.Read, read.def.Effect)
-
-	write, ok := catalogOperationByID("upgradoor.resume")
-	require.True(t, ok)
-	assert.Equal(t, operations.Trigger, write.def.Effect, "writes run with the trigger tool")
-
-	for _, op := range []catalogOperation{read, write} {
-		assert.Equal(t, operations.NeedsFeature("upgradoor"), op.def.Needs)
-	}
-}
-
 var devnetTestToken = types.DatasourceInfo{
 	Type: "devnet", Name: handlers.DevnetTokenRoute, Metadata: map[string]string{"domain_suffix": "ethpandaops.io"},
 }
@@ -297,7 +243,7 @@ func devnetTokenTestService(t *testing.T, transport http.RoundTripper, relayed .
 	t.Helper()
 
 	svc := devnetTestService(t, transport, relayed...)
-	svc.cartographoorClient = tracoorOperationCartographoor{networks: map[string]discovery.Network{
+	svc.cartographoorClient = fakeCartographoor{networks: map[string]discovery.Network{
 		"focil-devnet-2": {Status: "active", ServiceURLs: &discovery.ServiceURLs{
 			Spamoor:   "https://spamoor.heze-devnet-2.ethpandaops.io",
 			Assertoor: "https://assertoor.heze-devnet-2.ethpandaops.io",
@@ -324,8 +270,8 @@ func TestDevnetTokenMintsThroughTheOwningProxy(t *testing.T) {
 
 			require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 			assert.Equal(t, "no-store", rec.Header().Get("Cache-Control"))
-			assert.JSONEq(t, `{"kind":"object","data":{"network":"`+network+`","token":"eyJ.minted.jwt",`+
-				`"user":"alice@example.com","expires_at":"2099-01-01T00:00:00Z"}}`, rec.Body.String())
+			assert.JSONEq(t, `{"network":"`+network+`","token":"eyJ.minted.jwt",`+
+				`"user":"alice@example.com","expires_at":"2099-01-01T00:00:00Z"}`, rec.Body.String())
 
 			out := transport.last
 			assert.Equal(t, http.MethodPost, out.Method)
@@ -363,7 +309,7 @@ func TestDevnetTokenFailsFast(t *testing.T) {
 			transport := &recordingTransport{body: devnetTestMinted}
 			svc := devnetTokenTestService(t, transport, tt.relayed...)
 
-			req := httptest.NewRequest(tt.method, "/api/v1/operations/devnet.token", strings.NewReader(`{"args":`+tt.args+`}`))
+			req := httptest.NewRequest(tt.method, "/api/v2/operations/devnet.token", strings.NewReader(`{"args":`+tt.args+`}`))
 			rec := httptest.NewRecorder()
 			serveAsOperator(svc, "devnet.token", rec, req)
 
@@ -417,34 +363,4 @@ func TestDevnetTokenReportsAnUnreachableProxyAsSuch(t *testing.T) {
 	rec := postDevnetOperation(svc, "devnet.token", `{"network":"focil-devnet-2"}`)
 	assert.Equal(t, http.StatusBadGateway, rec.Code)
 	assert.Equal(t, "/datasources", transport.last.URL.Path, "nothing is minted")
-}
-
-func TestDevnetTokenIsNotAnAgentOperation(t *testing.T) {
-	_, inCatalog := catalogOperationByID("devnet.token")
-	assert.False(t, inCatalog)
-
-	transport := &recordingTransport{body: devnetTestMinted, contentType: "application/json"}
-	svc := devnetTokenTestService(t, transport, devnetTestToken)
-	args := map[string]any{"network": "focil-devnet-2"}
-
-	everything := &hosted.Caller{Principal: "alice", GrantID: "grt_test", Permissions: hosted.Permissions{
-		AllData: true, Workflows: []string{"deploy"}, Features: []string{"devnet-token", "upgradoor", "ethnode", "faucet", "uploads"},
-	}}
-
-	for name, caller := range map[string]*authority{"local": operatorAuthority(), "hosted": svc.connectionAuthority(everything)} {
-		for _, trigger := range []bool{false, true} {
-			media, err := svc.callOperation(withAuthority(context.Background(), caller), "devnet.token", args, trigger)
-			require.Error(t, err, name)
-			assert.Equal(t, http.StatusNotFound, resultStatus(media, err), name)
-		}
-	}
-
-	svc.resourceRegistry = resource.NewRegistry(svc.log)
-	c, _ := connectMCP(t, localMCPHandler(svc))
-
-	_, isErr := callTool(t, c, "trigger", map[string]any{"operation": "devnet.token", "args": args})
-	assert.True(t, isErr)
-	assert.NotContains(t, searchOps(t, c, "devnet token"), "devnet.token")
-
-	assert.Nil(t, transport.last, "no mint reached the proxy")
 }

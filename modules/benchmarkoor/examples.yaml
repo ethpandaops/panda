@@ -18,15 +18,15 @@ benchmarkoor_run_discovery:
     - name: Find failing runs
       description: Find benchmark runs with test failures using a PostgREST-style filter
       query: |
-        panda benchmarkoor runs --filter tests_failed=gt.0 --limit 20 --json \
+        panda benchmarkoor runs --filters tests_failed=gt.0 --limit 20 --json \
           | jq -r '.data[] | "\(.run_id)  \(.client)  failed=\(.tests_failed)"'
 
     - name: Inspect one run
       description: Get a single benchmark run with per-step gas/duration summaries
       query: |
         run_id=$(panda benchmarkoor runs --order timestamp.desc --limit 1 --json | jq -r '.data[0].run_id')
-        panda benchmarkoor run "$run_id" | jq '{client, image, status, steps_json}'
-        panda benchmarkoor link "$run_id"
+        panda benchmarkoor run "$run_id" --json | jq '.data[0] | {client, image, status, steps_json}'
+        panda benchmarkoor link-run "$run_id"
 
 benchmarkoor_performance:
   name: Client Benchmark Performance
@@ -40,7 +40,7 @@ benchmarkoor_performance:
         measure" — per-test gas used, wall time, and MGas/s
       query: |
         run_id=$(panda benchmarkoor runs --order timestamp.desc --limit 1 --json | jq -r '.data[0].run_id')
-        panda benchmarkoor tests --run "$run_id" --order test_mgas_s.desc --limit 20
+        panda benchmarkoor query-test-stats --run-id "$run_id" --order test_mgas_s.desc --limit 20
 
     - name: Compare clients on a suite
       description: >-
@@ -48,7 +48,7 @@ benchmarkoor_performance:
         test suite (the suite_hash groups runs of identical test sets)
       query: |
         suite=$(panda benchmarkoor suites --order indexed_at.desc --limit 1 --json | jq -r '.data[0].suite_hash')
-        panda benchmarkoor suite-stats "$suite" | jq -c 'to_entries[:5][] | {
+        panda benchmarkoor suite-stats "$suite" --json | jq -c 'to_entries[:5][] | {
           test: .key,
           best_ms_by_client: (.value.durations | group_by(.client) | map({(.[0].client): ((map(.time_ns) | min) / 1e6)}) | add)
         }'
@@ -59,9 +59,9 @@ benchmarkoor_performance:
         commit — plus cache hit rates, from block-level logs
       query: |
         run_id=$(panda benchmarkoor runs --order timestamp.desc --limit 1 --json | jq -r '.data[0].run_id')
-        panda benchmarkoor block-logs --run "$run_id" --order timing_total_ms.desc --limit 10
+        panda benchmarkoor query-block-logs --run-id "$run_id" --order timing_total_ms.desc --limit 10
 
     - name: Watch live benchmark runs
       description: See currently-executing benchmark runs with live pass counts
       query: |
-        panda benchmarkoor live
+        panda benchmarkoor live-runs

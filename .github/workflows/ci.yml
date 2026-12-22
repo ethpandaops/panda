@@ -190,10 +190,10 @@ jobs:
           ./panda datasources | tee /tmp/datasources.out
           grep -q "clickhouse-fixture" /tmp/datasources.out
 
-          echo "--- panda clickhouse query-raw ---"
-          ./panda clickhouse query-raw clickhouse-fixture \
-            "SELECT count() AS n FROM fixture.blocks" | tee /tmp/query.out
-          jq -e '.columns == ["n"] and (.rows[0][0] | tostring) == "3"' /tmp/query.out
+          echo "--- panda clickhouse query ---"
+          ./panda clickhouse query clickhouse-fixture \
+            "SELECT count() AS n FROM fixture.blocks" -o json | tee /tmp/query.out
+          jq -e '.data == [{"n": 3}]' /tmp/query.out
 
           echo "stack smoke OK: candidate CLI/server/proxy round-tripped a real query"
 

@@ -1,6 +1,9 @@
 package version
 
-import "net/http"
+import (
+	"net/http"
+	"runtime"
+)
 
 var (
 	Version = "dev"
@@ -10,11 +13,11 @@ var (
 	BuildTime = "unknown"
 )
 
+// UserAgent identifies this build to servers it calls, as
+// panda/<version> (<os>/<arch>).
 func UserAgent() string {
-	return userAgent
+	return "panda/" + Version + " (" + runtime.GOOS + "/" + runtime.GOARCH + ")"
 }
-
-var userAgent = "panda/" + Version
 
 type Transport struct {
 	Base http.RoundTripper
@@ -23,7 +26,7 @@ type Transport struct {
 func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 	r := *req
 	r.Header = req.Header.Clone()
-	r.Header.Set("User-Agent", userAgent)
+	r.Header.Set("User-Agent", UserAgent())
 
 	base := t.Base
 	if base == nil {

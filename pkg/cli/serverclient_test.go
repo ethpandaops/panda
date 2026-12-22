@@ -39,7 +39,7 @@ func TestServerRequestFailsWhenServerAcceptsButNeverAnswers(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
-	_, err = serverOperation(ctx, "clickhouse.query_raw", map[string]any{"sql": "SELECT 1"})
+	_, _, err = sendOperation(ctx, "clickhouse.query", map[string]any{"sql": "SELECT 1"})
 
 	var unreachable *serverUnreachableError
 	require.ErrorAs(t, err, &unreachable)

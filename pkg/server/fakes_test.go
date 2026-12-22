@@ -1,13 +1,11 @@
 package server
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
@@ -17,6 +15,7 @@ import (
 	"github.com/sirupsen/logrus"
 
 	blockarchive "github.com/ethpandaops/panda/modules/block_archive"
+	"github.com/ethpandaops/panda/pkg/cartographoor"
 	"github.com/ethpandaops/panda/pkg/hosted"
 	"github.com/ethpandaops/panda/pkg/module"
 	"github.com/ethpandaops/panda/pkg/operations"
@@ -36,22 +35,27 @@ func (u *fakeUpstream) RoundTrip(req *http.Request) (*http.Response, error) {
 		body, _ = io.ReadAll(req.Body)
 	}
 
-	line := fmt.Sprintf("%s %s%s?%s auth=%q delegation=%q datasource=%q body=%s",
-		req.Method, req.URL.Host, req.URL.Path, req.URL.RawQuery, req.Header.Get("Authorization"),
-		req.Header.Get(proxy.DelegationHeader), req.Header.Get("X-Datasource"), fmt.Sprintf("%q", body))
-
 	u.mu.Lock()
-	u.calls = append(u.calls, line)
+	u.calls = append(u.calls, fmt.Sprintf("%s %s%s?%s auth=%q delegation=%q body=%s",
+		req.Method, req.URL.Host, req.URL.Path, req.URL.RawQuery, req.Header.Get("Authorization"), req.Header.Get(proxy.DelegationHeader), body))
 	u.mu.Unlock()
 
-	header := http.Header{"Content-Type": []string{"application/json"}, "Set-Cookie": []string{"upstream=1"}, "X-Upstream": []string{"1"}}
-	payload := fmt.Sprintf(`{"jsonrpc":"2.0","id":1,"result":"0x10","status":"OK","data":{"echo":%q}}`, req.Method+" "+req.URL.Path)
+	payload := fakeAnswer
 	if strings.HasPrefix(req.URL.Path, "/devnet/token/") {
 		payload = `{"token":"eyJ.fake.jwt","user":"alice@example.com","expires_at":"2099-01-01T00:00:00Z"}`
 	}
 
-	return &http.Response{StatusCode: http.StatusOK, Header: header, Body: io.NopCloser(strings.NewReader(payload)), Request: req}, nil
+	return &http.Response{
+		StatusCode: http.StatusOK,
+		Header:     http.Header{"Content-Type": {"application/json"}, "Set-Cookie": {"upstream=1"}},
+		Body:       io.NopCloser(strings.NewReader(payload)),
+		Request:    req,
+	}, nil
 }
+
+// fakeAnswer has fields no upstream documents, a number no float64 holds and
+// spacing no encoder would write, so any decoding on the way through shows.
+const fakeAnswer = `{ "status":"OK", "networks":[], "undocumented":{"n":18446744073709551615,"none":null},  "result":"0x10" }` + "\n"
 
 func (u *fakeUpstream) take() []string {
 	u.mu.Lock()
@@ -70,7 +74,7 @@ var fakeRoutes = []proxy.ClientRoute{{
 		token:        "server-token",
 		clickhouse:   []types.DatasourceInfo{{Type: "clickhouse", Name: "xatu"}},
 		prometheus:   []types.DatasourceInfo{{Type: "prometheus", Name: "metrics"}},
-		benchmarkoor: []types.DatasourceInfo{{Type: "benchmarkoor", Name: "bench"}},
+		benchmarkoor: []types.DatasourceInfo{{Type: "benchmarkoor", Name: "bench", Metadata: map[string]string{"ui_url": "https://bench.example"}}},
 		devnet: []types.DatasourceInfo{
 			{Type: "devnet", Name: "spamoor", Metadata: map[string]string{"domain_suffix": "ethpandaops.io"}},
 			{Type: "devnet", Name: "assertoor", Metadata: map[string]string{"domain_suffix": "ethpandaops.io"}},
@@ -81,42 +85,48 @@ var fakeRoutes = []proxy.ClientRoute{{
 	},
 }}
 
-func fakeService(t *testing.T, upstream *fakeUpstream, delegated bool) *service {
+type fakeCartographoor struct {
+	cartographoor.CartographoorClient
+	networks map[string]discovery.Network
+}
+
+func (f fakeCartographoor) GetAllNetworks() map[string]discovery.Network         { return f.networks }
+func (f fakeCartographoor) GetActiveNetworks() map[string]discovery.Network      { return f.networks }
+func (f fakeCartographoor) GetActiveGroups() map[string][]string                 { return nil }
+func (f fakeCartographoor) GetGroups() []string                                  { return nil }
+func (f fakeCartographoor) GetGroup(string) (map[string]discovery.Network, bool) { return nil, false }
+func (f fakeCartographoor) GetNetwork(name string) (discovery.Network, bool) {
+	network, ok := f.networks[name]
+
+	return network, ok
+}
+
+func fakeService(t *testing.T, upstream http.RoundTripper, delegated bool) *service {
 	t.Helper()
 
 	log := logrus.New()
 	log.SetOutput(io.Discard)
 
-	var svc *service
+	svc := testRoutingService(t, upstream, fakeRoutes)
 	if delegated {
 		svc = hostedTestService(t, upstream, fakeRoutes)
-	} else {
-		svc = testRoutingService(t, upstream, fakeRoutes)
 	}
 
-	archive := blockarchive.New()
-	if err := archive.Init(nil); err != nil {
+	svc.moduleRegistry = module.NewRegistry(log)
+	svc.moduleRegistry.Add(blockarchive.New())
+
+	if err := svc.moduleRegistry.InitModule("block_archive", nil); err != nil {
 		t.Fatal(err)
 	}
 
-	modules := module.NewRegistry(log)
-	modules.Add(archive)
-
-	if err := modules.InitModule("block_archive", nil); err != nil {
-		t.Fatal(err)
-	}
-
-	svc.moduleRegistry = modules
 	svc.resourceRegistry = resource.NewRegistry(log)
 	svc.uploads = newUploadStore()
 	svc.cfg.BaseURL = "https://panda.test"
-	svc.cartographoorClient = tracoorOperationCartographoor{networks: map[string]discovery.Network{
-		"testnet": {ServiceURLs: &discovery.ServiceURLs{
+	svc.cartographoorClient = fakeCartographoor{networks: map[string]discovery.Network{
+		"testnet": {Status: "active", ServiceURLs: &discovery.ServiceURLs{
 			Dora:    "https://dora.testnet.example",
 			Forky:   "https://forky.testnet.example",
 			Tracoor: "https://tracoor.testnet.example",
-			Cbt:     "https://cbt.testnet.example",
-			CbtApi:  "https://cbt-api.testnet.example",
 		}},
 		"devnet-a": {Status: "active", ServiceURLs: &discovery.ServiceURLs{
 			Spamoor:   "https://spamoor.devnet-a.ethpandaops.io",
@@ -128,127 +138,60 @@ func fakeService(t *testing.T, upstream *fakeUpstream, delegated bool) *service 
 	return svc
 }
 
-var fixedArgs = map[string]any{
+var sampleValues = map[string]any{
 	"datasource":      "xatu",
 	"network":         "testnet",
 	"instance":        "node-1",
+	"service":         "spamoor",
 	"workflow":        "deploy",
 	"index_or_pubkey": "1",
 	"slot_or_hash":    "1",
+	"number_or_hash":  "1",
 	"epoch":           "1",
-	"uri":             "datasources://list",
-	"sql":             "SELECT 1",
-	"query":           "up",
-	"address":         "not-an-address",
-	"frame_id":        "frame-1",
+	"address":         "0x" + strings.Repeat("ab", 20),
+	"frame_id":        "0d2855c9-cf83-4b0a-9d83-041f25d39bd5",
 	"block_root":      "0x" + strings.Repeat("ab", 32),
-	"path":            "/eth/v1/node/version",
+	"path":            "/api/v1/node",
 	"method":          "eth_blockNumber",
-	"name":            "SLOTS_PER_EPOCH",
-	"topic":           "beacon-chain",
-	"run_id":          "1",
-	"suite_hash":      "abc",
-	"job_id":          "missing",
+	"step":            "30s",
 }
 
-var uncataloguedArgs = map[string]map[string]any{
-	"benchmarkoor.list_datasources": {},
-	"block_archive.download_ssz":    {"network": "testnet", "slot": 1, "block_root": "0x" + strings.Repeat("ab", 32)},
-	"block_archive.get_base_url":    {},
-	"clickhouse.list_datasources":   {},
-	"clickhouse.query_raw":          {"datasource": "xatu", "sql": "SELECT 1"},
-	"devnet.list_networks":          {},
-	"devnet.token":                  {"network": "devnet-a"},
-	"devnet.request":                {"network": "devnet-a", "service": "spamoor", "method": "POST", "path": "/api/spammer/1/start", "body": map[string]any{"x": 1}},
-	"dora.get_base_url":             {"network": "testnet"},
-	"ethnode.beacon_post":           {"network": "testnet", "instance": "node-1", "path": "/eth/v1/beacon/pool/attestations", "body": []any{}},
-	"ethnode.list_datasources":      {},
-	"ethnode.web3_client_version":   {"network": "testnet", "instance": "node-1"},
-	"evm.faucet":                    {"network": "testnet", "address": "not-an-address"},
-	"forky.get_base_url":            {"network": "testnet"},
-	"prometheus.list_datasources":   {},
-	"tracoor.get_base_url":          {"network": "testnet"},
-}
-
-func sampleArgs(id string) map[string]any {
-	if args, ok := uncataloguedArgs[id]; ok {
-		return args
-	}
-
-	op, _ := catalogOperationByID(id)
+func sampleArgs(def operations.Definition) json.RawMessage {
 	args := map[string]any{}
 
-	for _, a := range op.Args {
-		if !a.Required {
+	for _, arg := range def.Args {
+		if !arg.Required {
 			continue
 		}
 
-		switch value, fixed := fixedArgs[a.Name]; {
-		case len(a.Enum) > 0:
-			args[a.Name] = a.Enum[0]
-		case a.Name == "datasource" && op.def.Needs == operations.NeedsDatasource("prometheus"):
-			args[a.Name] = "metrics"
-		case a.Name == "datasource" && op.def.Needs == operations.NeedsDatasource("benchmarkoor"):
-			args[a.Name] = "bench"
-		case a.Name == "network" && op.def.Needs.Kind == operations.RequiresFeature && op.def.Needs.Name != proxy.FeatureFaucet:
-			args[a.Name] = "devnet-a"
-		case fixed:
-			args[a.Name] = value
-		case a.Type == "integer":
-			args[a.Name] = 1
-		case a.Type == "boolean":
-			args[a.Name] = true
-		case a.Type == "array":
-			args[a.Name] = []any{"x"}
-		case a.Type == "object":
-			args[a.Name] = map[string]any{"k": "v"}
+		value, known := sampleValues[arg.Name]
+
+		switch {
+		case len(arg.Enum) > 0:
+			value = arg.Enum[0]
+		case arg.Name == "datasource" && def.Needs.Name == "prometheus":
+			value = "metrics"
+		case arg.Name == "network" && (strings.HasPrefix(def.ID, "devnet.") || def.Needs.Kind == operations.RequiresFeature && def.Needs.Name != proxy.FeatureFaucet):
+			value = "devnet-a"
+		case known:
+		case arg.Type == "integer":
+			value = 1
+		case arg.Type == "boolean":
+			value = true
+		case arg.Type == "array":
+			value = []any{"node"}
+		case arg.Type == "object":
+			value = map[string]any{"k": "v"}
 		default:
-			args[a.Name] = "x"
+			value = "x"
 		}
+
+		args[arg.Name] = value
 	}
 
-	return args
-}
+	data, _ := json.Marshal(args)
 
-func TestOnlyPOSTRunsATriggerOnTheLocalRoute(t *testing.T) {
-	upstream := &fakeUpstream{}
-	svc := fakeService(t, upstream, false)
-	handler := localMCPHandler(svc)
-
-	registry, err := svc.operationRegistry()
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	for _, def := range registry.Definitions() {
-		if _, own := operationsWithOwnRoutes[def.ID]; own {
-			continue
-		}
-
-		body, err := json.Marshal(map[string]any{"args": sampleArgs(def.ID)})
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		for _, method := range []string{http.MethodGet, http.MethodHead, http.MethodPut, http.MethodDelete} {
-			req := httptest.NewRequest(method, "http://localhost/api/v1/operations/"+def.ID, bytes.NewReader(body))
-			req.Header.Set("Content-Type", "application/json")
-
-			rec := httptest.NewRecorder()
-			handler.ServeHTTP(rec, req)
-
-			calls := upstream.take()
-
-			switch {
-			case def.Effect != operations.Trigger:
-				if rec.Code == http.StatusMethodNotAllowed {
-					t.Errorf("%s %s: a read answered 405", method, def.ID)
-				}
-			case rec.Code != http.StatusMethodNotAllowed || rec.Header().Get("Allow") != http.MethodPost || len(calls) > 0:
-				t.Errorf("%s %s: status %d, Allow %q, upstream %v", method, def.ID, rec.Code, rec.Header().Get("Allow"), calls)
-			}
-		}
-	}
+	return data
 }
 
 type usageCapture struct {

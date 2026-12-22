@@ -1,7 +1,6 @@
 package config
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -22,6 +21,9 @@ type ClientConfig struct {
 	path string `yaml:"-"`
 }
 
+// LoadClient reads the CLI's config. A config found in the working directory
+// gets no environment variables: whoever wrote it could name a server and have
+// the CLI send that server a secret from the environment.
 func LoadClient(path string) (*ClientConfig, error) {
 	resolvedPath, err := configpath.ResolveAppConfigPath(path)
 	if err != nil {
@@ -33,13 +35,15 @@ func LoadClient(path string) (*ClientConfig, error) {
 		return nil, fmt.Errorf("reading config file %s: %w", resolvedPath, err)
 	}
 
-	substituted, err := substituteEnvVars(string(data))
-	if err != nil {
-		return nil, fmt.Errorf("substituting env vars: %w", err)
+	content := string(data)
+	if !configpath.FromWorkingDirectory(path) {
+		if content, err = substituteEnvVars(content); err != nil {
+			return nil, fmt.Errorf("substituting env vars: %w", err)
+		}
 	}
 
 	var full Config
-	decoder := yaml.NewDecoder(bytes.NewReader([]byte(substituted)))
+	decoder := yaml.NewDecoder(strings.NewReader(content))
 	decoder.KnownFields(true)
 
 	if err := decoder.Decode(&full); err != nil && !errors.Is(err, io.EOF) {

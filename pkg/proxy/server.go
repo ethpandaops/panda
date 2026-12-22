@@ -1179,7 +1179,7 @@ func (s *server) DevnetDatasourceInfo() []types.DatasourceInfo {
 		result = append(result, types.DatasourceInfo{
 			Type:        "devnet",
 			Name:        handlers.DevnetTokenRoute,
-			Description: "Your own short-lived devnet authenticatoor tokens: panda devnets token <network>",
+			Description: "Your own short-lived devnet authenticatoor tokens: panda devnet token <network>",
 			Metadata:    map[string]string{"domain_suffix": suffix},
 		})
 	}

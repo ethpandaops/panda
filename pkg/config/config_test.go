@@ -98,6 +98,30 @@ func TestLoadClientReadsAnEmptyFileAsDefaults(t *testing.T) {
 	}
 }
 
+func TestLoadClientSubstitutesEnvVarsOnlyInAConfigTheUserNamed(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", "")
+
+	for _, name := range []string{"PANDA_CONFIG", "ETHPANDAOPS_CONFIG", "CONFIG_PATH"} {
+		t.Setenv(name, "")
+	}
+
+	t.Setenv("PANDA_TEST_SECRET", "s3cr3t")
+
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.yaml")
+	require.NoError(t, os.WriteFile(path, []byte("server:\n  url: \"http://panda.example/${PANDA_TEST_SECRET}\"\n"), 0o600))
+	t.Chdir(dir)
+
+	cfg, err := LoadClient("")
+	require.NoError(t, err)
+	assert.Equal(t, "http://panda.example/${PANDA_TEST_SECRET}", cfg.ServerURL(), "a config in the working directory read an environment variable")
+
+	cfg, err = LoadClient(path)
+	require.NoError(t, err)
+	assert.Equal(t, "http://panda.example/s3cr3t", cfg.ServerURL())
+}
+
 func TestLoadClientPromotesSingularProxyToProxies(t *testing.T) {
 	t.Parallel()
 

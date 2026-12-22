@@ -14,6 +14,7 @@ import (
 	"github.com/sirupsen/logrus"
 
 	"github.com/ethpandaops/panda/pkg/attribution"
+	"github.com/ethpandaops/panda/pkg/operations"
 	"github.com/ethpandaops/panda/pkg/proxy"
 	"github.com/ethpandaops/panda/pkg/proxy/handlers"
 	"github.com/ethpandaops/panda/pkg/types"
@@ -43,7 +44,7 @@ func TestClickHouseQueryRoutesToDatasourceOwnerProxy(t *testing.T) {
 		},
 	})
 
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/operations/clickhouse.query", strings.NewReader(`{
+	req := httptest.NewRequest(http.MethodPost, "/api/v2/operations/clickhouse.query", strings.NewReader(`{
 		"args": {
 			"datasource": "local-kurtosis",
 			"sql": "SELECT 1"
@@ -51,7 +52,7 @@ func TestClickHouseQueryRoutesToDatasourceOwnerProxy(t *testing.T) {
 	}`))
 	rec := httptest.NewRecorder()
 
-	svc.handleClickHouseQuery(rec, asOperatorRequest(req))
+	svc.serveOperation(operations.ClickHouseQuery.ID, rec, asOperatorRequest(req))
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, body = %q, want 200", rec.Code, rec.Body.String())
@@ -360,7 +361,7 @@ func TestAttributionMiddlewareLiftsHeader(t *testing.T) {
 		seen = attribution.FromContext(r.Context())
 	}))
 
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/datasources", nil)
+	req := httptest.NewRequest(http.MethodPost, "/api/v2/operations/datasources.list", nil)
 	req.Header.Set(attribution.Header, "discord:sam")
 	handler.ServeHTTP(httptest.NewRecorder(), req)
 

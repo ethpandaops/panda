@@ -3,6 +3,7 @@ package server
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -67,12 +68,19 @@ func (s *service) handleHostedOperation(w http.ResponseWriter, r *http.Request) 
 	id := chi.URLParam(r, "operationID")
 	caller, ok := connectionFrom(r.Context())
 
-	var req struct {
-		Args map[string]any `json:"args"`
-	}
+	def, found := catalogOperation(id)
+
+	var args json.RawMessage
 
 	if r.ContentLength != 0 {
-		if err := decodeJSONNumbers(r.Body, &req); err != nil {
+		var call json.RawMessage
+
+		err := json.NewDecoder(r.Body).Decode(&call)
+		if err == nil {
+			args, err = callArgs(def, call)
+		}
+
+		if err != nil {
 			if ok {
 				caller.recordUse(r.Context(), recordedOperation(id), true, false)
 			}
@@ -83,7 +91,7 @@ func (s *service) handleHostedOperation(w http.ResponseWriter, r *http.Request) 
 				return
 			}
 
-			writeAPIError(w, http.StatusBadRequest, "body must be JSON {\"args\": {...}}")
+			writeAPIError(w, http.StatusBadRequest, err.Error())
 			return
 		}
 	}
@@ -94,9 +102,8 @@ func (s *service) handleHostedOperation(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	op, found := catalogOperationByID(id)
+	media, err := s.callOperation(r.Context(), id, args, found && def.Effect == operations.Trigger)
 
-	media, err := s.callOperation(r.Context(), id, req.Args, found && op.trigger())
 	if err == nil {
 		media, err = boundedResult(media, hostedProxyResponseLimit)
 	}
@@ -114,8 +121,6 @@ func (s *service) handleHostedOperation(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	w.Header().Set("X-Content-Type-Options", "nosniff")
-	w.Header().Set("Content-Security-Policy", "sandbox")
 	writeOperationResult(w, media, nil)
 }
 

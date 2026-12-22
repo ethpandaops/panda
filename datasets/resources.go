@@ -141,10 +141,10 @@ func renderDatasetGuide(decl declarations, p pack) string {
 	if len(placements) == 0 {
 		if len(decl.active) > 0 {
 			fmt.Fprintf(&b,
-				"No discovered datasource declares this dataset in this deployment. Check `panda datasets` and `panda resources datasources://clickhouse` for available placements.\n")
+				"No discovered datasource declares this dataset in this deployment. Check `panda datasets` and `panda resources read datasources://clickhouse` for available placements.\n")
 		} else {
 			fmt.Fprintf(&b,
-				"This server has not advertised dataset placement metadata, so this guide is shown in compatibility mode. Use search result `Target` fields or `panda resources datasources://clickhouse` to choose a concrete datasource.\n")
+				"This server has not advertised dataset placement metadata, so this guide is shown in compatibility mode. Use search result `Target` fields or `panda resources read datasources://clickhouse` to choose a concrete datasource.\n")
 		}
 	}
 

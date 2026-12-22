@@ -14,11 +14,13 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/sirupsen/logrus"
+	logtest "github.com/sirupsen/logrus/hooks/test"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/ethpandaops/panda/pkg/hosted"
 	"github.com/ethpandaops/panda/pkg/hosted/hostedtest"
+	"github.com/ethpandaops/panda/pkg/operations"
 	"github.com/ethpandaops/panda/pkg/proxy"
 )
 
@@ -107,7 +109,7 @@ func (l *hostedListener) operation(token, id string, args map[string]any) *httpt
 	body, err := json.Marshal(map[string]any{"args": args})
 	require.NoError(l.t, err)
 
-	r := httptest.NewRequest(http.MethodPost, "/api/v1/operations/"+id, strings.NewReader(string(body)))
+	r := httptest.NewRequest(http.MethodPost, "/api/v2/operations/"+id, strings.NewReader(string(body)))
 	r.Header.Set("Content-Type", "application/json")
 	r.Header.Set("Authorization", "Bearer "+token)
 
@@ -176,7 +178,7 @@ func TestThePublicListenerAcceptsEachRouteOnlyWithItsCredential(t *testing.T) {
 		rec := l.operation(bearer, "uploads.create", map[string]any{"name": "probe.txt"})
 		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 
-		var created uploadLinkResponse
+		var created operations.Upload
 		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &created))
 
 		return strings.TrimPrefix(created.UploadURL, l.svc.cfg.BaseURL)
@@ -233,6 +235,7 @@ func TestThePublicListenerAcceptsEachRouteOnlyWithItsCredential(t *testing.T) {
 	assert.Equal(t, []string{
 		"* /mcp connection",
 		"GET /api/v1/search connection",
+		"GET /api/v2/search connection",
 		"GET /health anyone",
 		"GET /ready anyone",
 		"GET /skills/* anyone",
@@ -240,16 +243,44 @@ func TestThePublicListenerAcceptsEachRouteOnlyWithItsCredential(t *testing.T) {
 		"GET /u/{id}/raw session",
 		"POST /api/v1/operations/{operationID} connection",
 		"POST /api/v1/uploads/publish session",
+		"POST /api/v2/operations/{operationID} connection",
 		"PUT /upload/{token} upload link",
 	}, got)
 
-	for _, target := range []string{"/api/v1/datasources", "/api/v1/auth/status", "/sse", "/api/v1/resources"} {
+	for _, target := range []string{"/api/v1/infrastructure", "/api/v1/auth/status", "/sse", "/api/v1/search/runbooks"} {
 		assert.Equal(t, http.StatusNotFound, l.serve(httptest.NewRequest(http.MethodGet, target, nil)).Code, "the public listener served operator route %s", target)
 	}
 
-	unauthenticated := l.serve(httptest.NewRequest(http.MethodPost, "/api/v1/operations/network.list", strings.NewReader(`{}`)))
+	unauthenticated := l.serve(httptest.NewRequest(http.MethodPost, "/api/v2/operations/network.list", strings.NewReader(`{}`)))
 	assert.Equal(t, http.StatusUnauthorized, unauthenticated.Code)
 	assert.NotEmpty(t, unauthenticated.Header().Get("WWW-Authenticate"))
+}
+
+func TestTheRequestLogNamesRoutesWithoutTheirValues(t *testing.T) {
+	l := newHostedListener(t)
+	log, entries := logtest.NewNullLogger()
+	l.svc.log = log
+
+	hostedtest.DeviceTokens(t, l.handler, l.person("alice"), hosted.Permissions{AllData: true})
+	l.serve(httptest.NewRequest(http.MethodPut, "/upload/one-time-token", strings.NewReader("x")))
+	l.serve(httptest.NewRequest(http.MethodGet, "/device/ABCD-EFGH/extra", nil))
+	l.serve(httptest.NewRequest(http.MethodGet, "/health", nil))
+
+	var routes []string
+
+	for _, entry := range entries.AllEntries() {
+		line, err := entry.String()
+		require.NoError(t, err)
+		require.NotContains(t, line, "one-time-token")
+		require.NotRegexp(t, "[A-Z]{4}-[A-Z]{4}", line)
+
+		if entry.Message == "Request" {
+			routes = append(routes, fmt.Sprint(entry.Data["method"], " ", entry.Data["route"]))
+		}
+	}
+
+	require.Subset(t, routes, []string{"POST /api/hosted/v1/device/{code}", "PUT /upload/{token}"})
+	require.NotContains(t, routes, "GET /health")
 }
 
 func TestConnectionsActWithTheirOwnGrantThroughThePublicListener(t *testing.T) {
@@ -279,15 +310,15 @@ func TestConnectionsActWithTheirOwnGrantThroughThePublicListener(t *testing.T) {
 	for id, args := range map[string]map[string]any{
 		"devnet.request":      {"network": "devnet-a", "service": "spamoor", "method": "GET", "path": "/"},
 		"devnet.token":        {"network": "devnet-a"},
-		"ethnode.beacon_post": sampleArgs("ethnode.beacon_post"),
-		"evm.faucet":          sampleArgs("evm.faucet"),
+		"ethnode.beacon_post": {"network": "testnet", "instance": "node-1", "path": "/eth/v1/x"},
+		"evm.faucet":          {"network": "testnet", "address": "0x01"},
 	} {
 		hidden := l.operation(token, id, args)
 		assert.Equal(t, http.StatusNotFound, hidden.Code, "%s: %s", id, hidden.Body.String())
 		assert.Empty(t, l.upstream.take(), "%s reached the proxy", id)
 	}
 
-	malformed := httptest.NewRequest(http.MethodPost, "/api/v1/operations/clickhouse.query", strings.NewReader("{"))
+	malformed := httptest.NewRequest(http.MethodPost, "/api/v2/operations/clickhouse.query", strings.NewReader("{"))
 	malformed.Header.Set("Authorization", "Bearer "+token)
 	assert.Equal(t, http.StatusBadRequest, l.serve(malformed).Code)
 
@@ -319,7 +350,7 @@ func TestUploadsActForTheConnectionThatMadeThem(t *testing.T) {
 	created := l.operation(token, "uploads.create", map[string]any{"name": "report.txt", "content": "hello"})
 	require.Equal(t, http.StatusOK, created.Code, created.Body.String())
 
-	var stored uploadStoredResponse
+	var stored operations.Upload
 	require.NoError(t, json.Unmarshal(created.Body.Bytes(), &stored))
 
 	preview := func(session *http.Cookie, target string) int {
@@ -367,7 +398,7 @@ func TestUploadsActForTheConnectionThatMadeThem(t *testing.T) {
 		rec := l.operation(token, "uploads.create", map[string]any{"name": "big.bin"})
 		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 
-		var link uploadLinkResponse
+		var link operations.Upload
 		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &link))
 
 		u, err := url.Parse(link.UploadURL)
@@ -404,4 +435,51 @@ func TestUploadsActForTheConnectionThatMadeThem(t *testing.T) {
 	assert.Equal(t, http.StatusForbidden, put(waiting), "an upload link worked after its connection was revoked")
 	assert.Equal(t, http.StatusForbidden, publish(alice), "an upload was published after its connection was revoked")
 	assert.Empty(t, l.upstream.take(), "a revoked connection's upload reached the proxy")
+}
+
+func TestHostedV1AnswersExactlyLikeV2(t *testing.T) {
+	t.Parallel()
+
+	l := newHostedListener(t)
+	token := l.connect(l.person("alice"), hosted.Permissions{Datasources: []string{"clickhouse/xatu"}})
+	l.upstream.take()
+	l.calls()
+
+	send := func(method, target, body string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(method, target, strings.NewReader(body))
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("Authorization", "Bearer "+token)
+		r.Header.Set("User-Agent", "cached-agent/0.9")
+
+		return l.serve(r)
+	}
+
+	for _, tc := range []struct {
+		name, method, path, body string
+		status                   int
+	}{
+		{"allowed", http.MethodPost, "/operations/clickhouse.query", `{"args":{"datasource":"xatu","sql":"SELECT 1"}}`, http.StatusOK},
+		{"denied", http.MethodPost, "/operations/prometheus.query", `{"args":{"datasource":"metrics","query":"up"}}`, http.StatusForbidden},
+		{"search", http.MethodGet, "/search?q=blocks", "", http.StatusOK},
+	} {
+		v2 := send(tc.method, "/api/v2"+tc.path, tc.body)
+		v2Upstream, v2Calls := l.upstream.take(), l.calls()
+
+		v1 := send(tc.method, "/api/v1"+tc.path, tc.body)
+		v1Upstream, v1Calls := l.upstream.take(), l.calls()
+
+		assert.Equal(t, tc.status, v2.Code, "%s on v2: %s", tc.name, v2.Body.String())
+		assert.Equal(t, v2.Code, v1.Code, tc.name)
+		assert.Equal(t, v2.Body.String(), v1.Body.String(), tc.name)
+		assert.Equal(t, v2.Header().Get("WWW-Authenticate"), v1.Header().Get("WWW-Authenticate"), tc.name)
+		assert.Len(t, v2Calls, 1, tc.name)
+		assert.Equal(t, v2Calls, v1Calls, "%s records the same usage row", tc.name)
+		assert.Len(t, v1Upstream, len(v2Upstream), tc.name)
+	}
+
+	var agent string
+
+	require.NoError(t, l.db.QueryRow(context.Background(),
+		"SELECT detail->>'user_agent' FROM hosted_events WHERE kind = 'call' ORDER BY id DESC LIMIT 1").Scan(&agent))
+	assert.Equal(t, "cached-agent/0.9", agent, "a call's usage row keeps the client's User-Agent")
 }

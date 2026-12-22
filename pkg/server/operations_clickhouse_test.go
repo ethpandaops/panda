@@ -39,7 +39,7 @@ func TestClickHouseQueryPassesLargeIntegerParametersUnchanged(t *testing.T) {
 		svc := localAgentService(t, transport)
 		body := `{"args":` + args + `}`
 		rec := httptest.NewRecorder()
-		localMCPHandler(svc).ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "http://localhost/api/v1/operations/clickhouse.query", strings.NewReader(body)))
+		localMCPHandler(svc).ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "http://localhost/api/v2/operations/clickhouse.query", strings.NewReader(body)))
 		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 		check(t, transport)
 	})

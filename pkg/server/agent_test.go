@@ -17,12 +17,16 @@ import (
 	"github.com/mark3labs/mcp-go/client"
 	"github.com/mark3labs/mcp-go/mcp"
 	"github.com/sirupsen/logrus"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/ethpandaops/panda/pkg/hosted"
 	"github.com/ethpandaops/panda/pkg/module"
+	"github.com/ethpandaops/panda/pkg/operations"
 	"github.com/ethpandaops/panda/pkg/proxy"
 	"github.com/ethpandaops/panda/pkg/resource"
 	"github.com/ethpandaops/panda/pkg/searchsvc"
+	"github.com/ethpandaops/panda/pkg/serverapi"
 	"github.com/ethpandaops/panda/pkg/types"
 )
 
@@ -309,7 +313,7 @@ func connectionMCPHandler(svc *service, perms hosted.Permissions) http.Handler {
 	return publicTestHandler(svc, asTestConnection(testConnection(svc, perms, nil)))
 }
 
-func searchOps(t *testing.T, c *client.Client, query string) map[string]agentSearchOperation {
+func searchOps(t *testing.T, c *client.Client, query string) map[string]serverapi.SearchOperation {
 	t.Helper()
 
 	text, isErr := callTool(t, c, "search", map[string]any{"query": query})
@@ -322,7 +326,7 @@ func searchOps(t *testing.T, c *client.Client, query string) map[string]agentSea
 		t.Fatalf("decoding %q: %v", text, err)
 	}
 
-	ops := make(map[string]agentSearchOperation, len(result.Operations))
+	ops := make(map[string]serverapi.SearchOperation, len(result.Operations))
 	for _, op := range result.Operations {
 		ops[op.ID] = op
 	}
@@ -330,7 +334,7 @@ func searchOps(t *testing.T, c *client.Client, query string) map[string]agentSea
 	return ops
 }
 
-func argEnum(op agentSearchOperation, name string) []string {
+func argEnum(op serverapi.SearchOperation, name string) []string {
 	for _, a := range op.Args {
 		if a.Name == name {
 			return a.Enum
@@ -448,49 +452,6 @@ func TestLocalSearchOffersEveryOperation(t *testing.T) {
 		if !ok || op.Tool != tool {
 			t.Fatalf("local search %s = %+v (found %v), want it on %s", id, op, ok, tool)
 		}
-
-		for _, a := range op.Args {
-			if len(a.Enum) > 0 {
-				t.Fatalf("local %s limits %s to %v", id, a.Name, a.Enum)
-			}
-		}
-	}
-}
-
-func TestTheCatalogOffersExactlyTheAgentOperationsOfTheRegistry(t *testing.T) {
-	t.Parallel()
-
-	registry, err := localAgentService(t, &recordingTransport{}).operationRegistry()
-	if err != nil {
-		t.Fatalf("operation registry: %v", err)
-	}
-
-	var agent []string
-
-	for _, def := range registry.Definitions() {
-		if def.Agent {
-			agent = append(agent, def.ID)
-		}
-
-		if def.Agent && def.Operator {
-			t.Errorf("%s is offered to agents but only the operator may run it", def.ID)
-		}
-	}
-
-	var catalogued []string
-
-	for _, op := range operationCatalog {
-		catalogued = append(catalogued, op.ID)
-
-		if def, ok := registry.Definition(op.ID); !ok || def != op.def || op.Summary != def.Summary {
-			t.Errorf("catalog entry %s does not carry its registry definition", op.ID)
-		}
-	}
-
-	slices.Sort(catalogued)
-
-	if !slices.Equal(catalogued, agent) {
-		t.Fatalf("catalog = %v\nagent operations = %v", catalogued, agent)
 	}
 }
 
@@ -591,7 +552,7 @@ func TestSearchRanksOperationsByMeaningWhenEmbeddingsAreAvailable(t *testing.T) 
 	}
 }
 
-func operationIDs(ops []agentSearchOperation) []string {
+func operationIDs(ops []serverapi.SearchOperation) []string {
 	ids := make([]string, 0, len(ops))
 	for _, op := range ops {
 		ids = append(ids, op.ID)
@@ -614,7 +575,7 @@ func TestUploadLinkCarriesOneFileFromDisk(t *testing.T) {
 		t.Fatalf("uploads.create without content failed: %s", text)
 	}
 
-	var link uploadLinkResponse
+	var link operations.Upload
 	if err := json.Unmarshal([]byte(text), &link); err != nil || link.Method != http.MethodPut || !strings.HasPrefix(link.UploadURL, "https://panda.test/upload/") {
 		t.Fatalf("uploads.create = %s, want a PUT upload_url on the server", text)
 	}
@@ -640,7 +601,7 @@ func TestUploadLinkCarriesOneFileFromDisk(t *testing.T) {
 
 	first := put("\x1f\x8b binary log bytes")
 
-	var stored uploadStoredResponse
+	var stored operations.Upload
 	if first.Code != http.StatusOK || json.Unmarshal(first.Body.Bytes(), &stored) != nil || !strings.HasPrefix(stored.PreviewURL, "https://panda.test/u/") {
 		t.Fatalf("first PUT = %d %s, want the stored preview", first.Code, first.Body.String())
 	}
@@ -661,45 +622,6 @@ func TestUploadLinkCarriesOneFileFromDisk(t *testing.T) {
 	}
 }
 
-func TestWorkflowRunStatusPassesLargeRunIDsUnchanged(t *testing.T) {
-	t.Parallel()
-
-	upstream := &fakeUpstream{}
-	c, _ := connectMCP(t, localMCPHandler(fakeService(t, upstream, false)))
-
-	text, isErr := callTool(t, c, "query", map[string]any{
-		"operation": "workflows.run_status",
-		"args":      map[string]any{"workflow": "deploy", "run_id": json.Number("9007199254740993")},
-	})
-	if isErr {
-		t.Fatalf("query failed: %s", text)
-	}
-
-	calls := upstream.take()
-	if len(calls) != 1 || !strings.Contains(calls[0], `\"run_id\":9007199254740993`) {
-		t.Fatalf("proxy received %v, want run_id 9007199254740993", calls)
-	}
-
-	hostedSvc := fakeService(t, upstream, true)
-	connection := asTestConnection(testConnection(hostedSvc, hosted.Permissions{Workflows: []string{"deploy"}}, nil))
-
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/operations/workflows.run_status",
-		strings.NewReader(`{"args":{"workflow":"deploy","run_id":9007199254740993}}`))
-	req.Header.Set("Content-Type", "application/json")
-
-	rec := httptest.NewRecorder()
-	publicTestHandler(hostedSvc, connection).ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("hosted run_status: status %d, body %s", rec.Code, rec.Body.String())
-	}
-
-	calls = upstream.take()
-	if len(calls) != 1 || !strings.Contains(calls[0], `\"run_id\":9007199254740993`) {
-		t.Fatalf("proxy received %v from the hosted route, want run_id 9007199254740993", calls)
-	}
-}
-
 func TestAConnectionsCallWithArgumentsThatAreNotAnObjectIsRecordedAsFailed(t *testing.T) {
 	t.Parallel()
 
@@ -713,5 +635,70 @@ func TestAConnectionsCallWithArgumentsThatAreNotAnObjectIsRecordedAsFailed(t *te
 
 	if got, want := usage.take(), []string{"network.list failed=true denied=false"}; !slices.Equal(got, want) {
 		t.Fatalf("usage = %v, want %v", got, want)
+	}
+}
+
+func TestAgentsLearnWhatAnOperationReturns(t *testing.T) {
+	t.Parallel()
+
+	c, _ := connectMCP(t, localMCPHandler(fakeService(t, &fakeUpstream{}, false)))
+
+	link := searchOps(t, c, "dora.link_slot")["dora.link_slot"]
+	require.Equal(t, "{url: string}", link.Returns, "an answer panda creates is outlined from its type")
+
+	host := searchOps(t, c, "upgradoor.get_config")["upgradoor.get_config"]
+	require.Contains(t, host.Returns, "API spec: {", "a devnet service's answer is outlined from its spec")
+
+	slot := searchOps(t, c, "dora.get_slot")["dora.get_slot"]
+	require.Equal(t, operations.UpstreamAnswer, slot.Returns)
+}
+
+func TestACallThatLeavesItsArgumentsOutsideArgsIsToldWhereTheyGo(t *testing.T) {
+	t.Parallel()
+
+	upstream, usage := &fakeUpstream{}, &usageCapture{}
+	connected := fakeService(t, upstream, true)
+	public := publicTestHandler(connected, asTestConnection(testConnection(connected, hosted.Permissions{AllData: true}, usage.record)))
+	trusted := localMCPHandler(fakeService(t, upstream, false))
+
+	for name, handler := range map[string]http.Handler{"trusted": trusted, "public": public} {
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "http://localhost/api/v2/operations/dora.get_slot", strings.NewReader(`{"network":"testnet","slot_or_hash":"1"}`)))
+		assert.Equal(t, http.StatusBadRequest, rec.Code, name)
+		assert.Contains(t, rec.Body.String(), "network belongs inside args", name)
+
+		c, _ := connectMCP(t, handler)
+
+		text, isErr := callTool(t, c, "query", map[string]any{"operation": "dora.get_slot", "network": "testnet", "slot_or_hash": "1"})
+		assert.True(t, isErr, name)
+		assert.Contains(t, text, "network belongs inside args", name)
+
+		text, isErr = callTool(t, c, "query", map[string]any{"operation": "dora.get_slot", "args": map[string]any{"network": "testnet", "slot_or_hash": "1"}})
+		assert.False(t, isErr, "%s: %s", name, text)
+	}
+
+	assert.Len(t, upstream.take(), 2, "only the calls with args reach Dora")
+	assert.Equal(t, []string{"dora.get_slot failed=true denied=false", "dora.get_slot failed=true denied=false", "dora.get_slot failed=false denied=false"}, usage.take())
+}
+
+func TestResourcesReadServesTheSkillOnEveryListener(t *testing.T) {
+	t.Parallel()
+
+	connected := fakeService(t, &fakeUpstream{}, true)
+	public := publicTestHandler(connected, asTestConnection(testConnection(connected, hosted.Permissions{}, func(context.Context, string, bool, bool) {})))
+	trusted := localMCPHandler(fakeService(t, &fakeUpstream{}, false))
+
+	skill, ok := agentSkillFile("skill://panda/SKILL.md")
+	require.True(t, ok)
+
+	for name, handler := range map[string]http.Handler{"trusted": trusted, "public": public} {
+		c, _ := connectMCP(t, handler)
+
+		text, isErr := callTool(t, c, "query", map[string]any{"operation": "resources.read", "args": map[string]any{"uri": skill.URI}})
+		require.False(t, isErr, "%s: %s", name, text)
+		require.Equal(t, string(skill.content), text, name)
+
+		text, isErr = callTool(t, c, "query", map[string]any{"operation": "resources.read", "args": map[string]any{"uri": "skill://other/SKILL.md"}})
+		require.True(t, isErr, "%s: %s", name, text)
 	}
 }

@@ -16,7 +16,7 @@ cbt_model_discovery:
     - name: Get external model details
       description: Get details of a raw source table by ID (database.table)
       query: |
-        panda cbt external mainnet default.beacon_api_eth_v1_events_block | jq '{id, interval_type: .interval.type, lag}'
+        panda cbt external-model mainnet default.beacon_api_eth_v1_events_block --json | jq '{id, interval_type: .interval.type, lag}'
 
 cbt_table_bounds:
   name: Table Bounds and Coverage
@@ -32,13 +32,13 @@ cbt_table_bounds:
         slot-type models are unix seconds; multiple ranges mean there are
         gaps.
       query: |
-        panda cbt coverage mainnet mainnet.fct_block
+        panda cbt transformation-coverage mainnet --id mainnet.fct_block
 
     - name: Check raw data bounds
       description: Get the min/max available positions for every external source table
       query: |
-        panda cbt bounds mainnet
-        panda cbt bounds mainnet default.canonical_beacon_block
+        panda cbt external-bounds mainnet
+        panda cbt external-bounds mainnet --id default.canonical_beacon_block
 
     - name: Debug why data is missing at a position
       description: >-
@@ -46,7 +46,7 @@ cbt_table_bounds:
         model's coverage window, each dependency's bounds and gaps, and the
         blocking reasons
       query: |
-        panda cbt coverage mainnet mainnet.fct_block --at 1749600000 \
+        panda cbt debug-coverage mainnet mainnet.fct_block 1749600000 --json \
           | jq '{can_process, validation, dependencies: [.dependencies[]? | {id, coverage_status, bounds}]}'
 
 cbt_transformation_status:
@@ -64,8 +64,8 @@ cbt_transformation_status:
         Fetch details for a transformation when you need its metadata,
         schedule, or definition while debugging CBT pipeline behavior.
       query: |
-        panda cbt transformation mainnet mainnet.fct_block | jq '{id, type, content_type, schedules}'
-        panda cbt transformation mainnet mainnet.fct_block | jq -r '.content'
+        panda cbt transformation mainnet mainnet.fct_block --json | jq '{id, type, content_type, schedules}'
+        panda cbt transformation mainnet mainnet.fct_block --json | jq -r '.content'
 
 cbt_scheduled_runs:
   name: Scheduled Runs
@@ -74,14 +74,14 @@ cbt_scheduled_runs:
     - name: Check scheduled runs
       description: View last-run times for scheduled transformations
       query: |
-        panda cbt runs mainnet
+        panda cbt scheduled-runs mainnet
 
     - name: Get interval types
       description: >-
         Get the interval type definitions that map positions to human units
         (e.g. slot positions are unix seconds)
       query: |
-        panda cbt intervals mainnet
+        panda cbt interval-types mainnet
 
 cbt_deep_links:
   name: Deep Links
@@ -90,4 +90,4 @@ cbt_deep_links:
     - name: Generate model links
       description: Create deep links to the CBT web UI for models
       query: |
-        panda cbt link mainnet mainnet.fct_block
+        panda cbt link-model mainnet mainnet.fct_block

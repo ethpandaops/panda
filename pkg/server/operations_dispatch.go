@@ -3,11 +3,11 @@ package server
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
-	"net/http/httptest"
 	"net/url"
 	"slices"
 	"strings"
@@ -17,11 +17,12 @@ import (
 	"github.com/ethpandaops/panda/pkg/proxy/handlers"
 )
 
-type legacyOperation = operations.Operation[operations.Body, operations.Media]
-
 func (s *service) operationBindings() []operations.Binding {
 	return slices.Concat(
-		s.agentRouteBindings(),
+		s.datasourceBindings(),
+		s.resourceBindings(),
+		s.workflowBindings(),
+		s.uploadBindings(),
 		s.clickHouseBindings(),
 		s.prometheusBindings(),
 		s.doraBindings(),
@@ -39,7 +40,19 @@ func (s *service) operationBindings() []operations.Binding {
 }
 
 func declaredOperations() []operations.Definition {
-	return slices.Concat(operations.Declared(), devnet.Definitions())
+	return append(operations.Declared(), devnet.Definitions()...)
+}
+
+// operationCatalog holds the operations agents may be offered.
+var operationCatalog = slices.DeleteFunc(declaredOperations(), func(d operations.Definition) bool { return !d.Agent })
+
+func catalogOperation(id string) (operations.Definition, bool) {
+	i := slices.IndexFunc(operationCatalog, func(d operations.Definition) bool { return d.ID == id })
+	if i < 0 {
+		return operations.Definition{}, false
+	}
+
+	return operationCatalog[i], true
 }
 
 func (s *service) operationRegistry() (*operations.Registry, error) {
@@ -48,79 +61,6 @@ func (s *service) operationRegistry() (*operations.Registry, error) {
 	})
 
 	return s.registry, s.registryErr
-}
-
-func bindHandler(op *legacyOperation, handle http.HandlerFunc) operations.Binding {
-	return operations.Bind(op, func(ctx context.Context, body operations.Body) (operations.Media, error) {
-		req, err := http.NewRequestWithContext(ctx, http.MethodPost, "/", bytes.NewReader(body))
-		if err != nil {
-			return operations.Media{}, err
-		}
-
-		rec := httptest.NewRecorder()
-		handle(rec, req)
-
-		return recordedResult(rec)
-	})
-}
-
-func bindAgentRoute(op *legacyOperation, run func(s *service, r *http.Request, args map[string]any) (*httptest.ResponseRecorder, error), s *service) operations.Binding {
-	return operations.Bind(op, func(ctx context.Context, body operations.Body) (operations.Media, error) {
-		var request operations.Request
-		if err := decodeJSONNumbers(bytes.NewReader(body), &request); err != nil {
-			return operations.Media{}, err
-		}
-
-		if request.Args == nil {
-			request.Args = map[string]any{}
-		}
-
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, "/", nil)
-		if err != nil {
-			return operations.Media{}, err
-		}
-
-		rec, err := run(s, req, request.Args)
-		if err != nil {
-			return operations.Media{}, err
-		}
-
-		return recordedResult(rec)
-	})
-}
-
-func recordedResult(rec *httptest.ResponseRecorder) (operations.Media, error) {
-	header := rec.Header().Clone()
-	contentType := header.Get("Content-Type")
-	header.Del("Content-Type")
-
-	if rec.Code >= http.StatusBadRequest {
-		return operations.Media{}, &operations.Error{Status: rec.Code, ContentType: contentType, Header: header, Body: rec.Body.Bytes()}
-	}
-
-	return operations.Media{Status: rec.Code, ContentType: contentType, Header: header, Body: rec.Body}, nil
-}
-
-var operationsWithOwnRoutes = map[string]string{
-	operations.DatasourcesList.ID:    "/api/v1/datasources",
-	operations.ResourcesList.ID:      "/api/v1/resources",
-	operations.ResourcesRead.ID:      "/api/v1/resources/read",
-	operations.WorkflowsList.ID:      "/api/v1/workflows",
-	operations.WorkflowsRunStatus.ID: "/api/v1/workflows/run-status",
-	operations.WorkflowsDispatch.ID:  "/api/v1/workflows/dispatch",
-	operations.UploadsCreate.ID:      "/api/v1/uploads",
-}
-
-func (s *service) agentRouteBindings() []operations.Binding {
-	return []operations.Binding{
-		bindAgentRoute(operations.DatasourcesList, runDatasourceList, s),
-		bindAgentRoute(operations.ResourcesList, runResourceList, s),
-		bindAgentRoute(operations.ResourcesRead, runResourceRead, s),
-		bindAgentRoute(operations.WorkflowsList, runWorkflowList, s),
-		bindAgentRoute(operations.WorkflowsRunStatus, runWorkflowStatus, s),
-		bindAgentRoute(operations.WorkflowsDispatch, runWorkflowDispatch, s),
-		bindAgentRoute(operations.UploadsCreate, runUploadCreate, s),
-	}
 }
 
 func (s *service) serveOperation(operationID string, w http.ResponseWriter, r *http.Request) bool {
@@ -133,10 +73,6 @@ func (s *service) serveOperation(operationID string, w http.ResponseWriter, r *h
 
 	def, ok := registry.Definition(operationID)
 	if !ok {
-		return false
-	}
-
-	if _, ok := operationsWithOwnRoutes[operationID]; ok {
 		return false
 	}
 
@@ -154,13 +90,43 @@ func (s *service) serveOperation(operationID string, w http.ResponseWriter, r *h
 		return true
 	}
 
-	media, err := s.execute(r.Context(), operationID, body)
+	args, err := callArgs(def, body)
+	if err != nil {
+		writeAPIError(w, http.StatusBadRequest, err.Error())
+
+		return true
+	}
+
+	media, err := s.execute(r.Context(), operationID, args)
 	writeOperationResult(w, media, err)
 
 	return true
 }
 
-func (s *service) execute(ctx context.Context, id string, body operations.Body) (operations.Media, error) {
+func callArgs(def operations.Definition, call []byte) (json.RawMessage, error) {
+	var request struct {
+		Args json.RawMessage `json:"args"`
+	}
+
+	if err := json.Unmarshal(call, &request); err != nil {
+		return nil, fmt.Errorf(`the call must be JSON {"args": {...}}: %w`, err)
+	}
+
+	var members map[string]json.RawMessage
+	if err := json.Unmarshal(call, &members); err != nil {
+		return nil, err
+	}
+
+	for _, arg := range def.Args {
+		if _, outside := members[arg.Name]; outside {
+			return nil, fmt.Errorf(`%s belongs inside args, like every argument of %s: {"args": {%q: ...}}`, arg.Name, def.ID, arg.Name)
+		}
+	}
+
+	return request.Args, nil
+}
+
+func (s *service) execute(ctx context.Context, id string, args json.RawMessage) (operations.Media, error) {
 	auth, ok := authorityFrom(ctx)
 	if !ok {
 		return operations.Media{}, operations.NewError(http.StatusUnauthorized, errNoAuthority.Error())
@@ -176,27 +142,31 @@ func (s *service) execute(ctx context.Context, id string, body operations.Body) 
 		return operations.Media{}, operations.NewError(http.StatusNotFound, fmt.Sprintf("unknown operation %q", id))
 	}
 
-	var request operations.Request
 	if auth.kind != principalOperator {
-		if err := decodeJSONNumbers(bytes.NewReader(body), &request); err != nil {
-			return operations.Media{}, operations.NewError(http.StatusBadRequest, "invalid request body: "+err.Error())
+		var sent map[string]any
+
+		if len(args) > 0 && json.Unmarshal(args, &sent) != nil {
+			return operations.Media{}, operations.NewError(http.StatusBadRequest, "args must be an object")
+		}
+
+		if status, reason := auth.refusal(def, sent); status != 0 {
+			return operations.Media{}, operations.NewError(status, reason)
 		}
 	}
 
-	if status, reason := auth.refusal(def, request.Args); status != 0 {
-		return operations.Media{}, operations.NewError(status, reason)
-	}
-
-	return registry.Execute(ctx, id, body)
+	return registry.Execute(ctx, id, args)
 }
 
 func writeOperationResult(w http.ResponseWriter, media operations.Media, err error) {
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Content-Security-Policy", "sandbox")
+
 	var failed *operations.Error
 
 	switch {
 	case errors.As(err, &failed):
 		copyHeader(w.Header(), failed.Header)
-		writePassthroughResponse(w, failed.Status, failed.ContentType, failed.Body)
+		writeAPIError(w, failed.Status, failed.Message)
 	case err != nil:
 		writeAPIError(w, http.StatusInternalServerError, err.Error())
 	default:
@@ -219,43 +189,41 @@ func writeOperationResult(w http.ResponseWriter, media operations.Media, err err
 	}
 }
 
-func (s *service) proxyPassthroughGet(
-	w http.ResponseWriter,
-	r *http.Request,
-	datasourceType string,
-	path string,
-	params url.Values,
-	datasource string,
-) {
-	requestPath := path
-	if len(params) > 0 {
-		requestPath += "?" + params.Encode()
-	}
-
-	body, status, headers, err := s.proxyDatasourceRequest(
-		r.Context(),
-		datasourceType,
-		datasource,
-		http.MethodGet,
-		requestPath,
-		nil,
-		http.Header{handlers.DatasourceHeader: []string{datasource}},
-	)
-	if err != nil {
-		writeAPIError(w, status, err.Error())
-		return
-	}
-
-	if status < 200 || status >= 300 {
-		writeAPIError(w, status, strings.TrimSpace(string(body)))
-		return
-	}
-
-	writePassthroughResponse(w, http.StatusOK, headers.Get("Content-Type"), body)
-}
-
 func copyHeader(dst, src http.Header) {
 	for name, values := range src {
 		dst[name] = slices.Clone(values)
 	}
+}
+
+// datasourceGet passes on what a datasource's API answers, unchanged.
+func (s *service) datasourceGet(ctx context.Context, datasourceType, datasource, path string, params url.Values) (operations.Media, error) {
+	if len(params) > 0 {
+		path += "?" + params.Encode()
+	}
+
+	body, status, header, err := s.proxyDatasourceRequest(ctx, datasourceType, datasource, http.MethodGet, path, nil,
+		http.Header{handlers.DatasourceHeader: []string{datasource}})
+	if err != nil {
+		return operations.Media{}, operations.NewError(status, err.Error())
+	}
+
+	if status < 200 || status >= 300 {
+		return operations.Media{}, upstreamError(status, body)
+	}
+
+	return operations.Media{ContentType: header.Get("Content-Type"), Body: bytes.NewReader(body)}, nil
+}
+
+// upstreamError reports an upstream's failure, by its error field when the
+// body is JSON that has one.
+func upstreamError(status int, body []byte) *operations.Error {
+	var failure struct {
+		Error string `json:"error"`
+	}
+
+	if json.Unmarshal(body, &failure) == nil && failure.Error != "" {
+		return operations.NewError(status, failure.Error)
+	}
+
+	return operations.NewError(status, strings.TrimSpace(string(body)))
 }

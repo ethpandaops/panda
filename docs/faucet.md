@@ -29,7 +29,7 @@ override it.
 
 A returned transaction hash can still be pending. Check
 `eth_getTransactionReceipt` and the original address's `eth_getBalance` with
-`panda ethnode exec-rpc <network> lb ...` before spending or retrying. After a
+`panda ethnode execution-rpc <network> lb ...` before spending or retrying. After a
 timeout or disconnect, do those checks first. Do not create a replacement
 wallet to recover a claim: funding targets the original address.
 

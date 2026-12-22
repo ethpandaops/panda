@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -566,7 +567,7 @@ func (s *store) revokeGrantByID(ctx context.Context, id, reason string) error {
 	return err
 }
 
-func (s *store) recordUse(ctx context.Context, grantID, operation string, failed, denied bool) error {
+func (s *store) recordUse(ctx context.Context, grantID, operation, userAgent string, failed, denied bool) error {
 	outcome := "ok"
 	if denied {
 		outcome = "denied"
@@ -577,14 +578,25 @@ func (s *store) recordUse(ctx context.Context, grantID, operation string, failed
 	_, err := s.db.Exec(ctx, `
 		WITH touched AS (UPDATE hosted_grants SET last_used_at = now() WHERE id = $1 RETURNING principal, product, agent_name),
 		logged AS (
-			INSERT INTO hosted_events (kind, principal, grant_id, product, agent_name, operation, outcome)
-			SELECT '`+eventCall+`', principal, $1, product, agent_name, $4, $5 FROM touched)
+			INSERT INTO hosted_events (kind, principal, grant_id, product, agent_name, operation, outcome, detail)
+			SELECT '`+eventCall+`', principal, $1, product, agent_name, $4, $5,
+				jsonb_strip_nulls(jsonb_build_object('user_agent', NULLIF($6::text, ''))) FROM touched)
 		INSERT INTO hosted_usage (grant_id, day, calls, errors, denied) VALUES ($1, current_date, 1, $2, $3)
 		ON CONFLICT (grant_id, day) DO UPDATE SET
 			calls = hosted_usage.calls + 1, errors = hosted_usage.errors + $2, denied = hosted_usage.denied + $3`,
-		grantID, boolInt(failed), boolInt(denied), operation, outcome)
+		grantID, boolInt(failed), boolInt(denied), operation, outcome, truncate(userAgent, maxRecordedUserAgent))
 
 	return err
+}
+
+const maxRecordedUserAgent = 256
+
+func truncate(s string, limit int) string {
+	if len(s) > limit {
+		s = s[:limit]
+	}
+
+	return strings.ToValidUTF8(s, "")
 }
 
 func boolInt(b bool) int {

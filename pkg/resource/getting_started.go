@@ -16,13 +16,13 @@ resources here, then run the commands below in a shell.
 
 Use the narrowest command that fits the question:
 
-- **One SQL answer**: ` + "`panda clickhouse query-raw <datasource> \"<SQL>\"`" + `
+- **One SQL answer**: ` + "`panda clickhouse query <datasource> \"<SQL>\"`" + `
 - **One PromQL answer**: ` + "`panda prometheus query <datasource> \"<promql>\"`" + `
 - **Protocol constants or spec definitions**: ` + "`panda search consensus-specs \"<topic>\"`" + `
 - **Explorers and nodes**: ` + "`panda dora`" + `, ` + "`panda forky`" + `, ` + "`panda ethnode`" + `, ` + "`panda tracoor`" + `
 - **Sharing a file**: ` + "`panda upload <file>`" + `
 
-Most commands accept ` + "`--json`" + ` for output you can process further.
+Add ` + "`-o json`" + ` for output you can process further.
 
 Do not guess command names, table names, columns, or query syntax. Search
 examples and runbooks first, then adapt a matching pattern. Search examples
@@ -34,7 +34,23 @@ an example names a dataset.
 ` + "```" + `
 panda datasets
 panda search examples "<topic>"
-panda clickhouse query-raw <Target> "<SQL from the example, adjusted for the question>"
+panda clickhouse query <Target> "<SQL from the example, adjusted for the question>"
+` + "```" + `
+
+### Several queries in one script
+
+Run each query with ` + "`-o json`" + ` and join the rows in your own code. ` + "`data`" + ` is a
+list of objects, numbers are JSON numbers, and ` + "`--param`" + ` fills ` + "`{name:Type}`" + `:
+
+` + "```python" + `
+import json, subprocess
+
+def query(sql, **params):
+    args = ["panda", "clickhouse", "query", "<Target>", sql, "-o", "json"]
+    args += [f"--param={name}={value}" for name, value in params.items()]
+    return json.loads(subprocess.run(args, check=True, capture_output=True, text=True).stdout)["data"]
+
+blocks = query("SELECT slot, proposer_index FROM <table> WHERE slot >= {start:UInt64} LIMIT 100", start=15900000)
 ` + "```" + `
 
 ## Discovering Data
@@ -42,7 +58,7 @@ panda clickhouse query-raw <Target> "<SQL from the example, adjusted for the que
 - ` + "`panda datasets`" + ` — datasets in this deployment and where they live
 - ` + "`panda datasets <name>`" + ` — **read before querying a dataset**: required syntax rules and placement
 - ` + "`panda datasources`" + ` — connections and the datasets each one holds
-- ` + "`panda networks`" + ` — live Cartographoor network/devnet ids; use ` + "`panda networks --devnets`" + ` for active devnets only
+- ` + "`panda networks`" + ` — live Cartographoor network/devnet ids; use ` + "`panda networks --devnets-only`" + ` for active devnets only
 - ` + "`panda schema`" + ` — live ClickHouse schemas
 
 ## Discovering Commands
