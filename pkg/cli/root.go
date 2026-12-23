@@ -186,8 +186,12 @@ func init() {
 		})
 }
 
+func skipsStartupChecks(cmd *cobra.Command) bool {
+	return skipUpdateCheckCommands[cmd.Name()] || (cmd.HasParent() && cmd.Parent().Name() == accessCommandName)
+}
+
 func shouldCheckForUpdate(cmd *cobra.Command) bool {
-	return version.Version != "dev" && !skipUpdateCheckCommands[cmd.Name()]
+	return version.Version != "dev" && !skipsStartupChecks(cmd)
 }
 
 func backgroundUpdateCheck() {

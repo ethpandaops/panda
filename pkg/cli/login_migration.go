@@ -292,7 +292,7 @@ func interactiveTerminal() bool {
 }
 
 func shouldCheckLogin(cmd *cobra.Command) bool {
-	return !skipUpdateCheckCommands[cmd.Name()] &&
+	return !skipsStartupChecks(cmd) &&
 		!strings.HasPrefix(cmd.Name(), cobra.ShellCompRequestCmd) &&
 		cmd != serverUpdateCmd
 }

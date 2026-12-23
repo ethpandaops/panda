@@ -158,6 +158,15 @@ func TestKubeSetupPinsClustersAndRefusesServedChanges(t *testing.T) {
 			}},
 			want: other.URL,
 		},
+		{
+			name: "audience",
+			entries: []access.Entry{{
+				IssuerURL:  agents.URL,
+				ClientID:   "agents",
+				Kubernetes: []access.Cluster{{Name: "eu", Server: "https://eu.example.com", Audience: "kubernetes-us"}},
+			}},
+			want: "kubernetes-us",
+		},
 	} {
 		server.serve(tc.entries...)
 
@@ -287,6 +296,7 @@ func TestSSHPinsDestinationsAndRefusesServedChanges(t *testing.T) {
 		want    string
 	}{
 		{name: "CA", entries: []access.Entry{lab(func(s *access.SSH) { s.CAURL = otherCA.URL })}, want: otherCA.URL},
+		{name: "audience", entries: []access.Entry{lab(func(s *access.SSH) { s.Audience = "ssh-ca-2" })}, want: "ssh-ca-2"},
 		{name: "jump host", entries: []access.Entry{lab(func(s *access.SSH) { s.Jump = "jump@jump-2.example.com:2222" })}, want: "jump@jump-2.example.com:2222"},
 		{name: "audience", entries: []access.Entry{lab(func(s *access.SSH) { s.Audience = "kubernetes-eu" })}, want: "kubernetes-eu"},
 		{name: "jump host key", entries: []access.Entry{lab(func(s *access.SSH) { s.JumpHostKey = newJumpKey(t) })}, want: "SHA256:"},

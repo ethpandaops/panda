@@ -72,10 +72,11 @@ proxies:
 #       autodiscover: true
 #       autodiscover_interval: 10s
 
-# Kubernetes and SSH access for `panda kube setup` and `panda ssh` (optional).
+# Kubernetes, SSH and time-limited access for `panda kube setup`, `panda ssh`
+# and `panda access` (optional).
 # The proxy serves the list after `panda auth login`; entries here, usually in
 # config.user.yaml, override and extend it. The server ignores this section.
-# See docs/kube.md and docs/ssh.md.
+# See docs/kube.md, docs/ssh.md and docs/access.md.
 # access:
 #   - issuer_url: "https://id.example.com/o/people/"
 #     client_id: "people"
@@ -94,6 +95,9 @@ proxies:
 #       jump_host_key: "ssh-ed25519 AAAA..."
 #       domains: ["prod-eu"]
 #       user: "root"
+#     approvals:
+#       url: "https://approvals.example.com"
+#       audience: "approvals"
 
 # Consensus specs configuration (optional).
 # By default, fetches the latest release from ethereum/consensus-specs.

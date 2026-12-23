@@ -15,13 +15,14 @@ func TestAccessCommandVisibility(t *testing.T) {
 		t.Helper()
 
 		origCfgFile := cfgFile
-		origKube, origKubectl, origSSH := kubeCmd.Hidden, kubectlCmd.Hidden, sshCmd.Hidden
+		origKube, origKubectl, origSSH, origAccess := kubeCmd.Hidden, kubectlCmd.Hidden, sshCmd.Hidden, accessCmd.Hidden
 
 		t.Cleanup(func() {
 			cfgFile = origCfgFile
 			kubeCmd.Hidden = origKube
 			kubectlCmd.Hidden = origKubectl
 			sshCmd.Hidden = origSSH
+			accessCmd.Hidden = origAccess
 		})
 	}
 
@@ -84,6 +85,28 @@ func TestAccessCommandVisibility(t *testing.T) {
 		assert.False(t, sshCmd.Hidden)
 	})
 
+	t.Run("local approvals config shows access only", func(t *testing.T) {
+		restore(t)
+		dir := t.TempDir()
+		t.Setenv("XDG_CONFIG_HOME", dir)
+		cfgPath := filepath.Join(dir, "config.yaml")
+		require.NoError(t, os.WriteFile(cfgPath, []byte(`access:
+  - issuer_url: https://id.example.com/
+    client_id: people
+    approvals:
+      url: https://approvals.example.com
+      audience: approvals
+`), 0o600))
+		cfgFile = ""
+
+		configureAccessCommandVisibility([]string{"--config", cfgPath})
+
+		assert.True(t, kubeCmd.Hidden)
+		assert.True(t, kubectlCmd.Hidden)
+		assert.True(t, sshCmd.Hidden)
+		assert.False(t, accessCmd.Hidden)
+	})
+
 	t.Run("bare local access entry shows both kube and ssh", func(t *testing.T) {
 		restore(t)
 		dir := t.TempDir()
@@ -100,6 +123,7 @@ func TestAccessCommandVisibility(t *testing.T) {
 		assert.False(t, kubeCmd.Hidden)
 		assert.False(t, kubectlCmd.Hidden)
 		assert.False(t, sshCmd.Hidden)
+		assert.True(t, accessCmd.Hidden)
 	})
 
 	t.Run("pins from proxy sign-in reveal configured surfaces", func(t *testing.T) {

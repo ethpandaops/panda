@@ -12,17 +12,19 @@ func configureAccessCommandVisibility(args []string) {
 		configPath = cfgFile
 	}
 
-	showKube, showSSH := configuredAccessTargets(configPath)
+	showKube, showSSH, showApprovals := configuredAccessTargets(configPath)
 	kubeCmd.Hidden = !showKube
 	kubectlCmd.Hidden = !showKube
 	sshCmd.Hidden = !showSSH
+	accessCmd.Hidden = !showApprovals
 }
 
-func configuredAccessTargets(configPath string) (showKube, showSSH bool) {
+func configuredAccessTargets(configPath string) (showKube, showSSH, showApprovals bool) {
 	if entries, err := localAccessAt(configPath); err == nil {
 		for _, entry := range entries {
 			hasKube := len(entry.Kubernetes) > 0
 			hasSSH := entry.SSH != nil
+			hasApprovals := entry.Approvals != nil
 
 			if hasKube {
 				showKube = true
@@ -32,7 +34,11 @@ func configuredAccessTargets(configPath string) (showKube, showSSH bool) {
 				showSSH = true
 			}
 
-			if !hasKube && !hasSSH {
+			if hasApprovals {
+				showApprovals = true
+			}
+
+			if !hasKube && !hasSSH && !hasApprovals {
 				showKube = true
 				showSSH = true
 			}
@@ -47,9 +53,13 @@ func configuredAccessTargets(configPath string) (showKube, showSSH bool) {
 		if len(pins.SSH) > 0 {
 			showSSH = true
 		}
+
+		if len(pins.Approvals) > 0 {
+			showApprovals = true
+		}
 	}
 
-	return showKube, showSSH
+	return showKube, showSSH, showApprovals
 }
 
 func configFlagFromArgs(args []string) string {

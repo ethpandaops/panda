@@ -26,6 +26,8 @@ const acceptChangesFlag = "accept-changes"
 type accessPins struct {
 	Clusters map[string]clusterPin `json:"clusters,omitempty"`
 	SSH      map[string]sshPin     `json:"ssh,omitempty"`
+
+	Approvals []approvalsPin `json:"approvals,omitempty"`
 }
 
 type clusterPin struct {
@@ -44,13 +46,25 @@ type sshPin struct {
 	Audience    string `json:"audience,omitempty"`
 }
 
+type approvalsPin struct {
+	IssuerURL string `json:"issuer_url"`
+	ClientID  string `json:"client_id"`
+	URL       string `json:"url"`
+	Audience  string `json:"audience"`
+}
+
+func (p approvalsPin) sameService(other approvalsPin) bool {
+	return p.URL == other.URL || (p.IssuerURL == other.IssuerURL && p.ClientID == other.ClientID)
+}
+
 type localDestinations struct {
-	clusters map[string]bool
-	domains  map[string]bool
+	clusters  map[string]bool
+	domains   map[string]bool
+	approvals map[string]bool
 }
 
 func localDestinationsOf(local []access.Entry) localDestinations {
-	dest := localDestinations{clusters: map[string]bool{}, domains: map[string]bool{}}
+	dest := localDestinations{clusters: map[string]bool{}, domains: map[string]bool{}, approvals: map[string]bool{}}
 
 	for _, entry := range local {
 		for _, cluster := range entry.Kubernetes {
@@ -61,6 +75,10 @@ func localDestinationsOf(local []access.Entry) localDestinations {
 			for _, domain := range entry.SSH.Domains {
 				dest.domains[strings.ToLower(domain)] = true
 			}
+		}
+
+		if entry.Approvals != nil {
+			dest.approvals[trimURL(entry.Approvals.URL)] = true
 		}
 	}
 
@@ -73,7 +91,7 @@ func pinsPath() string {
 
 func newClusterPin(entry access.Entry, cluster access.Cluster) clusterPin {
 	return clusterPin{
-		IssuerURL: pinnedIssuer(entry.IssuerURL),
+		IssuerURL: trimURL(entry.IssuerURL),
 		ClientID:  entry.ClientID,
 		Server:    cluster.Server,
 		Audience:  cluster.Audience,
@@ -82,12 +100,21 @@ func newClusterPin(entry access.Entry, cluster access.Cluster) clusterPin {
 
 func newSSHPin(entry access.Entry) sshPin {
 	return sshPin{
-		IssuerURL:   pinnedIssuer(entry.IssuerURL),
+		IssuerURL:   trimURL(entry.IssuerURL),
 		ClientID:    entry.ClientID,
 		CAURL:       entry.SSH.CAURL,
 		Jump:        entry.SSH.Jump,
 		JumpHostKey: jumpKeyFingerprint(entry.SSH.JumpHostKey),
 		Audience:    entry.SSH.Audience,
+	}
+}
+
+func newApprovalsPin(entry access.Entry) approvalsPin {
+	return approvalsPin{
+		IssuerURL: trimURL(entry.IssuerURL),
+		ClientID:  entry.ClientID,
+		URL:       trimURL(entry.Approvals.URL),
+		Audience:  entry.Approvals.Audience,
 	}
 }
 
@@ -223,6 +250,77 @@ func pinSSHDomains(entries, list []access.Entry, only string, local localDestina
 	})
 }
 
+func pinApprovals(entry access.Entry, list []access.Entry, local localDestinations, accept bool, stderr io.Writer) error {
+	pin := newApprovalsPin(entry)
+	rerun := "panda access list --url " + shellQuote(pin.URL) + " --" + acceptChangesFlag
+	accepted := false
+
+	err := updatePins(list, rerun, func(pinned accessPins, pins *accessPins) pinRefusals {
+		if slices.Contains(pinned.Approvals, pin) {
+			return pinRefusals{}
+		}
+
+		if !local.approvals[pin.URL] {
+			if holder := pinned.approvalsAudienceHolder(pin); holder != "" {
+				return pinRefusals{moved: []string{describeMove("approvals", pin.Audience, holder, pin.URL)}}
+			}
+
+			if !accept {
+				if i := slices.IndexFunc(pinned.Approvals, pin.sameService); i >= 0 {
+					old := pinned.Approvals[i]
+
+					return pinRefusals{changed: describeChanges("approvals", [][3]string{
+						{"issuer", old.IssuerURL + " (client " + old.ClientID + ")", pin.IssuerURL + " (client " + pin.ClientID + ")"},
+						{"URL", old.URL, pin.URL},
+						{"audience", old.Audience, pin.Audience},
+					})}
+				}
+
+				return pinRefusals{changed: []string{describeNew("approvals", "URL", pin.URL, pin.Audience, pin.IssuerURL, pin.ClientID)}}
+			}
+
+			accepted = true
+		}
+
+		pins.Approvals = slices.DeleteFunc(pins.Approvals, func(old approvalsPin) bool {
+			unlisted := !slices.ContainsFunc(list, func(e access.Entry) bool { return e.Approvals != nil && newApprovalsPin(e) == old })
+
+			return pin.sameService(old) || (accept && unlisted)
+		})
+		pins.Approvals = append(pins.Approvals, pin)
+
+		return pinRefusals{}
+	})
+	if err == nil && accepted {
+		_, _ = fmt.Fprintf(stderr, "Accepted the approvals service at %s: audience %s, issuer %s (client %s).\n",
+			printable(pin.URL), printable(pin.Audience), printable(pin.IssuerURL), printable(pin.ClientID))
+	}
+
+	return err
+}
+
+func (p accessPins) approvalsAudienceHolder(pin approvalsPin) string {
+	for _, name := range slices.Sorted(maps.Keys(p.Clusters)) {
+		if access.SameAudience(p.Clusters[name].Audience, pin.Audience) {
+			return "cluster " + name + " at " + p.Clusters[name].Server
+		}
+	}
+
+	for _, name := range slices.Sorted(maps.Keys(p.SSH)) {
+		if access.SameAudience(p.SSH[name].Audience, pin.Audience) {
+			return "ssh " + name + " at " + p.SSH[name].CAURL
+		}
+	}
+
+	for _, old := range p.Approvals {
+		if !pin.sameService(old) && access.SameAudience(old.Audience, pin.Audience) && sameHost(old.IssuerURL, pin.IssuerURL) {
+			return "approvals at " + old.URL
+		}
+	}
+
+	return ""
+}
+
 func (p accessPins) otherHolder(issuerURL, audience, destination string, self func(kind, name string) bool) string {
 	if audience == "" {
 		return ""
@@ -256,6 +354,12 @@ func (p accessPins) otherHolder(issuerURL, audience, destination string, self fu
 		holder = "ssh " + name + " at " + pin.CAURL
 	}
 
+	for _, pin := range p.Approvals {
+		if access.SameAudience(pin.Audience, audience) && sameHost(pin.IssuerURL, issuerURL) {
+			holder = "approvals at " + pin.URL
+		}
+	}
+
 	return holder
 }
 
@@ -267,11 +371,11 @@ func sameHost(a, b string) bool {
 }
 
 func (p accessPins) empty() bool {
-	return len(p.Clusters) == 0 && len(p.SSH) == 0
+	return len(p.Clusters) == 0 && len(p.SSH) == 0 && len(p.Approvals) == 0
 }
 
 func (p accessPins) clone() accessPins {
-	return accessPins{Clusters: maps.Clone(p.Clusters), SSH: maps.Clone(p.SSH)}
+	return accessPins{Clusters: maps.Clone(p.Clusters), SSH: maps.Clone(p.SSH), Approvals: slices.Clone(p.Approvals)}
 }
 
 func (p accessPins) trustFirstList(list []access.Entry) {
@@ -461,7 +565,7 @@ func orNone(value string) string {
 	return value
 }
 
-func pinnedIssuer(issuerURL string) string {
+func trimURL(issuerURL string) string {
 	return strings.TrimRight(strings.TrimSpace(issuerURL), "/")
 }
 
