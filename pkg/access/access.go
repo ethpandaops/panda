@@ -423,7 +423,7 @@ func Validate(entries []Entry) error {
 				errs = append(errs, fmt.Errorf("%s.audience %q is a cluster's or an SSH CA's, whose tokens must not go to an approvals service", field, entry.Approvals.Audience))
 			}
 
-			if u, err := url.Parse(entry.Approvals.URL); err == nil && (u.RawQuery != "" || u.Fragment != "" || u.User != nil) {
+			if u, err := url.Parse(entry.Approvals.URL); err == nil && (strings.ContainsAny(entry.Approvals.URL, "?#") || u.User != nil) {
 				errs = append(errs, fmt.Errorf("%s.url must have no user, query or fragment, got %q", field, entry.Approvals.URL))
 			}
 

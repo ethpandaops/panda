@@ -227,6 +227,8 @@ func TestValidate(t *testing.T) {
 		{name: "plain http approvals", entries: []Entry{{IssuerURL: "https://id.example.com/", ClientID: "c", Approvals: &Approvals{URL: "http://approvals.example.com", Audience: "a"}}}, want: "access[0].approvals.url must be an https URL"},
 		{name: "approvals without audience", entries: []Entry{{IssuerURL: "https://id.example.com/", ClientID: "c", Approvals: &Approvals{URL: "https://approvals.example.com"}}}, want: "access[0].approvals.audience is required"},
 		{name: "approvals with a query", entries: []Entry{{IssuerURL: "https://id.example.com/", ClientID: "c", Approvals: &Approvals{URL: "https://approvals.example.com?x=", Audience: "a"}}}, want: "access[0].approvals.url must have no user, query or fragment"},
+		{name: "approvals with an empty query", entries: []Entry{{IssuerURL: "https://id.example.com/", ClientID: "c", Approvals: &Approvals{URL: "https://approvals.example.com?", Audience: "a"}}}, want: "access[0].approvals.url must have no user, query or fragment"},
+		{name: "approvals with an empty fragment", entries: []Entry{{IssuerURL: "https://id.example.com/", ClientID: "c", Approvals: &Approvals{URL: "https://approvals.example.com#", Audience: "a"}}}, want: "access[0].approvals.url must have no user, query or fragment"},
 		{name: "approvals service in two entries", entries: []Entry{
 			{IssuerURL: "https://id.example.com/", ClientID: "c", Approvals: &Approvals{URL: "https://approvals.example.com", Audience: "a"}},
 			{IssuerURL: "https://other.example.com/", ClientID: "o", Approvals: &Approvals{URL: "https://approvals.example.com/", Audience: "a"}},

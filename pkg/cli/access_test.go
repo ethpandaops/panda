@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -357,13 +358,31 @@ func TestAccessShowsWhatItAccepts(t *testing.T) {
 	_, stderr, acceptErr := runAccessCommand(t, "revoke", "alice", "--no-browser", "--accept-changes")
 	require.NoError(t, acceptErr)
 
-	_, command, _ := strings.Cut(err.Error(), "then run")
-	assert.NotContains(t, command, service.URL, "a served URL could carry shell syntax into a command people paste")
-
 	for _, shown := range []string{err.Error(), stderr} {
 		assert.Contains(t, shown, service.URL)
 		assert.Contains(t, shown, "audience approvals")
 	}
+}
+
+func TestTheSuggestedCommandAcceptsTheRefusedServiceAndRunsNothingElse(t *testing.T) {
+	isolateKubeState(t)
+	t.Setenv(subjectTokenCommandEnv, "")
+
+	hostile := newFakeApprovals(t).URL + "/$(echo owned)'`echo owned`"
+	server := servedAccessServer(t, []access.Entry{
+		approvalsEntryFor(newFakeKubeIssuer(t, 3600), hostile),
+		approvalsEntryFor(newFakeKubeIssuer(t, 3600), "https://other.example.com"),
+	})
+	writePandaConfig(t, server.URL, "")
+
+	_, _, err := runAccessCommand(t, "revoke", "alice", "--no-browser", "--url", hostile)
+
+	var changed *pinsChangedError
+	require.ErrorAs(t, err, &changed)
+
+	words, err := exec.Command("sh", "-c", `panda() { printf '%s\n' "$@"; }; `+changed.rerun).Output()
+	require.NoError(t, err)
+	assert.Equal(t, []string{"access", "list", "--url", hostile, "--accept-changes"}, strings.Split(strings.TrimSpace(string(words)), "\n"))
 }
 
 func TestAcceptingAnApprovalsServiceAcceptsNoLaterCluster(t *testing.T) {
