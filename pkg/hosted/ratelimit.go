@@ -56,13 +56,11 @@ func (c clientIP) of(r *http.Request) string {
 
 type ipRateLimiter struct {
 	*rateLimiter
-	clientIP clientIP
+	perMinute, burst int
+	clientIP         clientIP
 }
 
 type rateLimiter struct {
-	limit rate.Limit
-	burst int
-
 	mu        sync.Mutex
 	clients   map[string]*ipRateEntry
 	lastSweep time.Time
@@ -74,15 +72,11 @@ type ipRateEntry struct {
 }
 
 func newIPRateLimiter(perMinute, burst int, ip clientIP) *ipRateLimiter {
-	return &ipRateLimiter{rateLimiter: newRateLimiter(perMinute, burst), clientIP: ip}
+	return &ipRateLimiter{rateLimiter: newRateLimiter(), perMinute: perMinute, burst: burst, clientIP: ip}
 }
 
-func newRateLimiter(perMinute, burst int) *rateLimiter {
-	return &rateLimiter{
-		limit:   rate.Limit(perMinute) / 60,
-		burst:   burst,
-		clients: map[string]*ipRateEntry{},
-	}
+func newRateLimiter() *rateLimiter {
+	return &rateLimiter{clients: map[string]*ipRateEntry{}}
 }
 
 func clientPrefix(remoteAddr string) netip.Prefix {
@@ -106,8 +100,9 @@ func clientPrefix(remoteAddr string) netip.Prefix {
 	return p
 }
 
-func (l *rateLimiter) allow(key string) (bool, time.Duration) {
+func (l *rateLimiter) allow(key string, perMinute, burst int) (bool, time.Duration) {
 	now := time.Now()
+	limit := rate.Limit(perMinute) / 60
 
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -128,11 +123,13 @@ func (l *rateLimiter) allow(key string) (bool, time.Duration) {
 			return false, time.Minute
 		}
 
-		e = &ipRateEntry{limiter: rate.NewLimiter(l.limit, l.burst)}
+		e = &ipRateEntry{limiter: rate.NewLimiter(limit, burst)}
 		l.clients[key] = e
 	}
 
 	e.seen = now
+	e.limiter.SetLimitAt(now, limit)
+	e.limiter.SetBurstAt(now, burst)
 
 	r := e.limiter.ReserveN(now, 1)
 	if !r.OK() {
@@ -150,7 +147,7 @@ func (l *rateLimiter) allow(key string) (bool, time.Duration) {
 
 func (l *ipRateLimiter) middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		ok, retry := l.allow(clientPrefix(l.clientIP.of(r)).String())
+		ok, retry := l.allow(clientPrefix(l.clientIP.of(r)).String(), l.perMinute, l.burst)
 		if !ok {
 			w.Header().Set("Retry-After", strconv.Itoa(int(retry.Seconds())+1))
 			writeOAuthError(w, http.StatusTooManyRequests, "slow_down", "too many requests; try again later")

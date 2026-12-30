@@ -102,7 +102,7 @@ func (s *service) handleConnectionOperation(w http.ResponseWriter, r *http.Reque
 	media, err := s.callOperation(r.Context(), id, args, found && def.Effect == operations.Trigger)
 
 	if err == nil {
-		media, err = boundedResult(media, s.cfg.Limits.ResponseBytes)
+		media, err = boundedResult(media, caller.limits.ResponseBytes)
 	}
 
 	status := resultStatus(media, err)

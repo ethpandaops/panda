@@ -339,6 +339,12 @@ hosted:
   # limits:                           # shared by all of one person's agents
   #   calls_per_minute: 300
   #   calls_burst: 120                # calls allowed at once before the rate applies
+  #   groups:                         # raise any limit for people in a group
+  #     "example-org:admins":
+  #       calls_per_minute: 1000
+  #       calls_burst: 400
+  #       mcp_result_bytes: 1000000
+  #       response_bytes: 16777216
 ```
 
 - `base_url` must be https; plain http is only accepted when the host is
@@ -415,6 +421,10 @@ hosted:
   An MCP tool cuts a result over `server.limits.mcp_result_bytes` (default
   60,000) after a whole row or item and says how much it shows. MCP clients
   that put results straight into a model's context need that limit low.
+- `hosted.limits.groups` raises any of these limits, and the call rate, for
+  people in a group of the identity provider. A person in several groups gets
+  the highest of each. A change of groups applies within
+  `upstream_refresh_interval`.
 - The web app is embedded from `web/dist`; build it with `make build-web`
   before building the server.
 

@@ -203,7 +203,7 @@ func testRoutingService(t *testing.T, transport http.RoundTripper, routes []prox
 	}
 
 	return &service{
-		cfg:          config.ServerConfig{Limits: config.ServerLimits{MCPResultBytes: 60_000, ResponseBytes: 4 << 20}},
+		cfg:          config.ServerConfig{Limits: testLimits},
 		log:          log,
 		proxyService: proxy.NewRouter(log, routes),
 		httpClient:   &http.Client{Transport: listingTransport{next: transport, proxies: proxies}},

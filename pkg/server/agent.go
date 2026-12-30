@@ -428,14 +428,14 @@ func (s *service) newAgentMCPServer() *mcpserver.MCPServer {
 			}
 
 			media, err := s.callOperation(ctx, id, args, trigger)
-			result, status := agentResult(id, trigger, media, err, s.cfg.Limits.MCPResultBytes)
+			result, status := agentResult(id, trigger, media, err, caller.limits.MCPResultBytes)
 			caller.recordCall(ctx, recordedOperation(id), status)
 
 			return result, nil
 		}))
 	}
 
-	operationTool("query", "Run a read operation", fmt.Sprintf("Run a read-only panda operation found with search. A result over %d bytes is cut after a whole row or item, and a second text says how much of it is shown.", s.cfg.Limits.MCPResultBytes), false)
+	operationTool("query", "Run a read operation", "Run a read-only panda operation found with search. A long result is cut after a whole row or item, and a second text says how much of it is shown.", false)
 	operationTool("trigger", "Run an action", "Run a panda operation with side effects, such as starting a workflow, claiming from a faucet or preparing an upload.", true)
 
 	s.addResources(srv)

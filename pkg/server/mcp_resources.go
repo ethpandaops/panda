@@ -100,7 +100,7 @@ func (s *service) readResource(ctx context.Context, req mcp.ReadResourceRequest)
 
 	media, err := s.callOperation(ctx, operations.ResourcesRead.ID, args, false)
 	if err == nil {
-		media, err = boundedResult(media, s.cfg.Limits.ResponseBytes)
+		media, err = boundedResult(media, caller.limits.ResponseBytes)
 	}
 
 	caller.recordCall(ctx, operations.ResourcesRead.ID, resultStatus(media, err))
