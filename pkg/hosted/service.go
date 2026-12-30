@@ -42,11 +42,7 @@ const (
 	gcRetention          = 35 * 24 * time.Hour
 )
 
-const (
-	callsPerMinute = 300
-	callsBurst     = 120
-	useRecordLimit = 5 * time.Second
-)
+const useRecordLimit = 5 * time.Second
 
 var deviceCodePattern = regexp.MustCompile(`^[A-Za-z0-9_-]{22}$`)
 
@@ -61,7 +57,7 @@ type rateLimits struct {
 
 func newRateLimits(ip clientIP) rateLimits {
 	return rateLimits{
-		calls:     newRateLimiter(callsPerMinute, callsBurst),
+		calls:     newRateLimiter(),
 		register:  newIPRateLimiter(10, 10, ip),
 		authorize: newIPRateLimiter(60, 30, ip),
 		device:    newIPRateLimiter(10, 10, ip),
@@ -537,11 +533,12 @@ func (b *bufferedWriter) Write(p []byte) (int, error) {
 	return b.ResponseWriter.Write(p)
 }
 
-func (s *Service) connection(g grantRecord, userAgent string) *grant.Connection {
+func (s *Service) connection(g grantRecord, limits GroupLimits, userAgent string) *grant.Connection {
 	return &grant.Connection{
 		Principal:   g.Principal,
 		GrantID:     g.ID,
 		Permissions: g.Permissions,
+		Limits:      grant.Limits{MCPResultBytes: limits.MCPResultBytes, ResponseBytes: limits.ResponseBytes},
 		ProxyHeaders: func(ctx context.Context, audience string) (http.Header, error) {
 			current, err := s.activeGrant(ctx, g.Principal, g.ID)
 			if err != nil {
@@ -576,7 +573,12 @@ func (s *Service) Connection(ctx context.Context, principal, grantID string) (*g
 		return nil, err
 	}
 
-	return s.connection(g, ""), nil
+	u, err := s.store.getUser(ctx, principal)
+	if err != nil {
+		return nil, err
+	}
+
+	return s.connection(g, s.cfg.Limits.of(u.Groups), ""), nil
 }
 
 func (s *Service) recordUse(ctx context.Context, grantID, operation, userAgent string, failed, denied bool) {
@@ -635,7 +637,7 @@ func (s *Service) proxyHeaders(ctx context.Context, audience, principal, clientI
 // valid token get a 401 that points at the protected-resource metadata.
 func (s *Service) AgentMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		g, err := s.authenticateAgent(r)
+		g, u, err := s.authenticateAgent(r)
 		if errors.Is(err, errIdentityUnavailable) {
 			s.log.WithError(err).Warn("Could not revalidate an agent's person")
 			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "unavailable", "message": unavailableMessage(err)})
@@ -648,14 +650,15 @@ func (s *Service) AgentMiddleware(next http.Handler) http.Handler {
 			return
 		}
 
-		if ok, retry := s.limits.calls.allow(g.Principal); !ok {
+		limits := s.cfg.Limits.of(u.Groups)
+		if ok, retry := s.limits.calls.allow(g.Principal, limits.CallsPerMinute, limits.CallsBurst); !ok {
 			w.Header().Set("Retry-After", strconv.Itoa(int(retry.Seconds())+1))
 			writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "rate_limited", "message": "too many calls; slow down and retry after the Retry-After delay"})
 
 			return
 		}
 
-		next.ServeHTTP(w, r.WithContext(grant.WithConnection(r.Context(), s.connection(g, r.UserAgent()))))
+		next.ServeHTTP(w, r.WithContext(grant.WithConnection(r.Context(), s.connection(g, limits, r.UserAgent()))))
 	})
 }
 
@@ -664,41 +667,42 @@ var (
 	errIdentityUnavailable = errors.New("the identity provider could not be reached; try again shortly")
 )
 
-func (s *Service) authenticateAgent(r *http.Request) (grantRecord, error) {
+func (s *Service) authenticateAgent(r *http.Request) (grantRecord, user, error) {
 	header := r.Header.Get("Authorization")
 	if !strings.HasPrefix(header, "Bearer ") {
-		return grantRecord{}, errNoToken
+		return grantRecord{}, user{}, errNoToken
 	}
 
 	plain, err := s.provider.Crypto().Decrypt(strings.TrimSpace(strings.TrimPrefix(header, "Bearer ")))
 	if err != nil {
-		return grantRecord{}, errors.New("invalid token")
+		return grantRecord{}, user{}, errors.New("invalid token")
 	}
 
 	tokenID, grantID, ok := strings.Cut(plain, ":")
 	if !ok {
-		return grantRecord{}, errors.New("invalid token")
+		return grantRecord{}, user{}, errors.New("invalid token")
 	}
 
 	access, err := s.store.accessToken(r.Context(), tokenID)
 	if err != nil || access.GrantID != grantID {
-		return grantRecord{}, errors.New("invalid or expired token")
+		return grantRecord{}, user{}, errors.New("invalid or expired token")
 	}
 
 	g, err := s.store.getGrant(r.Context(), access.GrantID)
 	if err != nil || !g.active(time.Now(), s.cfg.IdleExpiry) {
-		return grantRecord{}, errors.New("the connection was revoked or expired")
+		return grantRecord{}, user{}, errors.New("the connection was revoked or expired")
 	}
 
 	if err := s.revalidate(r.Context(), g.Principal); err != nil {
-		return grantRecord{}, err
+		return grantRecord{}, user{}, err
 	}
 
-	if _, err := s.store.getUser(r.Context(), g.Principal); err != nil {
-		return grantRecord{}, errors.New("unknown person")
+	u, err := s.store.getUser(r.Context(), g.Principal)
+	if err != nil {
+		return grantRecord{}, user{}, errors.New("unknown person")
 	}
 
-	return g, nil
+	return g, u, nil
 }
 
 func unavailableMessage(err error) string {

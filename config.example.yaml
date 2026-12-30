@@ -11,6 +11,9 @@ server:
   # use, such as host.docker.internal for agents running in containers.
   # allowed_hosts: ["host.docker.internal"]
   # uploads: false  # opt out of `panda upload` (upload/publish API + /u/ preview pages)
+  # limits:
+  #   mcp_result_bytes: 60000   # an MCP tool cuts a longer result after a whole row or item
+  #   response_bytes: 4194304   # hosted panda fails a larger result
 
 # Proxies the server connects to over HTTP. Each holds upstream credentials and
 # advertises datasources; queries are routed to the proxy that advertised the

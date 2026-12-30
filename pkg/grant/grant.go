@@ -100,6 +100,7 @@ type Connection struct {
 	Principal   string      `json:"principal"`
 	GrantID     string      `json:"grant_id"`
 	Permissions Permissions `json:"permissions"`
+	Limits      Limits      `json:"limits"`
 
 	// ProxyHeaders authenticate a request to the proxy that expects audience
 	// as the person, delegated to this connection. They fail once the
@@ -107,6 +108,13 @@ type Connection struct {
 	ProxyHeaders func(ctx context.Context, audience string) (http.Header, error) `json:"-"`
 	// Record counts one call of operation on this connection.
 	Record func(ctx context.Context, operation string, failed, denied bool) `json:"-"`
+}
+
+// Limits raise the server's result limits for one person. A limit below the
+// server's has no effect.
+type Limits struct {
+	MCPResultBytes int `json:"mcp_result_bytes"`
+	ResponseBytes  int `json:"response_bytes"`
 }
 
 type connectionKey struct{}

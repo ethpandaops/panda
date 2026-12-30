@@ -44,6 +44,41 @@ type Config struct {
 	// ClientIP says where rate limits read a client's address from when the
 	// server runs behind a reverse proxy.
 	ClientIP ClientIPConfig `yaml:"client_ip,omitempty"`
+	// Limits bounds what one person's agents may do.
+	Limits LimitsConfig `yaml:"limits,omitempty"`
+}
+
+// LimitsConfig is the call rate everyone gets, shared by all of one person's
+// agents, and the limits people in a group of the identity provider get
+// instead. The highest of each limit that applies to a person counts, so a
+// group can raise a limit but not lower it.
+type LimitsConfig struct {
+	CallsPerMinute int                    `yaml:"calls_per_minute,omitempty"`
+	CallsBurst     int                    `yaml:"calls_burst,omitempty"`
+	Groups         map[string]GroupLimits `yaml:"groups,omitempty"`
+}
+
+// GroupLimits are a group's call rate and result sizes. The sizes raise
+// server.limits. An unset limit stays as it is for everyone.
+type GroupLimits struct {
+	CallsPerMinute int `yaml:"calls_per_minute,omitempty"`
+	CallsBurst     int `yaml:"calls_burst,omitempty"`
+	MCPResultBytes int `yaml:"mcp_result_bytes,omitempty"`
+	ResponseBytes  int `yaml:"response_bytes,omitempty"`
+}
+
+func (c LimitsConfig) of(groups []string) GroupLimits {
+	limits := GroupLimits{CallsPerMinute: c.CallsPerMinute, CallsBurst: c.CallsBurst}
+
+	for _, name := range groups {
+		group := c.Groups[name]
+		limits.CallsPerMinute = max(limits.CallsPerMinute, group.CallsPerMinute)
+		limits.CallsBurst = max(limits.CallsBurst, group.CallsBurst)
+		limits.MCPResultBytes = max(limits.MCPResultBytes, group.MCPResultBytes)
+		limits.ResponseBytes = max(limits.ResponseBytes, group.ResponseBytes)
+	}
+
+	return limits
 }
 
 // ClientIPConfig trusts a header that a reverse proxy sets to the client's
@@ -72,9 +107,11 @@ const (
 	defaultIdleExpiry              = 90 * 24 * time.Hour
 	defaultAccessTokenTTL          = 15 * time.Minute
 	defaultUpstreamRefreshInterval = 15 * time.Minute
+	defaultCallsPerMinute          = 300
+	defaultCallsBurst              = 120
 )
 
-// ApplyDefaults fills unset durations.
+// ApplyDefaults fills unset durations, limits and scopes.
 func (c *Config) ApplyDefaults() {
 	c.BaseURL = strings.TrimRight(strings.TrimSpace(c.BaseURL), "/")
 
@@ -88,6 +125,14 @@ func (c *Config) ApplyDefaults() {
 
 	if c.UpstreamRefreshInterval <= 0 {
 		c.UpstreamRefreshInterval = defaultUpstreamRefreshInterval
+	}
+
+	if c.Limits.CallsPerMinute <= 0 {
+		c.Limits.CallsPerMinute = defaultCallsPerMinute
+	}
+
+	if c.Limits.CallsBurst <= 0 {
+		c.Limits.CallsBurst = defaultCallsBurst
 	}
 
 	if len(c.Upstream.Scopes) == 0 {

@@ -239,14 +239,50 @@ func TestEveryListenerServesMCPResourcesWithinItsCallersGrant(t *testing.T) {
 	assert.Equal(t, []string{listOK, listOK, readDenied}, nothing.take())
 }
 
+func TestMCPResultsAreCutAtTheCallersLimit(t *testing.T) {
+	t.Parallel()
+
+	svc := fakeService(t, &fakeUpstream{}, true)
+	svc.cfg.Limits.MCPResultBytes = 100
+	svc.resourceRegistry.RegisterStatic(types.StaticResource{
+		Resource: mcp.NewResource("docs://lines", "Lines", mcp.WithMIMEType("text/plain")),
+		Handler: func(context.Context, string) (string, error) {
+			return strings.Repeat("123456789\n", 20), nil
+		},
+	})
+
+	connection := func(limits grant.Limits) http.Handler {
+		return publicTestHandler(svc, asTestConnection(svc.connectionAuthority(&grant.Connection{
+			Principal: "alice", GrantID: "grt_test", Permissions: grant.Permissions{AllData: true}, Limits: limits, ProxyHeaders: testProxyHeaders,
+		})))
+	}
+
+	for name, tc := range map[string]struct {
+		handler http.Handler
+		lines   int
+	}{
+		"operator":                       {localMCPHandler(svc), 10},
+		"connection":                     {connection(grant.Limits{}), 10},
+		"connection with a raised limit": {connection(grant.Limits{MCPResultBytes: 150}), 15},
+		"connection with a lower limit":  {connection(grant.Limits{MCPResultBytes: 50}), 10},
+	} {
+		c, _ := connectMCP(t, tc.handler)
+
+		got, failed := callTool(t, c, "query", map[string]any{"operation": "resources.read", "args": map[string]any{"uri": "docs://lines"}})
+		require.False(t, failed, got)
+		assert.Equal(t, tc.lines, strings.Count(got, "123456789"), name)
+	}
+}
+
 func TestMCPResourcesFailClosedAndStayWithinTheirLimit(t *testing.T) {
 	t.Parallel()
 
 	svc := fakeService(t, &fakeUpstream{}, true)
+	svc.cfg.Limits.ResponseBytes = 1_000
 	svc.resourceRegistry.RegisterStatic(types.StaticResource{
 		Resource: mcp.NewResource("docs://large", "Large"),
 		Handler: func(context.Context, string) (string, error) {
-			return strings.Repeat("x", delegatedResponseLimit+1), nil
+			return strings.Repeat("x", 1_001), nil
 		},
 	})
 

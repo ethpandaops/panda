@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ethpandaops/panda/pkg/grant"
 	"github.com/ethpandaops/panda/pkg/proxy"
 )
 
@@ -188,14 +189,15 @@ func TestAdminPathParamsDecodeOnce(t *testing.T) {
 func TestAgentCallsAreLimitedPerPerson(t *testing.T) {
 	t.Parallel()
 
-	env := newTestEnv(t)
-	env.svc.limits.calls = newRateLimiter(0, callsBurst)
+	const burst = 7
+
+	env := newTestEnv(t, func(c *Config) { c.Limits = LimitsConfig{CallsPerMinute: 1, CallsBurst: burst} })
 	env.idp.AddUser("alice")
 	env.idp.AddUser("bob")
 	alice := env.deviceTokens(env.login("alice"), allData).AccessToken
 	bob := env.deviceTokens(env.login("bob"), allData).AccessToken
 
-	for range callsBurst {
+	for range burst {
 		require.Equal(t, http.StatusOK, env.whoami(alice).Code)
 	}
 
@@ -203,4 +205,43 @@ func TestAgentCallsAreLimitedPerPerson(t *testing.T) {
 	assert.Equal(t, http.StatusTooManyRequests, limited.Code)
 	assert.NotEmpty(t, limited.Header().Get("Retry-After"))
 	assert.Equal(t, http.StatusOK, env.whoami(bob).Code, "one person's limit does not slow anyone else")
+}
+
+func TestGroupsRaiseTheirPeoplesLimits(t *testing.T) {
+	t.Parallel()
+
+	env := newTestEnv(t, func(c *Config) {
+		c.UpstreamRefreshInterval = time.Nanosecond
+		c.Limits = LimitsConfig{CallsPerMinute: 1, CallsBurst: 2, Groups: map[string]GroupLimits{
+			"core":   {CallsBurst: 5, MCPResultBytes: 300},
+			"data":   {CallsBurst: 1, MCPResultBytes: 200, ResponseBytes: 400},
+			"unused": {CallsBurst: 100, MCPResultBytes: 1_000, ResponseBytes: 1_000},
+		}}
+	})
+	env.idp.AddUser("alice", "core", "data")
+	env.idp.AddUser("bob", "visitors")
+	alice := env.deviceTokens(env.login("alice"), allData).AccessToken
+	bob := env.deviceTokens(env.login("bob"), allData).AccessToken
+
+	allowed := func(token string) int {
+		for calls := range 50 {
+			if env.whoami(token).Code == http.StatusTooManyRequests {
+				return calls
+			}
+		}
+
+		return 50
+	}
+
+	assert.Equal(t, grant.Limits{MCPResultBytes: 300, ResponseBytes: 400}, decodeJSON[grant.Connection](t, env.whoami(alice)).Limits)
+	assert.Equal(t, 4, allowed(alice), "the highest of a person's groups counts")
+	assert.Equal(t, grant.Limits{}, decodeJSON[grant.Connection](t, env.whoami(bob)).Limits)
+	assert.Equal(t, 1, allowed(bob))
+
+	env.idp.AddUser("carol", "core")
+	carol := env.deviceTokens(env.login("carol"), allData).AccessToken
+	assert.Equal(t, grant.Limits{MCPResultBytes: 300}, decodeJSON[grant.Connection](t, env.whoami(carol)).Limits)
+
+	env.idp.SetGroups("carol")
+	assert.Equal(t, grant.Limits{}, decodeJSON[grant.Connection](t, env.whoami(carol)).Limits, "leaving a group ends its limits")
 }

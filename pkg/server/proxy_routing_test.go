@@ -14,6 +14,7 @@ import (
 	"github.com/sirupsen/logrus"
 
 	"github.com/ethpandaops/panda/pkg/attribution"
+	"github.com/ethpandaops/panda/pkg/config"
 	"github.com/ethpandaops/panda/pkg/operations"
 	"github.com/ethpandaops/panda/pkg/proxy"
 	"github.com/ethpandaops/panda/pkg/proxy/handlers"
@@ -202,6 +203,7 @@ func testRoutingService(t *testing.T, transport http.RoundTripper, routes []prox
 	}
 
 	return &service{
+		cfg:          config.ServerConfig{Limits: testLimits},
 		log:          log,
 		proxyService: proxy.NewRouter(log, routes),
 		httpClient:   &http.Client{Transport: listingTransport{next: transport, proxies: proxies}},

@@ -22,6 +22,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ethpandaops/panda/pkg/config"
 	"github.com/ethpandaops/panda/pkg/grant"
 	"github.com/ethpandaops/panda/pkg/module"
 	"github.com/ethpandaops/panda/pkg/operations"
@@ -128,8 +129,10 @@ func asTestConnection(auth *authority) func(http.Handler) http.Handler {
 	}
 }
 
+var testLimits = config.ServerLimits{MCPResultBytes: 60_000, ResponseBytes: 4 << 20}
+
 func operatorAuthority() *authority {
-	return &authority{kind: principalOperator, proxy: proxyAccess{ownCredentials: true, signedIn: func() bool { return true }}}
+	return &authority{kind: principalOperator, proxy: proxyAccess{ownCredentials: true, signedIn: func() bool { return true }}, limits: testLimits}
 }
 
 func operatorContext() context.Context {

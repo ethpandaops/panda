@@ -23,7 +23,7 @@ To see everything you can do, call `search` with an empty query. It lists every 
 - Filter on the table's partition key and on the network, and add `LIMIT`. Unfiltered scans of event tables are slow and can time out.
 - For rows a program reads, set `format` to `JSON`: `data` is a list of objects and numbers are JSON numbers with every digit; `meta` has each column's type. Pass values as `parameters`, referenced as `{name:Type}`.
 - Aggregate in SQL. Return counts, percentiles and top-N rows, not raw events. A `sum` over `UInt64` wraps silently past 2^64, so sum large values such as gwei or wei with `sum(toUInt128(x))`.
-- A result over 60,000 bytes is cut after a whole row, and a second text says how many rows you got. Read more rows a key range at a time.
+- A long result is cut after a whole row, and a second text says how many rows you got. Read more rows a key range at a time.
 
 ## Prometheus
 

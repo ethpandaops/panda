@@ -339,15 +339,34 @@ func TestProxyRequestDoesNotFollowRedirects(t *testing.T) {
 func TestHostedProxyResponseIsCapped(t *testing.T) {
 	t.Parallel()
 
-	transport := &recordingTransport{body: strings.Repeat("x", delegatedResponseLimit+1), contentType: "text/plain"}
+	transport := &recordingTransport{body: strings.Repeat("x", 1_000), contentType: "text/plain"}
 	svc := hostedTestService(t, transport, []proxy.ClientRoute{{
 		Name:   "hosted",
 		Client: &routingProxyClient{url: "https://hosted.proxy", clickhouse: []types.DatasourceInfo{{Name: "xatu"}}},
 	}})
+	svc.cfg.Limits.ResponseBytes = 1_000
 
-	data, status, _, err := svc.proxyDatasourceRequest(connectionContext(svc), "clickhouse", "xatu",
-		http.MethodPost, "/clickhouse/", strings.NewReader("SELECT * FROM blocks"),
-		http.Header{handlers.DatasourceHeader: []string{"xatu"}})
+	query := func(limits grant.Limits) ([]byte, int, http.Header, error) {
+		ctx := withAuthority(context.Background(), svc.connectionAuthority(&grant.Connection{
+			Principal: "alice", GrantID: "grt_test", Permissions: grant.Permissions{AllData: true}, Limits: limits, ProxyHeaders: testProxyHeaders,
+		}))
+
+		return svc.proxyDatasourceRequest(ctx, "clickhouse", "xatu",
+			http.MethodPost, "/clickhouse/", strings.NewReader("SELECT * FROM blocks"),
+			http.Header{handlers.DatasourceHeader: []string{"xatu"}})
+	}
+
+	if data, status, _, err := query(grant.Limits{}); err != nil || status != http.StatusOK || len(data) != 1_000 {
+		t.Fatalf("status = %d, err = %v, %d bytes, want a result of exactly the limit whole", status, err, len(data))
+	}
+
+	transport.body += "x"
+
+	if data, status, _, err := query(grant.Limits{ResponseBytes: 1_001}); err != nil || status != http.StatusOK || len(data) != 1_001 {
+		t.Fatalf("status = %d, err = %v, %d bytes, want the whole result for a person with a raised limit", status, err, len(data))
+	}
+
+	data, status, _, err := query(grant.Limits{})
 	if status != http.StatusRequestEntityTooLarge || err == nil || !strings.Contains(err.Error(), "result too large") {
 		t.Fatalf("status = %d, err = %v, want a result too large error", status, err)
 	}
