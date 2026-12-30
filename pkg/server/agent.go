@@ -335,7 +335,7 @@ const agentInstructions = `panda gives you Ethereum data with the access of the 
 Call search first: it returns operation ids with summaries, plus example queries, runbooks, EIPs and consensus specs.
 Search an operation id to get its arguments and what it returns before you run it. Search with an empty query lists every operation you can use.
 Run read operations with query and, when allowed, operations with side effects with trigger.
-A result over 60,000 bytes is cut after a whole row, and a second text says how much of it you got. Read large results in parts, such as a key range at a time, or aggregate.
+A long result is cut after a whole row, and a second text says how much of it you got. Read large results in parts, such as a key range at a time, or aggregate.
 Before writing SQL, read the table schema with resources.read.
 How to use panda well: skill://panda/SKILL.md`
 
