@@ -73,13 +73,13 @@ type ipRateEntry struct {
 	seen    time.Time
 }
 
-func newIPRateLimiter(perMinute float64, burst int, ip clientIP) *ipRateLimiter {
+func newIPRateLimiter(perMinute, burst int, ip clientIP) *ipRateLimiter {
 	return &ipRateLimiter{rateLimiter: newRateLimiter(perMinute, burst), clientIP: ip}
 }
 
-func newRateLimiter(perMinute float64, burst int) *rateLimiter {
+func newRateLimiter(perMinute, burst int) *rateLimiter {
 	return &rateLimiter{
-		limit:   rate.Limit(perMinute / 60),
+		limit:   rate.Limit(perMinute) / 60,
 		burst:   burst,
 		clients: map[string]*ipRateEntry{},
 	}
