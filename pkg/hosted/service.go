@@ -42,11 +42,7 @@ const (
 	gcRetention          = 35 * 24 * time.Hour
 )
 
-const (
-	callsPerMinute = 300
-	callsBurst     = 120
-	useRecordLimit = 5 * time.Second
-)
+const useRecordLimit = 5 * time.Second
 
 var deviceCodePattern = regexp.MustCompile(`^[A-Za-z0-9_-]{22}$`)
 
@@ -59,9 +55,9 @@ type rateLimits struct {
 	token     *ipRateLimiter
 }
 
-func newRateLimits(ip clientIP) rateLimits {
+func newRateLimits(limits LimitsConfig, ip clientIP) rateLimits {
 	return rateLimits{
-		calls:     newRateLimiter(callsPerMinute, callsBurst),
+		calls:     newRateLimiter(limits.CallsPerMinute, limits.CallsBurst),
 		register:  newIPRateLimiter(10, 10, ip),
 		authorize: newIPRateLimiter(60, 30, ip),
 		device:    newIPRateLimiter(10, 10, ip),
@@ -203,7 +199,7 @@ func New(ctx context.Context, cfg Config, opts Options) (*Service, error) {
 		web:      web,
 		http:     &http.Client{Timeout: 30 * time.Second},
 		waits:    newDeviceWaits(runCtx, st.deviceDecided),
-		limits:   newRateLimits(newClientIP(cfg.ClientIP)),
+		limits:   newRateLimits(cfg.Limits, newClientIP(cfg.ClientIP)),
 		stop:     stop,
 	}
 

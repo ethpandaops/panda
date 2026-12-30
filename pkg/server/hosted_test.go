@@ -339,15 +339,26 @@ func TestProxyRequestDoesNotFollowRedirects(t *testing.T) {
 func TestHostedProxyResponseIsCapped(t *testing.T) {
 	t.Parallel()
 
-	transport := &recordingTransport{body: strings.Repeat("x", delegatedResponseLimit+1), contentType: "text/plain"}
+	transport := &recordingTransport{body: strings.Repeat("x", 1_000), contentType: "text/plain"}
 	svc := hostedTestService(t, transport, []proxy.ClientRoute{{
 		Name:   "hosted",
 		Client: &routingProxyClient{url: "https://hosted.proxy", clickhouse: []types.DatasourceInfo{{Name: "xatu"}}},
 	}})
+	svc.cfg.Limits.ResponseBytes = 1_000
 
-	data, status, _, err := svc.proxyDatasourceRequest(connectionContext(svc), "clickhouse", "xatu",
-		http.MethodPost, "/clickhouse/", strings.NewReader("SELECT * FROM blocks"),
-		http.Header{handlers.DatasourceHeader: []string{"xatu"}})
+	query := func() ([]byte, int, http.Header, error) {
+		return svc.proxyDatasourceRequest(connectionContext(svc), "clickhouse", "xatu",
+			http.MethodPost, "/clickhouse/", strings.NewReader("SELECT * FROM blocks"),
+			http.Header{handlers.DatasourceHeader: []string{"xatu"}})
+	}
+
+	if data, status, _, err := query(); err != nil || status != http.StatusOK || len(data) != 1_000 {
+		t.Fatalf("status = %d, err = %v, %d bytes, want a result of exactly the limit whole", status, err, len(data))
+	}
+
+	transport.body += "x"
+
+	data, status, _, err := query()
 	if status != http.StatusRequestEntityTooLarge || err == nil || !strings.Contains(err.Error(), "result too large") {
 		t.Fatalf("status = %d, err = %v, want a result too large error", status, err)
 	}

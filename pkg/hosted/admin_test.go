@@ -188,14 +188,15 @@ func TestAdminPathParamsDecodeOnce(t *testing.T) {
 func TestAgentCallsAreLimitedPerPerson(t *testing.T) {
 	t.Parallel()
 
-	env := newTestEnv(t)
-	env.svc.limits.calls = newRateLimiter(0, callsBurst)
+	const burst = 7
+
+	env := newTestEnv(t, func(c *Config) { c.Limits = LimitsConfig{CallsPerMinute: 1, CallsBurst: burst} })
 	env.idp.AddUser("alice")
 	env.idp.AddUser("bob")
 	alice := env.deviceTokens(env.login("alice"), allData).AccessToken
 	bob := env.deviceTokens(env.login("bob"), allData).AccessToken
 
-	for range callsBurst {
+	for range burst {
 		require.Equal(t, http.StatusOK, env.whoami(alice).Code)
 	}
 

@@ -17,9 +17,9 @@ import (
 	"github.com/ethpandaops/panda/pkg/operations"
 )
 
-func agentResult(id string, trigger bool, media operations.Media, err error) (*mcp.CallToolResult, int) {
+func agentResult(id string, trigger bool, media operations.Media, err error, limit int) (*mcp.CallToolResult, int) {
 	if err != nil {
-		return mcp.NewToolResultError(agentError(err)), resultStatus(media, err)
+		return mcp.NewToolResultError(agentError(err, limit)), resultStatus(media, err)
 	}
 
 	var data []byte
@@ -31,7 +31,7 @@ func agentResult(id string, trigger bool, media operations.Media, err error) (*m
 
 	status := resultStatus(media, nil)
 	if status >= http.StatusBadRequest {
-		return mcp.NewToolResultError(agentError(operations.NewError(status, string(data)))), status
+		return mcp.NewToolResultError(agentError(operations.NewError(status, string(data)), limit)), status
 	}
 
 	if !textual(media.ContentType, data) {
@@ -44,44 +44,44 @@ func agentResult(id string, trigger bool, media operations.Media, err error) (*m
 			id, reason, id)), http.StatusNotAcceptable
 	}
 
-	if len(data) <= agentResultLimit {
+	if len(data) <= limit {
 		return mcp.NewToolResultText(string(data)), status
 	}
 
-	p, ok := firstPage(media.ContentType, data, agentResultLimit)
+	p, ok := firstPage(media.ContentType, data, limit)
 	switch {
 	case !ok && trigger:
 		return mcp.NewToolResultText(fmt.Sprintf("%s ran. Its result is %d bytes, more than the %d an agent result holds, with no list or text to show part of.",
-			id, len(data), agentResultLimit)), status
+			id, len(data), limit)), status
 	case !ok:
 		return mcp.NewToolResultError(fmt.Sprintf("the result of %s is %d bytes, more than the %d an agent result holds, with no list or text to show part of; narrow the request",
-			id, len(data), agentResultLimit)), http.StatusRequestEntityTooLarge
+			id, len(data), limit)), http.StatusRequestEntityTooLarge
 	case p.shown == p.total:
 		return mcp.NewToolResultText(p.text), status
 	}
 
 	note := fmt.Sprintf("Showing the first %d of %d %s%s: the whole result is %d bytes, over the %d-byte limit of an agent result. Read the rest in parts, such as a key range at a time, or aggregate.",
-		p.shown, p.total, p.unit, p.of(), len(data), agentResultLimit)
+		p.shown, p.total, p.unit, p.of(), len(data), limit)
 
 	return &mcp.CallToolResult{Content: []mcp.Content{mcp.NewTextContent(p.text), mcp.NewTextContent(note)}}, status
 }
 
-func agentError(err error) string {
+func agentError(err error, limit int) string {
 	var failed *operations.Error
 	if !errors.As(err, &failed) {
 		return err.Error()
 	}
 
 	message := strings.TrimSpace(strings.ToValidUTF8(failed.Error(), "\uFFFD"))
-	if len(message) <= agentResultLimit {
+	if len(message) <= limit {
 		return message
 	}
 
-	if p := firstRecords([]byte(message), agentResultLimit, false); p.shown > 0 {
+	if p := firstRecords([]byte(message), limit, false); p.shown > 0 {
 		return fmt.Sprintf("%s\n\n[the error is %d bytes; these are its first %d of %d lines]", p.text, len(message), p.shown, p.total)
 	}
 
-	cut := agentResultLimit
+	cut := limit
 	for !utf8.RuneStart(message[cut]) {
 		cut--
 	}

@@ -239,14 +239,36 @@ func TestEveryListenerServesMCPResourcesWithinItsCallersGrant(t *testing.T) {
 	assert.Equal(t, []string{listOK, listOK, readDenied}, nothing.take())
 }
 
-func TestMCPResourcesFailClosedAndStayWithinTheirLimit(t *testing.T) {
+func TestMCPResultsAreCutAtTheConfiguredSize(t *testing.T) {
 	t.Parallel()
 
 	svc := fakeService(t, &fakeUpstream{}, true)
 	svc.resourceRegistry.RegisterStatic(types.StaticResource{
+		Resource: mcp.NewResource("docs://lines", "Lines", mcp.WithMIMEType("text/plain")),
+		Handler: func(context.Context, string) (string, error) {
+			return strings.Repeat("123456789\n", 20), nil
+		},
+	})
+
+	for limit, lines := range map[int]int{200: 20, 100: 10} {
+		svc.cfg.Limits.MCPResultBytes = limit
+		c, _ := connectMCP(t, localMCPHandler(svc))
+
+		got, failed := callTool(t, c, "query", map[string]any{"operation": "resources.read", "args": map[string]any{"uri": "docs://lines"}})
+		require.False(t, failed, got)
+		assert.Equal(t, lines, strings.Count(got, "123456789"), "limit of %d bytes", limit)
+	}
+}
+
+func TestMCPResourcesFailClosedAndStayWithinTheirLimit(t *testing.T) {
+	t.Parallel()
+
+	svc := fakeService(t, &fakeUpstream{}, true)
+	svc.cfg.Limits.ResponseBytes = 1_000
+	svc.resourceRegistry.RegisterStatic(types.StaticResource{
 		Resource: mcp.NewResource("docs://large", "Large"),
 		Handler: func(context.Context, string) (string, error) {
-			return strings.Repeat("x", delegatedResponseLimit+1), nil
+			return strings.Repeat("x", 1_001), nil
 		},
 	})
 

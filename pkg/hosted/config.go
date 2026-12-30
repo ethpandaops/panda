@@ -44,6 +44,14 @@ type Config struct {
 	// ClientIP says where rate limits read a client's address from when the
 	// server runs behind a reverse proxy.
 	ClientIP ClientIPConfig `yaml:"client_ip,omitempty"`
+	// Limits bounds how fast one person's agents may call.
+	Limits LimitsConfig `yaml:"limits,omitempty"`
+}
+
+// LimitsConfig is shared by all of one person's agents.
+type LimitsConfig struct {
+	CallsPerMinute int `yaml:"calls_per_minute,omitempty"`
+	CallsBurst     int `yaml:"calls_burst,omitempty"`
 }
 
 // ClientIPConfig trusts a header that a reverse proxy sets to the client's
@@ -72,9 +80,11 @@ const (
 	defaultIdleExpiry              = 90 * 24 * time.Hour
 	defaultAccessTokenTTL          = 15 * time.Minute
 	defaultUpstreamRefreshInterval = 15 * time.Minute
+	defaultCallsPerMinute          = 300
+	defaultCallsBurst              = 120
 )
 
-// ApplyDefaults fills unset durations.
+// ApplyDefaults fills unset durations, limits and scopes.
 func (c *Config) ApplyDefaults() {
 	c.BaseURL = strings.TrimRight(strings.TrimSpace(c.BaseURL), "/")
 
@@ -88,6 +98,14 @@ func (c *Config) ApplyDefaults() {
 
 	if c.UpstreamRefreshInterval <= 0 {
 		c.UpstreamRefreshInterval = defaultUpstreamRefreshInterval
+	}
+
+	if c.Limits.CallsPerMinute <= 0 {
+		c.Limits.CallsPerMinute = defaultCallsPerMinute
+	}
+
+	if c.Limits.CallsBurst <= 0 {
+		c.Limits.CallsBurst = defaultCallsBurst
 	}
 
 	if len(c.Upstream.Scopes) == 0 {
