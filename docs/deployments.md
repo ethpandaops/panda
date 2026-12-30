@@ -421,6 +421,9 @@ hosted:
   An MCP tool cuts a result over `server.limits.mcp_result_bytes` (default
   60,000) after a whole row or item and says how much it shows. MCP clients
   that put results straight into a model's context need that limit low.
+  A result takes up to about eight times its size in memory while the server
+  sends it, so give the server memory for as many large results as may run at
+  once.
 - `hosted.limits.groups` raises any of these limits, and the call rate, for
   people in a group of the identity provider. A person in several groups gets
   the highest of each. A change of groups applies within
