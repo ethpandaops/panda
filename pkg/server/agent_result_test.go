@@ -16,6 +16,8 @@ import (
 	"github.com/ethpandaops/panda/pkg/operations"
 )
 
+const agentResultLimit = 60_000
+
 func resultTexts(t *testing.T, res *mcp.CallToolResult) []string {
 	t.Helper()
 
@@ -45,7 +47,7 @@ func TestAgentResultReturnsTextWholeAndRefusesBinary(t *testing.T) {
 		{"text/csv; charset=UTF-8; header=present", "a,b\n1,2\n"},
 		{"application/x-yaml", "spammers:\n- id: 100\n"},
 	} {
-		res, status := agentResult("x.read", false, mediaOf(tc.contentType, tc.body), nil)
+		res, status := agentResult("x.read", false, mediaOf(tc.contentType, tc.body), nil, agentResultLimit)
 		assert.False(t, res.IsError, tc.contentType)
 		assert.Equal(t, []string{tc.body}, resultTexts(t, res), tc.contentType)
 		assert.Equal(t, http.StatusOK, status)
@@ -57,7 +59,7 @@ func TestAgentResultReturnsTextWholeAndRefusesBinary(t *testing.T) {
 		{"text/plain", "\xff\xfe not utf-8"},
 		{"", "\x00\x01\x02"},
 	} {
-		res, status := agentResult("block_archive.download_ssz", false, mediaOf(tc.contentType, tc.body), nil)
+		res, status := agentResult("block_archive.download_ssz", false, mediaOf(tc.contentType, tc.body), nil, agentResultLimit)
 		require.True(t, res.IsError, "%q", tc.body)
 		assert.Equal(t, http.StatusNotAcceptable, status)
 		assert.Len(t, resultTexts(t, res), 1)
@@ -74,7 +76,7 @@ func TestAgentResultPagesWholeValuesOverTheLimit(t *testing.T) {
 		items[i] = item
 	}
 
-	res, status := agentResult("x.read", false, mediaOf("application/json", "["+strings.Join(items, ",")+"]"), nil)
+	res, status := agentResult("x.read", false, mediaOf("application/json", "["+strings.Join(items, ",")+"]"), nil, agentResultLimit)
 	require.False(t, res.IsError)
 	assert.Equal(t, http.StatusOK, status)
 
@@ -87,7 +89,7 @@ func TestAgentResultPagesWholeValuesOverTheLimit(t *testing.T) {
 	assert.LessOrEqual(t, len(texts[0]), agentResultLimit)
 
 	line := strings.Repeat("x", 999) + "\n"
-	res, _ = agentResult("x.read", false, mediaOf("text/tab-separated-values", "header\n"+strings.Repeat(line, 100)), nil)
+	res, _ = agentResult("x.read", false, mediaOf("text/tab-separated-values", "header\n"+strings.Repeat(line, 100)), nil, agentResultLimit)
 	texts = resultTexts(t, res)
 	require.Len(t, texts, 2)
 	assert.Equal(t, "header\n"+strings.Repeat(line, 59), texts[0], "pages end on a whole line")
@@ -102,7 +104,7 @@ func TestAgentResultRefusesOneValueOverTheLimit(t *testing.T) {
 		"giant line":  mediaOf("text/plain", strings.Repeat("a", agentResultLimit+1)),
 		"broken JSON": mediaOf("application/json", `[`+strings.Repeat(`1,`, agentResultLimit)),
 	} {
-		res, status := agentResult("x.read", false, m, nil)
+		res, status := agentResult("x.read", false, m, nil, agentResultLimit)
 		require.True(t, res.IsError, name)
 		assert.Equal(t, http.StatusRequestEntityTooLarge, status, name)
 	}
@@ -120,7 +122,7 @@ func TestAgentResultHandlesDeeplyNestedAnswersInBoundedMemory(t *testing.T) {
 
 		runtime.ReadMemStats(&before)
 
-		res, status := agentResult("x.read", false, mediaOf("application/json", body), nil)
+		res, status := agentResult("x.read", false, mediaOf("application/json", body), nil, agentResultLimit)
 
 		runtime.ReadMemStats(&after)
 
@@ -137,7 +139,7 @@ func TestAgentResultPagesTheLargestMemberOfAStringInAnObject(t *testing.T) {
 	spec, err := json.Marshal(map[string]any{"kind": "object", "data": map[string]any{"fork": "phase0", "topic": "beacon-chain", "content": content}})
 	require.NoError(t, err)
 
-	res, _ := agentResult("specs.get_spec", false, mediaOf("application/json", string(spec)), nil)
+	res, _ := agentResult("specs.get_spec", false, mediaOf("application/json", string(spec)), nil, agentResultLimit)
 	require.False(t, res.IsError)
 
 	texts := resultTexts(t, res)
@@ -176,7 +178,7 @@ func TestAgentResultNeverReturnsAPageOverTheLimit(t *testing.T) {
 
 	growing := `{"` + strings.Repeat("<", 200) + `":1,"data":[` + strings.Join(items, ",") + `]}`
 
-	res, _ := agentResult("x.read", false, mediaOf("application/json", growing), nil)
+	res, _ := agentResult("x.read", false, mediaOf("application/json", growing), nil, agentResultLimit)
 	require.False(t, res.IsError, "the list still has room for a page")
 
 	for _, text := range resultTexts(t, res) {
@@ -188,7 +190,7 @@ func TestAgentResultTreatsAFailedStatusAsAnError(t *testing.T) {
 	t.Parallel()
 
 	for _, trigger := range []bool{false, true} {
-		res, status := agentResult("x.op", trigger, operations.Media{Status: http.StatusBadGateway, ContentType: "text/plain", Body: strings.NewReader("upstream down")}, nil)
+		res, status := agentResult("x.op", trigger, operations.Media{Status: http.StatusBadGateway, ContentType: "text/plain", Body: strings.NewReader("upstream down")}, nil, agentResultLimit)
 		assert.True(t, res.IsError, "trigger=%v", trigger)
 		assert.Equal(t, http.StatusBadGateway, status)
 	}
@@ -200,7 +202,7 @@ func TestAgentResultNeverEndsAPageInsideAQuotedCSVField(t *testing.T) {
 	record := `1,"` + strings.Repeat("a", 200) + "\n" + strings.Repeat("b", 790) + `"` + "\n"
 	body := "id,note\n" + strings.Repeat(record, 100)
 
-	res, _ := agentResult("x.read", false, mediaOf("text/csv; charset=UTF-8; header=present", body), nil)
+	res, _ := agentResult("x.read", false, mediaOf("text/csv; charset=UTF-8; header=present", body), nil, agentResultLimit)
 	require.False(t, res.IsError)
 
 	texts := resultTexts(t, res)

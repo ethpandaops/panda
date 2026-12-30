@@ -86,9 +86,22 @@ type ServerConfig struct {
 
 	Uploads *bool `yaml:"uploads,omitempty"`
 
+	Limits ServerLimits `yaml:"limits,omitempty"`
+
 	// Deprecated: Transport is accepted for backwards compatibility but ignored.
 	// The server always runs HTTP with both SSE and streamable-http transports.
 	Transport string `yaml:"transport,omitempty"`
+}
+
+// ServerLimits bounds what one call returns to an agent.
+type ServerLimits struct {
+	// MCPResultBytes is the longest result an MCP tool returns. A longer one is
+	// cut after a whole row or item.
+	MCPResultBytes int `yaml:"mcp_result_bytes,omitempty"`
+
+	// ResponseBytes is the largest result the server reads for an agent of
+	// hosted panda, and the largest MCP resource it serves. A larger one fails.
+	ResponseBytes int `yaml:"response_bytes,omitempty"`
 }
 
 func (c ServerConfig) UploadsEnabled() bool {
@@ -343,6 +356,14 @@ func applyDefaults(cfg *Config) {
 		cfg.Server.Port = defaultServerPort
 	}
 
+	if cfg.Server.Limits.MCPResultBytes == 0 {
+		cfg.Server.Limits.MCPResultBytes = 60_000
+	}
+
+	if cfg.Server.Limits.ResponseBytes == 0 {
+		cfg.Server.Limits.ResponseBytes = 4 << 20
+	}
+
 	if cfg.Observability.MetricsPort == 0 {
 		cfg.Observability.MetricsPort = 2490
 	}
@@ -475,6 +496,10 @@ func pandaDataDir(subdir string) string {
 }
 
 func (c *Config) Validate() error {
+	if c.Server.Limits.MCPResultBytes < 0 || c.Server.Limits.ResponseBytes < 0 {
+		return errors.New("server.limits cannot be negative")
+	}
+
 	seenProxyNames := make(map[string]struct{}, len(c.Proxies))
 	for i, proxy := range c.Proxies {
 		if strings.TrimSpace(proxy.Name) == "" {

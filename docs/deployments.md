@@ -336,6 +336,15 @@ hosted:
     groups: ["example-org:admins"]
   # idle_expiry: 2160h                # connections end after 90 idle days
   # upstream_refresh_interval: 15m    # how fast a revoked upstream session stops agents
+  # limits:                           # shared by all of one person's agents
+  #   calls_per_minute: 300
+  #   calls_burst: 120                # calls allowed at once before the rate applies
+  #   groups:                         # raise any limit for people in a group
+  #     "example-org:admins":
+  #       calls_per_minute: 1000
+  #       calls_burst: 400
+  #       mcp_result_bytes: 1000000
+  #       response_bytes: 16777216
 ```
 
 - `base_url` must be https; plain http is only accepted when the host is
@@ -409,8 +418,18 @@ hosted:
   The first proxy must set it; people's access is read from it. A datasource
   that more than one proxy lists is unavailable until only one does.
   Hosted servers require an explicit `local_proxy.enabled: false`.
-- Agent request bodies are limited to 1 MiB. Proxy responses over 4 MiB fail
-  with "result too large".
+- Agent request bodies are limited to 1 MiB. Proxy responses over
+  `server.limits.response_bytes` (default 4 MiB) fail with "result too large".
+  An MCP tool cuts a result over `server.limits.mcp_result_bytes` (default
+  60,000) after a whole row or item and says how much it shows. MCP clients
+  that put results straight into a model's context need that limit low.
+  A result takes up to about eight times its size in memory while the server
+  sends it, so give the server memory for as many large results as may run at
+  once.
+- `hosted.limits.groups` raises any of these limits, and the call rate, for
+  people in a group of the identity provider. A person in several groups gets
+  the highest of each. A change of groups applies within
+  `upstream_refresh_interval`.
 - The web app is embedded from `web/dist`; build it with `make build-web`
   before building the server.
 

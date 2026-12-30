@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/ethpandaops/panda/modules/clickhouse"
+	"github.com/ethpandaops/panda/pkg/config"
 	"github.com/ethpandaops/panda/pkg/grant"
 	"github.com/ethpandaops/panda/pkg/operations"
 	"github.com/ethpandaops/panda/pkg/proxy/handlers"
@@ -29,6 +30,7 @@ type authority struct {
 	grant     grant.Permissions
 	proxy     proxyAccess
 	clusters  *clusterAccess
+	limits    config.ServerLimits
 	record    func(ctx context.Context, operation string, failed, denied bool)
 }
 
@@ -70,7 +72,7 @@ func carryAuthority(dst, src context.Context) context.Context {
 }
 
 func (s *service) operatorAuthority() *authority {
-	return &authority{kind: principalOperator, proxy: proxyAccess{ownCredentials: true, signedIn: s.credentialsSignedIn}}
+	return &authority{kind: principalOperator, proxy: proxyAccess{ownCredentials: true, signedIn: s.credentialsSignedIn}, limits: s.cfg.Limits}
 }
 
 func (s *service) credentialsSignedIn() bool {
@@ -85,7 +87,11 @@ func (s *service) connectionAuthority(conn *grant.Connection) *authority {
 		grant:     conn.Permissions,
 		proxy:     proxyAccess{delegate: conn.ProxyHeaders, audiences: s.delegationAudiences, signedIn: func() bool { return true }},
 		clusters:  s.connectionClusters(conn),
-		record:    conn.Record,
+		limits: config.ServerLimits{
+			MCPResultBytes: max(s.cfg.Limits.MCPResultBytes, conn.Limits.MCPResultBytes),
+			ResponseBytes:  max(s.cfg.Limits.ResponseBytes, conn.Limits.ResponseBytes),
+		},
+		record: conn.Record,
 	}
 }
 

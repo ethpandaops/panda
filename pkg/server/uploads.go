@@ -492,6 +492,11 @@ func (s *service) handleUploadPublish(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if status == http.StatusForbidden && strings.HasPrefix(string(data), "forbidden: insufficient org membership") {
+		writeAPIError(w, status, "your account may not publish uploads")
+		return
+	}
+
 	if ct := header.Get("Content-Type"); ct != "" {
 		w.Header().Set("Content-Type", ct)
 	}

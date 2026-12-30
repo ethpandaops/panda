@@ -22,7 +22,6 @@ import (
 )
 
 const (
-	agentResultLimit      = 60_000
 	operationSearchLimit  = 25
 	operationKeywordBoost = 0.15
 )
@@ -341,7 +340,7 @@ const agentInstructions = `panda gives you Ethereum data, and the tools your per
 Call search first: it returns operation ids with summaries, plus example queries, runbooks, EIPs and consensus specs.
 Search an operation id to get its arguments and what it returns before you run it. Search with an empty query lists every operation you can use.
 Run read operations with query and, when allowed, operations with side effects with trigger.
-A result over 60,000 bytes is cut after a whole row, and a second text says how much of it you got. Read large results in parts, such as a key range at a time, or aggregate.
+A long result is cut after a whole row, and a second text says how much of it you got. Read large results in parts, such as a key range at a time, or aggregate.
 Before writing SQL, read the table schema with resources.read.
 How to use panda well: skill://panda/SKILL.md`
 
@@ -434,14 +433,14 @@ func (s *service) newAgentMCPServer() *mcpserver.MCPServer {
 			}
 
 			media, err := s.callOperation(ctx, id, args, trigger)
-			result, status := agentResult(id, trigger, media, err)
+			result, status := agentResult(id, trigger, media, err, caller.limits.MCPResultBytes)
 			caller.recordCall(ctx, recordedOperation(id), status)
 
 			return result, nil
 		}))
 	}
 
-	operationTool("query", "Run a read operation", "Run a read-only panda operation found with search. A result over 60,000 bytes is cut after a whole row or item, and a second text says how much of it is shown.", false)
+	operationTool("query", "Run a read operation", "Run a read-only panda operation found with search. A long result is cut after a whole row or item, and a second text says how much of it is shown.", false)
 	operationTool("trigger", "Run an action", "Run a panda operation with side effects, such as starting a workflow, claiming from a faucet or preparing an upload.", true)
 
 	s.addResources(srv)

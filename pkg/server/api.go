@@ -510,7 +510,7 @@ func (s *service) proxyRequestWithService(
 
 		var respBody io.Reader = resp.Body
 		if delegated {
-			respBody = io.LimitReader(resp.Body, delegatedResponseLimit+1)
+			respBody = io.LimitReader(resp.Body, int64(auth.limits.ResponseBytes)+1)
 		}
 
 		data, err := io.ReadAll(respBody)
@@ -518,8 +518,8 @@ func (s *service) proxyRequestWithService(
 			return nil, resp.StatusCode, resp.Header.Clone(), fmt.Errorf("reading proxy response: %w", err)
 		}
 
-		if delegated && len(data) > delegatedResponseLimit {
-			return nil, http.StatusRequestEntityTooLarge, nil, fmt.Errorf("result too large: more than %d bytes; narrow the query or add LIMIT", delegatedResponseLimit)
+		if delegated && len(data) > auth.limits.ResponseBytes {
+			return nil, http.StatusRequestEntityTooLarge, nil, fmt.Errorf("result too large: more than %d bytes; narrow the query or add LIMIT", auth.limits.ResponseBytes)
 		}
 
 		return data, resp.StatusCode, resp.Header.Clone(), nil

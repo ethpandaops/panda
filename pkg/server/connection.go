@@ -15,10 +15,7 @@ import (
 	"github.com/ethpandaops/panda/pkg/operations"
 )
 
-const (
-	publicRequestBodyLimit = 1 << 20
-	delegatedResponseLimit = 4 << 20
-)
+const publicRequestBodyLimit = 1 << 20
 
 func requestOwner(ctx context.Context) string {
 	auth, _ := authorityFrom(ctx)
@@ -105,7 +102,7 @@ func (s *service) handleConnectionOperation(w http.ResponseWriter, r *http.Reque
 	media, err := s.callOperation(r.Context(), id, args, found && def.Effect == operations.Trigger)
 
 	if err == nil {
-		media, err = boundedResult(media, delegatedResponseLimit)
+		media, err = boundedResult(media, caller.limits.ResponseBytes)
 	}
 
 	status := resultStatus(media, err)
@@ -124,16 +121,16 @@ func (s *service) handleConnectionOperation(w http.ResponseWriter, r *http.Reque
 	writeOperationResult(w, media, nil)
 }
 
-func boundedResult(media operations.Media, limit int64) (operations.Media, error) {
+func boundedResult(media operations.Media, limit int) (operations.Media, error) {
 	if media.Body == nil {
 		return media, nil
 	}
 
-	data, err := io.ReadAll(io.LimitReader(media.Body, limit+1))
+	data, err := io.ReadAll(io.LimitReader(media.Body, int64(limit)+1))
 	switch {
 	case err != nil:
 		return operations.Media{}, operations.NewError(http.StatusBadGateway, "reading the result: "+err.Error())
-	case int64(len(data)) > limit:
+	case len(data) > limit:
 		return operations.Media{}, operations.NewError(http.StatusRequestEntityTooLarge, fmt.Sprintf("result too large: more than %d bytes; narrow the request", limit))
 	}
 

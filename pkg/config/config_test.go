@@ -227,6 +227,22 @@ func TestLoadMetricsAddress(t *testing.T) {
 	assert.Equal(t, "127.0.0.1:9001", cfg.Observability.MetricsAddr)
 }
 
+func TestLoadServerLimits(t *testing.T) {
+	t.Parallel()
+
+	const config = "server:\n  base_url: 'http://localhost:2480'\n"
+	cfg, err := Load(writeConfig(t, config))
+	require.NoError(t, err)
+	assert.Equal(t, ServerLimits{MCPResultBytes: 60_000, ResponseBytes: 4_194_304}, cfg.Server.Limits)
+
+	cfg, err = Load(writeConfig(t, config+"  limits:\n    mcp_result_bytes: 1000000\n"))
+	require.NoError(t, err)
+	assert.Equal(t, ServerLimits{MCPResultBytes: 1_000_000, ResponseBytes: 4_194_304}, cfg.Server.Limits)
+
+	_, err = Load(writeConfig(t, config+"  limits:\n    response_bytes: -1\n"))
+	require.Error(t, err)
+}
+
 func TestLoadLocalProxyDefaults(t *testing.T) {
 	t.Parallel()
 

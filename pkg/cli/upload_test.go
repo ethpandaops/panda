@@ -43,6 +43,9 @@ func TestUploadCreatesALinkAndSendsTheFileThroughIt(t *testing.T) {
 		case r.Method == http.MethodPut && r.URL.Path == "/upload/tok123":
 			sent = append(sent, string(body))
 			_, _ = io.WriteString(w, `{"id":"abc","name":"report.html","content_type":"text/html","preview_path":"/u/abc","preview_url":"https://panda.elsewhere.example/u/abc","next":"send it"}`)
+		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/uploads/publish":
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = io.WriteString(w, `{"error":"your account may not publish uploads"}`)
 		default:
 			http.NotFound(w, r)
 		}
@@ -60,4 +63,11 @@ func TestUploadCreatesALinkAndSendsTheFileThroughIt(t *testing.T) {
 	assert.Equal(t, []string{`{"args":{"name":"report.html"}}`}, created, "the recipe asks uploads.create for a link, without the content")
 	assert.Equal(t, []string{"<h1>gas</h1>"}, sent, "the file goes to the link on the configured server")
 	assert.Equal(t, server.URL+"/u/abc\n", out)
+
+	uploadPublic = true
+	t.Cleanup(func() { uploadPublic = false })
+
+	err = uploadOne(testCommand(), file, true)
+	require.ErrorContains(t, err, "your account may not publish uploads")
+	require.ErrorContains(t, err, server.URL+"/u/abc", "a refused publish must name the private link")
 }
