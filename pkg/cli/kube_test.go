@@ -13,6 +13,8 @@ import (
 	"testing"
 
 	"github.com/spf13/cobra"
+
+	"github.com/ethpandaops/panda/pkg/sshaccess"
 )
 
 type fakeKubeIssuer struct {
@@ -194,10 +196,10 @@ func isolateKubeState(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", dir+"/.config")
 	t.Setenv("KUBERNETES_EXEC_INFO", "")
 
-	systemKnownHosts := globalKnownHostsFiles
-	globalKnownHostsFiles = nil
+	systemKnownHosts := sshaccess.SystemKnownHosts
+	sshaccess.SystemKnownHosts = nil
 
-	t.Cleanup(func() { globalKnownHostsFiles = systemKnownHosts })
+	t.Cleanup(func() { sshaccess.SystemKnownHosts = systemKnownHosts })
 }
 
 func TestKubeTokenExchangesSubjectCommandTokenAndCachesIt(t *testing.T) {

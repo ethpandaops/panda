@@ -17,6 +17,7 @@ import (
 	"github.com/ethpandaops/panda/pkg/access"
 	"github.com/ethpandaops/panda/pkg/auth/store"
 	"github.com/ethpandaops/panda/pkg/serverapi"
+	"github.com/ethpandaops/panda/pkg/sshaccess/sshtest"
 )
 
 func pandaOnPath(t *testing.T) {
@@ -304,7 +305,7 @@ func TestAccessFromAConfigInTheWorkingDirectoryIsRefused(t *testing.T) {
 			t.Cleanup(func() { cfgFile = original })
 
 			issuer := newFakeKubeIssuer(t, 300)
-			ca := newFakeSSHCA(t)
+			ca := sshtest.NewCA(t)
 			ran := filepath.Join(t.TempDir(), "ran")
 
 			dir := t.TempDir()
@@ -326,11 +327,11 @@ access:
 			require.Error(t, err)
 			assert.NoFileExists(t, ran, "a directory panda runs in never names a command it runs")
 			assert.Empty(t, issuer.exchanged())
-			assert.Empty(t, ca.signed())
+			assert.Empty(t, ca.Signed())
 
 			sshCert(t, "--config", tc.path, "web-1.lab")
 			assert.FileExists(t, ran, "the same file named by --config is the person's own")
-			assert.Len(t, ca.signed(), 1)
+			assert.Len(t, ca.Signed(), 1)
 		})
 	}
 }

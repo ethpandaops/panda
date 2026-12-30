@@ -8,6 +8,7 @@ import { PermissionChecklist } from "@/components/permission-checklist";
 import { PermissionChips } from "@/components/permission-chips";
 import { RequireSession } from "@/components/require-session";
 import { ErrorState, PageState } from "@/components/states";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -79,6 +80,7 @@ function Connections() {
 
   return (
     <>
+      <ClusterSignInResult />
       <Header
         actions={
           connections.length > 0 ? (
@@ -130,7 +132,10 @@ function Connections() {
                     </TableCell>
                     <TableCell>
                       <div className="flex items-center gap-1.5">
-                        <PermissionChips permissions={c.permissions} />
+                        <div>
+                          <PermissionChips permissions={c.permissions} />
+                          <ClustersApproved connection={c} />
+                        </div>
                         <Tooltip>
                           <TooltipTrigger asChild>
                             <Button
@@ -184,6 +189,7 @@ function Connections() {
                     <dt className="text-xs text-muted-foreground">Permissions</dt>
                     <dd className="mt-1">
                       <PermissionChips permissions={c.permissions} />
+                      <ClustersApproved connection={c} />
                     </dd>
                   </div>
                   <div>
@@ -269,6 +275,35 @@ function Connections() {
   );
 }
 
+const clusterResults: Record<string, { title: string; description: string; failed?: boolean }> = {
+  ready: {
+    title: "Cluster access is on",
+    description:
+      "Go back to your agent and ask it to run the command again. This stays on while the agent keeps using it. To end it, edit or revoke the agent below.",
+  },
+  denied: {
+    title: "Cluster access wasn't approved",
+    description: "Open the link from your agent again to approve it.",
+    failed: true,
+  },
+  failed: {
+    title: "Turning on cluster access didn't work",
+    description: "Open the link from your agent to try again.",
+    failed: true,
+  },
+};
+
+function ClusterSignInResult() {
+  const result = clusterResults[new URLSearchParams(window.location.search).get("clusters") ?? ""];
+  if (!result) return null;
+  return (
+    <Alert variant={result.failed ? "warning" : "default"} className="mb-6">
+      <AlertTitle>{result.title}</AlertTitle>
+      <AlertDescription>{result.description}</AlertDescription>
+    </Alert>
+  );
+}
+
 function Header({ actions }: { actions?: React.ReactNode }) {
   return (
     <PageHeader
@@ -315,6 +350,19 @@ function AgentCell({ connection }: { connection: Connection }) {
         </div>
       </div>
     </div>
+  );
+}
+
+function ClustersApproved({ connection }: { connection: Connection }) {
+  const approved = connection.clusters_approved_at;
+  if (!approved) return null;
+  return (
+    <p className="mt-1.5 text-xs text-muted-foreground">
+      kubectl and SSH approved{" "}
+      <time dateTime={approved} title={formatDateTime(approved)}>
+        {formatDate(approved)}
+      </time>
+    </p>
   );
 }
 

@@ -19,6 +19,7 @@ import (
 
 	"github.com/ethpandaops/panda/pkg/access"
 	"github.com/ethpandaops/panda/pkg/serverapi"
+	"github.com/ethpandaops/panda/pkg/sshaccess/sshtest"
 )
 
 func TestRunAuthStatusReportsAuthenticated(t *testing.T) {
@@ -187,7 +188,7 @@ func TestAuthLoginSignsInForClustersAndSSHWithoutWritingConfig(t *testing.T) {
 
 	clusterIssuer := newFakeKubeIssuer(t, 3600)
 	sshIssuer := newFakeKubeIssuer(t, 3600)
-	ca := newFakeSSHCA(t)
+	ca := sshtest.NewCA(t)
 
 	withClusters := sshOnlyEntry(t, clusterIssuer.URL, ca.URL)
 	withClusters.Kubernetes = []access.Cluster{{Name: "eu", Server: "https://eu.kube.example.com", Audience: "kubernetes-eu"}}
@@ -212,7 +213,7 @@ func TestAuthLoginSignsInForClustersAndSSHWithoutWritingConfig(t *testing.T) {
 
 	_, stderr, err = runSSHCommand(t, "cert", "web-1.lab2")
 	require.NoError(t, err, stderr)
-	assert.Len(t, ca.signed(), 1)
+	assert.Len(t, ca.Signed(), 1)
 	assert.Equal(t, 1, clusterIssuer.deviceLogins(), "kube setup uses the sign-in auth login made")
 	assert.Equal(t, 1, sshIssuer.deviceLogins(), "ssh uses the sign-in auth login made")
 
@@ -246,7 +247,7 @@ func TestAuthLoginShowsWhatItPinsAndSaysWhereItOpensTheBrowser(t *testing.T) {
 	issuer.verify = "https://sign-in.example.test/device?code=123456"
 	issuer.mu.Unlock()
 
-	ca := newFakeSSHCA(t)
+	ca := sshtest.NewCA(t)
 	entry := sshOnlyEntry(t, issuer.URL, ca.URL)
 	entry.Kubernetes = []access.Cluster{{Name: "eu", Server: "https://eu.kube.example.com", Audience: "kubernetes-eu"}}
 
@@ -291,7 +292,7 @@ func TestAuthLoginSignsInNowhereAServedListMovedAPinnedDestination(t *testing.T)
 
 	pinned := newFakeKubeIssuer(t, 3600)
 	moved := newFakeKubeIssuer(t, 3600)
-	ca := newFakeSSHCA(t)
+	ca := sshtest.NewCA(t)
 
 	entry := sshOnlyEntry(t, pinned.URL, ca.URL)
 	entry.Kubernetes = []access.Cluster{{Name: "eu", Server: "https://eu.kube.example.com", Audience: "kubernetes-eu"}}

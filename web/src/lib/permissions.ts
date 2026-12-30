@@ -2,6 +2,7 @@ import type { Access, Permissions } from "@/lib/api";
 import { plural } from "@/lib/format";
 
 export const NODES = "ethnode";
+export const CLUSTERS = "clusters";
 const ACTION_FEATURES = ["faucet", "uploads"];
 
 export function hasData(access: Access) {
@@ -49,6 +50,7 @@ export function permissionSummary(value: Permissions) {
   if (value.all_data) items.push("All data");
   else if (value.datasources.length > 0) items.push(plural(value.datasources.length, "datasource"));
   if (!value.all_data && value.features.includes(NODES)) items.push("Nodes");
+  if (value.features.includes(CLUSTERS)) items.push("kubectl and SSH");
   const actions =
     value.workflows.length + value.features.filter((f) => ACTION_FEATURES.includes(f)).length;
   if (actions > 0) items.push(plural(actions, "action"));

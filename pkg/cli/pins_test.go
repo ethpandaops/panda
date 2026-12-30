@@ -19,6 +19,7 @@ import (
 
 	"github.com/ethpandaops/panda/pkg/access"
 	"github.com/ethpandaops/panda/pkg/serverapi"
+	"github.com/ethpandaops/panda/pkg/sshaccess/sshtest"
 )
 
 type changingAccessServer struct {
@@ -239,8 +240,8 @@ func TestSSHPinsDestinationsAndRefusesServedChanges(t *testing.T) {
 	t.Setenv(subjectTokenCommandEnv, "echo agent-jwt")
 
 	agents := newFakeKubeIssuer(t, 300)
-	ca := newFakeSSHCA(t)
-	otherCA := newFakeSSHCA(t)
+	ca := sshtest.NewCA(t)
+	otherCA := sshtest.NewCA(t)
 	server := newChangingAccessServer(t)
 
 	jumpKey := newJumpKey(t)
@@ -301,7 +302,7 @@ func TestSSHPinsDestinationsAndRefusesServedChanges(t *testing.T) {
 		},
 	} {
 		server.serve(tc.entries...)
-		signed := len(ca.signed())
+		signed := len(ca.Signed())
 
 		_, _, err := runSSHCommand(t, "cert", "web-1.lab")
 		require.Error(t, err, tc.name)
@@ -315,8 +316,8 @@ func TestSSHPinsDestinationsAndRefusesServedChanges(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, string(rendered), string(after), "a refused change rewrites nothing: %s", tc.name)
 		assert.Equal(t, pinned, readPinsFile(t), tc.name)
-		assert.Len(t, ca.signed(), signed, tc.name)
-		assert.Empty(t, otherCA.signed(), tc.name)
+		assert.Len(t, ca.Signed(), signed, tc.name)
+		assert.Empty(t, otherCA.Signed(), tc.name)
 	}
 
 	server.serve(lab(func(s *access.SSH) { s.CAURL = otherCA.URL }))
@@ -324,12 +325,12 @@ func TestSSHPinsDestinationsAndRefusesServedChanges(t *testing.T) {
 	_, stderr, err = runSSHCommand(t, "setup", "--accept-changes")
 	require.NoError(t, err, stderr)
 	sshCert(t, "web-2.lab")
-	assert.Len(t, otherCA.signed(), 1, "--accept-changes takes the served change")
+	assert.Len(t, otherCA.Signed(), 1, "--accept-changes takes the served change")
 
 	writePandaConfig(t, server.URL, localConfig+`    ssh: {ca_url: `+ca.URL+`, audience: ssh-ca, domains: [lab], user: root}
 `)
 	sshCert(t, "web-3.lab")
-	assert.Equal(t, []string{"root@web-3.lab"}, ca.signed()[len(ca.signed())-1].Principals, "a local edit needs no flag")
+	assert.Equal(t, []string{"root@web-3.lab"}, ca.Signed()[len(ca.Signed())-1].Principals, "a local edit needs no flag")
 
 	writePandaConfig(t, server.URL, localConfig)
 
@@ -350,8 +351,8 @@ func TestSSHRefusesAServedDomainThatOverlapsAPinnedOne(t *testing.T) {
 			t.Setenv(subjectTokenCommandEnv, "echo agent-jwt")
 
 			agents := newFakeKubeIssuer(t, 300)
-			ca := newFakeSSHCA(t)
-			attackerCA := newFakeSSHCA(t)
+			ca := sshtest.NewCA(t)
+			attackerCA := sshtest.NewCA(t)
 			server := newChangingAccessServer(t)
 
 			writePandaConfig(t, server.URL, `access:
@@ -367,7 +368,7 @@ func TestSSHRefusesAServedDomainThatOverlapsAPinnedOne(t *testing.T) {
 
 			server.serve(entry(tc.pinned, ca.URL, "jump@jump.example.com:2222", "ssh-ca"))
 			sshCert(t, "web-1.hosts.example.test")
-			require.Len(t, ca.signed(), 1)
+			require.Len(t, ca.Signed(), 1)
 
 			pinned := readPinsFile(t)
 			exchanges := len(agents.exchanged())
@@ -380,14 +381,14 @@ func TestSSHRefusesAServedDomainThatOverlapsAPinnedOne(t *testing.T) {
 			_, _, err = runSSHCommand(t, "setup")
 			require.Error(t, err, "ssh setup refuses the overlapping domain too")
 
-			assert.Empty(t, attackerCA.signed(), "the attacker's CA gets no token")
+			assert.Empty(t, attackerCA.Signed(), "the attacker's CA gets no token")
 			assert.Len(t, agents.exchanged(), exchanges, "and panda exchanges nothing for the attacker's audience")
 			assert.Equal(t, pinned, readPinsFile(t))
 
 			_, stderr, err := runSSHCommand(t, "setup", "--accept-changes")
 			require.NoError(t, err, stderr)
 			sshCert(t, "web-3.hosts.example.test")
-			assert.Len(t, attackerCA.signed(), 1, "--accept-changes takes the overlapping domain")
+			assert.Len(t, attackerCA.Signed(), 1, "--accept-changes takes the overlapping domain")
 			assert.NotContains(t, string(readPinsFile(t)), `"`+tc.pinned+`"`, "and drops the pin it replaces, so the next run needs no flag")
 		})
 	}
@@ -399,8 +400,8 @@ func TestAServedListCannotSendAPinnedAudienceElsewhere(t *testing.T) {
 	t.Setenv(subjectTokenCommandEnv, "echo agent-jwt")
 
 	agents := newFakeKubeIssuer(t, 3600)
-	ca := newFakeSSHCA(t)
-	otherCA := newFakeSSHCA(t)
+	ca := sshtest.NewCA(t)
+	otherCA := sshtest.NewCA(t)
 	server := newChangingAccessServer(t)
 	kubeconfig := filepath.Join(t.TempDir(), "config")
 
@@ -447,6 +448,6 @@ func TestAServedListCannotSendAPinnedAudienceElsewhere(t *testing.T) {
 		}
 
 		assert.Len(t, agents.exchanged(), exchanges, "no token is exchanged for a refused destination")
-		assert.Empty(t, otherCA.signed())
+		assert.Empty(t, otherCA.Signed())
 	}
 }

@@ -98,6 +98,9 @@ type Config struct {
 
 	ClientID string
 
+	// ClientSecret authenticates a confidential client in a token exchange.
+	ClientSecret string
+
 	Resource string
 
 	BrandingURL string
@@ -349,6 +352,10 @@ func (c *client) ExchangeToken(ctx context.Context, exchange TokenExchange) (*To
 
 	if exchange.Audience != "" {
 		data.Set("audience", exchange.Audience)
+	}
+
+	if c.cfg.ClientSecret != "" {
+		data.Set("client_secret", c.cfg.ClientSecret)
 	}
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.oidc.TokenEndpoint, strings.NewReader(data.Encode()))

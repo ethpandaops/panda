@@ -14,6 +14,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"golang.org/x/oauth2"
 	"golang.org/x/sync/singleflight"
+
+	"github.com/ethpandaops/panda/pkg/clusters"
 )
 
 var (
@@ -57,6 +59,7 @@ type upstream struct {
 	store           *store
 	sealer          *sealer
 	refreshInterval time.Duration
+	clusters        *clusters.Config
 
 	mu     sync.Mutex
 	tokens map[string]upstreamToken
@@ -83,6 +86,7 @@ func newUpstream(ctx context.Context, cfg Config, s *store, seal *sealer) (*upst
 		store:           s,
 		sealer:          seal,
 		refreshInterval: cfg.UpstreamRefreshInterval,
+		clusters:        cfg.Clusters,
 		tokens:          map[string]upstreamToken{},
 	}, nil
 }
@@ -135,6 +139,10 @@ func (u *upstream) exchange(ctx context.Context, code, verifier, nonce string) (
 		return identity{}, err
 	}
 
+	if err := u.endClusterAccess(ctx, u.store.db, id); err != nil {
+		return identity{}, err
+	}
+
 	u.cache(id.Principal, newUpstreamToken(bearer, time.Now(), expiry))
 
 	return id, nil
@@ -163,6 +171,16 @@ func (u *upstream) identityFromClaims(c identityClaims) (identity, error) {
 	}
 
 	return id, nil
+}
+
+// endClusterAccess ends what a person approved once they are outside the groups
+// that may use it, so that joining again takes a new approval.
+func (u *upstream) endClusterAccess(ctx context.Context, db execer, id identity) error {
+	if u.clusters.Admits(id.Groups) {
+		return nil
+	}
+
+	return endClusterSignIns(ctx, db, id.Principal)
 }
 
 func newUpstreamToken(bearer string, obtained, expiry time.Time) upstreamToken {
@@ -315,6 +333,10 @@ func (u *upstream) refreshLocked(ctx context.Context, tx pgx.Tx, principal strin
 	}
 
 	if err := updateIdentity(ctx, tx, id); err != nil {
+		return upstreamToken{}, err
+	}
+
+	if err := u.endClusterAccess(ctx, tx, id); err != nil {
 		return upstreamToken{}, err
 	}
 

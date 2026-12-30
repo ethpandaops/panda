@@ -29,6 +29,7 @@ type authority struct {
 	grantID   string
 	grant     grant.Permissions
 	proxy     proxyAccess
+	clusters  *clusterAccess
 	limits    config.ServerLimits
 	record    func(ctx context.Context, operation string, failed, denied bool)
 }
@@ -85,6 +86,7 @@ func (s *service) connectionAuthority(conn *grant.Connection) *authority {
 		grantID:   conn.GrantID,
 		grant:     conn.Permissions,
 		proxy:     proxyAccess{delegate: conn.ProxyHeaders, audiences: s.delegationAudiences, signedIn: func() bool { return true }},
+		clusters:  s.connectionClusters(conn),
 		limits: config.ServerLimits{
 			MCPResultBytes: max(s.cfg.Limits.MCPResultBytes, conn.Limits.MCPResultBytes),
 			ResponseBytes:  max(s.cfg.Limits.ResponseBytes, conn.Limits.ResponseBytes),
@@ -201,6 +203,8 @@ const askYourPerson = "ask your person to allow it on their connections page"
 
 func (a *authority) offers(def operations.Definition) bool {
 	switch {
+	case def.Needs.Kind == operations.RequiresClusters:
+		return a.clusters != nil
 	case a.kind == principalOperator:
 		return true
 	case a.kind != principalConnection || !def.Agent || def.Operator:
@@ -225,6 +229,17 @@ func (a *authority) offers(def operations.Definition) bool {
 	}
 }
 
+// knows finds the catalog operation id, unless this caller may not learn that it
+// exists.
+func (a *authority) knows(id string) (operations.Definition, bool) {
+	def, found := catalogOperation(id)
+	if found && def.Needs.Kind == operations.RequiresClusters && (a == nil || !a.offers(def)) {
+		return operations.Definition{}, false
+	}
+
+	return def, found
+}
+
 func (a *authority) refusal(def operations.Definition, args map[string]any) (int, string) {
 	switch {
 	case a.kind == principalOperator:
@@ -233,7 +248,7 @@ func (a *authority) refusal(def operations.Definition, args map[string]any) (int
 		return http.StatusForbidden, "only the person running this panda server may run operations here"
 	case def.Operator:
 		return http.StatusForbidden, fmt.Sprintf("%s runs only for the person operating this panda server", def.ID)
-	case !def.Agent:
+	case !def.Agent, def.Needs.Kind == operations.RequiresClusters && !a.offers(def):
 		return http.StatusNotFound, fmt.Sprintf("unknown operation %q; use search to find operations", def.ID)
 	}
 

@@ -13,6 +13,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/ethpandaops/panda/pkg/clusters"
 	"github.com/ethpandaops/panda/pkg/grant"
 	"github.com/ethpandaops/panda/pkg/observability"
 )
@@ -42,6 +43,9 @@ type PublicListener struct {
 	// made through it point here.
 	URL      string
 	Identity Identity
+	// Clusters runs kubectl and SSH commands for the connections whose person
+	// allowed them. Without it, those operations don't exist.
+	Clusters *clusters.Runner
 }
 
 // Identity authenticates the callers of a public listener and serves its own

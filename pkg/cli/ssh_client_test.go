@@ -3,19 +3,11 @@ package cli
 import (
 	"bytes"
 	"context"
-	"crypto/ecdsa"
-	"crypto/ed25519"
-	"crypto/elliptic"
-	"crypto/rand"
-	"fmt"
 	"io"
 	"net"
 	"os"
 	"path/filepath"
-	"slices"
-	"strconv"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -24,251 +16,9 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"github.com/ethpandaops/panda/pkg/access"
+	"github.com/ethpandaops/panda/pkg/sshaccess"
+	"github.com/ethpandaops/panda/pkg/sshaccess/sshtest"
 )
-
-type fakeSSHNetwork struct {
-	ca      ssh.PublicKey
-	jumpKey ssh.Signer
-	hostKey ssh.Signer
-	hostCA  ssh.Signer
-	jump    string
-
-	mu    sync.Mutex
-	hosts map[string]string
-	runs  []string
-}
-
-func newFakeSSHNetwork(t *testing.T, ca ssh.PublicKey, hostnames ...string) *fakeSSHNetwork {
-	t.Helper()
-
-	n := &fakeSSHNetwork{ca: ca, jumpKey: newSSHSigner(t), hostKey: newSSHSigner(t), hostCA: newSSHSigner(t), hosts: make(map[string]string)}
-
-	ecdsaKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	require.NoError(t, err)
-
-	ecdsaSigner, err := ssh.NewSignerFromKey(ecdsaKey)
-	require.NoError(t, err)
-
-	hostCert := &ssh.Certificate{Key: n.hostKey.PublicKey(), CertType: ssh.HostCert, ValidPrincipals: hostnames, ValidBefore: ssh.CertTimeInfinity}
-	require.NoError(t, hostCert.SignCert(rand.Reader, n.hostCA))
-
-	certSigner, err := ssh.NewCertSigner(hostCert, n.hostKey)
-	require.NoError(t, err)
-
-	for _, hostname := range hostnames {
-		cfg := &ssh.ServerConfig{PublicKeyCallback: n.certAuth(func(conn ssh.ConnMetadata) string { return conn.User() + "@" + hostname })}
-		cfg.AddHostKey(certSigner)
-		cfg.AddHostKey(ecdsaSigner)
-		cfg.AddHostKey(n.hostKey)
-		n.hosts[hostname] = serveFakeSSH(t, cfg, n.runSessions)
-	}
-
-	jumpCfg := &ssh.ServerConfig{PublicKeyCallback: n.certAuth(func(conn ssh.ConnMetadata) string {
-		if conn.User() != "jump" {
-			return ""
-		}
-
-		return "*"
-	})}
-	jumpCfg.AddHostKey(n.jumpKey)
-	n.jump = serveFakeSSH(t, jumpCfg, n.forward)
-
-	return n
-}
-
-func newSSHSigner(t *testing.T) ssh.Signer {
-	t.Helper()
-
-	_, private, err := ed25519.GenerateKey(rand.Reader)
-	require.NoError(t, err)
-
-	signer, err := ssh.NewSignerFromKey(private)
-	require.NoError(t, err)
-
-	return signer
-}
-
-func (n *fakeSSHNetwork) entry(issuerURL, caURL string) access.Entry {
-	return access.Entry{
-		IssuerURL:            issuerURL,
-		ClientID:             "people",
-		SubjectTokenClientID: "agents",
-		SSH: &access.SSH{
-			CAURL:       caURL,
-			Audience:    "ssh-ca",
-			Jump:        "jump@" + n.jump,
-			JumpHostKey: strings.TrimSpace(string(ssh.MarshalAuthorizedKey(n.jumpKey.PublicKey()))),
-			Domains:     []string{"lab"},
-			User:        "root",
-		},
-	}
-}
-
-func (n *fakeSSHNetwork) certAuth(principal func(ssh.ConnMetadata) string) func(ssh.ConnMetadata, ssh.PublicKey) (*ssh.Permissions, error) {
-	return func(conn ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permissions, error) {
-		cert, ok := key.(*ssh.Certificate)
-		if !ok || cert.CertType != ssh.UserCert || !bytes.Equal(cert.SignatureKey.Marshal(), n.ca.Marshal()) {
-			return nil, fmt.Errorf("not a certificate from the CA")
-		}
-
-		want := principal(conn)
-		if want == "*" && len(cert.ValidPrincipals) > 0 {
-			want = cert.ValidPrincipals[0]
-		}
-
-		if err := new(ssh.CertChecker).CheckCert(want, cert); err != nil {
-			return nil, err
-		}
-
-		return &ssh.Permissions{Extensions: map[string]string{"principals": strings.Join(cert.ValidPrincipals, ",")}}, nil
-	}
-}
-
-func serveFakeSSH(t *testing.T, cfg *ssh.ServerConfig, handle func(*ssh.ServerConn, <-chan ssh.NewChannel)) string {
-	t.Helper()
-
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = listener.Close() })
-
-	go func() {
-		for {
-			nc, err := listener.Accept()
-			if err != nil {
-				return
-			}
-
-			go func() {
-				conn, chans, reqs, err := ssh.NewServerConn(nc, cfg)
-				if err != nil {
-					_ = nc.Close()
-
-					return
-				}
-
-				go ssh.DiscardRequests(reqs)
-				handle(conn, chans)
-			}()
-		}
-	}()
-
-	return listener.Addr().String()
-}
-
-func (n *fakeSSHNetwork) forward(conn *ssh.ServerConn, chans <-chan ssh.NewChannel) {
-	for newChannel := range chans {
-		if newChannel.ChannelType() != "direct-tcpip" {
-			_ = newChannel.Reject(ssh.UnknownChannelType, "only direct-tcpip")
-
-			continue
-		}
-
-		var dest struct {
-			Host     string
-			Port     uint32
-			OrigHost string
-			OrigPort uint32
-		}
-
-		if err := ssh.Unmarshal(newChannel.ExtraData(), &dest); err != nil {
-			_ = newChannel.Reject(ssh.ConnectionFailed, err.Error())
-
-			continue
-		}
-
-		named := false
-		for _, principal := range strings.Split(conn.Permissions.Extensions["principals"], ",") {
-			named = named || strings.HasSuffix(principal, "@"+dest.Host)
-		}
-
-		n.mu.Lock()
-		address, known := n.hosts[dest.Host]
-		n.mu.Unlock()
-
-		if !named || !known || dest.Port != 22 {
-			_ = newChannel.Reject(ssh.Prohibited, "the certificate names another host")
-
-			continue
-		}
-
-		upstream, err := net.Dial("tcp", address)
-		if err != nil {
-			_ = newChannel.Reject(ssh.ConnectionFailed, err.Error())
-
-			continue
-		}
-
-		channel, requests, err := newChannel.Accept()
-		if err != nil {
-			_ = upstream.Close()
-
-			continue
-		}
-
-		go ssh.DiscardRequests(requests)
-		go func() {
-			_, _ = io.Copy(channel, upstream)
-			_ = channel.Close()
-		}()
-		go func() {
-			_, _ = io.Copy(upstream, channel)
-			_ = upstream.Close()
-		}()
-	}
-}
-
-func (n *fakeSSHNetwork) runSessions(conn *ssh.ServerConn, chans <-chan ssh.NewChannel) {
-	for newChannel := range chans {
-		if newChannel.ChannelType() != "session" {
-			_ = newChannel.Reject(ssh.UnknownChannelType, "only sessions")
-
-			continue
-		}
-
-		channel, requests, err := newChannel.Accept()
-		if err != nil {
-			continue
-		}
-
-		go func() {
-			defer func() { _ = channel.Close() }()
-
-			for req := range requests {
-				if req.Type != "exec" {
-					_ = req.Reply(false, nil)
-
-					continue
-				}
-
-				var payload struct{ Command string }
-				_ = ssh.Unmarshal(req.Payload, &payload)
-				_ = req.Reply(true, nil)
-
-				n.mu.Lock()
-				n.runs = append(n.runs, conn.User()+": "+payload.Command)
-				n.mu.Unlock()
-
-				status := 0
-				if code, ok := strings.CutPrefix(payload.Command, "exit "); ok {
-					status, _ = strconv.Atoi(code)
-				} else {
-					_, _ = fmt.Fprintf(channel, "%s ran %s\n", conn.User(), payload.Command)
-				}
-
-				_, _ = channel.SendRequest("exit-status", false, ssh.Marshal(struct{ Status uint32 }{uint32(status)}))
-
-				return
-			}
-		}()
-	}
-}
-
-func (n *fakeSSHNetwork) commands() []string {
-	n.mu.Lock()
-	defer n.mu.Unlock()
-
-	return slices.Clone(n.runs)
-}
 
 func runPandaSSH(t *testing.T, destination, command string) (int, string, error) {
 	t.Helper()
@@ -298,10 +48,10 @@ func TestSSHRunsCommandsThroughThePinnedJumpHost(t *testing.T) {
 	t.Setenv(subjectTokenCommandEnv, "echo agent-jwt")
 
 	agents := newFakeKubeIssuer(t, 300)
-	ca := newFakeSSHCA(t)
-	network := newFakeSSHNetwork(t, ca.key, "web-1.lab", "web-2.lab")
+	ca := sshtest.NewCA(t)
+	network := sshtest.NewNetwork(t, ca.Key, "web-1.lab", "web-2.lab")
 
-	entry := network.entry(agents.URL, ca.URL)
+	entry := network.Entry(agents.URL, ca.URL)
 	entry.SSH.Lifetime = "1h"
 	serveAgentSSHEntry(t, entry)
 
@@ -318,9 +68,9 @@ func TestSSHRunsCommandsThroughThePinnedJumpHost(t *testing.T) {
 	require.NoError(t, err)
 	assert.Zero(t, code)
 	assert.Equal(t, "admin ran id\n", stdout)
-	assert.Equal(t, []string{"root: uptime", "root: exit 3", "admin: id"}, network.commands())
+	assert.Equal(t, []string{"root: uptime", "root: exit 3", "admin: id"}, network.Commands())
 
-	signed := ca.signed()
+	signed := ca.Signed()
 	require.Len(t, signed, 2, "the certificate for root@web-1.lab is reused")
 	assert.Equal(t, []string{"admin@web-2.lab"}, signed[1].Principals)
 	assert.Equal(t, "5m0s", signed[0].ValidBefore, "a subject token command gets at most five minutes, whatever ssh.lifetime says")
@@ -328,7 +78,7 @@ func TestSSHRunsCommandsThroughThePinnedJumpHost(t *testing.T) {
 	known, err := os.ReadFile(sshKnownHostsPath())
 	require.NoError(t, err)
 	assert.Equal(t, 2, strings.Count(string(known), "\n"), "each host's key is recorded the first time")
-	assert.Contains(t, string(known), "web-1.lab "+string(ssh.MarshalAuthorizedKey(network.hostKey.PublicKey())),
+	assert.Contains(t, string(known), "web-1.lab "+string(ssh.MarshalAuthorizedKey(network.HostKey.PublicKey())),
 		"the first connection records the host's ed25519 key, as OpenSSH would, not its certificate or ECDSA key")
 
 	_, _, err = runPandaSSH(t, "web-3.lab", "uptime")
@@ -342,16 +92,16 @@ func TestSSHGivesPeopleHourLongCertificates(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 
 	people := newFakeKubeIssuer(t, 300)
-	ca := newFakeSSHCA(t)
-	network := newFakeSSHNetwork(t, ca.key, "web-1.lab")
-	writePandaConfig(t, servedAccessServer(t, []access.Entry{network.entry(people.URL, ca.URL)}).URL, "")
+	ca := sshtest.NewCA(t)
+	network := sshtest.NewNetwork(t, ca.Key, "web-1.lab")
+	writePandaConfig(t, servedAccessServer(t, []access.Entry{network.Entry(people.URL, ca.URL)}).URL, "")
 
 	code, stdout, err := runPandaSSH(t, "web-1.lab", "hostname")
 	require.NoError(t, err)
 	assert.Zero(t, code)
 	assert.Equal(t, "root ran hostname\n", stdout)
 	assert.Equal(t, 1, people.deviceLogins())
-	assert.Equal(t, "1h0m0s", ca.signed()[0].ValidBefore)
+	assert.Equal(t, "1h0m0s", ca.Signed()[0].ValidBefore)
 
 	sshLifetime = "10m"
 	target, err := resolveSSHTarget(context.Background(), io.Discard, "web-1.lab")
@@ -364,17 +114,17 @@ func TestSSHRefusesAJumpHostWithAnotherKey(t *testing.T) {
 	t.Setenv(subjectTokenCommandEnv, "echo agent-jwt")
 
 	agents := newFakeKubeIssuer(t, 300)
-	ca := newFakeSSHCA(t)
-	network := newFakeSSHNetwork(t, ca.key, "web-1.lab")
+	ca := sshtest.NewCA(t)
+	network := sshtest.NewNetwork(t, ca.Key, "web-1.lab")
 
-	entry := network.entry(agents.URL, ca.URL)
-	entry.SSH.JumpHostKey = strings.TrimSpace(string(ssh.MarshalAuthorizedKey(newSSHSigner(t).PublicKey())))
+	entry := network.Entry(agents.URL, ca.URL)
+	entry.SSH.JumpHostKey = strings.TrimSpace(string(ssh.MarshalAuthorizedKey(sshtest.NewSigner(t).PublicKey())))
 	serveAgentSSHEntry(t, entry)
 
 	_, _, err := runPandaSSH(t, "web-1.lab", "uptime")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "but ssh.jump_host_key is")
-	assert.Empty(t, network.commands())
+	assert.Empty(t, network.Commands())
 }
 
 func TestSSHRefusesAChangedHostKey(t *testing.T) {
@@ -382,18 +132,18 @@ func TestSSHRefusesAChangedHostKey(t *testing.T) {
 	t.Setenv(subjectTokenCommandEnv, "echo agent-jwt")
 
 	agents := newFakeKubeIssuer(t, 300)
-	ca := newFakeSSHCA(t)
-	network := newFakeSSHNetwork(t, ca.key, "web-1.lab")
-	serveAgentSSHEntry(t, network.entry(agents.URL, ca.URL))
+	ca := sshtest.NewCA(t)
+	network := sshtest.NewNetwork(t, ca.Key, "web-1.lab")
+	serveAgentSSHEntry(t, network.Entry(agents.URL, ca.URL))
 
-	other := newSSHSigner(t).PublicKey()
+	other := sshtest.NewSigner(t).PublicKey()
 	require.NoError(t, os.MkdirAll(filepath.Dir(sshKnownHostsPath()), 0o700))
 	require.NoError(t, os.WriteFile(sshKnownHostsPath(), []byte("web-1.lab "+string(ssh.MarshalAuthorizedKey(other))), 0o600))
 
 	_, _, err := runPandaSSH(t, "web-1.lab", "uptime")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "ssh-keygen -R 'web-1.lab'")
-	assert.Empty(t, network.commands())
+	assert.Empty(t, network.Commands())
 }
 
 func TestSSHChecksHostsAgainstTheSystemKnownHosts(t *testing.T) {
@@ -401,12 +151,12 @@ func TestSSHChecksHostsAgainstTheSystemKnownHosts(t *testing.T) {
 	t.Setenv(subjectTokenCommandEnv, "echo agent-jwt")
 
 	agents := newFakeKubeIssuer(t, 300)
-	ca := newFakeSSHCA(t)
-	network := newFakeSSHNetwork(t, ca.key, "web-1.lab")
-	serveAgentSSHEntry(t, network.entry(agents.URL, ca.URL))
+	ca := sshtest.NewCA(t)
+	network := sshtest.NewNetwork(t, ca.Key, "web-1.lab")
+	serveAgentSSHEntry(t, network.Entry(agents.URL, ca.URL))
 
 	system := filepath.Join(t.TempDir(), "ssh_known_hosts")
-	globalKnownHostsFiles = []string{filepath.Join(t.TempDir(), "missing"), system}
+	sshaccess.SystemKnownHosts = []string{filepath.Join(t.TempDir(), "missing"), system}
 
 	authorized := func(key ssh.PublicKey) string { return string(ssh.MarshalAuthorizedKey(key)) }
 
@@ -414,10 +164,10 @@ func TestSSHChecksHostsAgainstTheSystemKnownHosts(t *testing.T) {
 		name, system string
 		refused      bool
 	}{
-		{name: "a managed key that differs", system: "web-1.lab " + authorized(newSSHSigner(t).PublicKey()), refused: true},
-		{name: "a host CA that didn't sign the host's certificate", system: "@cert-authority *.lab " + authorized(newSSHSigner(t).PublicKey()), refused: true},
-		{name: "the managed key", system: "# managed\nweb-1.lab " + authorized(network.hostKey.PublicKey())},
-		{name: "the host CA", system: "@cert-authority *.lab " + authorized(network.hostCA.PublicKey())},
+		{name: "a managed key that differs", system: "web-1.lab " + authorized(sshtest.NewSigner(t).PublicKey()), refused: true},
+		{name: "a host CA that didn't sign the host's certificate", system: "@cert-authority *.lab " + authorized(sshtest.NewSigner(t).PublicKey()), refused: true},
+		{name: "the managed key", system: "# managed\nweb-1.lab " + authorized(network.HostKey.PublicKey())},
+		{name: "the host CA", system: "@cert-authority *.lab " + authorized(network.HostCA.PublicKey())},
 	} {
 		require.NoError(t, os.WriteFile(system, []byte(tc.system), 0o600), tc.name)
 		require.NoError(t, os.RemoveAll(sshKnownHostsPath()), tc.name)
@@ -436,7 +186,7 @@ func TestSSHChecksHostsAgainstTheSystemKnownHosts(t *testing.T) {
 		assert.Empty(t, string(known), tc.name)
 	}
 
-	assert.Equal(t, []string{"root: uptime", "root: uptime"}, network.commands(), "only the hosts the system file vouches for run the command")
+	assert.Equal(t, []string{"root: uptime", "root: uptime"}, network.Commands(), "only the hosts the system file vouches for run the command")
 }
 
 func serveAgentSSHEntry(t *testing.T, entry access.Entry) {
@@ -454,14 +204,12 @@ func TestSSHStopsWaitingForAHandshakeWhenCancelled(t *testing.T) {
 	t.Setenv(subjectTokenCommandEnv, "echo agent-jwt")
 
 	agents := newFakeKubeIssuer(t, 300)
-	ca := newFakeSSHCA(t)
-	network := newFakeSSHNetwork(t, ca.key, "web-1.lab")
+	ca := sshtest.NewCA(t)
+	network := sshtest.NewNetwork(t, ca.Key, "web-1.lab")
 
-	network.mu.Lock()
-	network.hosts["stall.lab"] = silentListener(t)
-	network.mu.Unlock()
+	network.AddHost("stall.lab", silentListener(t))
 
-	stalledJump := network.entry(agents.URL, ca.URL)
+	stalledJump := network.Entry(agents.URL, ca.URL)
 	stalledJump.SSH.Jump = "jump@" + silentListener(t)
 
 	for name, tc := range map[string]struct {
@@ -469,7 +217,7 @@ func TestSSHStopsWaitingForAHandshakeWhenCancelled(t *testing.T) {
 		host  string
 	}{
 		"jump host":                 {entry: stalledJump, host: "web-1.lab"},
-		"host behind the jump host": {entry: network.entry(agents.URL, ca.URL), host: "stall.lab"},
+		"host behind the jump host": {entry: network.Entry(agents.URL, ca.URL), host: "stall.lab"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			isolateKubeState(t)
@@ -514,37 +262,20 @@ func silentListener(t *testing.T) string {
 	return listener.Addr().String()
 }
 
-func TestSSHKeepsTheLastKnownHostWhenTheFileLacksAFinalNewline(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "ssh_known_hosts")
-	old := newSSHSigner(t).PublicKey()
-	require.NoError(t, os.WriteFile(path, []byte(strings.TrimSpace("old.lab "+string(ssh.MarshalAuthorizedKey(old)))), 0o600))
-
-	known := knownHostsFile{path: path, notify: io.Discard}
-
-	check, _, err := known.callback("new.lab:22")
-	require.NoError(t, err)
-	require.NoError(t, check("new.lab:22", &net.TCPAddr{}, newSSHSigner(t).PublicKey()))
-
-	check, _, err = known.callback("old.lab:22")
-	require.NoError(t, err)
-	assert.ErrorContains(t, check("old.lab:22", &net.TCPAddr{}, newSSHSigner(t).PublicKey()), "doesn't match",
-		"recording a new host must not unpin the one on the unterminated last line")
-}
-
 func TestSSHRefusesALifetimeThatIsNotPositive(t *testing.T) {
 	isolateKubeState(t)
 	t.Setenv(subjectTokenCommandEnv, "echo agent-jwt")
 
 	agents := newFakeKubeIssuer(t, 300)
-	ca := newFakeSSHCA(t)
-	network := newFakeSSHNetwork(t, ca.key, "web-1.lab")
+	ca := sshtest.NewCA(t)
+	network := sshtest.NewNetwork(t, ca.Key, "web-1.lab")
 
-	entry := network.entry(agents.URL, ca.URL)
+	entry := network.Entry(agents.URL, ca.URL)
 	entry.SSH.Lifetime = "0s"
 	serveAgentSSHEntry(t, entry)
 
 	_, _, err := runPandaSSH(t, "web-1.lab", "uptime")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), `ssh.lifetime "0s" is not a positive duration`)
-	assert.Empty(t, ca.signed(), "the CA's default lifetime never stands in for the five-minute cap")
+	assert.Empty(t, ca.Signed(), "the CA's default lifetime never stands in for the five-minute cap")
 }

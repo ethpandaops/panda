@@ -6,14 +6,12 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/base64"
-	"encoding/json"
 	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
 	"math"
 	"net"
-	"net/http"
 	"os"
 	"os/user"
 	"path/filepath"
@@ -30,11 +28,11 @@ import (
 	"github.com/ethpandaops/panda/pkg/access"
 	"github.com/ethpandaops/panda/pkg/auth/store"
 	"github.com/ethpandaops/panda/pkg/configpath"
+	"github.com/ethpandaops/panda/pkg/sshaccess"
 )
 
 const (
 	sshCertMinValidity = 30 * time.Second
-	sshSignTimeout     = 30 * time.Second
 	sshPeopleLifetime  = time.Hour
 	sshAgentLifetime   = 5 * time.Minute
 )
@@ -145,10 +143,8 @@ func runSSHCert(cmd *cobra.Command, args []string) error {
 }
 
 type sshTarget struct {
-	user     string
-	host     string
+	sshaccess.Target
 	lifetime string
-	ssh      access.SSH
 	session  *session
 }
 
@@ -157,10 +153,6 @@ type sshFiles struct {
 	cert           string
 	knownHosts     string
 	jumpKnownHosts string
-}
-
-func (t *sshTarget) principal() string {
-	return t.user + "@" + t.host
 }
 
 func resolveSSHTarget(ctx context.Context, prompt io.Writer, destination string) (*sshTarget, error) {
@@ -231,10 +223,8 @@ func resolveSSHTarget(ctx context.Context, prompt io.Writer, destination string)
 	}
 
 	return &sshTarget{
-		user:     name,
-		host:     host,
+		Target:   sshaccess.Target{User: name, Host: host, SSH: *entry.SSH},
 		lifetime: lifetime,
-		ssh:      *entry.SSH,
 		session:  s,
 	}, nil
 }
@@ -291,14 +281,14 @@ func sshEntryFor(entries []access.Entry, host string) (access.Entry, string, err
 }
 
 func (t *sshTarget) ensureCertificate(ctx context.Context) (sshFiles, error) {
-	dir, err := sshCacheDir(t.ssh.CAURL)
+	dir, err := sshCacheDir(t.SSH.CAURL)
 	if err != nil {
 		return sshFiles{}, err
 	}
 
 	files := sshFiles{
-		key:            filepath.Join(dir, t.principal()),
-		cert:           filepath.Join(dir, t.principal()+"-cert.pub"),
+		key:            filepath.Join(dir, t.Principal()),
+		cert:           filepath.Join(dir, t.Principal()+"-cert.pub"),
 		knownHosts:     sshKnownHostsPath(),
 		jumpKnownHosts: filepath.Join(dir, "jump_known_hosts"),
 	}
@@ -309,8 +299,8 @@ func (t *sshTarget) ensureCertificate(ctx context.Context) (sshFiles, error) {
 		}
 	}
 
-	if t.ssh.Jump != "" {
-		if err := writeJumpKnownHosts(files.jumpKnownHosts, t.ssh); err != nil {
+	if t.SSH.Jump != "" {
+		if err := writeJumpKnownHosts(files.jumpKnownHosts, t.SSH); err != nil {
 			return sshFiles{}, err
 		}
 	}
@@ -321,11 +311,11 @@ func (t *sshTarget) ensureCertificate(ctx context.Context) (sshFiles, error) {
 	}
 	defer unlock()
 
-	if cert := loadSSHCertificate(files.key, files.cert, t.principal(), t.cacheKey()); cert != nil && time.Until(certExpiry(cert)) > sshCertMinValidity {
+	if cert := loadSSHCertificate(files.key, files.cert, t.Principal(), t.cacheKey()); cert != nil && time.Until(certExpiry(cert)) > sshCertMinValidity {
 		return files, nil
 	}
 
-	tokens, err := t.session.Exchange(ctx, t.ssh.Audience)
+	tokens, err := t.session.Exchange(ctx, t.SSH.Audience)
 	if err != nil {
 		return sshFiles{}, fmt.Errorf("getting a token for the SSH CA: %w", err)
 	}
@@ -340,12 +330,12 @@ func (t *sshTarget) ensureCertificate(ctx context.Context) (sshFiles, error) {
 		return sshFiles{}, err
 	}
 
-	cert, err := signSSHCertificate(ctx, t.ssh.CAURL, tokens.AccessToken, key, t.principal(), t.lifetime)
+	cert, err := sshaccess.Sign(ctx, t.SSH.CAURL, tokens.AccessToken, key, t.Principal(), t.lifetime)
 	if err != nil {
 		return sshFiles{}, err
 	}
 
-	block, err := ssh.MarshalPrivateKey(private, t.principal())
+	block, err := ssh.MarshalPrivateKey(private, t.Principal())
 	if err != nil {
 		return sshFiles{}, err
 	}
@@ -444,109 +434,13 @@ func removeExpiredSSHCertificates(dir string) {
 	}
 }
 
-type sshSignRequest struct {
-	PublicKey   []byte   `json:"publicKey"`
-	OTT         string   `json:"ott"`
-	CertType    string   `json:"certType"`
-	Principals  []string `json:"principals"`
-	ValidBefore string   `json:"validBefore,omitempty"`
-}
-
-func signSSHCertificate(ctx context.Context, caURL, token string, key ssh.PublicKey, principal, lifetime string) (*ssh.Certificate, error) {
-	body, err := json.Marshal(sshSignRequest{
-		PublicKey:   key.Marshal(),
-		OTT:         token,
-		CertType:    "user",
-		Principals:  []string{principal},
-		ValidBefore: lifetime,
-	})
-	if err != nil {
-		return nil, err
-	}
-
-	ctx, cancel := context.WithTimeout(ctx, sshSignTimeout)
-	defer cancel()
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(caURL, "/")+"/1.0/ssh/sign", bytes.NewReader(body))
-	if err != nil {
-		return nil, err
-	}
-
-	req.Header.Set("Content-Type", "application/json")
-
-	resp, err := sshCAClient.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("asking the SSH CA at %s: %w", caURL, err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	data, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-
-	switch resp.StatusCode {
-	case http.StatusOK, http.StatusCreated:
-	case http.StatusUnauthorized:
-		return nil, fmt.Errorf("the SSH CA at %s rejected the token: %s", caURL, caMessage(data))
-	case http.StatusForbidden:
-		requested := "a certificate for " + principal
-		if lifetime != "" {
-			requested += " valid for " + lifetime
-		}
-
-		return nil, fmt.Errorf("the SSH CA at %s refused %s: %s", caURL, requested, caMessage(data))
-	default:
-		return nil, fmt.Errorf("the SSH CA at %s returned status %d: %s", caURL, resp.StatusCode, caMessage(data))
-	}
-
-	var signed struct {
-		Certificate string `json:"crt"`
-	}
-
-	if err := json.Unmarshal(data, &signed); err != nil {
-		return nil, fmt.Errorf("reading the SSH CA's response: %w", err)
-	}
-
-	raw, err := base64.StdEncoding.DecodeString(signed.Certificate)
-	if err != nil {
-		return nil, fmt.Errorf("reading the SSH CA's certificate: %w", err)
-	}
-
-	parsed, err := ssh.ParsePublicKey(raw)
-	if err != nil {
-		return nil, fmt.Errorf("reading the SSH CA's certificate: %w", err)
-	}
-
-	cert, ok := parsed.(*ssh.Certificate)
-	if !ok || cert.CertType != ssh.UserCert || !bytes.Equal(cert.Key.Marshal(), key.Marshal()) ||
-		!slices.Equal(cert.ValidPrincipals, []string{principal}) {
-		return nil, fmt.Errorf("the SSH CA at %s returned something other than a user certificate for this key and %s", caURL, principal)
-	}
-
-	return cert, nil
-}
-
-var sshCAClient = &http.Client{
-	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-}
-
-func caMessage(body []byte) string {
-	var parsed struct {
-		Message string `json:"message"`
-	}
-
-	if json.Unmarshal(body, &parsed) == nil && parsed.Message != "" {
-		return printable(parsed.Message)
-	}
-
-	return printable(strings.TrimSpace(string(body)))
-}
-
 func writeJumpKnownHosts(path string, settings access.SSH) error {
 	key, _, _, _, err := ssh.ParseAuthorizedKey([]byte(settings.JumpHostKey))
 	if err != nil {
 		return fmt.Errorf("ssh.jump_host_key %q: %w", settings.JumpHostKey, err)
 	}
 
-	_, host, port := parseJump(settings.Jump)
+	_, host, port := sshaccess.ParseJump(settings.Jump)
 	line := knownhosts.Line([]string{knownhosts.Normalize(net.JoinHostPort(host, port))}, key) + "\n"
 
 	if current, err := os.ReadFile(path); err == nil && string(current) == line {
@@ -556,22 +450,8 @@ func writeJumpKnownHosts(path string, settings access.SSH) error {
 	return writeFileAtomic(path, []byte(line))
 }
 
-func parseJump(jump string) (user, host, port string) {
-	user, hostPort, hasUser := strings.Cut(jump, "@")
-	if !hasUser {
-		user, hostPort = "", jump
-	}
-
-	host, port, err := net.SplitHostPort(hostPort)
-	if err != nil {
-		return user, hostPort, "22"
-	}
-
-	return user, host, port
-}
-
 func proxyCommand(jump string, files sshFiles) string {
-	user, host, port := parseJump(jump)
+	user, host, port := sshaccess.ParseJump(jump)
 
 	destination := host
 	if user != "" {

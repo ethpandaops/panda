@@ -1,4 +1,4 @@
-package cli
+package kubectl
 
 import (
 	"context"
@@ -49,11 +49,11 @@ func kubectlDownloads(t *testing.T, binary string) *atomic.Int32 {
 	t.Cleanup(server.Close)
 
 	sum := sha256.Sum256([]byte("pinned kubectl"))
-	originalURL, originalSums := kubectlDownloadURL, kubectlSHA256
-	kubectlDownloadURL = server.URL + "/bin"
-	kubectlSHA256 = map[string]string{runtime.GOOS + "/" + runtime.GOARCH: hex.EncodeToString(sum[:])}
+	originalURL, originalSums := downloadURL, checksums
+	downloadURL = server.URL + "/bin"
+	checksums = map[string]string{runtime.GOOS + "/" + runtime.GOARCH: hex.EncodeToString(sum[:])}
 
-	t.Cleanup(func() { kubectlDownloadURL, kubectlSHA256 = originalURL, originalSums })
+	t.Cleanup(func() { downloadURL, checksums = originalURL, originalSums })
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	t.Setenv("HOME", t.TempDir())
 
@@ -64,7 +64,7 @@ func TestKubectlRunsANewEnoughKubectlFromPath(t *testing.T) {
 	hits := kubectlDownloads(t, "pinned kubectl")
 	onPath := fakeKubectlOnPath(t, "v1.31.0-gke.1")
 
-	path, err := kubectlBinary(context.Background(), io.Discard)
+	path, err := Binary(context.Background(), io.Discard)
 	require.NoError(t, err)
 	assert.Equal(t, onPath, path)
 	assert.Zero(t, hits.Load())
@@ -74,7 +74,7 @@ func TestKubectlDownloadsThePinnedKubectlOnceWhenPathHasAnOldOne(t *testing.T) {
 	hits := kubectlDownloads(t, "pinned kubectl")
 	fakeKubectlOnPath(t, "v1.30.9")
 
-	path, err := kubectlBinary(context.Background(), io.Discard)
+	path, err := Binary(context.Background(), io.Discard)
 	require.NoError(t, err)
 
 	cache, err := os.UserCacheDir()
@@ -89,13 +89,13 @@ func TestKubectlDownloadsThePinnedKubectlOnceWhenPathHasAnOldOne(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, os.FileMode(0o755), info.Mode().Perm())
 
-	_, err = kubectlBinary(context.Background(), io.Discard)
+	_, err = Binary(context.Background(), io.Discard)
 	require.NoError(t, err)
 	assert.Equal(t, int32(1), hits.Load(), "a verified download is reused")
 
 	require.NoError(t, os.WriteFile(path, []byte("tampered"), 0o755))
 
-	_, err = kubectlBinary(context.Background(), io.Discard)
+	_, err = Binary(context.Background(), io.Discard)
 	require.NoError(t, err)
 	assert.Equal(t, int32(2), hits.Load(), "a cached binary that no longer matches is downloaded again")
 }
@@ -104,7 +104,7 @@ func TestKubectlRefusesADownloadWithTheWrongHash(t *testing.T) {
 	kubectlDownloads(t, "something else")
 	t.Setenv("PATH", t.TempDir())
 
-	_, err := kubectlBinary(context.Background(), io.Discard)
+	_, err := Binary(context.Background(), io.Discard)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "SHA-256")
 

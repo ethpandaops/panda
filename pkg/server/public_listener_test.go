@@ -37,7 +37,7 @@ type hostedListener struct {
 	seen     int64
 }
 
-func newHostedListener(t *testing.T) *hostedListener {
+func newHostedListener(t *testing.T, configure ...func(*hosted.Config, *hostedtest.IdP)) *hostedListener {
 	t.Helper()
 
 	dbURL := hostedtest.DatabaseURL(t)
@@ -58,13 +58,19 @@ func newHostedListener(t *testing.T) *hostedListener {
 	log := logrus.New()
 	log.SetOutput(io.Discard)
 
-	h, err := hosted.New(context.Background(), hosted.Config{
+	cfg := hosted.Config{
 		BaseURL:        "http://localhost:2480",
 		DatabaseURL:    dbURL,
 		SigningKeyFile: hostedtest.SigningKeyFile(t),
 		EncryptionKey:  hostedtest.EncryptionKey(),
 		Upstream:       hosted.UpstreamConfig{IssuerURL: idp.URL(), ClientID: "panda-hosted", ClientSecret: "secret"},
-	}, hosted.Options{Log: log, ProxyURL: access.URL, ProxyAudience: hostedAudience})
+	}
+
+	for _, c := range configure {
+		c(&cfg, idp)
+	}
+
+	h, err := hosted.New(context.Background(), cfg, hosted.Options{Log: log, ProxyURL: access.URL, ProxyAudience: hostedAudience})
 	require.NoError(t, err)
 	t.Cleanup(h.Close)
 
