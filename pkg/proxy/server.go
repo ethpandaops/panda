@@ -345,8 +345,8 @@ func (s *server) registerRoutes() {
 	if s.clickhouseHandler != nil {
 		clickhouse := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			ctx := r.Context()
-			if user := GetAuthUser(ctx); user != nil {
-				ctx = handlers.WithClickHouseCaller(ctx, principalEntity(user).UID.String())
+			if caller, ok := s.authorizer.requestCaller(ctx); ok {
+				ctx = handlers.WithClickHouseCaller(ctx, caller.principal.UID.String())
 			}
 
 			s.clickhouseHandler.ServeHTTP(w, r.WithContext(ctx))

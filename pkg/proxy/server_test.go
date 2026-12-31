@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/golang-jwt/jwt/v5"
 	"github.com/sirupsen/logrus"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -1327,4 +1328,61 @@ func TestClickHouseSessionsBelongToTheCaller(t *testing.T) {
 	assert.Empty(t, got.Header.Values("X-ClickHouse-User"))
 	assert.Empty(t, got.Header.Values("X-ClickHouse-Key"))
 	assert.Equal(t, url.Values{"database": {"mainnet"}, "readonly": {"2"}}, got.URL.Query())
+}
+
+func TestClickHouseSessionsBelongToTheOAuthCaller(t *testing.T) {
+	t.Parallel()
+
+	received := make(chan string, 1)
+	backend := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		received <- r.URL.Query().Get("session_id")
+	}))
+	t.Cleanup(backend.Close)
+
+	host, port := clickHouseServerAddr(t, backend)
+
+	const issuer = "http://proxy.test"
+
+	cfg := ServerConfig{
+		Auth: AuthConfig{
+			Mode:      AuthModeOAuth,
+			IssuerURL: issuer,
+			GitHub:    &auth.GitHubConfig{ClientID: "client", ClientSecret: "secret"},
+			Tokens:    auth.TokensConfig{SecretKey: "signing-key"},
+		},
+		ClickHouse: []ClickHouseClusterConfig{{
+			BaseDatasourceConfig: BaseDatasourceConfig{Name: "xatu", AllowedOrgs: []string{AllowAllAuthenticated}},
+			Host:                 host,
+			Port:                 port,
+		}},
+	}
+	cfg.ApplyDefaults()
+
+	srv, err := newServer(logrus.New(), cfg, issuer, "18081")
+	require.NoError(t, err)
+
+	session := func(githubID int) string {
+		token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
+			"iss":       issuer,
+			"aud":       issuer,
+			"exp":       time.Now().Add(time.Hour).Unix(),
+			"sub":       strconv.Itoa(githubID),
+			"github_id": githubID,
+		}).SignedString([]byte("signing-key"))
+		require.NoError(t, err)
+
+		req := httptest.NewRequest(http.MethodPost, "/clickhouse/?session_id=a", strings.NewReader("SELECT 1"))
+		req.Header.Set("Authorization", "Bearer "+token)
+		req.Header.Set(handlers.DatasourceHeader, "xatu")
+
+		rec := httptest.NewRecorder()
+		srv.mux.ServeHTTP(rec, req)
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+
+		return <-received
+	}
+
+	first := session(1001)
+	assert.Equal(t, first, session(1001))
+	assert.NotEqual(t, first, session(1002))
 }
