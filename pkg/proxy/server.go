@@ -343,7 +343,15 @@ func (s *server) registerRoutes() {
 	}
 
 	if s.clickhouseHandler != nil {
-		s.handleSubtreeRoute("/clickhouse", s.metricsMiddleware(chain(s.clickhouseHandler)))
+		clickhouse := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			ctx := r.Context()
+			if caller, ok := s.authorizer.requestCaller(ctx); ok {
+				ctx = handlers.WithClickHouseCaller(ctx, caller.principal.UID.String())
+			}
+
+			s.clickhouseHandler.ServeHTTP(w, r.WithContext(ctx))
+		})
+		s.handleSubtreeRoute("/clickhouse", s.metricsMiddleware(chain(clickhouse)))
 	}
 
 	if s.prometheusHandler != nil {
