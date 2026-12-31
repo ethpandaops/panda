@@ -1261,3 +1261,70 @@ func TestAccessConfigRejectsServedCommandsAndIncompleteEntries(t *testing.T) {
 	incomplete.Access = []AccessEntry{{Entry: access.Entry{IssuerURL: "https://id.example.com/", ClientID: "people", Kubernetes: []access.Cluster{{Name: "eu", Server: "https://eu.example.com"}}}}}
 	require.ErrorContains(t, incomplete.Validate(), "access[0].kubernetes[0].audience is required")
 }
+
+func TestClickHouseSessionsBelongToTheCaller(t *testing.T) {
+	t.Parallel()
+
+	received := make(chan *http.Request, 1)
+	backend := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		received <- r.Clone(context.Background())
+	}))
+	t.Cleanup(backend.Close)
+
+	host, port := clickHouseServerAddr(t, backend)
+
+	cfg := ServerConfig{
+		Auth: AuthConfig{Mode: AuthModeNone},
+		ClickHouse: []ClickHouseClusterConfig{{
+			BaseDatasourceConfig: BaseDatasourceConfig{Name: "xatu", AllowedOrgs: []string{AllowAllAuthenticated}},
+			Host:                 host,
+			Port:                 port,
+			Username:             "datasource",
+			Password:             "secret",
+		}},
+	}
+	cfg.ApplyDefaults()
+
+	srv, err := newServer(logrus.New(), cfg, "http://proxy.test", "18081")
+	require.NoError(t, err)
+
+	send := func(principalID, query string) *http.Request {
+		req := httptest.NewRequest(http.MethodPost, "/clickhouse/?"+query, strings.NewReader("SELECT 1"))
+		if principalID != "" {
+			req = requestAsUser(http.MethodPost, "/clickhouse/?"+query, principalID, nil)
+		}
+		req.Header.Set(handlers.DatasourceHeader, "xatu")
+		req.Header.Set("X-ClickHouse-User", "other")
+		req.Header.Set("X-ClickHouse-Key", "other")
+
+		rec := httptest.NewRecorder()
+		srv.mux.ServeHTTP(rec, req)
+		require.Equal(t, http.StatusOK, rec.Code)
+
+		return <-received
+	}
+
+	session := func(principalID, query string) []string {
+		return send(principalID, query).URL.Query()["session_id"]
+	}
+
+	first := session("github:1001", "session_id=a")
+	require.Len(t, first, 1)
+	require.NotEmpty(t, first[0])
+
+	assert.Equal(t, first, session("github:1001", "session_id=a"))
+	assert.NotEqual(t, first, session("github:1001", "session_id=b"))
+	assert.NotEqual(t, first, session("github:1002", "session_id=a"))
+	assert.NotEqual(t, first, session("github:1002", "session_id="+first[0]))
+	assert.Equal(t, first, session("github:1001", "session_id=a&session_id=b"))
+	assert.Empty(t, session("github:1001", "query=SELECT+1"))
+	assert.Equal(t, []string{"a"}, session("", "session_id=a"))
+
+	got := send("github:1001", "user=other&password=other&role=other&database=mainnet")
+	username, password, _ := got.BasicAuth()
+	assert.Equal(t, "datasource", username)
+	assert.Equal(t, "secret", password)
+	assert.Empty(t, got.Header.Values("X-ClickHouse-User"))
+	assert.Empty(t, got.Header.Values("X-ClickHouse-Key"))
+	assert.Equal(t, url.Values{"database": {"mainnet"}, "readonly": {"2"}}, got.URL.Query())
+}

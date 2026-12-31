@@ -2,6 +2,8 @@ package handlers
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"net/http"
 	"net/http/httputil"
@@ -14,6 +16,25 @@ import (
 )
 
 const clickHouseReadOnly = "2"
+
+type clickHouseCallerContextKey struct{}
+
+// WithClickHouseCaller names the caller whose ClickHouse sessions a request
+// uses. Two callers never share a session, even with the same session_id.
+func WithClickHouseCaller(ctx context.Context, caller string) context.Context {
+	return context.WithValue(ctx, clickHouseCallerContextKey{}, caller)
+}
+
+func clickHouseSessionID(ctx context.Context, sessionID string) string {
+	caller, _ := ctx.Value(clickHouseCallerContextKey{}).(string)
+	if caller == "" || sessionID == "" {
+		return sessionID
+	}
+
+	sum := sha256.Sum256([]byte(caller + "\x00" + sessionID))
+
+	return hex.EncodeToString(sum[:])
+}
 
 type ClickHouseConfig struct {
 	Name        string
@@ -73,13 +94,23 @@ func (h *ClickHouseHandler) createCluster(cfg ClickHouseConfig) *clickhouseClust
 		pr.SetURL(targetURL)
 		pr.SetXForwarded()
 
-		pr.Out.Header.Del("Authorization")
+		for _, name := range []string{"Authorization", "X-ClickHouse-User", "X-ClickHouse-Key", "X-ClickHouse-Quota"} {
+			pr.Out.Header.Del(name)
+		}
 
 		if cfg.Username != "" {
 			pr.Out.SetBasicAuth(cfg.Username, cfg.Password)
 		}
 
 		q := pr.Out.URL.Query()
+		for _, name := range []string{"user", "password", "quota_key", "role"} {
+			q.Del(name)
+		}
+
+		if q.Has("session_id") {
+			q.Set("session_id", clickHouseSessionID(pr.In.Context(), q.Get("session_id")))
+		}
+
 		if q.Get("database") == "" && cfg.Database != "" {
 			q.Set("database", cfg.Database)
 		}
